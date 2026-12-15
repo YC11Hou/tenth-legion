@@ -110,11 +110,11 @@ You can read, edit or switch off every entry. Agents work inside the projects yo
 
 ## 5. Every screen
 
-The pages and panels of the app in six groups, on invented demo data. Full size: <a href="docs/screenshots/tour-light.png">light</a> · <a href="docs/screenshots/tour-dark.png">dark</a>.
+The pages and panels of the app in seven groups, on invented demo data. Full size: <a href="docs/screenshots/tour-light.png">light</a> · <a href="docs/screenshots/tour-dark.png">dark</a>.
 
 <p><a href="docs/screenshots/tour-light.png"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/tour-dark.png">
-  <img src="docs/screenshots/tour-light.png" alt="All screens in six groups. Chat and agents: chat, an agent at work, an approval, answers with pictures and files, the picture viewer, the file viewer. Conversations and voice: voice call, voice chat, incognito chat, search, all chats, commands. Every day: today, week, three-day goals, hourly check, work done unasked, adding a to-do. Memory and self-evolution: standing preferences, adding one, project routing. Setup and settings: first run, all settings, passkey sign-in, appearance, shortcuts, the Mac out of reach. On the phone: chat, menu, an agent at work, today, hourly check, voice call." width="100%">
+  <img src="docs/screenshots/tour-light.png" alt="All screens in seven groups. Chat and agents: chat, an agent at work, an approval, answers with pictures and files, the picture viewer, the file viewer. Conversations and voice: voice call, voice chat, incognito chat, search, all chats, commands. Every day: today, week, three-day goals, hourly check, work done unasked, adding a to-do. Memory and self-evolution: standing preferences, adding one, project routing. Setup and settings: first run, all settings, passkey sign-in, appearance, shortcuts, the Mac out of reach. iPhone and Mac apps: devices in the Mac menu bar, letting a new device in, pairing on the iPhone. On the phone: chat, menu, an agent at work, today, hourly check, voice call." width="100%">
 </picture></a></p>
 
 ## 6. How it is built
@@ -165,9 +165,9 @@ This is the first public release, and it is early.
 
 <table>
   <tr><th width="420" align="left"></th><th width="580" align="left">State</th></tr>
-  <tr><td valign="top">Install, first sign-in, setup as a conversation, opening the page</td><td valign="top">Tested on a clean folder with this build</td></tr>
+  <tr><td valign="top">Install, first sign-in, setup as a conversation, opening the page</td><td valign="top">Tested from a clone in an empty folder on 16 December 2026, up to the open page</td></tr>
   <tr><td valign="top">Orders, agents, checklists, sending back, resuming, the morning report, reading mail and messages, work of its own while you are away, learning from your corrections</td><td valign="top">In daily use in the private setup this code comes from; not yet tested end to end in this build</td></tr>
-  <tr><td valign="top">iPhone and Mac apps</td><td valign="top">They build from this source; pairing and push are not tested in this build</td></tr>
+  <tr><td valign="top">iPhone and Mac apps</td><td valign="top">Both built from this source on 16 December 2026; pairing with a real phone and push are not tested yet</td></tr>
   <tr><td valign="top">Other AI providers than Claude Code</td><td valign="top">In progress, not in this release</td></tr>
 </table>
 
