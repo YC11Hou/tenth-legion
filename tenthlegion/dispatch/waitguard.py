@@ -15,7 +15,10 @@ exit), when:
  changed code's benchmarks are chosen by tests/affected.py,
  4. it follows a file (`tail -f` / `-F`, also inside `sh -c "…"`): denied in the background too, since tail -f
  never exits and a wrapper's alarm / timeout kills only the wrapper (once 24 orphaned tails from
- `perl -e 'alarm 110' sh -c "tail -f X | grep -m1 RC="` polls, one every 2 min, while the user's Mac was swapping).
+ `perl -e 'alarm 110' sh -c "tail -f X | grep -m1 RC="` polls, one every 2 min, while the user's Mac was swapping),
+ 5. it runs benchmarks one after another (`for n in 2 8 12; do tests/run.py $n`, `tests/run.py 3; tests/run.py 5`,
+ `tests/run.py -j 1 3 5`): denied in the background too, since one `tests/run.py N M …` call runs them in
+ parallel as far as this Mac's headroom allows.
  6. it starts simulator / xcodebuild / XCUITest work (xcodebuild, simctl boot / install / launch / io, the
  Simulator app, sim_shots.py, 33-native, iosapp/build.sh, a worktree's `tests/run.py … 33`) outside
  heavylock.py (`run --` or this job's `hold` lease): denied in the background too, so one agent at a time
@@ -52,8 +55,10 @@ RULE = (
     "with run_in_background: true; keep working on the rest of the task meanwhile and read its output when the "
     "completion notice arrives (do not poll it). Never raise a foreground Bash timeout above 120000 ms. Tests: run "
     "only the tests your change touches, chosen by the project's own selector when it has one rather than by hand (in "
-    "tenthlegion-workspace `python3 tests/affected.py --why <changed files>`, then `python3 tests/run.py --skip-fresh <those numbers>`), "
-    "never the whole suite unless the selector names it. A Tenth Legion hook denies foreground calls that break this.")
+    "tenthlegion-workspace `python3 tests/gate.py`: the cases your change touches, 60 s at most, no queue), "
+    "never the whole suite unless the selector names it. Pass all those numbers to ONE `tests/run.py` call: it runs "
+    "them in parallel, as many at once as this Mac's live headroom allows; never one by one (a for loop over "
+    "numbers, several run.py calls in a row) and never `-j 1`. A Tenth Legion hook denies calls that break this.")
 
 SEP = r"(?:^|[;&|\n(`]|\$\(|\bdo\b|\bthen\b|\belse\b)\s*"
 LOOP = re.compile(SEP + r"(?:until|while)\s.*?\bdo\b(.*?)\bdone\b", re.S)
@@ -62,6 +67,7 @@ SLEEP = re.compile(SEP + r"sleep\s+([0-9.]+)([smhd]?)\b")
 FULL_SUITE = re.compile(r"tests/run\.py\s+(?:(?:-j\s+\d+|--skip-fresh)\s+)*(all|free)\b")
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?\n\s*\2\b", re.S)
 QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
+RUN_CALL = re.compile(r"tests/run\.py((?:\s+(?:-j\s+\d+|--skip-fresh))*)((?:\s+(?:\d+|\$\{?\w+\}?)(?=\s|$|[;|)&]))+)")
 TAIL_FOLLOW = re.compile(SEP + r"tail\s+(?:[^;&|\n]*\s)?(?:-[a-zA-Z0-9]*[fF][a-zA-Z0-9]*|--follow\S*)(?:\s|$)")
 SHELL_C = re.compile(r"\b(?:sh|bash|zsh)\s+-c\s+('[^']*'|\"(?:\\.|[^\"\\])*\")")
 UNIT = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
@@ -87,6 +93,23 @@ def loop_items(words) -> int:
     if re.search(r"[$*?`]", words):
         return 0
     return len(words.split())
+
+
+def serial_tests(text) -> str | None:
+    """Why TEXT runs benchmarks one after another, or None: a for loop feeding its variable to tests/run.py, two
+ run.py calls not put in the background with `&`, or `-j 1` over several benchmarks."""
+    for var_words, body in ((m.group(0), m.group(2)) for m in FOR.finditer(text)):
+        var = re.match(r".*?for\s+(\w+)\s+in", var_words, re.S).group(1)
+        if any(re.search(r"\$\{?" + var + r"\b", nums) for _, nums in RUN_CALL.findall(body)):
+            return "its for loop runs the benchmarks one by one"
+    calls = list(RUN_CALL.finditer(text))
+    for a, b in zip(calls, calls[1:]):
+        if a.group(2).split() != b.group(2).split() and not re.search(r"(?<![&>|])&(?![&>])", text[a.end():b.start()]):
+            return "it runs tests/run.py several times in a row"
+    for flags, nums in ((m.group(1), m.group(2)) for m in calls):
+        if re.search(r"-j\s+1\b", flags) and len(nums.split()) > 1:
+            return "`-j 1` runs its benchmarks one after another"
+    return None
 
 
 SEGMENT = re.compile(r"[;&|\n(`]|\$\(|\b(?:do|then|else)\b")
@@ -149,11 +172,13 @@ def verdict(tool_input) -> str | None:
                 "a command, start it with run_in_background: true and read its output when the completion notice "
                 "arrives; to look at a log, use `tail -n 50 FILE` (or grep it) and check again later.")
     if FULL_SUITE.search(text):
-        return ("Blocked by Tenth Legion waitguard: do not run the whole benchmark suite. Run exactly the benchmarks "
-                "your change touches, none missed and none unrelated: `python3 tests/affected.py --why <changed files>` "
-                "(or --staged), then `python3 tests/run.py --skip-fresh <the numbers it printed>` with "
-                "run_in_background: true. If it prints every benchmark, pass them all by number. The full suite runs "
-                "nightly in the service.")
+        return ("Blocked by Tenth Legion waitguard: do not run the whole benchmark suite. Run the cases your change "
+                "touches with `python3 tests/gate.py` (60 s at most, run_in_background: true to keep working), commit, then hand the branch in with `python3 "
+                "tenthlegion/core/mergeq.py submit --title ...` and end: the merge queue tests it together with the others. "
+                "The full suite runs nightly in the service (tests/affected.py and tests/run.py are its tools).")
+    serial = serial_tests(text)
+    if serial:
+        return (i18n.t("prompts.waitguard.serial", serial=serial))
     if TRUNC_READ.search(command):
         return ("Blocked by Tenth Legion waitguard: `open(P, 'w').write(... open(P).read() ...)` empties P before reading "
                 "it, so any error leaves the file at 0 bytes. Read first into a "
@@ -162,8 +187,8 @@ def verdict(tool_input) -> str | None:
     if entry and not heavy_unlocked(command):        # a simulator benchmark gets the heavy-lock rule (6) below
         return (f"Blocked by Tenth Legion test lane: this runs benchmark {entry.group(1)}'s own entry outside tests/run.py, "
                 "beside the Mac's one test run. "
-                f"Run it as `python3 tests/run.py --skip-fresh {entry.group(1)}` (a worktree's tests/run.py too) with "
-                "run_in_background: true: it queues for the lane (runlock.py) and runs it the same way.")
+                f"Run the cases your change touches with `python3 tests/gate.py` (60 s at most, no queue); the whole of "
+                f"benchmark {entry.group(1)} runs at night (`tests/run.py --skip-fresh {entry.group(1)}`).")
     unlocked = heavy_unlocked(command)
     if unlocked:
         return (i18n.t("prompts.waitguard.heavy", unlocked=unlocked, v2=HERE / 'heavylock.py'))

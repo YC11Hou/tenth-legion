@@ -89,7 +89,8 @@ def _chain():
     import importlib.machinery
     import importlib.util
     here = os.path.dirname(os.path.abspath(__file__))
-    rest = [p for p in sys.path if os.path.abspath(p or ".") != here]
+    mine = os.path.join("tests", "deptrace")              # of any checkout: two of them on the path chained each other forever
+    rest = [p for p in sys.path if os.path.abspath(p or ".") != here and not os.path.abspath(p or ".").endswith(mine)]
     spec = importlib.machinery.PathFinder.find_spec("sitecustomize", rest)
     if spec and spec.origin and os.path.abspath(spec.origin) != os.path.abspath(__file__):
         mod = importlib.util.module_from_spec(spec)

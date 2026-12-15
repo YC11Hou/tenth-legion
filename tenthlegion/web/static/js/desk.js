@@ -8,6 +8,7 @@ const Desk = (() => {
   const desktop = () => root.dataset.form !== "phone" && root.dataset.native !== "ios" && innerWidth >= 768;
   const ICON = {
     search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+    find: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a9 9 0 1 0-13.1 8.5L2.5 21.5 4 16.1"/><circle cx="15.5" cy="15.5" r="4"/><path d="m21.5 21.5-3-3"/></svg>',   // a bubble under a lens: this search reads conversations, nothing else
     gear: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>',
     x: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>',
     chat: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>',
@@ -86,6 +87,16 @@ const Desk = (() => {
     fetch("/api/about", { cache: "no-store" }).then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
       .then((a) => { about = a; }, () => { about = { err: true }; }).then(() => { if (menu && !menu.hidden && tab === "about") paintMenu(); });
   }
+  // One legal page in a full-window sheet over the app (an iframe of the same origin), so the iPhone shell never leaves its page.
+  function legalSheet(f) {
+    const box = document.createElement("div");
+    box.className = "legal-sheet";
+    box.style.cssText = "position:fixed;inset:0;z-index:1000;display:flex;flex-direction:column;background:var(--bg)";
+    box.innerHTML = `<div style="display:flex;justify-content:flex-end;padding:calc(env(safe-area-inset-top) + 8px) 12px 6px">` +
+      `<button type="button" class="dk-pill dk-go">${window.t("ui.desk.close")}</button></div><iframe title="${f}" src="/static/legal/${f}.html" style="flex:1;border:0;width:100%"></iframe>`;
+    box.querySelector("button").onclick = () => box.remove();
+    document.body.appendChild(box);
+  }
   function theme(v) {
     try { v === "auto" ? localStorage.removeItem(THEME) : localStorage.setItem(THEME, v); } catch { /* private mode: this visit only */ }
     if (v === "auto") delete root.dataset.theme; else root.dataset.theme = v;
@@ -107,8 +118,11 @@ const Desk = (() => {
     if (tab === "keys") return [[window.t("ui.desk.searchChats"), "⌘K"], [window.t("ui.desk.keySidebar"), "⌘⇧S"], [window.t("ui.desk.keySend"), "↩"], [window.t("ui.desk.keyNewline"), "⇧↩"], [window.t("ui.desk.keyClose"), "esc"]]
       .map(([a, k]) => row(a, "", `<kbd>${k}</kbd>`)).join("");
     if (tab === "about") {
-      if (!about) return row(window.t("ui.desk.version"), window.t("ui.desk.loading"), "");
-      if (about.err || !about.head) return row(window.t("ui.desk.version"), window.t("ui.desk.versionFailed"), "");
+      // Privacy policy and terms (static/legal/, readable without login; App Review 5.1.1(i)): shown whatever the version read gives.
+      const legal = [["privacy", window.t("ui.desk.privacy"), window.t("ui.desk.privacyNote")], ["terms", window.t("ui.desk.terms"), window.t("ui.desk.termsNote")]]
+        .map(([f, t, n]) => row(t, n, `<button type="button" class="dk-pill dk-go" data-legal="${f}">${window.t("ui.desk.view")}</button>`)).join("");
+      if (!about) return row(window.t("ui.desk.version"), window.t("ui.desk.loading"), "") + legal;
+      if (about.err || !about.head) return row(window.t("ui.desk.version"), window.t("ui.desk.versionFailed"), "") + legal;
       const fresh = typeof S === "undefined" || !S.ui || S.ui === about.ui;
       return row(window.t("ui.desk.macVersion"), window.t("ui.desk.commit", { head: about.head }) + (about.up ? window.t("ui.desk.liveSince", { up: about.up }) : ""), `<code class="dk-ver">${about.head}</code>`) +
         row(window.t("ui.desk.thisPage"), fresh ? window.t("ui.desk.fresh") : window.t("ui.desk.stale"),
@@ -140,6 +154,7 @@ const Desk = (() => {
         else if (b.dataset.themeSet) theme(b.dataset.themeSet);
         else if (b.dataset.langSet && b.dataset.langSet !== I18N.lang) I18N.set(b.dataset.langSet).catch(() => typeof toast === "function" && toast(t("ui.desk.languageFailed"), true));
         else if (b.dataset.act === "voice-merge") { VoiceLog.setSplit(!VoiceLog.split()); paintMenu(); }
+        else if (b.dataset.legal) legalSheet(b.dataset.legal);
         else if (b.dataset.act === "device") { closeMenu(); typeof Native !== "undefined" && Native.post && Native.post({ settings: true }); }
       });
     }
@@ -159,7 +174,7 @@ const Desk = (() => {
     if (!nav || !head || $("#dk-find")) return;
     const find = document.createElement("button");
     find.type = "button"; find.id = "dk-find"; find.className = "dk-row"; find.title = t("ui.desk.searchTitle");
-    find.innerHTML = `${ICON.search}<span>${t("ui.desk.searchChats")}</span><kbd>⌘K</kbd>`;
+    find.innerHTML = `${ICON.find}<span>${t("ui.desk.searchChats")}</span><kbd>⌘K</kbd>`;
     find.onclick = openSearch;
     const fresh = document.createElement("button");
     fresh.type = "button"; fresh.id = "dk-new"; fresh.className = "dk-row"; fresh.title = t("ui.desk.newChatTitle");
@@ -201,5 +216,5 @@ const Desk = (() => {
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", wire); else wire();
 
-  return { openSearch, closeSearch, openMenu, closeMenu, theme };
+  return { ICON, openSearch, closeSearch, openMenu, closeMenu, theme };
 })();

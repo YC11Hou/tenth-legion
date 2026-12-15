@@ -104,7 +104,7 @@ def status(d, it, table=None, jobs=None) -> str:
     plan = (it.get("plans") or [{}])[-1]
     if plan.get("action") == "own" and plan.get("began") and not plan.get("ran"):
         return "doing"                              # Tenth Legion itself is on it
-    if "him" in reqs or ("him" in states and "open" in reqs) or plan.get("action") in ("him", "told"):
+    if "him" in reqs or ("him" in states and "open" in reqs) or (plan.get("action") in ("him", "told") and (it.get("next") or {}).get("who") == "him"):
         return "him"
     if ((it.get("next") or {}).get("until") or "") > ledger.now_iso():
         return "wait"                               # planned: nothing can be done before that time
@@ -258,7 +258,7 @@ def detail(d, mid) -> str:
         out += ["", i18n.t("server.overseer.d_plans")]
         out += [f"- {p['at'][5:16].replace('T', ' ')} {p['action']} · {p['method']} {p['reqs']}"
                 + (f" → {p['job']}" if p.get("job") else "") + (f" → {p['back']}" if p.get("back") else "")
-                + ("" if planner.moved(it, p) else i18n.t("server.overseer.no_move")) for p in it["plans"]]
+                + ("" if planner.moved(it, p) or p is it["plans"][-1] else i18n.t("server.overseer.no_move")) for p in it["plans"]]
     out += ["", i18n.t("server.overseer.d_log")]
     out += [f"- {x['at'][5:16].replace('T', ' ')} {x['what']}" for x in it.get("log") or []]
     return "\n".join(out)

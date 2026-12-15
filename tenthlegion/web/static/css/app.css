@@ -115,7 +115,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .top { padding-left: max(var(--top-l), calc(var(--half) - 50%)); }
 .brand { display: flex; align-items: center; gap: 9px; font: 600 13px var(--sans); letter-spacing: .14em; color: var(--text); }
 /* the mark itself, in place of a letter */
-.seal { font-size: 0 !important; color: transparent !important; background: #201e22 url("../icons/seal.svg") center / cover no-repeat !important; }
+.seal, .hello-mark { font-size: 0 !important; color: transparent !important; background: #201e22 url("../icons/seal.svg") center / cover no-repeat !important; }
 .seal.big { width: 64px !important; height: 64px !important; padding: 0 !important; }
 .seal { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; background: var(--accent); color: var(--on-accent); border-radius: 7px;
   font: 700 14px/1 var(--sans); letter-spacing: 0; }
@@ -455,15 +455,15 @@ a.btn { text-decoration: none; }
 .turn-head { display: flex; align-items: flex-start; gap: 9px; font-size: 14px; color: var(--text); }
 .turn-head .cur { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-weight: 550; line-height: 1.45; }
 .turn-head > .pulse { display: none; }   /* one live marker: the Tenth Legion chip's own dot breathes */
-.turn-head .actor::before { animation: breathe 1.4s ease-in-out infinite; }
+.turn-head .actor::before { animation: breathe 1.4s steps(6) infinite; }
 .turn-head .el { flex: none; font-size: 12.5px; line-height: 20px; color: var(--text-3); }
-.pulse { flex: none; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--warm); box-shadow: 0 0 0 4px var(--warm-wash); animation: breathe 1.4s ease-in-out infinite; }
+.pulse { flex: none; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--warm); box-shadow: 0 0 0 4px var(--warm-wash); animation: breathe 1.4s steps(6) infinite; }
 .turn > .steps { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--hair); }
 /* Steps read like Claude Code's transcript: monospace, "● Name(argument)" with the name bold, "⎿" result lines dimmed. */
 .steps { list-style: none; margin: 0; padding: 0; font: 12.5px/1.6 var(--mono); color: var(--text-2); }
 .steps .st { display: grid; grid-template-columns: 12px minmax(0, 1fr); column-gap: 6px; padding: 5px 0; }
 .steps .dot { width: 7px; height: 7px; margin: 6.5px 0 0 2px; border-radius: 50%; background: var(--text-3); }
-.steps .st.run > .dot { background: var(--warm); animation: breathe 1.1s ease-in-out infinite; }
+.steps .st.run > .dot { background: var(--warm); animation: breathe 1.1s steps(6) infinite; }
 .steps .st.err > .dot { background: var(--bad); }
 .steps .st.text > .dot { background: var(--text); }
 .steps .st.think > .dot, .steps .st.more > .dot { width: auto; height: auto; margin: 0; background: none; border-radius: 0; text-align: center; color: var(--text-3); font: 12.5px/1.6 var(--mono); }
@@ -497,7 +497,8 @@ a.btn { text-decoration: none; }
 :is(.trace, .turn, .jsheet) .st.think:not(.run):not(.none) .hd { cursor: pointer; }
 .steps .st.think .lb { display: inline-flex; gap: 6px; }
 .steps .st.think.run .lb { color: var(--text-2); background: linear-gradient(90deg, var(--text-3) 0%, var(--text) 50%, var(--text-3) 100%) 0 0 / 200% 100%;
-  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: think-shine 2.2s linear infinite; }
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: think-shine 2.2s steps(30) infinite; }
+/* Live markers step 8-14 times a second: a smooth timing function redrew the page at the display rate for as long as anything ran (2026-12-15). */
 @keyframes think-shine { to { background-position: -200% 0; } }
 .steps .st.think .chev { width: 6px; height: 6px; margin-top: -2px; border-right: 1.5px solid var(--text-3); border-bottom: 1.5px solid var(--text-3); transform: rotate(-45deg); transition: transform .15s; }
 .steps .st.think.full .chev { transform: rotate(45deg); }

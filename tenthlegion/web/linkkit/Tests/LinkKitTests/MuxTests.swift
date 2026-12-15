@@ -60,6 +60,22 @@ final class MuxTests: XCTestCase {
         XCTAssertEqual(String(decoding: body, as: UTF8.self), "hello")
     }
 
+    // PROTOCOL.md 5.2 (12/15): every body piece is reported, so the Base keeps only a small window on its way.
+    func testReportsArrivedBytes() async throws {
+        let fake = FakeSender()
+        let mux = RequestMux(sender: fake)
+        let (id, events) = mux.start(URLRequest(url: URL(string: "tenthlegion://app/api/media/d/a.pdf")!))
+        await waitFor { fake.ops().count == 1 }
+        XCTAssertEqual(fake.ops()[0]["ack"] as? Bool, true)
+        mux.handle(["op": "res", "id": id, "status": 200, "headers": [:]])
+        mux.handle(["op": "chunk", "id": id, "data": b64u(Data(count: 100))])
+        mux.handle(["op": "chunk", "id": id, "data": b64u(Data(count: 50))])
+        await waitFor { fake.ops().count == 3 }
+        let got = fake.ops().filter { $0["op"] as? String == "got" }.compactMap { $0["n"] as? Int }.sorted()
+        XCTAssertEqual(got, [100, 150])
+        withExtendedLifetime(events) {}
+    }
+
     func testEndWithErrorAndIncrementingIds() async {
         let fake = FakeSender()
         let mux = RequestMux(sender: fake)

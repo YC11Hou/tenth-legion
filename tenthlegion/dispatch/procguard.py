@@ -14,7 +14,7 @@ duty runs. For each Bash call that uses pkill / killall / kill / pgrep-into-kill
  a GUI app, any Claude Code process,
  Tenth Legion's service / workers / MCP hub, or more than MAX_FOREIGN processes outside the agent's own tree.
 It also runs phoneguard.py: no launching / killing the Tenth Legion app on the user's iPhone, no install over it while he
-is using it. Killing by exact pid (`kill 12345`) stays allowed: that is the way out the denial names. Any internal error allows
+is using it, and settingsguard.py: no agent opens System Settings. Killing by exact pid (`kill 12345`) stays allowed: that is the way out the denial names. Any internal error allows
 the call (never wedge an agent). Every denial is appended to tenthlegion/state/procguard.log. Python 3.9 compatible.
 """
 from __future__ import annotations
@@ -197,11 +197,21 @@ def phone_verdict(command):
         return None
 
 
+def settings_verdict(command):
+    """System Settings never comes up on his screen from an agent."""
+    try:
+        sys.path.insert(0, str(HERE))
+        import settingsguard
+        return settingsguard.verdict(command)
+    except Exception:                           # noqa: BLE001 (fail open)
+        return None
+
+
 def verdict(command):
     """None to allow, or the reason a Bash command is denied."""
-    phone = phone_verdict(command)
-    if phone:
-        return phone
+    other = phone_verdict(command) or settings_verdict(command)
+    if other:
+        return other
     if not KILLERS.search(command):
         return None
     try:

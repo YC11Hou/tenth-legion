@@ -31,6 +31,7 @@ public final class RequestMux: @unchecked Sendable {
     private var headTimers: [Int: DispatchWorkItem] = [:]
     private var probeTimers: [Int: DispatchWorkItem] = [:]
     private var sending: [Int: Task<Void, Never>] = [:]
+    private var arrived: [Int: Int] = [:]       // body bytes that came, per request, reported to the Base as `got`
     public var headTimeout: TimeInterval
     /// No head this long → the socket is probed: one that sends but no longer receives (posts reached
     /// the Mac, every answer was lost for ~90 s, the page called the Mac offline) is swapped in seconds, not after 75 s.
@@ -92,7 +93,11 @@ public final class RequestMux: @unchecked Sendable {
             }
             cont.yield(.head(status: payload["status"] as? Int ?? 502, headers: headers))
         case "chunk":
-            if let d = payload["data"] as? String, let data = try? unb64u(d) { cont.yield(.data(data)) }
+            if let d = payload["data"] as? String, let data = try? unb64u(d) {
+                cont.yield(.data(data))
+                let n: Int = lock.withLock { arrived[id, default: 0] += data.count; return arrived[id] ?? 0 }
+                if let sender { Task { try? await sender.send(["op": "got", "id": id, "n": n]) } }
+            }
         default:
             let err = payload["error"] as? String
             finish(id, error: err.map { MuxError.base($0) }, tellBase: false)
@@ -108,6 +113,7 @@ public final class RequestMux: @unchecked Sendable {
         headTimers.removeValue(forKey: id)?.cancel()
         probeTimers.removeValue(forKey: id)?.cancel()
         let upload = sending.removeValue(forKey: id)
+        arrived.removeValue(forKey: id)
         lock.unlock()
         guard let cont else { return }
         if let error { cont.finish(throwing: error) } else { cont.finish() }
@@ -119,7 +125,7 @@ public final class RequestMux: @unchecked Sendable {
         guard let sender else { throw LinkError.notConnected }
         let body = try Self.body(of: request)
         var op: [String: Any] = ["op": "req", "id": id, "method": request.httpMethod ?? "GET", "path": Self.path(of: request.url),
-                                 "headers": request.allHTTPHeaderFields ?? [:]]
+                                 "headers": request.allHTTPHeaderFields ?? [:], "ack": true]     // PROTOCOL.md 5.2
         guard body.count <= Self.maxBody else { throw LinkError.tooLarge }
         if body.count <= Self.inlineBodyLimit {
             if !body.isEmpty { op["body"] = b64u(body) }

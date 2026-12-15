@@ -8,6 +8,11 @@ ROOT = Path(__file__).resolve().parent.parent
 TENTHLEGION = ROOT / "tenthlegion"
 PY39 = os.environ.get("TENTHLEGION_PYTHON", "/Library/Developer/CommandLineTools/usr/bin/python3")   # the service interpreter
 LIVE_PORT = 8787
+# No test ever opens System Settings on the Mac it runs on: the flag makes every in-app
+# opener a stand-in and tools/shims/open catches the rest, for this process and everything it starts (core/privacy.py).
+SHIMS = str(TENTHLEGION / "tools" / "shims")
+os.environ["TENTHLEGION_NO_SETTINGS"] = "1"
+os.environ["PATH"] = os.pathsep.join([SHIMS] + [p for p in os.environ.get("PATH", os.defpath).split(os.pathsep) if p != SHIMS])
 
 
 class Report:

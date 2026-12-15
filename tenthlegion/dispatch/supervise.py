@@ -429,10 +429,15 @@ def check(job, final_text, log: Path, claude, can_wait=True, transcript=None) ->
 DEFER_RESTART = re.compile(i18n.pattern("patterns.supervise.defer_restart"), re.I)
 
 
+HANDED_IN = re.compile(r"\bQ\d{8}-\d{6}-[0-9a-f]{4}\b")      # core/mergeq.py submit's receipt
+
+
 def self_deploy(job, out, final_text) -> dict:
     """A job on the Tenth Legion service's own code whose report leaves the restart for later is sent back to run
  `./tenthlegionctl redeploy` itself (dispatch.DEPLOY_NOTE); a report carrying the redeploy readback passes."""
     text = final_text or ""
+    if HANDED_IN.search(text):                    # in the merge queue: it restarts the service once for the whole batch
+        return out
     if any(w in text for w in i18n.pattern("patterns.supervise.restarted").split("|")) or not DEFER_RESTART.search(text):
         return out
     if Path(job.get("cwd") or "/").resolve() != Path(__file__).resolve().parents[2]:

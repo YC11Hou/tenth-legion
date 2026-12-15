@@ -30,7 +30,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import i18n, onboard
+from . import i18n, onboard, privacy
 
 MODEL_S = 10                # seconds the model gets before the script answers itself
 LOOK_S = 3                  # seconds one look at the usual folders may take
@@ -57,6 +57,7 @@ USUAL = ("Projects", "Code", "Developer", "dev", "src", "git", "repos", "GitHub"
 SECRET = re.compile(r"\b(sk-[\w-]{12,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|xox[a-z]-[\w-]{10,}|AIza[\w-]{30,}|"
                     r"\d{7,}:[\w-]{30,}|[\w-]{23,28}\.[\w-]{6,7}\.[\w-]{27,}|eyJ[\w-]{20,}\.[\w-]+\.[\w-]+)")
 SAID = re.compile(r"(?:pass(?:word|code)|api key|token|\u5bc6\u7801|\u53e3\u4ee4|\u5bc6\u94a5)\s*(?:is|:|=|\uff1a|\u662f)\s*[!-~]{4,}", re.I)
+OPEN_IT = re.compile(r"\bopen\b|(?<!\u600e\u4e48)\u6253\u5f00", re.I)     # asks for the pane itself, not only how
 FIRST_USE = ("system.automation", "system.microphone", "system.reminders")   # listed by macOS only once asked for
 PYTHON = os.environ.get("TENTHLEGION_PYTHON") or "/Library/Developer/CommandLineTools/usr/bin/python3"   # as tenthlegionctl runs it
 HIDDEN = "\u2022\u2022\u2022\u2022\u2022\u2022"
@@ -258,8 +259,7 @@ def permission(key) -> dict:
 
 
 def open_pane(key) -> bool:
-    url = f"x-apple.systempreferences:com.apple.preference.security?{PANES[key]}"
-    return subprocess.run(["open", url], capture_output=True).returncode == 0
+    return privacy.open_settings(PANES[key])
 
 
 # ---------------------------------------------------------------- the model, only where the script cannot follow
@@ -818,11 +818,12 @@ class Talk:
         self.say(self.t(f"q.{key}.ask"), why=self.why(key), rows=[[self.name(key), status]])
         if got["on"]:
             return self.offer((self.t("go_on"), "check"))
-        first = ("got_it", "skip") if key in ("system.sip", "system.microphone") else ("show_how", "open")
+        first = ("got_it", "skip") if key in ("system.sip", "system.microphone") else ("show_how", "how")
         chips = [(self.t(first[0]), first[1])] + ([] if first[1] == "skip" else [self.out()])
         self.offer(*(chips[::-1] if key == "system.sudo" else chips))      # the advice comes first
 
-    def open_how(self):
+    def open_how(self, pane=False):
+        """What to do, step by step; System Settings itself opens only when PANE: the user asked for exactly that."""
         key = self.now["step"]
         self.now["phase"] = "check"
         cmd = self.maybe(f"q.{key}.cmd")
@@ -831,10 +832,12 @@ class Talk:
             cmd = "\n".join(c for n, c in onboard.RECOMMENDED_MCP if not have[n])
         elif key == "system.full_disk":
             cmd = "\n".join(onboard.tilde(p) for p in (PYTHON, onboard.ROOT / "bin/claude") if os.path.exists(p))
-        opened = key in PANES and (key not in FIRST_USE or self.now.get("tries")) and open_pane(key)
+        listed = key in PANES and (key not in FIRST_USE or bool(self.now.get("tries")))
+        opened = pane and listed and open_pane(key)
         how = self.t(f"q.{key}.how") + ("\n" + self.t("both_paths") if key == "system.full_disk" and "\n" in cmd else "")
         self.say((self.t("pane_open") + "\n" if opened else "") + how, cmd=cmd)
-        self.offer((self.t("check"), "check"), self.out())
+        more = [(self.t("open_pane"), "open")] if listed and not opened else []
+        self.offer((self.t("check"), "check"), *more, self.out())
 
     def check(self):
         """Read the permission (or connector) back now and say what is there, what to try when it is not."""
@@ -862,7 +865,7 @@ class Talk:
         else:
             text = self.t("still_off", name=self.name(key)) + "\n" + (self.maybe(f"q.{key}.off") or self.t("try_next"))
         self.say(text + ("\n" + self.t("can_wait") if self.now["tries"] > 1 else ""))
-        pane = (self.t("open_pane"), "open") if key in PANES else (self.t("show_how"), "open")
+        pane = (self.t("open_pane"), "open") if key in PANES else (self.t("show_how"), "how")
         self.offer((self.t("again"), "check"), pane, self.out())
 
     # ---- the end
@@ -1134,7 +1137,7 @@ class Talk:
             if says("done", text):
                 return self.check()
             if says("open", text) and onboard.BY_KEY[key]["kind"] == "check":
-                return self.open_how()
+                return self.open_how(pane=bool(OPEN_IT.search(text)))
         if says("yes", text) and onboard.BY_KEY[key]["kind"] == "check":
             return self.tap(next((c for c in chips if c["act"] != "skip"), chips[0]), spoken=True)
         if says("yes", text) and not (phase == "other" and not chips):
@@ -1186,7 +1189,7 @@ class Talk:
         if act == "value":
             return self.settle(self.now["step"], arg)
         {"skip": lambda: self.skip(), "other": lambda: self.other(), "folder": lambda: self.take_folder(arg), "want": lambda: self.want(arg),
-         "ai": lambda: self.pick_ai(arg), "ai_list": lambda: self.ai_list(), "ai_all": lambda: self.ai_list(every=True), "check": lambda: self.check(), "open": lambda: self.open_how(),
+         "ai": lambda: self.pick_ai(arg), "ai_list": lambda: self.ai_list(), "ai_all": lambda: self.ai_list(every=True), "check": lambda: self.check(), "how": lambda: self.open_how(), "open": lambda: self.open_how(pane=True),
          "finish": lambda: self.finish(), "change": lambda: self.change(arg), "goto": lambda: self.open(arg),
          "resume": lambda: self.open(self.now["step"])}[act]()
 

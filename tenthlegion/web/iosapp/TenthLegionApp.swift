@@ -11,10 +11,22 @@ private let settings = Bundle.main.infoDictionary ?? [:]
 // Debug builds only: `-TenthLegionSimOrigin <url> -TenthLegionSimSession <token>` opens a test server (dev/tools/sim_shots.py).
 private let simOrigin = UserDefaults.standard.string(forKey: "TenthLegionSimOrigin").flatMap { URL(string: $0) }
 private let simSession = UserDefaults.standard.string(forKey: "TenthLegionSimSession")
+// `-TenthLegionKbTrace <tag>`: keyboard numbers (native frames + the page's viewport) appended to Documents/kbtrace.log (tests/33-native).
+private let kbTraceTag = UserDefaults.standard.string(forKey: "TenthLegionKbTrace")
 #else
 private let simOrigin: URL? = nil
 private let simSession: String? = nil
+private let kbTraceTag: String? = nil
 #endif
+private let kbTraceStart = Date()
+
+private func kbTrace(_ line: @autoclosure () -> String) {
+    guard let tag = kbTraceTag, let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+    let file = dir.appendingPathComponent("kbtrace.log")
+    let text = String(format: "%@ +%.3f %@\n", tag, Date().timeIntervalSince(kbTraceStart), line())
+    if let h = try? FileHandle(forWritingTo: file) { h.seekToEndOfFile(); h.write(Data(text.utf8)); h.closeFile() }
+    else { try? Data(text.utf8).write(to: file) }
+}
 private let origin: URL? = simOrigin ?? (settings["TenthLegionOrigin"] as? String).flatMap { $0.hasPrefix("http") ? URL(string: $0) : nil }
 private let linkHome = URL(string: "tenthlegion://app/")!
 private let skipPairKey = "tenthlegion.link.skipPair"
@@ -166,6 +178,10 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
         // location: DeviceSense.swift hands system fixes to the page's Device module).
         let mark = "window.tenthlegionShell='ios';window.tenthlegionShellCaps=['openFile','tabs','settings','haptic','location'];document.documentElement.dataset.native='ios';"
         config.userContentController.addUserScript(WKUserScript(source: mark, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        if kbTraceTag != nil {
+            config.userContentController.addUserScript(WKUserScript(source: "window.tenthlegionKbTrace=1;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            kbTrace("launch")
+        }
         web = WKWebView(frame: view.bounds, configuration: config)
         web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         web.navigationDelegate = self
@@ -206,6 +222,10 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
         center.addObserver(self, selector: #selector(keyboardShown), name: UIResponder.keyboardWillShowNotification, object: nil)
         center.addObserver(self, selector: #selector(keyboardHidden), name: UIResponder.keyboardWillHideNotification, object: nil)
         center.addObserver(self, selector: #selector(keyboardFrame), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+        center.addObserver(self, selector: #selector(keyboardFrame), name: UIResponder.keyboardDidChangeFrameNotification, object: nil)
+        if kbTraceTag != nil {
+            center.addObserver(forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main) { [weak self] in self?.traceKeyboard($0) }
+        }
         center.addObserver(self, selector: #selector(linkChanged), name: .linkState, object: nil)
         center.addObserver(self, selector: #selector(linkGone), name: .linkBye, object: nil)
         center.addObserver(self, selector: #selector(pageMoved), name: PageCache.indexChanged, object: nil)
@@ -282,6 +302,7 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
         guard mode == .link else { return }
         switch state {
         case .online:
+            fallbackTimer?.cancel()         // a blip that healed never swaps the open page for the fallback later
             banner.show(.none)
             Coldstart.shared.mark("online")
             if showingOffline { showingOffline = false; Coldstart.shared.mark("load"); web.load(URLRequest(url: linkHome)) }
@@ -408,13 +429,22 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
     @objc private func keyboardShown() { keyboardUp = true; bar.isHidden = true; publishBarHeight() }
     @objc private func keyboardHidden() { keyboardUp = false; bar.isHidden = !tabsWanted; publishBarHeight() }
 
-    // The keyboard's end frame (accessory bar included) as the height it covers of the web view, for phone.js wireKeyboard: on the
-    // first focus after a cold start the page's visualViewport left the accessory bar out.
+    // The keyboard's end frame (accessory bar included) as the height it covers of the web view, with the web view's height, for
+    // phone.js wireKeyboard: WebKit's own viewport resize sometimes leaves the accessory bar out (the user; 12/14 the
+    // 68 pt test6Keyboard failures). Sent again once the frame has settled (did-change), and through `typeof Phone`: phone.js
+    // declares it with const, so `window.Phone` was always undefined and no report ever reached the page (12/10-12/15).
     @objc private func keyboardFrame(_ note: Notification) {
         guard let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue, web != nil else { return }
         let local = web.convert(end, from: nil)
         let covered = local.minY >= web.bounds.maxY ? 0 : web.bounds.maxY - max(local.minY, web.bounds.minY)
-        web.evaluateJavaScript("window.Phone && Phone.nativeKb && Phone.nativeKb(\(Int(covered.rounded())))")
+        traceKeyboard(note, covered: covered)
+        web.evaluateJavaScript("typeof Phone !== 'undefined' && Phone.nativeKb && Phone.nativeKb(\(Int(covered.rounded())), \(Int(web.bounds.height.rounded())))")
+    }
+
+    private func traceKeyboard(_ note: Notification, covered: CGFloat? = nil) {
+        guard kbTraceTag != nil, let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue else { return }
+        let local = web.convert(end, from: nil)
+        kbTrace("native \(note.name.rawValue) end=\(end) web=\(web.bounds) local.minY=\(local.minY) covered=\(covered.map { "\($0)" } ?? "-")")
     }
 
     func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) {
@@ -440,6 +470,7 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
         if let visible = body["app"] as? Bool { bar.isHidden = !visible || !tabsWanted || keyboardUp; lastHeight = -1; publishBarHeight() }
         if body["settings"] as? Bool == true { showSettings() }
         if body["location"] as? String == "now" { LocationSense.shared.now() }
+        if let line = body["kbtrace"] as? String { kbTrace("page " + line) }
         if let kind = body["haptic"] as? String {
             let style: UIImpactFeedbackGenerator.FeedbackStyle = kind == "medium" ? .medium : kind == "rigid" ? .rigid : .light
             UIImpactFeedbackGenerator(style: style).impactOccurred()

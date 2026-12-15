@@ -79,7 +79,7 @@ final class LinkHub {
 
     func setForeground(_ on: Bool) {
         foreground = on
-        if on { client?.reconnectNow() }
+        if on { client?.reconnectNow(); client?.probe(within: 2) }     // a socket iOS killed is found now, not by the first request
         send(["op": "fg", "on": on])
     }
 

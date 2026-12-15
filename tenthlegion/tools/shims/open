@@ -1,0 +1,18 @@
+#!/bin/bash
+# `open` for agents and tests (core/privacy.py guarded): System Settings is logged and refused, the rest goes to macOS.
+shopt -s nocasematch
+real="${TENTHLEGION_REAL_OPEN:-/usr/bin/open}"
+log="${TENTHLEGION_SETTINGS_LOG:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/state/settings-opens.log}"
+for a in "$@"; do
+  [ "$a" = "--args" ] && break
+  case "$a" in
+    x-apple.systempreferences:*|*.prefpane|*.prefpane/|com.apple.systempreferences|com.apple.systemsettings*|\
+    "system settings"|"system preferences"|*"/system settings.app"*|*"/system preferences.app"*|"system settings.app"|"system preferences.app")
+      mkdir -p "$(dirname "$log")" 2>/dev/null
+      printf '%s job=%s cwd=%s by=[%s] open %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "${DISPATCH_JOB:--}" "$PWD" \
+        "$(ps -o command= -p "$PPID" 2>/dev/null | head -1 | cut -c1-200)" "$*" >> "$log" 2>/dev/null
+      echo "open: System Settings is never opened from an agent or a test; grant the permission from the command line (tenthlegionctl fda --grant, or back up TCC.db, then sudo sqlite3 / tccutil, and read it back)" >&2
+      exit 1 ;;
+  esac
+done
+exec "$real" "$@"

@@ -25,6 +25,7 @@ import fnmatch
 import json
 import os
 import re
+import shutil
 import signal
 import socket
 import subprocess
@@ -44,7 +45,8 @@ ROUNDS = HOME / "rounds.jsonl"
 CHECK_SH = WORKSPACE / "dev" / "tools" / "secrets-check.sh"
 LOCAL_PATTERNS = WORKSPACE / "dev" / "tools" / "secrets-local.txt"
 DEFAULTS = {"enabled": True, "every_min": 120, "machine": "mac", "root": None, "exclude": [], "allow_personal": [],
-            "push_timeout": 10800, "clean_skip": [".claude", "__pycache__"], "public_mirrors": [],
+            "push_timeout": 10800, "clean_skip": [".claude", "__pycache__", "tests/private/logs", "tests/private/design",
+                                                   "tests/private/~tmp"], "gate_keep": ["tests/private/deps"], "public_mirrors": [],
             "snapshot_max_mb": 5, "retry_min": 20}
 NICE = 15
 # Paths that never leave this Mac, whatever the repo (local config, state, sessions, keys, private data).
@@ -373,6 +375,57 @@ def pre_push_hook(repo):
     return f / "pre-push" if os.access(f / "pre-push", os.X_OK) else None
 
 
+def carry(src, dst):
+    """Copy files of SRC newer than DST's (or missing there), keeping their times."""
+    for f in Path(src).rglob("*"):
+        to = Path(dst) / f.relative_to(src)
+        if f.is_file() and (not to.exists() or to.stat().st_mtime < f.stat().st_mtime):
+            to.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(f, to)
+
+
+def gate_memory(name, wt, rels, save):
+    """The benchmarks' green records (content fingerprints, tests/run.py --skip-fresh) die with the clean checkout, so
+ one red benchmark made the next round run all of them again: kept per repo between rounds, SAVE after the gate,
+ else laid in before it. A benchmark whose inputs changed no longer matches its fingerprint and runs."""
+    for rel in rels:
+        kept, live = HOME / "gate-keep" / name / rel, Path(wt) / rel
+        src, dst = (live, kept) if save else (kept, live)
+        if src.is_dir():
+            with contextlib.suppress(OSError):
+                carry(src, dst)
+
+
+# a tempfile.mkdtemp leftover ("vcall-3mucysr7"): a digit or _ in the suffix, so "x-fixtures" is not one
+SCRATCH = re.compile(r"[-_](?=[a-z_]*[0-9_])[a-z0-9_]{8}$")
+
+
+def clone_input(src, dst, rel, skip):
+    """APFS-clone one ignored path. A directory holding a SKIP path or mkdtemp leftovers of killed test runs is cloned
+ child by child without them; "DIR/~tmp" in SKIP means the leftovers directly in DIR
+ (12/15: 3500 leftovers and old logs, 147k files, kept one clone running for hours)."""
+    def out(r):
+        return r in skip or any(part in skip for part in Path(r).parts) or \
+            f"{Path(r).parent}/~tmp" in skip and bool(SCRATCH.search(Path(r).name))
+    if out(rel):
+        return
+    if src.is_dir() and not src.is_symlink():
+        kids = sorted(src.iterdir())
+        if any(out(f"{rel}/{k.name}") for k in kids) or any(s.startswith(rel + "/") for s in skip):
+            dst.mkdir(exist_ok=True)
+            keep = [k for k in kids if not out(f"{rel}/{k.name}")]
+            split = [k for k in keep if any(s.startswith(f"{rel}/{k.name}/") for s in skip)]
+            for k in split:
+                clone_input(k, dst / k.name, f"{rel}/{k.name}", skip)
+            plain = [str(k) for k in keep if k not in split]
+            for i in range(0, len(plain), 500):
+                subprocess.run(["cp", "-cR", *plain[i:i + 500], str(dst) + "/"], capture_output=True)
+            return
+    subprocess.run(["cp", "-cR", str(src), str(dst)], capture_output=True)
+    if not dst.exists() and not dst.is_symlink():
+        dst.symlink_to(src)
+
+
 @contextlib.contextmanager
 def clean_checkout(repo, sha, skip=()):
     """A throwaway detached worktree at SHA, so the pre-push tests see only what is committed and pushed, never another
@@ -380,7 +433,8 @@ def clean_checkout(repo, sha, skip=()):
  benchmark). The repo's git-ignored local inputs (config.local, vendored libs, venvs, state, test fixtures and caches)
  are copied in as APFS clones (copy-on-write: seconds, no extra disk; sockets left out), so the tests see them as in
  the real checkout but cannot write into the real ones, and git never meets a symlinked directory ("beyond a
- symbolic link"); a symlink only where a clone fails. Names in SKIP are left out. The path
+ symbolic link", 2026-12-15 35-endpoints); a symlink only where a clone fails. SKIP (names or repo paths) and
+ leftover temp directories are left out. The path
  is kept short (Unix sockets the tests open must fit in 104 bytes). Working tree, index and refs are untouched."""
     base = Path(repo).resolve().parent / ".jwa"
     base.mkdir(parents=True, exist_ok=True)
@@ -392,13 +446,11 @@ def clean_checkout(repo, sha, skip=()):
             raise RuntimeError(f"clean checkout failed: {tail(out)}")
         for line in git(repo, "status", "--porcelain", "--ignored", "--untracked-files=normal").splitlines():
             rel = line[3:].strip().strip('"').rstrip("/") if line.startswith("!! ") else ""
-            if not rel or any(part in skip for part in Path(rel).parts):
+            if not rel:
                 continue
             dst = wt / rel
             if dst.parent.is_dir() and not dst.exists() and not dst.is_symlink():
-                subprocess.run(["cp", "-cR", str(Path(repo).resolve() / rel), str(dst)], capture_output=True)
-                if not dst.exists() and not dst.is_symlink():
-                    dst.symlink_to(Path(repo).resolve() / rel)
+                clone_input(Path(repo).resolve() / rel, dst, rel, skip)
         # The configured hooks path is used as is: never a `git -c` override, which git exports to the hook as
         # GIT_CONFIG_PARAMETERS and every git call in the tests would inherit (6-build / 9-router).
         yield wt
@@ -431,6 +483,23 @@ def push(repo, refspec, verify=True, timeout=10800):
 def tail(text, n=6):
     lines = [l for l in (text or "").splitlines() if l.strip()]
     return "\n".join(lines[-n:])[:800]
+
+
+def keep_gate_log(name, sha, out, wt, keep=40):
+    """Save one gated push's output plus the full test log its hook named ("(log: PATH)"), which dies with the clean
+ checkout WT; returns the path. This is the round's proof of what its tests said, passed or not."""
+    logs = HOME / "gate-logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    text = out
+    for rel in re.findall(r"\(log: ([^)\s]+)\)", out):
+        f = (Path(wt) / rel).resolve()
+        if Path(wt).resolve() in f.parents and f.is_file():
+            text += f"\n\n======== {rel}\n" + f.read_text(errors="replace")
+    dst = logs / f"{datetime.now().strftime('%Y%m%d-%H%M%S')}-{name}-{sha[:9]}.log"
+    dst.write_text(text)
+    for old in sorted(logs.glob("*.log"))[:-keep]:
+        old.unlink(missing_ok=True)
+    return str(dst)
 
 
 def do_repo(r, conf, state, dry=False):
@@ -472,19 +541,25 @@ def do_repo(r, conf, state, dry=False):
         if dry:
             rec["pushed"].append({"ref": local, "commits": int(n or 0), "head": sha[:9], "dry": True})
             continue
+        gate = {}
         if pre_push_hook(repo):
             try:
                 with clean_checkout(repo, sha, set(conf.get("clean_skip") or ())) as wt:
+                    keep = conf.get("gate_keep") or []
+                    gate_memory(r["name"], wt, keep, save=False)
                     rc, out = push(wt, f"{sha}:refs/heads/{remote}", timeout=conf["push_timeout"])
+                    gate_memory(r["name"], wt, keep, save=True)
+                    with contextlib.suppress(OSError):
+                        gate["log"] = keep_gate_log(r["name"], sha, out, wt)
             except RuntimeError as e:
                 rc, out = 1, str(e)
         else:
             rc, out = push(repo, f"refs/heads/{local}:refs/heads/{remote}", timeout=conf["push_timeout"])
         if rc == 0:
             rec["pushed"].append({"ref": local, "remote": remote, "commits": int(n or 0), "from": (rsha or "")[:9],
-                                  "head": sha[:9]})
+                                  "head": sha[:9], **gate})
         else:
-            rec["failed"].append({"ref": local, "head": sha[:9], "why": tail(out)})
+            rec["failed"].append({"ref": local, "head": sha[:9], "why": tail(out), **gate})
     if public:
         rec["skipped"].append({"ref": "wip", "why": i18n.t("server.autopush.public_no_snapshot")})
         return rec
@@ -643,8 +718,26 @@ def alive(pid):
         return True
 
 
-def has_room():
-    """(ok, why): the governor's own judge says this Mac has room and the service is not starving."""
+def swapped_out(sec=10):
+    """Pages swapped out during SEC seconds: what thrashing is, unlike how full the (growing) swap file is."""
+    def count():
+        out = subprocess.run(["vm_stat"], capture_output=True, text=True, timeout=10).stdout
+        return int(re.search(r"Swapouts:\s+(\d+)", out).group(1))
+    a = count()
+    time.sleep(sec)
+    return count() - a
+
+
+def swap_only(judge, snap, measure=swapped_out):
+    """True if SNAP is refused for its swap file's fill alone and nothing is being swapped out: every other measure
+ of the governor says room. macOS grows the file with its use, so the fill sits near 90% for hours
+ (2026-12-15: no round from 12:00 to 19:50 for that alone)."""
+    return judge(dict(snap, swap_used=0))[0] == "room" and measure() < 256
+
+
+def has_room(overdue=False):
+    """(ok, why): the governor's own judge says this Mac has room and the service is not starving. A round OVERDUE by
+ a whole interval is not held by the swap file's fill alone (swap_only)."""
     try:
         d = str(WORKSPACE / "tenthlegion" / "dispatch")
         if d not in sys.path:
@@ -654,6 +747,8 @@ def has_room():
         if snap.get("starve"):
             return False, i18n.t("server.autopush.starving", starve=snap['starve'])
         verdict, why = governor.judge(snap)
+        if verdict != "room" and overdue and swap_only(governor.judge, snap):
+            return True, why
         return verdict == "room", why
     except Exception as e:                       # noqa: BLE001
         return False, i18n.t("server.autopush.headroom_unreadable", e=e)
@@ -708,7 +803,7 @@ class AutoPush(threading.Thread):
         due = st.get("last_start", 0) + conf["every_min"] * 60
         if now < due:
             return "wait"
-        ok, why = self.room()
+        ok, why = self.room(now >= due + conf["every_min"] * 60)
         if not ok:
             st["last_hold"] = {"at": now, "why": why}
             write_json(STATE_FILE, st)

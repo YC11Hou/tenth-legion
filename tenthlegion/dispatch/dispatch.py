@@ -127,6 +127,7 @@ import scheduled  # noqa: E402 (timed dispatch: run --at keeps the job on disk, 
 from scheduled import localtz  # noqa: E402 
 from core import veil  # noqa: E402 
 from core import i18n  # noqa: E402 (interface language: the relay and the brief follow `language` in config)
+from core import privacy  # noqa: E402 (no agent opens System Settings: `open` shim and flag in its environment)
 import blocked  # noqa: E402 
 import selfdo  # noqa: E402 (self-do: logins, codes, lookups are the agent's; only face / payment / signing go to the user)
 import deliver  # noqa: E402 
@@ -557,7 +558,7 @@ def run_duty(it) -> dict:
     hook = {"type": "command", "command": f"{shlex.quote(sys.executable)} {shlex.quote(str(Path(__file__).with_name('guard.py')))}",
             "timeout": 20}
     settings = {"hooks": {"PreToolUse": [{"matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash", "hooks": [hook]}]}}
-    env = {k: v for k, v in os.environ.items() if not (k == "CLAUDECODE" or k.startswith("CLAUDE_CODE_") or k == "DISPATCH_JOB")}
+    env = privacy.guarded({k: v for k, v in os.environ.items() if not (k == "CLAUDECODE" or k.startswith("CLAUDE_CODE_") or k == "DISPATCH_JOB")})
     # A step he handed to Tenth Legion (pending rule 16, e.g. a WeChat send) gets the MCP servers it needs; others get none.
     mcp = toolset.flags(WORKSPACE, toolset.servers(WORKSPACE, it.get("step") or "")) if it.get("kind") == "authorized" else []
     cmd = [os.environ.get("DISPATCH_DUTY_BIN") or claude_bin(), "-p", pending.duty_request(it, job), "--model", "opus",
@@ -1151,9 +1152,12 @@ def work(job_id):
                                        else "", longrun.system_note(Path(__file__).resolve()),
                                        blocked.system_note(Path(blocked.__file__).resolve()), sibling_note(job),
                                        toolset.system_note(job["mcp"]), localtz.note(), req["block"], from_prefs) if x)
-        env = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")}
+        env = privacy.guarded({k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")})
         env[inbox.HOOK_ENV] = job_id
         env["CLAUDE_CODE_SUBAGENT_MODEL"] = SUBAGENT_MODEL
+        governor.wait_admitted(sys.modules[__name__], job_id)    # told to make way while the checklist was written
+        if read_job(job_id)["status"] not in LIVE:
+            return
         timed_out, deadline = threading.Event(), time.time() + JOB_TIMEOUT_MIN * 60
         if terminal.enabled():
             res = work_terminal(job_id, job, note, env, deadline, timed_out, live)

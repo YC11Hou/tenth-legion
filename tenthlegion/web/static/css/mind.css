@@ -20,20 +20,20 @@
 .turn .mtab:hover { color: var(--text-2); }
 .turn .mtab.on { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--hair), 0 1px 2px rgba(0, 0, 0, .06); }
 .turn .mtab .mdot { display: inline-block; width: 6px; height: 6px; margin-right: 6px; vertical-align: .1em; border-radius: 50%; background: var(--hair-2); }
-.turn .mtab.live .mdot { background: var(--warm); box-shadow: 0 0 0 3px var(--warm-wash); animation: breathe 1.4s ease-in-out infinite; }
+.turn .mtab.live .mdot { background: var(--warm); box-shadow: 0 0 0 3px var(--warm-wash); animation: breathe 1.4s steps(6) infinite; }
 .turn .mind-empty { margin-top: 8px; padding: 8px 12px; border-left: 2px solid var(--hair); font: 12.5px/1.6 var(--mono); color: var(--text-3); }
 
 /* answer slots: several lanes name theirs; text held for a check or a step in between stays, faded, with its reason */
 .turn > .answer[data-label]::before { content: attr(data-label); display: block; margin-bottom: 4px; font: 500 12px/1.5 var(--sans); color: var(--text-3); }
 .turn > .answer.held > * { opacity: .55; transition: opacity .2s; }
-.turn > .answer.held[data-note]::after { content: attr(data-note); display: inline-block; margin-top: 6px; font: 500 12px/1.5 var(--sans); color: var(--warm); animation: breathe 1.4s ease-in-out infinite; }
+.turn > .answer.held[data-note]::after { content: attr(data-note); display: inline-block; margin-top: 6px; font: 500 12px/1.5 var(--sans); color: var(--warm); animation: breathe 1.4s steps(6) infinite; }
 
 /* ---- one design system for all four forms (phone web, iPhone app, desktop web, TenthLegion.app), after ChatGPT / Grok ----
  The reasoning box: a header that shimmers while it thinks and folds to "thought for N s >", the steps in a rounded card that
  scrolls inside itself; a reply's folded trace reads the same line; the streamed answer ends in a pulsing dot. */
 .turn .mind-hd, details.trace.mind > summary { font: 500 14px/1.6 var(--sans); color: var(--text-2); }
 .turn .mind-hd.thinking .mind-lb { background: linear-gradient(90deg, var(--text-3) 0%, var(--text) 50%, var(--text-3) 100%) 0 0 / 200% 100%;
-  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: think-shine 2.2s linear infinite; }
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: think-shine 2.2s steps(30) infinite; }
 .turn .mind-hd .chev { transform: rotate(-45deg); }
 .turn .mind-hd.open .chev { transform: rotate(45deg); }
 :is(.turn .mind, details.trace.mind) .steps.tbox { padding: 10px 14px; border: .5px solid var(--hair-2); border-left: .5px solid var(--hair-2); border-radius: 14px;

@@ -363,6 +363,15 @@ const Term = (() => {
   function attach(slot, j) {
     if (!slot || !j.tty || typeof Terminal === "undefined") return false;
     if (!cur || cur.id !== j.id) { stop(); cur = make(j.id, j.tty); }
+    // The first open waits until the sheet is on screen: xterm.js adds its style sheets and measures twice, each a restyle of
+    // the whole page.
+    if (!cur.opened && !cur.drawn) {
+      const c = cur;
+      slot.appendChild(c.el);
+      c.next = j;
+      if (!c.due) c.due = requestAnimationFrame(() => setTimeout(() => { c.drawn = true; if (c === cur && c.el.parentElement) attach(c.el.parentElement, c.next); }, 0));
+      return true;
+    }
     const moved = cur.el.parentElement !== slot;
     slot.appendChild(cur.el);
     if (moved && !cur.pin && cur.st) slot.scrollTop = cur.st;

@@ -14,6 +14,7 @@ from . import ledger
 
 QUIET_S, MAX_WAIT_S = 180, 900
 LOOSE_KEEP, BATCH = 60, 30
+LINK_S, QUOTE = 7200, 16         # his words handed on within this time; letters in a row that make a quote
 STR, INT = {"type": "string"}, {"type": "integer"}
 SCHEMA = {"type": "object", "properties": {"matters": {"type": "array", "items": {"type": "object", "properties": {
     "item": STR, "title": STR,
@@ -62,6 +63,28 @@ def chains(d, since, known) -> list:
             continue
         out.append(j)
     return sorted(out, key=lambda j: j["created"])
+
+
+def quoted(job, rows) -> bool:
+    """JOB was handed these words of his: its prompt or a supplement given within LINK_S after he said them quotes them."""
+    given = [(job["created"], job.get("prompt"))] + [(f.get("at"), f.get("text")) for f in job.get("followups") or []]
+    for s in rows:
+        w = ledger.norm(s["words"])
+        near = [ledger.norm(t) for at, t in given if 0 <= ledger.ts_of(at) - ledger.ts_of(s["at"]) <= LINK_S] if len(w) >= QUOTE else []
+        if any(w[i:i + QUOTE] in t for t in near for i in range(len(w) - QUOTE + 1)):
+            return True
+    return False
+
+
+def link(d, it, jobs):
+    """Put the running job that was already handed this matter's words on the matter (a supplement to
+ a running job looked like nobody's work and was dispatched again). Returns that job, None when there is none."""
+    have = {j["id"] for j in jobs}
+    for j in d.live_jobs():
+        if j["id"] not in have and not j.get("standing") and not j.get("confine") and quoted(j, it["said"]):
+            ledger.add_job(it["id"], j["id"])
+            return j
+    return None
 
 
 def run(d, ask, now, budget):

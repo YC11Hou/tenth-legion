@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Front-end changes: run only the WebKit page tests of the modules touched, at most 3 at a time, never a backend part.
+"""Front-end changes: run only the WebKit page tests of the modules touched, side by side on one WebKit, never a backend part.
 
  python3 tests/front.py FILE... the page tests covering these files (+ node --check on touched JS)
  python3 tests/front.py --staged the staged code changes (dev/hooks/pre-commit); exit 3 = not front-end only
@@ -32,19 +32,20 @@ TESTS = {"4": ("tests/4-ui/run.py", ["--no-palette"]), "8": ("tests/8-trace/ui.p
          "12s": ("tests/12-terminal/stress.py", []), "12": ("tests/12-terminal/ui.py", []), "11": ("tests/11-diff/ui.py", []),
          "10": ("tests/10-rich/ui.py", []), "hb": ("tests/14-heartbeat/ui.py", []), "ini": ("tests/15-initiative/ui.py", []),
          "scroll": ("tests/4-ui/chat_scroll.py", []), "voice": ("tests/4-ui/voice.py", []), "sendkey": ("tests/4-ui/sendkey.py", []),
-         "incognito": ("tests/4-ui/incognito.py", []), "macshell": ("tests/4-ui/macshell.py", []),
-         "outbox": ("tests/4-ui/outbox.py", []), "chatcache": ("tests/4-ui/chatcache.py", []), "reach": ("tests/4-ui/reach.py", []), "forms": ("tests/4-ui/forms.py", []), "desk": ("tests/4-ui/desk.py", []), "rail": ("tests/4-ui/rail.py", []), "transitions": ("tests/4-ui/transitions.py", []),
+         "incognito": ("tests/4-ui/incognito.py", []), "macshell": ("tests/4-ui/macshell.py", []), "agents": ("tests/8-trace/agent_list.py", []),
+         "outbox": ("tests/4-ui/outbox.py", []), "chatcache": ("tests/4-ui/chatcache.py", []), "reach": ("tests/4-ui/reach.py", []), "slowlink": ("tests/4-ui/slowlink.py", []), "forms": ("tests/4-ui/forms.py", []), "desk": ("tests/4-ui/desk.py", []), "rail": ("tests/4-ui/rail.py", []), "transitions": ("tests/4-ui/transitions.py", []),
          "convs": ("tests/4-ui/convs.py", []), "presence": ("tests/4-ui/presence.py", []),
          "push": ("tests/4-ui/push.py", []), "setup": ("tests/41-setup/ui.py", []),
          "native": ("tests/33-native/run.py", ["--quick"])}
 ALL = list(TESTS)
 STATIC = "tenthlegion/web/static/"
 MAP = [(r"(js/term\.js|css/term\.css|vendor/xterm/.*)", ["12s", "12"]),
-       (r"(js/jobs\.js|css/jobs\.css)", ["12s", "12", "8", "rail"]),
+       (r"(js/jobs\.js|css/jobs\.css)", ["12s", "12", "8", "rail", "agents"]),
+       (r"(js/phone\.js|css/phone\.css)", ["forms", "transitions", "4", "scroll", "incognito", "reach", "convs", "sendkey", "agents"]),
        (r"(js/trace\.js|css/trace\.css)", ["8", "11"]),
        (r"(js/mind\.js|css/mind\.css)", ["8"]),
        (r"(js/diff\.js|css/diff\.css)", ["11"]),
-       (r"(js/rich\.js|css/rich\.css|js/lightbox\.js)", ["10"]),
+       (r"(js/rich\.js|css/rich\.css|js/lightbox\.js|js/pics\.js)", ["10", "slowlink"]),
        (r"(js/commands\.js|css/commands\.css)", ["palette"]),
        (r"(js/heartbeat\.js|css/heartbeat\.css)", ["hb", "ini"]),
        (r"(js/initiative\.js|css/initiative\.css)", ["ini"]),
@@ -52,7 +53,7 @@ MAP = [(r"(js/term\.js|css/term\.css|vendor/xterm/.*)", ["12s", "12"]),
        (r"(js/incognito\.js|css/incognito\.css)", ["incognito", "macshell"]),
        (r"(js/voicelog\.js|css/voicelog\.css)", ["4"]),
        (r"js/native\.js", ["macshell", "incognito", "4"]),
-       (r"(js/tabbar\.js|css/tabbar\.css)", ["4", "hb", "ini"]),
+       (r"(js/tabbar\.js|js/pages\.js|css/tabbar\.css)", ["4", "hb", "ini"]),
        (r"(js/shell\.js|js/desk\.js|css/shell\.css)", ["4", "desk", "rail", "hb", "ini", "8", "12", "convs"]),
        (r"(js|css)/(routes|reroute)\.(js|css)", ["4"]),
        (r"(js/convs\.js|css/convs\.css)", ["convs", "desk"]),
@@ -68,11 +69,11 @@ MAP = [(r"(js/term\.js|css/term\.css|vendor/xterm/.*)", ["12s", "12"]),
 # Every front-end change is seen in all four forms.
 # and in the real native shells: iPhone app under XCUITest, TenthLegion.app.
 ALWAYS = ["forms", "transitions", "native"]
-PAGE_TESTS = {"tests/4-ui/run.py": ["4"], "tests/4-ui/palette.py": ["palette"], "tests/8-trace/ui.py": ["8"], "tests/8-trace/mind_ui.py": ["8"], "tests/8-trace/mind_box.py": ["8"],
+PAGE_TESTS = {"tests/4-ui/run.py": ["4"], "tests/4-ui/palette.py": ["palette"], "tests/8-trace/ui.py": ["8"], "tests/8-trace/mind_ui.py": ["8"], "tests/8-trace/mind_box.py": ["8"], "tests/8-trace/agent_list.py": ["agents"],
               "tests/10-rich/ui.py": ["10"], "tests/11-diff/ui.py": ["11"], "tests/12-terminal/ui.py": ["12"],
-              "tests/12-terminal/stress.py": ["12s"], "tests/14-heartbeat/ui.py": ["hb"], "tests/15-initiative/ui.py": ["ini"],
+              "tests/12-terminal/stress.py": ["12s"], "tests/12-terminal/parts.py": ["12", "12s", "10"], "tests/14-heartbeat/ui.py": ["hb"], "tests/15-initiative/ui.py": ["ini"],
               "tests/4-ui/chat_scroll.py": ["scroll"], "tests/4-ui/voice.py": ["voice", "sendkey"], "tests/4-ui/sendkey.py": ["sendkey"], "tests/4-ui/incognito.py": ["incognito"], "tests/4-ui/voicelog.py": ["4"],
-              "tests/4-ui/macshell.py": ["macshell"], "tests/4-ui/macshell/main.swift": ["macshell"], "tests/4-ui/outbox.py": ["outbox"], "tests/4-ui/chatcache.py": ["chatcache"], "tests/4-ui/reach.py": ["reach"],
+              "tests/4-ui/macshell.py": ["macshell"], "tests/4-ui/macshell/main.swift": ["macshell"], "tests/4-ui/outbox.py": ["outbox"], "tests/4-ui/chatcache.py": ["chatcache"], "tests/4-ui/reach.py": ["reach"], "tests/4-ui/slowlink.py": ["slowlink"],
               "tests/4-ui/forms.py": ["forms"], "tests/4-ui/desk.py": ["desk"], "tests/4-ui/convs.py": ["convs"], "tests/4-ui/presence.py": ["presence"], "tests/4-ui/push.py": ["push"], "tests/41-setup/ui.py": ["setup"], "tests/4-ui/rail.py": ["rail"], "tests/4-ui/fakejobs.py": ["rail"], "tests/4-ui/transitions.py": ["transitions"],
               "tests/33-native/run.py": ["native"], "tests/33-native/mac_ax.swift": ["native"],
               "tests/4-ui/harness.py": ["4", "palette", "10", "11", "12", "12s", "hb", "ini", "scroll", "voice", "incognito", "macshell", "outbox", "chatcache", "reach", "forms", "desk", "rail", "transitions"],
@@ -115,10 +116,14 @@ def run(key, stamp):
         # every browser page test queues on the one Mac-wide page-test slot, shared with tests/run.py
         page = bench.page_slot(f"tests/front.py {key}", lambda m: (print(m, flush=True), out.write(m + "\n"), out.flush())) \
             if key != "native" else (lambda: None)
+        # "4" spreads its own parts over the shared page budget; every other test is one page task of it
+        token = bench.common.take_slot() if key not in ("4", "native") else None
+        t0 = time.time()
         try:
             rc = subprocess.call(lock + [PW_PY, script, *args], cwd=ROOT, stdout=out, stderr=subprocess.STDOUT,
                                  env={**os.environ, bench.PAGE_ENV: str(os.getpid())})
         finally:
+            token and token.close()
             page()
     text = log.read_text(errors="replace").splitlines()
     tail = [l for l in text if l.startswith("== ")] or text[-1:]
@@ -158,8 +163,16 @@ def main():
     (ROOT / "tests/private/logs").mkdir(parents=True, exist_ok=True)
     stamp, t0 = time.strftime("%Y%m%d-%H%M%S"), time.time()
     failed = bool(bad)
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        for key, rc, secs, tail, fails, log in pool.map(lambda k: run(k, stamp), keys):
+    width = bench.page_jobs(bench.machine_cap())     # 10 page tasks at once, 4 while he is at the Mac (tests/run.py)
+    if keys:
+        bench.make_tokens(bench.machine_cap())
+        os.environ[bench.common.TOKENS_ENV] = os.environ.get(bench.PAGE_TOKENS_ENV) or os.environ[bench.common.TOKENS_ENV]
+        os.environ.setdefault(bench.BENCH_JOBS_ENV, str(width))
+        bench.page_browser(["4"])
+    with ThreadPoolExecutor(max_workers=width) as pool:
+        native = [k for k in keys if k == "native"]      # simulators only once the pages are done, never beside them
+        pages = pool.map(lambda k: run(k, stamp), [k for k in keys if k != "native"])
+        for key, rc, secs, tail, fails, log in (r for part in (pages, map(lambda k: run(k, stamp), native)) for r in part):
             print(f"{'PASS' if rc == 0 else 'FAIL'}  {key:<8} {secs:5.1f}s  {tail}" + ("" if rc == 0 else f"\n      log: {log.relative_to(ROOT)}"), flush=True)
             for l in fails:
                 print("      " + l[:240])

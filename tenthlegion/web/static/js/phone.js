@@ -22,51 +22,42 @@ const Phone = (() => {
     else if (navigator.vibrate && root.dataset.native !== "ios") navigator.vibrate(kind === "light" ? 6 : 12);
   }
 
-  const PAGES = [["today", t("ui.phone.today")], ["week", t("ui.phone.week")], ["cycle", "Cycle"], ["heartbeat", t("ui.phone.heartbeat")], ["initiative", t("ui.phone.initiative")], ["memory", t("ui.phone.memory")]];
-  const TITLE = { chat: "Tenth Legion", today: t("ui.phone.today"), week: t("ui.phone.week"), cycle: "Cycle", heartbeat: t("ui.phone.heartbeat"), initiative: t("ui.phone.initiative"), memory: t("ui.phone.memory") };
   const ICON = {
     menu: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16M4 16h10"/></svg>',
-    search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>',
+    find: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a9 9 0 1 0-13.1 8.5L2.5 21.5 4 16.1"/><circle cx="15.5" cy="15.5" r="4"/><path d="m21.5 21.5-3-3"/></svg>',
     chat: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>',
-    mask: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10c0-2 1.5-3 3.5-3h11C19.5 7 21 8 21 10c0 4-2 6-4.5 6-2 0-2.8-2-4.5-2s-2.5 2-4.5 2C5 16 3 14 3 10Z"/></svg>',
     phone: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h3l2 5-2.5 1.5a11 11 0 0 0 6 6L15 14l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg>',
     plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
     compose: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.4 3.6a2 2 0 0 1 2.9 2.9L7 18.8l-4 1 1-4Z"/></svg>',
     gear: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>',
   };
-  const icon = (page) => document.querySelector(`nav.tabs button[data-page="${page}"] svg`)?.outerHTML || "";
+  const icon = (entry) => document.querySelector(`nav.tabs button[data-entry="${entry}"] svg`)?.outerHTML || "";
 
-  let drawer, scrim, list, q, width = 300, open = 0, drag = null;
+  let drawer, scrim, width = 300, open = 0, drag = null;
 
   // ---------------------------------------------------------------- the drawer
 
   function build() {
     drawer = document.createElement("aside");
     drawer.className = "m-drawer"; drawer.id = "m-drawer"; drawer.setAttribute("aria-label", t("ui.phone.nav")); drawer.inert = true;
-    drawer.innerHTML = `<div class="md-head"><label class="md-search">${ICON.search}<input id="md-q" type="search" placeholder="${t("ui.phone.searchChats")}" enterkeyhint="search" autocomplete="off"></label></div>
-      <div class="md-scroll" id="md-list">
-        <div class="md-group" data-sec="main">
-          ${typeof Call !== "undefined" && navigator.mediaDevices?.getUserMedia && window.WebSocket ? `<button type="button" class="md-item" data-act="call">${ICON.phone}<span>${t("ui.phone.voiceCall")}</span></button>` : ""}
-          <button type="button" class="md-item" data-act="incognito">${ICON.mask}<span>${t("ui.phone.incognito")}</span></button>
-        </div>
-        <div class="md-label">${t("ui.phone.workspace")}</div>
-        <div class="md-group">${PAGES.map(([p, n]) => `<button type="button" class="md-item" data-go="${p}">${icon(p)}<span>${n}</span></button>`).join("")}</div>
+    const act = (a, ic, name) => `<button type="button" class="md-item" data-act="${a}">${ic}<span>${name}</span></button>`;
+    const canCall = typeof Call !== "undefined" && navigator.mediaDevices?.getUserMedia && window.WebSocket;
+    // The sidebar's groups, order and names (js/pages.js): actions | pages, then Recents; the running agents follow (a rail on the computer).
+    drawer.innerHTML = `<div class="md-scroll" id="md-list">
+        <div class="md-group" data-sec="do">${act("new", ICON.compose, t("ui.phone.newChat"))}${act("search", ICON.find, t("ui.phone.searchChats"))}${canCall ? act("call", ICON.phone, t("ui.phone.voiceCall")) : ""}</div>
+        <hr class="md-rule" aria-hidden="true">
+        <div class="md-group" data-sec="pages">${Pages.ENTRIES.map((e) => `<button type="button" class="md-item" data-entry="${e.id}">${icon(e.id)}<span>${e.name}</span>${e.id === "chat" ? '<em class="md-dot" hidden></em>' : ""}</button>`).join("")}</div>
         <div class="md-recent" id="md-recent"></div>
         <div class="md-label" id="md-agents-h">Agent</div>
         <div class="md-group md-agents" id="md-agents"></div>
       </div>
-      <div class="md-foot"><span class="seal">T</span><div class="md-who"><b>Tenth Legion</b><small id="md-state"></small></div>
-        <button type="button" class="md-gear" data-act="settings" aria-label="${t("ui.phone.settings")}">${ICON.gear}</button>
-        <button type="button" class="md-newbtn" data-act="new">${ICON.plus}<span>${t("ui.phone.newChat")}</span></button></div>`;
+      <div class="md-foot"><span class="md-state" id="md-state"></span>
+        <button type="button" class="md-gear" data-act="settings" aria-label="${t("ui.phone.settings")}">${ICON.gear}</button></div>`;
     scrim = document.createElement("div");
     scrim.className = "m-scrim";
     document.body.append(scrim, drawer);
-    list = drawer.querySelector("#md-list"); q = drawer.querySelector("#md-q");
     drawer.addEventListener("click", onPick);
     scrim.addEventListener("click", () => close());
-    // Search reads every conversation (server side, convs.js): the field hands over to the full search panel.
-    const toSearch = () => { const k = q.value; q.value = ""; q.blur(); close(true); Convs.openSearch(k); };
-    q.addEventListener("focus", toSearch);
     // Recent (convs.js): picking a conversation shows the chat and puts the drawer away; View all opens over it.
     Convs.mount(drawer.querySelector("#md-recent"), { form: "phone", limit: 8 });
     drawer.querySelector("#md-recent").addEventListener("click", (e) => {
@@ -75,33 +66,55 @@ const Phone = (() => {
     });
   }
 
-  // Shown page, unread dot, the agents running now and the connection line: read fresh every time the drawer opens.
+  // Shown page, unread dot, the agents running now and the connection line: read fresh every time the drawer opens; the
+  // agents again whenever a list lands while it is open (jobs.js jobs:change).
   function paint() {
     const page = $("#app")?.dataset.page;
-    drawer.querySelectorAll("[data-go]").forEach((b) => b.classList.toggle("on", b.dataset.go === page));
-    const rows = (typeof Jobs !== "undefined" ? Jobs.rows || [] : []).filter((r) => r.status === "running" || r.status === "queued");
-    const now = Date.now() / 1000;
-    $("#md-agents-h").innerHTML = `Agent${rows.length ? `<span class="md-n">${t("ui.phone.running", { n: rows.length })}</span>` : ""}`;
-    $("#md-agents").innerHTML = rows.length ? rows.map((r) => {
-      const who = r.actor || `${r.project} · ${r.seq ? t("ui.phone.seqNo", { n: r.seq }) : ""}`;
-      const t0 = r.started - ((r.now || now) - now);
-      return `<button type="button" class="md-job" data-job-open="${esc(r.id)}"><i class="md-live" aria-hidden="true"></i><span class="md-jt"><b>${esc(who)}</b><small>${esc(r.task || "")}</small></span><span class="md-el">${t("ui.phone.minutes", { n: Math.max(1, Math.round((now - t0) / 60)) })}</span></button>`;
-    }).join("") : `<p class="md-none">${t("ui.phone.noAgents")}</p>`;
+    drawer.querySelectorAll("[data-entry]").forEach((b) => b.classList.toggle("on", b.dataset.entry === Pages.of(page)?.id));
+    drawer.querySelector(".md-dot").hidden = $("#chat-badge")?.hidden !== false;
+    paintAgents();
     const live = $("#live")?.classList.contains("on");
     $("#md-state").textContent = live ? t("ui.phone.connected") : t("ui.phone.connecting");
+    $("#md-state").classList.toggle("off", !live);
+    fit();
+  }
+
+  // As wide as its rows need, not a share of the screen: the widest row decides, between 216 px and the computer's 248 px (and
+  // never over two thirds of a small phone); a longer title ends in "…", so the conversation beside it stays in sight.
+  const MIN_W = 216, MAX_W = 248;
+  function fit() {
+    drawer.classList.add("md-fit");
+    const need = Math.ceil(drawer.getBoundingClientRect().width);
+    drawer.classList.remove("md-fit");
+    width = Math.min(Math.max(MIN_W, need), MAX_W, Math.round(innerWidth * 2 / 3));
+  }
+
+  // No list yet reads "loading", never "none running"; an agent the resource governor froze is marked paused.
+  let agentsHtml = "";
+  function paintAgents() {
+    const rows = (typeof Jobs !== "undefined" ? Jobs.rows || [] : []).filter((r) => r.status === "running" || r.status === "queued");
+    const now = Date.now() / 1000, frozen = (r) => r.paused && r.status === "running", held = rows.filter(frozen).length, on = rows.length - held;
+    const count = [on ? t("ui.phone.running", { n: on }) : "", held ? t("ui.phone.nPaused", { n: held }) : ""].filter(Boolean).join(" · ");
+    $("#md-agents-h").innerHTML = `Agent${count ? `<span class="md-n">${count}</span>` : ""}`;
+    const html = rows.length ? rows.map((r) => {
+      const who = r.actor || `${r.project} · ${r.seq ? t("ui.phone.seqNo", { n: r.seq }) : ""}`;
+      const t0 = r.paused ? now - (r.secs || 0) : r.started - ((r.now || now) - now);
+      return `<button type="button" class="md-job" data-job-open="${esc(r.id)}"><i class="md-live${frozen(r) ? " held" : ""}" aria-hidden="true"></i><span class="md-jt"><b>${esc(who)}</b><small>${esc(r.task || "")}</small></span><span class="md-el">${frozen(r) ? `<b>${t("ui.phone.paused")}</b>` : ""}${t("ui.phone.minutes", { n: Math.max(1, Math.round((now - t0) / 60)) })}</span></button>`;
+    }).join("") : `<p class="md-none">${t(typeof Jobs !== "undefined" && Jobs.at ? "ui.phone.noAgents" : "ui.phone.agentsLoading")}</p>`;
+    if (html !== agentsHtml) $("#md-agents").innerHTML = agentsHtml = html;   // unchanged: the row under his finger stays
   }
 
   function onPick(e) {
-    const b = e.target.closest("[data-go], [data-act], [data-job-open]");
+    const b = e.target.closest("[data-entry], [data-act], [data-job-open]");
     if (!b) return;
     buzz("light");
-    if (b.dataset.go) { close(); if (S.page !== b.dataset.go) go(b.dataset.go); return; }
+    if (b.dataset.entry) { close(); const to = document.querySelector(`nav.tabs button[data-entry="${b.dataset.entry}"]`).dataset.page; if (S.page !== to) go(to); return; }   // the entry's last open page (tabbar.js)
     if (b.dataset.jobOpen) { close(); Jobs.openJob(b.dataset.jobOpen); return; }
     const a = b.dataset.act;
     close();
     if (a === "new") Convs.newChat();
+    else if (a === "search") { close(true); Convs.openSearch(""); }
     else if (a === "voicelog") typeof VoiceLog !== "undefined" && VoiceLog.open();
-    else if (a === "incognito") typeof Incognito !== "undefined" && Incognito.open();
     else if (a === "call") typeof Call !== "undefined" && Call.begin();
     else if (a === "settings") typeof Desk !== "undefined" ? Desk.openMenu() : post({ settings: true });   // the shared settings, as on the computer
   }
@@ -117,7 +130,6 @@ const Phone = (() => {
 
   function show() {
     if (!isPhone()) return;
-    width = Math.min(320, Math.round(innerWidth * 0.78));
     paint();
     drawer.inert = false;
     set(1, true);
@@ -156,7 +168,6 @@ const Phone = (() => {
         // Only a mostly sideways drag in the drawer's direction takes over; anything else is a scroll.
         if (Math.abs(dx) < Math.abs(dy) * 1.4 || (drag.from === 0 && dx < 0) || (drag.from === 1 && dx > 0)) { drag = null; return; }
         drag.on = true;
-        width = Math.min(320, Math.round(innerWidth * 0.78));
         if (drag.from === 0) paint();
         drawer.inert = false;
       }
@@ -192,6 +203,7 @@ const Phone = (() => {
     const title = document.createElement("div");
     title.className = "m-title"; title.id = "m-title";
     top.prepend(menu, title);
+    const seg = $("#page-seg");
     // ChatGPT iOS: a new-chat key at the header's right on the chat
     const fresh = document.createElement("button");
     fresh.type = "button"; fresh.id = "m-new"; fresh.className = "m-new"; fresh.setAttribute("aria-label", t("ui.phone.newChat"));
@@ -201,13 +213,16 @@ const Phone = (() => {
     const sync = () => {
       const page = $("#app").dataset.page;
       const cv = (Convs.current() || {}).title;
-      title.textContent = page === "chat" ? (cv && cv !== window.t("ui.convs.newChatTitle") ? cv : "Tenth Legion") : TITLE[page] || "Tenth Legion";   // an untitled new chat shows the name, not "New chat" (P-40)
+      title.textContent = page === "chat" ? (cv && cv !== window.t("ui.convs.newChatTitle") ? cv : "Tenth Legion") : Pages.of(page)?.name || "Tenth Legion";   // an untitled new chat shows the name, not "New chat" (P-40)
+      title.hidden = !!seg && !seg.hidden;   // an entry with several pages shows its switch in the title's place
       fresh.hidden = page !== "chat";
       menu.querySelector(".m-badge").hidden = page === "chat" || $("#chat-badge")?.hidden !== false;
     };
     new MutationObserver(sync).observe($("#app"), { attributes: true, attributeFilter: ["data-page"] });
+    if (seg) new MutationObserver(sync).observe(seg, { attributes: true, attributeFilter: ["hidden"] });
     if ($("#chat-badge")) new MutationObserver(sync).observe($("#chat-badge"), { attributes: true, attributeFilter: ["hidden"] });
     document.addEventListener("convs:change", sync);
+    document.addEventListener("jobs:change", () => { if (open > 0) paintAgents(); });
     sync();
     // The header gains its hairline only once the page has scrolled under it (iOS large-title behaviour).
     const scrolled = () => root.classList.toggle("m-scrolled", document.body.scrollTop > 4);
@@ -244,21 +259,30 @@ const Phone = (() => {
   }
 
   // The keyboard up: the composer sits on it instead of a home-indicator gap above it.
-  let nativeKb = 0, kbNow = () => {};
-  function setNativeKb(h) { nativeKb = Math.max(0, Math.round(+h || 0)); kbNow(); [120, 300].forEach((ms) => setTimeout(kbNow, ms)); }
+  let nativeKb = 0, nativeH = 0, kbNow = () => {};
+  function setNativeKb(h, webH) {
+    nativeKb = Math.max(0, Math.round(+h || 0));
+    nativeH = Math.max(0, Math.round(+webH || 0));
+    kbNow("native"); [120, 300].forEach((ms) => setTimeout(kbNow, ms));
+  }
   function wireKeyboard() {
     const vv = window.visualViewport;
     if (!vv) return;
     // The layout viewport does not shrink for the keyboard in WKWebView: the band is lifted by the part of the layout viewport the
     // keyboard covers, so it never waits on WebKit scrolling the focused box into view (it lost that race on the first focus after
     // a cold start:).
-    // The iPhone shell also reports the keyboard's own frame, accessory bar included (Phone.nativeKb): on the cold first focus the
-    // viewport left out that bar (simulator frame), so the band is lifted by whichever of the two is larger.
+    // The iPhone shell also reports the keyboard's own frame, accessory bar included, and its web view's height (Phone.nativeKb).
+    // Newer WKWebViews shrink the layout viewport for the keyboard themselves, but now and then only by the keyboard, leaving the
+    // form accessory bar out (innerHeight 546 instead of 478 on an iPhone Pro: the box 68 pt under the bar, 12/10-12/14 test6Keyboard
+    // failures; inferred from their frames, not caught in a log): the band is lifted by what the reported frame still covers of the layout viewport, or by the visual viewport's gap.
     let lift0 = -1;
-    const kb = () => {
+    const kb = (why) => {
       const up = isPhone() && (innerHeight - vv.height > 120 || nativeKb > 120);
       if (up) root.dataset.kb = "1"; else delete root.dataset.kb;
-      const lift = up ? Math.max(0, Math.round(Math.max(innerHeight - vv.height, nativeKb) - vv.offsetTop)) : 0;
+      const byNative = nativeKb - (nativeH ? Math.max(0, nativeH - innerHeight) : 0);
+      const lift = up ? Math.max(0, Math.round(Math.max(innerHeight - vv.height - vv.offsetTop, byNative))) : 0;
+      // Test-only keyboard numbers (the Debug shell's -TenthLegionKbTrace sets tenthlegionKbTrace; tests/33-native).
+      if (window.tenthlegionKbTrace) post({ kbtrace: `${typeof why === "string" ? why : why?.type || "timer"} ih=${innerHeight} vvh=${Math.round(vv.height)} vvTop=${Math.round(vv.offsetTop)} nativeKb=${nativeKb} nativeH=${nativeH} lift=${lift} lift0=${lift0} say=${Math.round($("#say")?.getBoundingClientRect().top ?? -1)}` });
       if (lift === lift0) return;
       const body = document.body, atEnd = body.scrollHeight - body.scrollTop - body.clientHeight < 48;
       root.style.setProperty("--kb-lift", lift + "px");

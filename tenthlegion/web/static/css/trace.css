@@ -30,7 +30,7 @@ details.trace summary { flex-wrap: wrap; row-gap: 3px; }
 .jid { margin-top: 2px; font: 11px/1.4 var(--mono); color: var(--text-3); overflow-wrap: anywhere; }
 .job-note { margin-top: 4px; font-size: 12px; color: var(--text-3); }
 .job > .job-steps { margin: 6px 0 0; padding-left: 0; }
-.job.running > .job-hd .actor::before, .job.queued > .job-hd .actor::before { animation: breathe 1.4s ease-in-out infinite; }
+.job.running > .job-hd .actor::before, .job.queued > .job-hd .actor::before { animation: breathe 1.4s steps(6) infinite; }
 .pins { margin: 8px 0 2px; }
 .pins .job { margin: 6px 0 0; }
 .job-hd[data-open-job] { cursor: pointer; }

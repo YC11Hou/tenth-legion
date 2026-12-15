@@ -87,7 +87,7 @@ const Rich = (() => {
   // An entity card: the poster is Tenth Legion's own stored copy (no hotlink); links open outside, without a referrer.
   function card(it) {
     const c = it.card || {}, links = (c.links || []).filter((x) => webUrl(x.url));
-    const img = it.url ? `<img class="rc-poster rich-zoom" src="${esc(it.url)}" alt="${esc(c.title || "")}" loading="lazy">` : "";
+    const img = it.url ? `<img class="rc-poster rich-zoom" ${Pics.attrs(it.url)} alt="${esc(c.title || "")}">` : "";
     const shots = (c.gallery || []).filter((g) => /^\/api\/media\//.test(g.url || ""));
     const chip = (x) => `<a class="rc-link" href="${esc(webUrl(x.url))}" target="_blank" rel="noopener noreferrer" title="${esc(host(x.url))}"><span>${esc(x.label || host(x.url))}</span>${arrow}</a>`;
     return `<article class="rich rich-card${img ? "" : " no-img"}">${img}<div class="rc-body">
@@ -104,12 +104,12 @@ const Rich = (() => {
   // One tile of a horizontal strip: one height, a 2:3 (portrait) or 3:2 (landscape) frame picked from the image itself
   // and remembered, so a re-render never changes a tile's width; caption under it; tap to enlarge.
   const shapes = new Map();
-  const shot = (url, cap) => `<figure class="rs-item"><img class="rich-zoom${shapes.get(url) === "wide" ? " wide" : ""}" src="${esc(url)}" alt="${esc(cap || "")}" loading="lazy">${cap ? `<figcaption>${capHtml(cap)}</figcaption>` : ""}</figure>`;
+  const shot = (url, cap) => `<figure class="rs-item"><img class="rich-zoom${shapes.get(url) === "wide" ? " wide" : ""}" ${Pics.attrs(url)} alt="${esc(cap || "")}">${cap ? `<figcaption>${capHtml(cap)}</figcaption>` : ""}</figure>`;
   document.addEventListener("load", (e) => {
     const img = e.target;
-    if (!(img instanceof HTMLImageElement) || !img.closest(".rs-item")) return;
+    if (!(img instanceof HTMLImageElement) || !img.closest(".rs-item") || img.dataset.pic) return;
     const shape = img.naturalWidth > img.naturalHeight * 1.1 ? "wide" : "tall";
-    shapes.set(img.getAttribute("src"), shape);
+    shapes.set(img.dataset.full || img.getAttribute("src"), shape);
     img.classList.toggle("wide", shape === "wide");
   }, true);
 
@@ -124,7 +124,7 @@ const Rich = (() => {
     if (it.kind === "card") return card(it);
     const url = esc(it.url), cap = esc(it.caption || "");
     if (it.kind === "image") {
-      return `<figure class="rich rich-img"><img src="${url}" alt="${cap}" loading="lazy">${cap ? `<figcaption>${cap}</figcaption>` : ""}</figure>`;
+      return `<figure class="rich rich-img"><img ${Pics.attrs(it.url)} alt="${cap}">${cap ? `<figcaption>${cap}</figcaption>` : ""}</figure>`;
     }
     if (it.kind === "page") {
       const h = heights.get(it.url);

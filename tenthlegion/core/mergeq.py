@@ -1,0 +1,687 @@
+#!/usr/bin/env python3
+"""Merge queue: finished branches go to main together, tested once, live with one restart.
+
+Every agent used to queue for the Mac's one test lane with its own change: the same cases ran over and over, and one
+failed or frozen agent held everybody. Now an agent hands its branch in and ends; a round takes all branches waiting.
+
+ mergeq.py submit [--branch B] [--files F...] --title T [--job J] hand in a branch, or chosen files of a checkout
+ mergeq.py round run one round now (the service does it by itself)
+ mergeq.py status | drop ID
+
+1. submit: the branch must be committed, hold new commits, pass the secrets check, and carry its own cases: a feat / fix
+ that changes code without touching tests/ is refused. Its directly affected cases run once here (SELF_SEC).
+2. round: main + every waiting branch, oldest first, merged into a candidate worktree; a branch that conflicts is sent
+ back and the rest go on. The secrets check runs on the whole batch, every time.
+3. The cases the batch touches run once (tests/gate.py: chosen per changed function, cached by the content each case
+ read, GATE_SEC in all). What does not fit the time goes to the night pass and is named in the record.
+4. A red case: run again alone (a flake is noted); red on main too -> listed as main's own failure, not blamed on the
+ batch; else the branch that selects it, or, with several, each tried alone. Only that branch is sent back, with the
+ failing lines, and the candidate is rebuilt; unchanged cases are taken from the cache.
+5. publish: main moves only if nobody moved it meanwhile. The main checkout usually holds other sessions' uncommitted
+ edits: each changed file is merged into what is there (three-way); one that cannot be is sent back, never overwritten.
+6. One `tenthlegionctl redeploy`, then tools/smoke.py on the live service; red -> the batch is reverted and redeployed.
+State: STATE/mergeq/{queue.json, rounds.jsonl, logs/}. Python 3.9, stdlib only.
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import fcntl
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import uuid
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+def main_root(start=HERE.parents[1]) -> Path:
+    """The main checkout, also when this file runs from a linked worktree."""
+    r = subprocess.run(["git", "-C", str(start), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                       capture_output=True, text=True)
+    return Path(r.stdout.strip()).parent if r.returncode == 0 and r.stdout.strip() else Path(start)
+
+
+MAIN = Path(os.environ.get("TENTHLEGION_MERGEQ_REPO") or main_root())
+STATE = Path(os.environ.get("TENTHLEGION_MERGEQ_STATE") or MAIN / "tenthlegion/state/mergeq")
+QUEUE, ROUNDS, LOGS = STATE / "queue.json", STATE / "rounds.jsonl", STATE / "logs"
+TRUNK = os.environ.get("TENTHLEGION_MERGEQ_TRUNK") or "main"
+SELF_SEC, GATE_SEC = 60, 180          # one agent's own check, one batch's gate
+GATHER_SEC = 60                       # a round waits this long after the newest hand-in, so branches go together
+CODE = ("tenthlegion/", "skills/", "dev/")
+SERVED = re.compile(r"^(tenthlegion|skills)/.*\.py$")
+
+
+class Refused(RuntimeError):
+    """A branch that cannot go on; the text is what its agent gets."""
+
+
+def git(*args, cwd=None, check=True, env=None, data=None) -> str:
+    r = subprocess.run(["git", "-C", str(cwd or MAIN), *args], capture_output=True, text=data is None or isinstance(data, str),
+                       input=data, env={**os.environ, **env} if env else None)
+    if check and r.returncode:
+        raise RuntimeError(f"git {' '.join(args)[:120]}: {(r.stderr or r.stdout).strip()[-400:]}")
+    return r.stdout.strip() if isinstance(r.stdout, str) else r.stdout
+
+
+def ok(*args, cwd=None) -> bool:
+    return subprocess.run(["git", "-C", str(cwd or MAIN), *args], capture_output=True).returncode == 0
+
+
+@contextlib.contextmanager
+def locked(name, wait=True):
+    STATE.mkdir(parents=True, exist_ok=True)
+    with open(STATE / f"{name}.lock", "a+") as fh:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        except BlockingIOError:
+            yield False
+            return
+        yield True
+
+
+def items() -> list:
+    try:
+        return json.loads(QUEUE.read_text())
+    except (OSError, ValueError):
+        return []
+
+
+def save(rows):
+    tmp = QUEUE.with_suffix(f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(rows, ensure_ascii=False, indent=1))
+    tmp.replace(QUEUE)
+
+
+def update(qid, **kw):
+    with locked("queue"):
+        rows = items()
+        for r in rows:
+            if r["id"] == qid:
+                r.update(kw)
+        save(rows)
+
+
+def gate():
+    """tests/gate.py of the main checkout: the one selector, runner and result cache."""
+    sys.path.insert(0, str(MAIN / "tests"))
+    import gate as g
+    return g
+
+
+# ---------------------------------------------------------------- hand in
+
+def files_of(a, b, cwd=None) -> list:
+    return [f for f in git("diff", "--name-only", "--no-renames", a, b, cwd=cwd).split("\n") if f]
+
+
+def needs_cases(base, sha, cwd=None) -> str:
+    """Why this range lacks cases of its own ('' = fine): a feat / fix commit changes code and nothing under tests/."""
+    files = files_of(base, sha, cwd)
+    code = [f for f in files if f.startswith(CODE) and not f.endswith((".md", ".json", ".txt"))]
+    subjects = git("log", "--format=%s%n%b", f"{base}..{sha}", cwd=cwd)
+    kind = re.search(r"^(feat|fix)(\(.*?\))?:", subjects, re.M)
+    if code and kind and not any(f.startswith("tests/") for f in files):
+        return f"{kind[1]}: changes {', '.join(code[:4])} but no case under tests/ covers it; add the normal, edge and error cases"
+    return ""
+
+
+def secrets(root, base) -> str:
+    """The secrets check on everything ROOT's HEAD adds over BASE ('' = clean)."""
+    script = MAIN / "dev/tools/secrets-check.sh"
+    if not script.exists():
+        return ""
+    with tempfile.TemporaryDirectory(prefix="jv-mq-") as d:
+        wt = Path(d) / "wt"
+        git("worktree", "add", "-q", "--detach", "--no-checkout", str(wt), base)
+        try:
+            git("read-tree", git("rev-parse", "HEAD", cwd=root), cwd=wt)
+            (wt / "dev/tools").mkdir(parents=True)
+            for f in ("secrets-check.sh", "secrets-local.txt"):
+                src = MAIN / "dev/tools" / f
+                src.exists() and (wt / "dev/tools" / f).write_bytes(src.read_bytes())
+            r = subprocess.run(["bash", "dev/tools/secrets-check.sh"], cwd=wt, capture_output=True, text=True)
+        finally:
+            git("worktree", "remove", "--force", str(wt), check=False)
+    return "" if r.returncode == 0 else (r.stdout + r.stderr).strip()[-1500:]
+
+
+def pack(files, title, cwd) -> str:
+    """A commit on top of TRUNK holding FILES as they are in the checkout CWD; nothing there is touched."""
+    with tempfile.TemporaryDirectory(prefix="jv-mq-") as d:
+        env = {"GIT_INDEX_FILE": str(Path(d) / "index")}
+        git("read-tree", TRUNK, cwd=cwd, env=env)
+        git("add", "-A", "--", *files, cwd=cwd, env=env)
+        tree = git("write-tree", cwd=cwd, env=env)
+    return git("commit-tree", tree, "-p", TRUNK, "-m", title, cwd=cwd)
+
+
+def submit(title, branch=None, files=None, job=None, cwd=None, selftest=True, say=print, keep=()) -> dict:
+    cwd = Path(cwd or os.getcwd())
+    job = job or os.environ.get("DISPATCH_JOB") or ""
+    if files:
+        sha, branch = pack(files, title, cwd), branch or f"mq/{job or uuid.uuid4().hex[:6]}"
+    else:
+        branch = branch or git("rev-parse", "--abbrev-ref", "HEAD", cwd=cwd)
+        if branch in (TRUNK, "HEAD"):
+            raise Refused(f"hand in a branch of its own (a worktree), or name your files: --files F ... ({branch} given)")
+        sha = git("rev-parse", branch, cwd=cwd)
+        if git("rev-parse", "--abbrev-ref", "HEAD", cwd=cwd, check=False) == branch \
+                and git("status", "--porcelain", "--untracked-files=no", cwd=cwd):
+            raise Refused(f"{branch} has uncommitted changes; commit them (or leave them out on purpose) first")
+    base = git("merge-base", TRUNK, sha)
+    if base == sha:
+        raise Refused(f"{branch} has nothing that {TRUNK} lacks")
+    why = needs_cases(base, sha)
+    if why:
+        raise Refused(why)
+    qid = f"Q{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:4]}"
+    with checkout(f"self-{qid}", sha) as root:
+        why = secrets(root, base)
+        if why:
+            raise Refused("secrets check: " + why)
+        if selftest:
+            g = gate()
+            picked = [s["uid"] for s in g.select(root, base) if s.get("direct")]
+            res = g.run(root, picked, SELF_SEC, say=say)
+            red = {u: r for u, r in res.items() if r["ok"] is False}
+            if red:
+                raise Refused("own cases are red:\n" + failing(red))
+    row = {"id": qid, "branch": branch, "sha": sha, "job": job, "title": title, "at": time.time(), "status": "queued",
+           **({"keep": list(keep)} if keep else {})}
+    with locked("queue"):
+        rows = items()
+        for r in rows:
+            if r["status"] == "queued" and r["branch"] == branch:
+                r.update(status="replaced", why=qid)
+        git("update-ref", f"refs/mergeq/{qid}", sha)           # keeps the commit even if its worktree goes away
+        save(rows + [row])
+    return row
+
+
+def failing(res) -> str:
+    return "\n".join(f"{u}: " + " | ".join(r.get("fails") or ["no output"])[:600] + f" (log {r.get('log')})" for u, r in res.items())
+
+
+# ---------------------------------------------------------------- one round
+
+@contextlib.contextmanager
+def checkout(name, sha):
+    """A worktree of our own at SHA (.claude/worktrees/mergeq-NAME), removed afterwards."""
+    wt = MAIN / ".claude/worktrees" / f"mergeq-{name}"
+    git("worktree", "remove", "--force", str(wt), check=False)
+    wt.parent.mkdir(parents=True, exist_ok=True)
+    git("worktree", "add", "-q", "--detach", str(wt), sha)
+    try:
+        yield wt
+    finally:
+        git("worktree", "remove", "--force", str(wt), check=False)
+        git("worktree", "prune", check=False)
+
+
+OVERLAP = "another session's uncommitted edits in the main checkout overlap yours in "
+LANG = re.compile(r"static/i18n/[^/]+/[^/]+\.json$")
+
+
+def merge_keys(old, ours, theirs):
+    """Three-way merge of two versions of a flat language file by key (bytes), None when both changed one key
+ differently. Every change adds keys in the same few places, so by line nearly any two branches collide."""
+    try:
+        o, a, b = (json.loads(x or b"{}") for x in (old, ours, theirs))
+    except ValueError:
+        return None
+    out, last = dict(a), None
+    for k in [*o, *(k for k in b if k not in o)]:
+        if b.get(k) == o.get(k):
+            continue
+        if a.get(k) not in (o.get(k), b.get(k)):
+            return None
+        if k not in b:
+            out.pop(k, None)
+        elif k in out:
+            out[k] = b[k]
+    for k in b:                                                # new keys go in after the key they follow in THEIRS
+        if k not in out and k not in o:
+            rows = list(out.items())
+            at = list(out).index(last) + 1 if last in out else len(rows)
+            out = dict(rows[:at] + [(k, b[k])] + rows[at:])
+        last = k
+    return (json.dumps(out, ensure_ascii=False, indent=1) + "\n").encode()
+
+
+def settle(root, names) -> bool:
+    """Resolve what needs no judgement in a stopped merge: language files by key, Markdown by keeping both sides' lines."""
+    for f in names:
+        if not (LANG.search(f) or f.endswith(".md")):
+            return False
+        old, ours, theirs = (subprocess.run(["git", "-C", str(root), "show", f":{n}:{f}"], capture_output=True).stdout for n in (1, 2, 3))
+        text = merge_keys(old, ours, theirs) if LANG.search(f) else union(ours, old, theirs)
+        if text is None:
+            return False
+        (Path(root) / f).write_bytes(text)
+        git("add", "--", f, cwd=root)
+    return ok("commit", "--no-verify", "-q", "--no-edit", cwd=root)
+
+
+def union(cur, old, new):
+    with tempfile.TemporaryDirectory(prefix="jv-mq-") as d:
+        paths = [Path(d) / n for n in ("cur", "old", "new")]
+        for p, text in zip(paths, (cur, old, new)):
+            p.write_bytes(text)
+        return subprocess.run(["git", "merge-file", "-p", "-q", "--union", *map(str, paths)], capture_output=True).stdout
+
+
+def merge(root, row) -> str:
+    """Merge ROW's commit into ROOT's HEAD; '' or why it cannot be."""
+    if ok("merge-base", "--is-ancestor", row["sha"], "HEAD", cwd=root):
+        return ""
+    msg = f"merge: {row['title']}\n\nTenth Legion-Queue: {row['id']}\nTenth Legion-Job: {row['job'] or '-'}"
+    r = subprocess.run(["git", "-C", str(root), "merge", "--no-ff", "--no-verify", "-q", "-m", msg, row["sha"]], capture_output=True, text=True)
+    if r.returncode == 0:
+        return ""
+    names = git("diff", "--name-only", "--diff-filter=U", cwd=root, check=False)
+    if names and settle(root, names.split("\n")):
+        return ""
+    git("merge", "--abort", cwd=root, check=False)
+    return "merge conflict with what is already in " + TRUNK + " or handed in earlier: " + (names.replace("\n", ", ") or r.stderr.strip()[-300:])
+
+
+def forget_bytecode(root, files):
+    """Drop the compiled copies of FILES: Python trusts one whose source has the same size and second, so switching
+ branches within a second would run the other branch's code."""
+    apple = Path.home() / "Library/Caches/com.apple.python"
+    for f in (Path(root) / f for f in files if f.endswith(".py")):
+        for d in (f.parent / "__pycache__", apple / str(f.parent).lstrip("/")):
+            for old in d.glob(f.stem + ".*.pyc"):
+                old.unlink(missing_ok=True)
+
+
+def build(root, base, rows) -> tuple:
+    """(rows merged, {id: why}) with ROOT reset to BASE plus every row that merges."""
+    was = git("rev-parse", "HEAD", cwd=root)
+    good, bad = _build(root, base, rows)
+    forget_bytecode(root, {*files_of(base, was, root), *files_of(base, "HEAD", root)})
+    return good, bad
+
+
+def _build(root, base, rows) -> tuple:
+    git("reset", "-q", "--hard", base, cwd=root)
+    good, bad = [], {}
+    for row in rows:
+        why = merge(root, row)
+        if why:
+            bad[row["id"]] = why
+        else:
+            good.append(row)
+    return good, bad
+
+
+def culprits(g, base, rows, uid, budget) -> tuple:
+    """(ids of the rows that break UID, was it red on BASE already, flake): BASE first, then each row that could touch it."""
+    with checkout("probe", base) as root:
+        if g.run(root, [uid], budget)[uid]["ok"] is False:
+            return [], True
+        guilty = []
+        for row in rows:
+            build(root, base, [row])
+            if uid in {s["uid"] for s in g.select(root, base)} and g.run(root, [uid], budget)[uid]["ok"] is False:
+                guilty.append(row["id"])
+        if guilty:
+            return guilty, False
+        for n, row in enumerate(rows, 1):                      # only red together: the first one that tips it over
+            build(root, base, rows[:n])
+            if g.run(root, [uid], budget)[uid]["ok"] is False:
+                return [row["id"]], False
+    return [], False
+
+
+def round_once(say=print, deploy=True) -> dict | None:
+    """Take every waiting branch to TRUNK, or send it back. Returns the record, None when there is nothing to do."""
+    with locked("round", wait=False) as mine:
+        rows = [r for r in items() if r["status"] == "queued"]
+        if not mine or not rows:
+            return None
+        rec = {"id": f"R{time.strftime('%Y%m%d-%H%M%S')}", "at": time.time(), "in": [r["id"] for r in rows], "merged": [],
+               "back": {}, "main_red": {}, "flakes": [], "night": {}, "cases": 0, "cached": 0}
+        g, gate_lock = gate(), []
+        if hasattr(g, "take_gate"):                            # ours for the whole round: waiting is not testing time
+            gate_lock = [x for x in [g.take_gate(say, 300)] if x]
+            os.environ[g.HELD] = "1"
+        t0 = time.time()
+        for _ in range(3):                                     # main moved under us: take it up from there
+            try:
+                if _round(rows, rec, say, deploy):
+                    break
+            except Exception as e:                             # noqa: BLE001 (the branches stay queued, the record says why)
+                rec["error"] = f"{type(e).__name__}: {e}"[-800:]
+                break
+        for lock in gate_lock:
+            lock.close()
+        rec["secs"] = round(time.time() - t0, 1)
+        LOGS.mkdir(parents=True, exist_ok=True)
+        with open(ROUNDS, "a") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        say(json.dumps(rec, ensure_ascii=False, indent=1))
+        return rec
+
+
+def back(rec, row, why):
+    rec["back"][row["id"]] = why[:1500]
+    update(row["id"], status="back", why=why[:3000], done=time.time())
+
+
+def _round(rows, rec, say, deploy) -> bool:
+    g, base = gate(), git("rev-parse", TRUNK)
+    rows = [r for r in rows if r["id"] not in rec["back"]]
+    with checkout("batch", base) as root:
+        good, bad = build(root, base, rows)
+        for row in rows:
+            if row["id"] in bad:
+                back(rec, row, bad[row["id"]])
+        for row in list(good):                                 # every batch, never an old result
+            why = secrets_of(row)
+            if why:
+                back(rec, row, "secrets check: " + why)
+                good.remove(row)
+        hit = overlapping(base, good, overlay(base, git("rev-parse", "HEAD", cwd=root), kept(good))[1])      # told before any test runs, not after
+        for row in [r for r in good if r["id"] in hit]:
+            back(rec, row, OVERLAP + ", ".join(hit[row["id"]]))
+            good.remove(row)
+        t_gate = time.time()
+        while good:
+            good, _ = build(root, base, good)
+            left = []
+            picked = g.select(root, base, night=left)
+            res = g.run(root, [s["uid"] for s in picked], max(20, GATE_SEC - (time.time() - t_gate)), say=say)
+            rec["cases"], rec["cached"] = len(res), sum(bool(r.get("cached")) for r in res.values())
+            rec["night"] = {u: r.get("deferred") or "no time left" for u, r in res.items() if r["ok"] is None}
+            rec["night"].update((u, "runs at night only") for u in left)
+            red = {u: r for u, r in res.items() if r["ok"] is False and u not in rec["main_red"]}
+            rec["gate_secs"] = round(time.time() - t_gate, 1)
+            if not red:
+                break
+            dropped = False
+            for uid, r in red.items():
+                if uid not in rec["flakes"] and g.run(root, [uid], SELF_SEC)[uid]["ok"]:
+                    rec["flakes"].append(uid)
+                    continue
+                guilty, on_main = culprits(g, base, good, uid, SELF_SEC)
+                if on_main:
+                    rec["main_red"][uid] = failing({uid: r})[:800]
+                if not guilty and not on_main:                 # red once, never again however it is put together
+                    rec["flakes"].append(uid)
+                for row in [x for x in good if x["id"] in guilty]:
+                    back(rec, row, "these cases fail with your change:\n" + failing({uid: r}))
+                    good.remove(row)
+                    dropped = True
+            if not dropped:
+                break
+        if rec["night"] or rec["flakes"]:
+            g.defer([*rec["night"], *rec["flakes"]], f"merge round {rec['id']}")
+        if not good:
+            return True
+        new = git("rev-parse", "HEAD", cwd=root)
+        clash = publish(base, new, kept(good))
+        if clash is None:
+            say(f"{TRUNK} moved during the round; starting over from it")
+            return False
+        if clash:
+            hit = overlapping(base, good, clash)
+            for row in [r for r in good if r["id"] in hit]:
+                back(rec, row, OVERLAP + ", ".join(hit[row["id"]]))
+            return not [r for r in good if r["id"] not in rec["back"]]
+        rec["base"], rec["head"] = base, new
+        for row in good:
+            rec["merged"].append(row["id"])
+            update(row["id"], status="merged", head=new, done=time.time())
+        if deploy:
+            go_live(base, new, rec, good, root, say)
+    return True
+
+
+def secrets_of(row) -> str:
+    with checkout("secrets", row["sha"]) as root:
+        return secrets(root, git("merge-base", TRUNK, row["sha"]))
+
+
+# ---------------------------------------------------------------- main checkout
+
+def blob(sha, path):
+    r = subprocess.run(["git", "-C", str(MAIN), "show", f"{sha}:{path}"], capture_output=True)
+    return r.stdout if r.returncode == 0 else None
+
+
+def merged_text(cur, old, new, name=""):
+    """CUR (the checkout's file, maybe edited by someone) with OLD -> NEW applied; None when both changed the same lines."""
+    if cur == old or cur == new:
+        return new
+    if old is not None and new == old:
+        return cur
+    if cur is None or old is None or new is None or b"\0" in cur[:8000] + new[:8000]:
+        return None
+    with tempfile.TemporaryDirectory(prefix="jv-mq-") as d:
+        paths = [Path(d) / n for n in ("cur", "old", "new")]
+        for p, text in zip(paths, (cur, old, new)):
+            p.write_bytes(text)
+        r = subprocess.run(["git", "merge-file", "-p", "-q", *map(str, paths)], capture_output=True)
+    return r.stdout if r.returncode == 0 else merge_keys(old, cur, new) if LANG.search(name) else None
+
+
+def overlay(base, new, keep=()) -> tuple:
+    """({path: (text there now, text to write)}, {path: True} that cannot be merged) for bringing BASE..NEW to the main
+ checkout; the files in KEEP stay there as they are."""
+    todo, clash = {}, {}
+    for f in files_of(base, new):
+        p = MAIN / f
+        cur, old, want = p.read_bytes() if p.is_file() else None, blob(base, f), blob(new, f)
+        if f in keep:
+            todo[f] = (cur, cur)
+            continue
+        text = merged_text(cur, old, want, f)
+        if text is None and not (want is None and cur in (old, None)):
+            clash[f] = True
+        todo[f] = (cur, text if want is not None or cur != old else None)
+    return todo, clash
+
+
+def kept(rows) -> set:
+    return {f for r in rows for f in r.get("keep") or ()}
+
+
+def overlapping(base, rows, clash) -> dict:
+    """{row id: files} of the branches among ROWS that change the files in CLASH."""
+    hits = {r["id"]: sorted(set(clash) & set(files_of(git("merge-base", base, r["sha"]), r["sha"]))) for r in rows}
+    return {i: fs for i, fs in hits.items() if fs}
+
+
+def publish(base, new, keep=()):
+    """Move TRUNK from BASE to NEW and bring the main checkout along. {} = done, {path:..} = files that cannot be
+ merged into uncommitted edits there (nothing was changed), None = TRUNK is no longer at BASE."""
+    if git("rev-parse", "--abbrev-ref", "HEAD") != TRUNK:
+        raise RuntimeError(f"the main checkout is not on {TRUNK}")
+    todo, clash = overlay(base, new, keep)
+    if clash:
+        return clash
+    if not ok("update-ref", f"refs/heads/{TRUNK}", new, base):
+        return None
+    for f, (cur, text) in todo.items():
+        p = MAIN / f
+        if text is None:
+            p.unlink(missing_ok=True)
+        elif text != cur:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            tmp = p.with_name(p.name + f".mq{os.getpid()}")
+            tmp.write_bytes(text)
+            mode = git("ls-tree", new, "--", f).split(" ", 1)[0]
+            tmp.chmod(0o755 if mode == "100755" else 0o644)
+            tmp.replace(p)
+    git("reset", "-q", "HEAD", "--", *todo, check=False)
+    return {}
+
+
+# ---------------------------------------------------------------- going live
+
+def redeploy(files) -> tuple:
+    """(restarted fine, last line) of one `tenthlegionctl redeploy` for the service files among FILES ('' = none needed)."""
+    own = [f for f in files if SERVED.match(f) and (MAIN / f).exists()]
+    if not own:
+        return True, ""
+    dirty = set(git("diff", "--name-only", "HEAD", "--", *own).split("\n"))
+    named = [f for f in own if f not in dirty] or ["tenthlegion/core/mergeq.py"]      # others' edits in a file: it loads all the same
+    r = subprocess.run([str(MAIN / "tenthlegionctl"), "redeploy", "--files", *named], cwd=MAIN, capture_output=True, text=True)
+    return r.returncode == 0, ((r.stdout + r.stderr).strip().split("\n") or [""])[-1]
+
+
+def smoke(head) -> tuple:
+    script = MAIN / "tenthlegion/tools/smoke.py"
+    if not script.exists():
+        return True, "no smoke check"
+    for _ in range(2):                                         # a service just up may still be connecting
+        r = subprocess.run([sys.executable, str(script), "--no-message"], cwd=MAIN, capture_output=True, text=True, timeout=180)
+        if r.returncode == 0:
+            break
+        time.sleep(15)
+    return r.returncode == 0, (r.stdout + r.stderr).strip()[-1500:]
+
+
+def go_live(base, new, rec, rows, root, say):
+    files = files_of(base, new)
+    fine, line = redeploy(files)
+    rec["redeploy"] = line
+    good, out = smoke(new) if fine and any(SERVED.match(f) or f.startswith("tenthlegion/web/static/") for f in files) else (fine, "")
+    rec["smoke"] = "ok" if good else out
+    if good:
+        return
+    say("live check failed, taking the batch back")
+    git("reset", "-q", "--hard", new, cwd=root)
+    merges = git("rev-list", "--first-parent", f"{base}..{new}", cwd=root).split()
+    for sha in merges:
+        git("revert", "--no-edit", *(["-m", "1"] if len(git("rev-list", "--parents", "-n1", sha, cwd=root).split()) > 2 else []), sha, cwd=root)
+    undone = git("rev-parse", "HEAD", cwd=root)
+    rec["rolled_back"] = publish(new, undone) == {}
+    rec["redeploy_back"] = redeploy(files)[1]
+    rec["merged"] = []
+    for row in rows:
+        back(rec, row, "the live check failed after this batch went up, so it was taken back:\n" + (out or line))
+
+
+# ---------------------------------------------------------------- service side
+
+def call_back(row):
+    """Give a branch that came back to its agent, in its own session, with the failing text."""
+    if not row.get("job"):
+        return False
+    r = subprocess.run([sys.executable, str(MAIN / "tenthlegion/dispatch/dispatch.py"), "follow", row["job"],
+                        f"The merge queue sent your branch {row['branch']} back ({row['id']}, {row['title']}). Change only what broke, run its cases and hand it in again: "
+                        f"python3 tenthlegion/core/mergeq.py submit. What it said:\n{row.get('why', '')[:2500]}",
+                        "--background", "The other branches of the batch went live without you.", "--problem", "This branch did not pass the merge queue.",
+                        "--goal", "Fix it and hand it in again.", "--no-outward", "code only, nothing is sent out"], cwd=MAIN, capture_output=True, text=True)
+    return r.returncode == 0
+
+
+class Keeper(threading.Thread):
+    """Runs a round (its own process, outside every agent, so nobody's freeze stops it) once branches have gathered."""
+
+    def __init__(self, notify, every=20):
+        super().__init__(name="merge-queue", daemon=True)
+        self.notify, self.every, self.proc = notify, every, None
+
+    def due(self, now=None) -> bool:
+        with locked("round", wait=False) as free:              # one left running by the service before a restart
+            if not free:
+                return False
+        rows = [] if (STATE / "hold").exists() else [r for r in items() if r["status"] == "queued"]     # `touch hold`: pause it
+        return bool(rows) and (now or time.time()) - max(r["at"] for r in rows) >= GATHER_SEC
+
+    def tick(self):
+        if self.proc is not None and self.proc.poll() is None:
+            return
+        self.proc = None
+        self.tell()
+        if self.due():
+            LOGS.mkdir(parents=True, exist_ok=True)
+            with open(LOGS / f"round-{time.strftime('%Y%m%d-%H%M%S')}.log", "w") as out:
+                self.proc = subprocess.Popen([sys.executable, "-u", str(Path(__file__).resolve()), "round"], cwd=MAIN, stdout=out,
+                                             stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+
+    def tell(self):
+        """Each finished round once: one chat line, and every branch sent back goes to its agent."""
+        told = STATE / "told"
+        seen = told.read_text().split() if told.exists() else []
+        for line in ROUNDS.read_text().splitlines() if ROUNDS.exists() else []:
+            rec = json.loads(line)
+            if rec["id"] in seen:
+                continue
+            told.write_text("\n".join(seen := [*seen[-200:], rec["id"]]))
+            rows = {r["id"]: r for r in items()}
+            for qid in rec["back"]:
+                qid in rows and call_back(rows[qid])
+            self.notify(summary(rec, rows))
+
+    def run(self):
+        while True:
+            try:
+                self.tick()
+            except Exception:                                  # noqa: BLE001 (the queue must outlive one bad tick)
+                import logging
+                logging.getLogger("tenthlegion").exception("merge queue tick failed")
+            time.sleep(self.every)
+
+
+def summary(rec, rows) -> str:
+    from core import i18n
+    name = lambda q: (rows.get(q) or {}).get("title") or q
+    sep = i18n.t("server.mergeq.sep")
+    parts = [i18n.t("server.mergeq.up", n=len(rec["merged"]), list=sep.join(map(name, rec["merged"])), secs=round(rec["secs"]))] if rec["merged"] else []
+    if rec["back"]:
+        parts.append(i18n.t("server.mergeq.back", n=len(rec["back"]), list=sep.join(map(name, rec["back"]))))
+    for key, field in (("main_red", "main_red"), ("night", "night")):
+        if rec.get(field):
+            parts.append(i18n.t("server.mergeq." + key, list=sep.join(rec[field])))
+    if rec.get("error"):
+        parts.append(i18n.t("server.mergeq.error", error=rec["error"][:200]))
+    return "\n".join(parts) or i18n.t("server.mergeq.none")
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="mergeq.py")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("submit")
+    s.add_argument("--branch")
+    s.add_argument("--files", nargs="+")
+    s.add_argument("--title", required=True)
+    s.add_argument("--job")
+    s.add_argument("--no-selftest", action="store_true")
+    s.add_argument("--keep", nargs="+", default=[], help="files whose version in the main checkout is this branch's plus later uncommitted work: left as they are")
+    r = sub.add_parser("round")
+    r.add_argument("--no-deploy", action="store_true")
+    sub.add_parser("status")
+    sub.add_parser("drop").add_argument("id")
+    a = ap.parse_args(argv)
+    if a.cmd == "submit":
+        try:
+            row = submit(a.title, a.branch, a.files, a.job, selftest=not a.no_selftest, keep=a.keep)
+        except Refused as e:
+            print(f"refused: {e}")
+            return 1
+        print(f"handed in: {row['id']} {row['branch']} {row['sha'][:9]}; the queue tests and ships it with the others, you can end")
+    elif a.cmd == "round":
+        rec = round_once(deploy=not a.no_deploy)
+        return 1 if rec and (rec.get("error") or rec["back"]) else 0
+    elif a.cmd == "drop":
+        update(a.id, status="dropped", done=time.time())
+    else:
+        for row in items()[-30:]:
+            print(f"{row['id']} {row['status']:<8} {row['branch']:<24} {row['title'][:60]}  {str(row.get('why') or '')[:100]!r}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(HERE.parent))
+    sys.exit(main())

@@ -1,0 +1,10 @@
+{
+ "server.nightfix.culprit": "{name}：是 {commit}「{subject}」弄坏的（分支 {branch}，任务 {job}），已派 {repair} 去修",
+ "server.nightfix.culprit_only": "{name}：是 {commit}「{subject}」弄坏的（分支 {branch}，任务 {job}），修复任务没派出去",
+ "server.nightfix.dirty": "{name}：干净的版本上是好的，问题出在还没提交的改动里",
+ "server.nightfix.flake": "{name}：单独重跑通过了，是偶发失败，不算在哪次提交头上",
+ "server.nightfix.old": "{name}：往前查到的最早版本上就已经是坏的，没找到是哪次提交",
+ "server.nightfix.range": "{name}：是 {since} 之后到 {commit} 之间弄坏的，没缩到单次提交",
+ "server.nightfix.unsure": "{name}：重跑没得出结论，没找到是哪次提交",
+ "server.nightfix.window": "{name}：夜间时间用完了，还没查完"
+}

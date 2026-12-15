@@ -1,0 +1,9 @@
+{
+ "server.mergeq.back": "↩️ {n} sent back to its agent: {list}",
+ "server.mergeq.error": "❌ This round stopped, the branches stay queued: {error}",
+ "server.mergeq.main_red": "⚠️ Already failing on main before this batch, not blamed on it: {list}",
+ "server.mergeq.night": "🌙 Left for the night run: {list}",
+ "server.mergeq.none": "This round shipped nothing.",
+ "server.mergeq.sep": "; ",
+ "server.mergeq.up": "✅ {n} change(s) went live together ({secs} s): {list}"
+}

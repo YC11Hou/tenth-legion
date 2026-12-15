@@ -26,6 +26,7 @@ const Jobs = (() => {
   // Phone: the agent strip starts as one row, his own fold remembered apart from the desktop's.
   const phoneForm = window.tenthlegionShell === "ios" || matchMedia("(max-width: 600px)").matches, OPEN_KEY = phoneForm ? "openPhone" : "open";
   let rows = [], held = [], standing = [], offline = [], sched = [], open = pref(OPEN_KEY, !phoneForm), cur = null, refetch = 0, infoOpen = false, taskOpen = false, briefOpen = pref("brief", true), chainOpen = pref("chain", false);
+  let listAt = 0;               // when a list last came from the server (ms); 0 = none yet, so an empty panel is not "no agents"
   let chainTop = null;          // where he scrolled the chain to; null = follow the newest line
   const asked = new Set();      // requests already announced (job id + time)
   const railMq = matchMedia("(min-width: 1180px)");
@@ -56,7 +57,7 @@ const Jobs = (() => {
   const t0 = (r) => r.started - ((r.now || Date.now() / 1000) - Date.now() / 1000);   // start on this device's clock
   // Time used in minutes, as a person reads it: "<1 min", "12 min", "1 h 5 min".
   const mins = (s) => { const m = Math.floor(Math.max(0, s) / 60); return m < 1 ? t("ui.jobs.minUnder1") : m < 60 ? t("ui.jobs.min", { n: m }) : m % 60 ? t("ui.jobs.hourMin", { h: Math.floor(m / 60), m: m % 60 }) : t("ui.jobs.hour", { h: Math.floor(m / 60) }); };
-  const elapsed = (r) => (live(r) ? `<span class="mono" data-jel="${t0(r)}">${mins(Date.now() / 1000 - t0(r))}</span>` : mins(r.secs || 0));
+  const elapsed = (r) => (live(r) && !r.paused ? `<span class="mono" data-jel="${t0(r)}">${mins(Date.now() / 1000 - t0(r))}</span>` : mins(r.secs || 0));
   const used = (r) => `<span class="jd-k">${live(r) ? t("ui.jobs.usedLive") : t("ui.jobs.usedDone")}</span>${elapsed(r)}`;
 
   // Remaining time: coarse on purpose (history errs by a factor of about two), so minutes round to 5 past ten and to 10
@@ -71,14 +72,16 @@ const Jobs = (() => {
     return about(mm ? t("ui.jobs.hourMin", { h, m: mm }) : t("ui.jobs.hour", { h }));
   }
   const ETA_STATE = { wrap: [t("ui.jobs.etaWrap"), t("ui.jobs.etaWrapTip")], over: [t("ui.jobs.etaOver"), t("ui.jobs.etaOverTip")],
-    none: [t("ui.jobs.etaNone"), t("ui.jobs.etaNoneTip")] };
+    none: [t("ui.jobs.etaNone"), t("ui.jobs.etaNoneTip")], paused: [t("ui.jobs.etaPaused"), t("ui.jobs.etaPausedTip")],
+    queued: [t("ui.jobs.etaQueued"), t("ui.jobs.etaQueuedTip")] };
   function eta(r) {
     const e = live(r) && !r.ask && r.eta;
-    if (!e || e.state === "none" || !ETA_STATE[e.state] && e.state !== "est") return "";   // no estimate: say nothing (P-27)
+    if (!e || e.state === "none" && !(e.n >= 3) || !ETA_STATE[e.state] && e.state !== "est") return "";   // no history at all: say nothing (P-27)
     const why = e.basis ? "\n" + t("ui.jobs.basis", { basis: e.basis }) : "";
     if (e.state !== "est") {
       const [txt, tip] = ETA_STATE[e.state] || ETA_STATE.none;
-      return `<span class="jd-eta ${e.state}" title="${esc(tip + why)}"><span class="jd-k">${t("ui.jobs.remaining")}</span>${txt}</span>`;
+      const head = e.state === "paused" || e.state === "queued" ? "" : `<span class="jd-k">${t("ui.jobs.remaining")}</span>`;
+      return `<span class="jd-eta ${e.state}" title="${esc(tip + why)}">${head}${txt}</span>`;
     }
     const now = Date.now() / 1000, [lo, hi] = [e.lo, e.hi].map((t) => Math.max(1, Math.round((local(t, r) - now) / 60)));
     const span = hi < 60 ? t("ui.jobs.rangeMin", { lo, hi }) : t("ui.jobs.range", { lo: left(lo * 60, true), hi: left(hi * 60, true) });
@@ -249,7 +252,19 @@ const Jobs = (() => {
     if (top && $(".jd-list", el)) $(".jd-list", el).scrollTop = top;   // a redraw keeps the reader's place in a long list
   }
 
+  // The event stream sends only the rows that changed and the order of all (web/lean.py): merged into the last full list.
+  // A row that stays keeps counting on this device's clock: its server `now` is moved on by the time since it came.
+  let all = [];
+  function patched(ev) {
+    if (!listAt) return null;       // no list yet: the next full answer brings it
+    const past = (Date.now() - listAt) / 1000, has = new Map(all.map((r) => [r.id, r.now ? { ...r, now: r.now + past } : r]));
+    (ev.rows || []).forEach((r) => has.set(r.id, r));
+    return (ev.order || []).map((id) => has.get(id)).filter(Boolean);
+  }
   function setRows(items) {
+    if (!Array.isArray(items)) return;   // an answer without a list says nothing about the agents
+    listAt = Math.max(Date.now(), listAt + 1);
+    all = items;
     held = (items || []).filter((r) => r.kind === "pending");
     standing = (items || []).filter((r) => r.kind === "standing" && r.status !== "standing-off");
     offline = (items || []).filter((r) => r.kind === "standing" && r.status === "standing-off");
@@ -265,6 +280,7 @@ const Jobs = (() => {
       if (r && (r.status !== cur.status || r.cost !== cur.cost || (r.brief && cur.brief && r.brief.key !== cur.brief.key)
         || (r.ask || {}).at !== (cur.ask || {}).at)) reload();
     }
+    document.dispatchEvent(new CustomEvent("jobs:change"));   // the phone's open drawer redraws its rows (phone.js)
   }
 
   // ------------------------------------------------------------ one job's sheet
@@ -447,5 +463,5 @@ const Jobs = (() => {
     if (cur && id === cur.id && live(cur)) reload();
   }
 
-  return { setRows, render, openJob, linkify, wire, onJob, closed, get rows() { return rows; } };
+  return { setRows, patched, render, openJob, linkify, wire, onJob, closed, get rows() { return rows; }, get at() { return listAt; } };
 })();

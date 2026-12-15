@@ -73,6 +73,7 @@ from core.config import HEARTBEAT_REPORT_FILE, read_json  # noqa: E402
 from auth import Auth, digest  # noqa: E402
 import funnel         # noqa: E402
 import tunnel         # noqa: E402 (upload side door: a free Cloudflare Quick Tunnel, README 4.2.14)
+import lean           # noqa: E402 (small image copies, file pieces, changed panel rows only)
 import preview        # noqa: E402 (file cards: info and the signed link that opens a PDF in the system viewer)
 import crashlog       # noqa: E402 (the native apps' crash / abnormal-exit reports: /api/client/crash)
 from presence import Presence  # noqa: E402 (pages in front: phone notifications wait, tenthlegion/link/notify.py)
@@ -96,6 +97,7 @@ CHAT_KEEP = 400
 CONV_KEEP = 2000                        # messages one conversation log keeps (core/convs.py)
 MEDIA = Path(os.environ.get("TENTHLEGION_STATE_DIR") or TENTHLEGION / "state") / "media"   # where Discord attachments go too
 MAX_UPLOAD = 20 * 1024 * 1024
+SYNC_STEPS, BRIEF_STEPS = 6, 12     # steps per linked job in a catch-up / in a phone's history page (jobs.views_for)
 MEDIA_FILE = re.compile(r"^/api/media/([^/]+)/([^/]+)$")   # a file itself (not /info): what a signed link may open
 LINK_GONE = ('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
              '<title>{title}</title><body style="font:16px -apple-system,sans-serif;text-align:center;padding:30vh 16px 0">'
@@ -681,6 +683,7 @@ class WebApp:
         self.subscribers = set()        # asyncio.Queue per open /api/events stream
         self.jobs = JobTraces(state_dir, self.publish)   # dispatched agents' live traces, see watch_jobs
         self.panel_key = None           # last task panel pushed, see watch_jobs
+        self.panel_due = set()          # streams opened since: each is owed the current panel even if it never changes
         # own thread pools (a send's ack queued 10-30 s in the shared default pool behind the
         # pollers and a phone's cold-start burst): background polling never takes a request's thread, an ack never waits
         self.bg_pool = ThreadPoolExecutor(4, thread_name_prefix="web-bg")
@@ -1126,7 +1129,9 @@ class WebApp:
         if (who := self.who(request)).endswith("iPhone"):
             log.info("chat %s %s n=%d last=%s %s", "sync" if new is not None else "list", who, len(items),
                      items[-1].get("id") if items else "-", items[-1].get("ts") if items else "-")
-        jobs = await self.blocking(self.jobs.views_for, items) if items else {}
+        tail = SYNC_STEPS if new is not None else BRIEF_STEPS if request.query.get("brief") == "1" else None
+        near = room.chat.items[-40:] + [{"trace": room.turn}] if tail else []
+        jobs = await self.blocking(self.jobs.views_for, items, tail, near) if items else {}
         out = {"items": items, "turn": room.turn_view(), "pending": bool(room.burst), "jobs": jobs, "conv": room.conv}
         if new is not None:
             out.update(after=after, more=len(new) > limit)
@@ -1581,6 +1586,14 @@ class WebApp:
     async def media(self, request):
         p = self.media_path(f"{request.match_info['day']}/{request.match_info['name']}")
         headers = {"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"}
+        if "at" in request.query or request.query.get("s") == "p":      # js/pics.js: an image's small copy / one piece of a file
+            try:
+                data, total, kind = await self.blocking(lean.piece, p, request.query)
+            except (OSError, ValueError, subprocess.SubprocessError) as e:
+                return web.json_response({"error": str(e)}, status=400 if isinstance(e, ValueError) else 500)
+            if p.suffix.lower() in (".html", ".htm", ".svg"):
+                headers["Content-Security-Policy"] = SANDBOX_CSP
+            return web.Response(body=data, content_type=kind, headers={**headers, "X-Total": str(total)})
         if p.suffix.lower() in (".html", ".htm", ".svg"):
             headers["Content-Security-Policy"] = SANDBOX_CSP    # scripts in a page never run as this origin
         if request.query.get("dl") or request.query.get("as"):  # save button (dl=1) / system viewer: named after the caption
@@ -1630,6 +1643,8 @@ class WebApp:
             return resp
         q = asyncio.Queue()
         self.subscribers.add(q)
+        panel = lean.PanelFeed(request.query.get("d") == "1", self.jobs.panel_key)
+        self.panel_due.add(q)
         who = self.who(request)
         phone = who.endswith("iPhone")     # delivery record for the phone's pages (App / Safari), 
         if phone:
@@ -1642,6 +1657,8 @@ class WebApp:
             while True:
                 try:
                     ev = await asyncio.wait_for(q.get(), timeout=20)
+                    if ev.get("type") == "jobs":
+                        ev = panel.event(ev)
                     await resp.write(f"data: {json.dumps(ev, ensure_ascii=False)}\n\n".encode())
                     if phone and ev.get("type") == "chat":
                         log.info("events delivered %s id=%s", who, (ev.get("item") or {}).get("id", "-"))
@@ -1656,6 +1673,7 @@ class WebApp:
             pass
         finally:
             self.subscribers.discard(q)
+            self.panel_due.discard(q)
             if phone:
                 log.info("events closed %s", who)
         return resp
@@ -1689,7 +1707,9 @@ class WebApp:
 
     async def watch_jobs(self):
         """Every second while a dispatched job is running, tail its log into its trace; every 10 s look for new ones.
- Every 2 s while a page is open, push the task panel if any job appeared, changed status or ended."""
+ Every 2 s while a page is open, push the task panel if any job appeared, changed status or ended; a stream just
+ opened gets it within a second, changed or not (the user frozen agents change nothing for hours and
+ his phone, its one /api/jobs lost, kept showing none). A failed read leaves it owed for the next tick."""
         tick = 0
         while True:
             await asyncio.sleep(1)
@@ -1697,12 +1717,17 @@ class WebApp:
             try:
                 if self.jobs.active() or tick % 10 == 0:
                     await self.background(self.jobs.poll, tick % 10 == 0)
-                if self.subscribers and tick % 2 == 0:
+                if self.subscribers and (tick % 2 == 0 or self.panel_due):
+                    due = set(self.panel_due)       # opened before this read: what it returns is current for them
                     rows = await self.background(self.jobs.panel)
-                    key = self.jobs.panel_key(rows)
+                    key, ev = self.jobs.panel_key(rows), {"type": "jobs", "items": rows}
                     if key != self.panel_key:
                         self.panel_key = key
-                        self.publish({"type": "jobs", "items": rows})
+                        self.publish(ev)
+                    else:
+                        for q in due & self.subscribers:
+                            q.put_nowait(ev)
+                    self.panel_due -= due
             except Exception:
                 log.exception("job watcher tick failed")
 

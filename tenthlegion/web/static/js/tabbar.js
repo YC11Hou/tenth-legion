@@ -9,7 +9,7 @@ const TabBar = (() => {
   const tabs = [...nav.querySelectorAll("button[data-page]")];
   const reduce = matchMedia("(prefers-reduced-motion: reduce)");
   const pill = document.createElement("span"), lens = document.createElement("span");
-  let onSelect = () => {}, index = 0, slots = [], ready = false;
+  let onSelect = () => {}, now = "", index = 0, slots = [], ready = false;
   // Springs: x follows the target position, lift goes 0 (resting) to 1 (pressed lens).
   const sx = { v: 0, x: 0, to: 0, k: 420, c: 30 }, sl = { v: 0, x: 0, to: 0, k: 520, c: 26 };
   let drag = null, raf = 0, last = 0, gliding = 0;
@@ -29,7 +29,8 @@ const TabBar = (() => {
   nav.prepend(pill);
   nav.setAttribute("role", "tablist");
   nav.setAttribute("aria-label", t("ui.tabbar.pages"));
-  tabs.forEach((b, i) => { b.setAttribute("role", "tab"); b.id ||= "tab-" + b.dataset.page; b.setAttribute("aria-controls", "page-" + b.dataset.page); b.dataset.i = i; });
+  tabs.forEach((b, i) => { b.setAttribute("role", "tab"); b.id ||= "tab-" + b.dataset.entry; b.setAttribute("aria-controls", "page-" + b.dataset.page); b.dataset.i = i; });
+  const entryOf = (page) => tabs.findIndex((b) => b.dataset.entry === Pages.of(page)?.id);
 
   function measure() {
     const nr = nav.getBoundingClientRect();
@@ -97,8 +98,11 @@ const TabBar = (() => {
 
   // Programmatic selection (go, hash routing): animate unless this is the first layout.
   function select(page, animate = ready) {
-    const i = Math.max(0, tabs.findIndex((b) => b.dataset.page === page));
+    const i = Math.max(0, entryOf(page));
+    now = page;
+    if (Pages.of(page)) { tabs[i].dataset.page = page; tabs[i].setAttribute("aria-controls", "page-" + page); }   // the entry reopens on this page
     mark(i);
+    Pages.show(page);
     if (!slots.length) geo = measure();
     sx.to = home(i);
     if (!animate) { sx.x = sx.to; sx.v = 0; paint(); ready = true; return; }
@@ -163,7 +167,7 @@ const TabBar = (() => {
   nav.addEventListener("contextmenu", (e) => e.preventDefault());
 
   new ResizeObserver(() => { geo = measure(); sx.x = sx.to = home(index); sx.v = 0; paint(); }).observe(nav);
-  window.addEventListener("hashchange", () => { const p = location.hash.slice(1); if (tabs.some((b) => b.dataset.page === p) && p !== tabs[index].dataset.page) onSelect(p); });
+  window.addEventListener("hashchange", () => { const p = location.hash.slice(1); if (Pages.of(p) && p !== now) onSelect(p); });
 
-  return { init(fn) { onSelect = fn; }, select, get index() { return index; } };
+  return { init(fn) { onSelect = fn; Pages.mount(document.getElementById("page-seg"), fn); }, select, get index() { return index; } };
 })();

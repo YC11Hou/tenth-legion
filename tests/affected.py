@@ -39,8 +39,12 @@ CODE = (".py", ".swift", ".sh", ".js", ".mjs", ".html", ".css")
 STATIC = "tenthlegion/web/static/"
 TRACES = HERE / "private" / "deps"
 # tests/front.py page-test key -> the benchmark that owns it
-FRONT_OWNER = {"4": "4", "palette": "4", "scroll": "4", "voice": "4", "incognito": "4", "macshell": "4", "outbox": "4", "chatcache": "4", "reach": "4", "forms": "4", "transitions": "4", "desk": "4", "rail": "4", "convs": "4", "presence": "4", "push": "4", "8": "8",
-               "10": "10", "11": "11", "12": "12", "12s": "12", "hb": "14", "ini": "15", "native": "33", "setup": "41", "sendkey": "4"}
+FRONT_OWNER = {"4": "4", "palette": "4", "scroll": "4", "voice": "4", "incognito": "4", "macshell": "4", "outbox": "4", "chatcache": "4", "reach": "4", "slowlink": "4", "forms": "4", "transitions": "4", "desk": "4", "rail": "4", "convs": "4", "presence": "4", "push": "4", "8": "8",
+               "10": "10", "11": "11", "12": "12", "12s": "12", "hb": "14", "ini": "15", "native": "33", "setup": "41", "sendkey": "4", "agents": "8"}
+# Benchmarks that open the whole page: the browser then loads every script and style, so "it opened trace.js" says nothing
+# about what they check. A page file pulls them in by tests/front.py's module map (static_owners) or by name only.
+PAGE_OPENERS = set(FRONT_OWNER.values()) | {"16"}
+CALL_PAGE = re.compile(r"(js|css)/call\.(js|css)")      # the phone call page: 16 part 4 drives it, tests/front.py has no test for it
 # Native shell sources: no Python process runs them, so a benchmark without a trace yet would miss them (tests/33-native).
 NATIVE = {"tenthlegion/web/iosapp/": "33", "tenthlegion/web/macapp/": "33", "tenthlegion/web/linkkit/": "33"}
 
@@ -214,6 +218,15 @@ def deps(key):
     return frozenset(out)
 
 
+def reads_static(key, f):
+    """True if benchmark KEY, with a trace, itself reads page file F: its own sources name the path (a bare "app.js" in
+ some prompt text is no read), or it opened F and is not one that loads the whole page."""
+    d = f"tests/{benchmarks()[key]}/"
+    tail = "/" + "/".join(f.split("/")[-2:])
+    return (key not in PAGE_OPENERS and f in trace(key)
+            or any(tail in "/" + lit for p in tracked() if p.startswith(d) and p.endswith(".py") for lit in parsed(p)[1]))
+
+
 @lru_cache(None)
 def front_plan():
     sys.path.insert(0, str(HERE))
@@ -223,7 +236,7 @@ def front_plan():
 
 def static_owners(f):
     p = front_plan().plan([f])
-    return {FRONT_OWNER[k] for k in p[0]} if p else set()
+    return ({FRONT_OWNER[k] for k in p[0]} if p else set()) | ({"16"} if CALL_PAGE.fullmatch(f[len(STATIC):]) else set())
 
 
 def code_lines(src):
@@ -365,7 +378,7 @@ def select(files, why=None, revs=None):
         names = touched(f, *revs) if revs and f.endswith(".py") and not f.startswith("tests/") else None
         hit = set()
         for k in benchmarks():
-            if f not in deps(k):
+            if f not in deps(k) or (f.startswith(STATIC) and trace(k) is not None and not reads_static(k, f)):
                 continue
             ran = (trace(k) or {}).get(f)
             if names is None or not ran or "<module>" in names and "<module>" in ran or ran_any(names - {"<module>"}, ran):

@@ -718,7 +718,9 @@ def save(st, path=None):
     st["seen"] = {k: v for k, v in st["seen"].items() if v.get("at", 0) >= cut}
     st["sigs"] = {k: v for k, v in st.get("sigs", {}).items() if v >= time.time() - DUP_S}
     st["pushed"] = [p for p in st["pushed"] if p.get("pushed_at", 0) >= cut][-300:]
-    st["own"] = [p for p in st.get("own", []) if p.get("arrived", 0) >= cut][-100:]
+    # kept by when we recorded it, not by the mail's age: a late or replayed mail judged ours must still reach the
+    # heartbeat note, or the daily check reports it again (12/15: a 12/7 mail was dropped on the save that recorded it)
+    st["own"] = [p for p in st.get("own", []) if p.get("at", p.get("arrived", 0)) >= cut][-100:]
     write_json(path or STATE_FILE, st)
 
 
@@ -1004,7 +1006,7 @@ class InboxWatch(threading.Thread):
             st["seen"].setdefault(it["key"], {"at": self.clock()})["verdict"] = f"own:{own['ref']}"
             st["own"].append({"key": it["key"], "source": it["source"], "sender": it.get("sender"),
                               "subject": it.get("subject"), "arrived": it["arrived"], "own": own["ref"],
-                              "kind": kind, "account": own["account"]})
+                              "kind": kind, "account": own["account"], "at": self.clock()})
             save(st, self.state_file)
         if it.get("backlogged"):
             bl_done(it["key"], f"own operation: {own['ref']}")

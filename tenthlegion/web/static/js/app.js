@@ -32,8 +32,9 @@ document.addEventListener("wheel", (e) => { if (e.ctrlKey) e.preventDefault(); }
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 // One request with a deadline over headers and body: on a lossy path a stalled connection must fail, not hang for minutes.
-async function attempt(path, opt, timeout) {
+async function attempt(path, opt, timeout, signal) {
   const c = new AbortController(), t = timeout && setTimeout(() => c.abort(), timeout);
+  if (signal) signal.addEventListener("abort", () => c.abort());
   try {
     const r = await fetch(path, { credentials: "same-origin", ...opt, signal: c.signal });
     if (r.status >= 502 && r.status <= 504) throw new Error(`HTTP ${r.status}`);   // the relay lost the Mac for a moment
@@ -42,12 +43,12 @@ async function attempt(path, opt, timeout) {
 }
 
 // Reads retry by themselves; a POST only when its caller says it is safe to repeat (chat: the server drops repeats by cid).
-async function api(path, body, { timeout = body === undefined ? 30000 : 0, tries = body === undefined ? 3 : 1, onRetry } = {}) {
+async function api(path, body, { timeout = body === undefined ? 30000 : 0, tries = body === undefined ? 3 : 1, onRetry, signal } = {}) {
   const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" } };
   for (let n = 1; ; n++) {
     if (body !== undefined) opt.body = JSON.stringify(body.cid ? { ...body, try: n } : body);
     let got;
-    try { got = await attempt(path, opt, timeout); }
+    try { got = await attempt(path, opt, timeout, signal); }
     catch (e) {
       if (n >= tries) throw new Error(t("ui.app.netUnstable"));
       if (onRetry) onRetry(n);
@@ -539,7 +540,7 @@ const newTurn = (t = {}) => ({ started: Date.now() / 1000, now: Date.now() / 100
 function attsHtml(atts) {
   if (!atts || !atts.length) return "";
   return `<div class="atts">${atts.map((a) => a.kind === "Image" && a.url
-    ? `<img src="${esc(a.url)}" alt="${esc(a.name)}" loading="lazy">`
+    ? `<img ${Pics.attrs(a.url)} alt="${esc(a.name)}">`
     : `<span class="file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6v18h12V7zM14 3v4h4"/></svg>${esc(a.name)}</span>`).join("")}</div>`;
 }
 
@@ -650,11 +651,32 @@ const VTAG = `<span class="vtag">${t("ui.app.voiceTag")}</span>`;
 
 // A one-line status notice (longrun milestones "🛰 [project] background task…", governor pause / resume "⏸ / ▶️ this Mac…") is no answer: ChatGPT keeps such lines out of
 // the conversation, so it shows as one small centred grey line without the emoji and the bracketed project tag.
-const NOTICE = new RegExp(String.raw`^(?:\p{Extended_Pictographic}\uFE0F?\s*\[[^\]\n]{1,40}\]\s*(?:${t("ui.pat.noticeBg")})|[\u23F8\u25B6]\uFE0F?\s.*(?:${t("ui.pat.noticeGov")}))`, "u");
+const NOTICE = new RegExp(String.raw`^(?:\p{Extended_Pictographic}\uFE0F?\s*\[[^\]\n]{1,40}\]\s*(?:${t("ui.pat.noticeBg")})|[\u23F8\u23F9\u25B6]\uFE0F?\s.*(?:${t("ui.pat.noticeGov")}))`, "u");
 const isNotice = (m) => !m.trace && !m.job && !(m.atts || []).length && !m.rich && typeof m.text === "string" && m.text.length < 400 && !m.text.includes("\n") && NOTICE.test(m.text);
-const noticeText = (t) => t.replace(/^[\u23F8\u25B6]\uFE0F?\s*/u, "").replace(/^\p{Extended_Pictographic}\uFE0F?\s*\[([^\]]+)\]\s*/u, "$1 · ");
+const noticeText = (t) => t.replace(/^[\u23F8\u23F9\u25B6]\uFE0F?\s*/u, "").replace(/^\p{Extended_Pictographic}\uFE0F?\s*\[([^\]]+)\]\s*/u, "$1 · ");
 
-function msgHtml(m) {
+// Two or more notices in a row are one line that opens to the single ones (the user six of them pushed the
+// conversation off the screen). The block is keyed by its first notice, so one more landing in the run keeps it open.
+const openRuns = new Set();
+function noticeRun(run) {
+  const id = run[0].id, n = (re) => run.filter((m) => re.test(m.text)).length, off = n(/^[\u23F8\u23F9]/u), on = n(/^\u25B6/u);
+  const what = [t("ui.app.noticeRun", { n: run.length }), off ? t("ui.app.noticePaused", { n: off }) : "", on ? t("ui.app.noticeResumed", { n: on }) : ""].filter(Boolean).join(" · ");
+  const a = wallHm(run[0].ts), z = wallHm(run[run.length - 1].ts);
+  return `<div class="msg tenthlegion notice run" data-mid="${esc(id)}"><details data-run-id="${esc(id)}"${openRuns.has(id) ? " open" : ""}><summary><span class="nt">${what}</span><span class="ts">${a === z ? a : `${a}–${z}`}</span>`
+    + `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><ul>${run.map((m) => `<li><span class="ts">${wallHm(m.ts)}</span><span>${esc(noticeText(m.text))}</span></li>`).join("")}</ul></details></div>`;
+}
+document.addEventListener("toggle", (e) => { const id = e.target.dataset?.runId; if (id) openRuns[e.target.open ? "add" : "delete"](id); }, true);
+function chatParts(list) {
+  const out = [];
+  for (let i = 0; i < list.length; i++) {
+    let z = i;
+    while (z < list.length && list[z].role !== "user" && isNotice(list[z])) z++;
+    if (z - i > 1) { out.push(noticeRun(list.slice(i, z))); i = z - 1; } else out.push(msgHtml(list[i], true));
+  }
+  return out;
+}
+
+function msgHtml(m, lazy) {   // lazy: the chat list, whose traces are drawn as they come near (trace.js fill)
   if (m.role === "user") {
     // a message still in the outbox (outbox.js): spinner, or a red "!" to tap, on the left of the bubble
     const ob = !m.ob ? "" : m.ob === "err" ? `<button type="button" class="ob-st err" data-ob="${esc(m.cid)}" aria-label="${t("ui.app.obRetryAria")}" title="${esc(t("ui.app.obRetryTitle", { err: m.obErr || t("ui.app.obNotSent") }))}">!</button>`
@@ -663,7 +685,7 @@ function msgHtml(m) {
       <span class="ts">${m.voice ? VTAG : ""}${m.inserted ? `<span class="ins">${t("ui.app.inserted")}</span>` : ""}${wallHm(m.ts)}</span></div>`;
   }
   if (isNotice(m)) return `<div class="msg tenthlegion notice" data-mid="${esc(m.id)}"><span class="nt">${esc(noticeText(m.text))}</span><span class="ts">${wallHm(m.ts)}</span></div>`;
-  return `<div class="msg tenthlegion${m.job ? " report" : ""}" data-mid="${esc(m.id)}">${Trace.disclosure(m, S.openTraces.has(m.id))}${Rich.html(m, (t) => Jobs.linkify(md(t), m))}${Reroute.html(m)}${Trace.pins(m)}<span class="ts">${m.text ? COPY_BTN : ""}${m.voice ? VTAG : ""}${wallHm(m.ts)}</span></div>`;
+  return `<div class="msg tenthlegion${m.job ? " report" : ""}" data-mid="${esc(m.id)}">${Trace.disclosure(m, S.openTraces.has(m.id), lazy === true)}${Rich.html(m, (t) => Jobs.linkify(md(t), m))}${Reroute.html(m)}${Trace.pins(m)}<span class="ts">${m.text ? COPY_BTN : ""}${m.voice ? VTAG : ""}${wallHm(m.ts)}</span></div>`;
 }
 
 // The line a reader is on, as a chain of keyed blocks from the message down to the deepest step that crosses the top
@@ -874,7 +896,7 @@ const unskip = new ResizeObserver((es) => es.forEach(({ target: el, contentRect:
 const laidOut = new MutationObserver(layOut);
 
 function renderChat() {
-  const parts = S.chat.filter(VoiceLog.inMain).concat(Outbox.items()).map(msgHtml), turn = turnHtml();   // voice turns live in their own window (voicelog.js)
+  const parts = chatParts(S.chat.filter(VoiceLog.inMain).concat(Outbox.items())), turn = turnHtml();   // voice turns live in their own window (voicelog.js)
   // Before the first answer lands (no cached list, e.g. iOS reclaimed the app) the chat is loading, not empty.
   if (!parts.length && !S.turn && !S.chatReady) parts.push(`<div class="chat-loading" role="status" aria-live="polite">${t("ui.app.loadingChat")}</div>`);
   if (!parts.length && !S.turn) parts.push(`<div class="chat-hello"><span class="hello-mark" aria-hidden="true">T</span><h2>${OWNER.address ? t("ui.app.helloTo", { who: esc(OWNER.address) }) : t("ui.app.hello")}</h2><p class="empty">${Convs.id === "home" ? t("ui.app.helloHome") : t("ui.app.helloNew")}</p></div>`);
@@ -974,7 +996,7 @@ function prerenderChat() {
 async function loadChat(limit, opt) {
   const conv = Convs.id;   // the conversation on screen (convs.js); an answer for one switched away from is dropped
   let r;
-  try { r = await api(`/api/chat?conv=${encodeURIComponent(conv)}` + (limit ? `&limit=${limit}` : ""), undefined, opt); }
+  try { r = await api(`/api/chat?conv=${encodeURIComponent(conv)}` + (limit ? `&limit=${limit}` : "") + (Pics.on() ? "&brief=1" : ""), undefined, opt); }
   catch (e) { if (conv !== "home" && new RegExp(window.t("ui.pat.noConv")).test(e.message || "")) { Convs.open("home"); return; } throw e; }
   if (conv !== Convs.id || (r.conv && r.conv !== conv)) return;
   ChatCache.fresh();   // the cached list painted at start goes whole; this answer takes its place
@@ -985,7 +1007,7 @@ async function loadChat(limit, opt) {
   S.chatReady = true;   // an answer is in: an empty list now really is an empty chat
   S.synced = chatConv();   // catchUp may now ask for what came after its newest message
   Outbox.seen(r.items);   // sent before a reload whose answer was lost: the history has them
-  const jobs = Object.fromEntries(Object.entries(r.jobs || {}).map(([id, j]) => [id, Trace.norm(j)]));
+  const jobs = Object.fromEntries(Object.entries(r.jobs || {}).map(([id, j]) => [id, Trace.norm(j, j.tail && S.jobs[id])]));
   S.jobs = limit ? { ...S.jobs, ...jobs } : { ...jobs, ...S.jobs };
   for (const [id, j] of Object.entries(jobs)) if (ChatCache.old(S.jobs[id])) S.jobs[id] = j;   // a stored view never outlives an answer
   if (opt !== CHAT_ALL) {   // the background history load can be a minute old on arrival: it must not undo live state
@@ -1110,6 +1132,23 @@ function onPanel(items) {
   panelKey = key;
   renderChat();
   followChat();
+}
+
+// GET /api/jobs until a list is in: one lost or slow answer no longer leaves the page without its agents (the user 
+// local). Any list landing meanwhile (the stream's, a chat page's) ends it, and an answer older than that one is dropped.
+const PANEL_DUE = 5000;
+let panelAsk = null;
+function askPanel() {
+  const seen = Jobs.at;
+  return panelAsk = panelAsk || (async () => {
+    for (let n = 1; Jobs.at === seen && $("#login").hidden; n++) {
+      try {
+        const r = await api("/api/jobs", undefined, { timeout: Math.min(8000 * n, 30000), tries: 1 });
+        if (Jobs.at === seen && Array.isArray(r.items)) return onPanel(r.items);
+      } catch { /* lost on the way: asked again below */ }
+      if (Jobs.at === seen) await sleep(Math.min(1000 * 2 ** (n - 1), 15000));
+    }
+  })().finally(() => { panelAsk = null; });
 }
 
 // ---------------------------------------------------------------- composer (attachments, autosize)
@@ -1415,9 +1454,33 @@ function watchEvents() {
   }, 500);
 }
 
-const SSE_SLEPT = 3000, SSE_LIVE = 25000, SYNC_DUE = 2500, SYNC_IDLE = 10000, SYNC_WAIT = 6000;
+const SSE_SLEPT = 3000, SSE_LIVE = 25000, SYNC_DUE = 2500, SYNC_IDLE = 10000, SYNC_WAIT = 12000;
 const sseLive = () => !!S.es && S.es.readyState === 1 && Date.now() - S.sseAt < SSE_LIVE;
 const chatConv = () => (typeof Convs !== "undefined" ? Convs.id : "home");   // the conversation on screen (convs.js)
+
+// One "what came after" question. Back from the background the first one often leaves on a socket the phone has already
+// lost, and the page sat out its whole timeout: unanswered after 2 s it is asked once more, the first
+// answer wins and the other is dropped. The opening sync and the catch-ups share the one in flight: two of them, each
+// asking three times, filled a slow link with six copies of one answer, none of which ever arrived whole.
+const SYNC_HEDGE = 2000;
+let asking = null;
+function askAfter(conv, id) {
+  const key = `${conv} ${id}`;
+  if (asking && asking.key === key) return asking.answer;
+  const stops = [];
+  let done = false;
+  const ask = () => {
+    const c = new AbortController();
+    stops.push(c);
+    return api(`/api/chat?conv=${encodeURIComponent(conv)}&after=${encodeURIComponent(id)}`, undefined, { timeout: SYNC_WAIT, tries: 1, signal: c.signal });
+  };
+  const again = async () => { await sleep(SYNC_HEDGE); if (done) throw new Error("answered"); return ask(); };
+  const mine = { key };
+  mine.answer = Promise.any([ask(), again()]).catch((e) => { throw (e.errors && e.errors[0]) || e; })
+    .finally(() => { done = true; stops.forEach((c) => c.abort()); if (asking === mine) asking = null; });
+  asking = mine;
+  return mine.answer;
+}
 
 // Catch-up by sequence: the server's log decides what is in the
 // chat; GET /api/chat?after=<newest id here> returns only what came after it (a few hundred bytes), so whatever the event
@@ -1429,16 +1492,17 @@ function catchUp() {
   if (!last) return Promise.resolve();
   S.syncAt = Date.now();
   const run = S.syncing = (async () => {
-    const r = await api(`/api/chat?conv=${encodeURIComponent(conv)}&after=${encodeURIComponent(last.id)}`, undefined, { timeout: SYNC_WAIT, tries: 1 });
+    const r = await askAfter(conv, last.id);
     if (conv !== chatConv() || (r.conv && r.conv !== conv)) return;
     if (!r.after) return loadChat(CHAT_FIRST);
-    for (const [id, j] of Object.entries(r.jobs || {})) S.jobs[id] = Trace.norm(j);
+    for (const [id, j] of Object.entries(r.jobs || {})) S.jobs[id] = Trace.norm(j, j.tail && S.jobs[id]);
     r.items.forEach(onChatItem);
     if (r.more) loadChat(0, CHAT_ALL).catch(() => {});
     if (!sseLive()) {   // no live stream to tell the turn's start / end: the answer's view of it stands
       if (!r.turn && !r.pending && S.turn && !S.turn.ending) S.turn = null;
       else if (r.turn && !S.turn) S.turn = newTurn(r.turn);
       renderTurn();
+      if (Date.now() - Jobs.at > SYNC_IDLE) askPanel();   // nor to push the agents
     }
   })().catch(() => { S.syncAt = Date.now() - SYNC_IDLE; }).finally(() => {   // failed (socket being swapped): again on the next tick
     if (S.syncing !== run) return;
@@ -1450,7 +1514,7 @@ function catchUp() {
 
 function connectEvents() {
   if (S.es) S.es.close(); else watchEvents();
-  const es = S.es = new EventSource("/api/events");
+  const es = S.es = new EventSource("/api/events?d=1");
   S.sseAt = Date.now();
   $("#live").classList.remove("on");
   es.onopen = () => {
@@ -1459,6 +1523,8 @@ function connectEvents() {
     $("#live").classList.add("on");
     if (S.sseOpened) { catchUp(); refreshWeek(); }   // reconnected: what the chat and Timeline missed meanwhile
     S.sseOpened = true;
+    const seen = Jobs.at;   // the server sends the agents on every open; a stream that did not is made up for
+    setTimeout(() => { if (S.es === es && Jobs.at === seen) askPanel(); }, PANEL_DUE);
   };
   es.onerror = () => { $("#live").classList.remove("on"); Reach.trouble(); if (Date.now() - (S.syncAt || 0) > SYNC_DUE) catchUp(); };
   es.onmessage = async (e) => {
@@ -1474,7 +1540,7 @@ function connectEvents() {
     else if (ev.type === "chat") onChatItem(ev.item);
     else if (ev.type === "turn") onTurn(ev);
     else if (ev.type === "job") onJob(ev);
-    else if (ev.type === "jobs") onPanel(ev.items);
+    else if (ev.type === "jobs") { const rows = ev.items || Jobs.patched(ev); if (rows) onPanel(rows); }
     else if (ev.type === "timeline") refreshWeek();
     else if (ev.type === "heartbeat") Heartbeat.onNew();
     else if (ev.type === "ui") onUi(ev.v);
@@ -1609,6 +1675,7 @@ function wire() {
 // place, never a whole replace.
 async function firstLoad() {
   const t0 = performance.now(), stored = S.synced === chatConv() && S.chat.some((m) => m.id);
+  if (stored) askPanel();   // the after= answer carries no panel; asked beside it, not once it is in (43 s on 12/15)
   for (let n = 1; ; n++) {
     try {
       const got = stored ? await syncFromStore() : null;
@@ -1622,11 +1689,10 @@ async function firstLoad() {
 // that message (the caller loads the newest page then).
 async function syncFromStore() {
   const conv = chatConv(), last = [...S.chat].reverse().find((m) => m.id);
-  const r = await api(`/api/chat?conv=${encodeURIComponent(conv)}&after=${encodeURIComponent(last.id)}`, undefined, { timeout: SYNC_WAIT, tries: 1 });
+  const r = await askAfter(conv, last.id);
   if (conv !== chatConv() || (r.conv && r.conv !== conv)) return 0;
   if (!r.after) return null;
-  for (const [id, j] of Object.entries(r.jobs || {})) S.jobs[id] = Trace.norm(j);
-  api("/api/jobs").then((p) => Jobs.setRows(p.items)).catch(() => {});   // the after= answer carries no panel
+  for (const [id, j] of Object.entries(r.jobs || {})) S.jobs[id] = Trace.norm(j, j.tail && S.jobs[id]);
   const before = S.chat.length;
   r.items.forEach(onChatItem);
   S.turn = r.turn ? newTurn(r.turn) : r.pending ? newTurn({ pending: true }) : null;

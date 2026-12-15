@@ -14,12 +14,15 @@ Ends:
 3. iPhone App: with the developer account (release/asc.py has no missing field) a native change is archived and
  uploaded by release.sh; TestFlight then updates the phone over any network. Before that, the free-Apple-ID build
  expires 7 days after signing: a change or an expiry within 2 days is reinstalled over Wi-Fi by iosapp/build.sh
- when the iPhone is reachable, otherwise he is told once a day to put it on the Mac's Wi-Fi.
+ when the iPhone is reachable, otherwise he is told once a day to put it on the Mac's Wi-Fi. Xcode signs with its
+ cached profile until that has expired, so one close to expiry is set aside first and Apple issues a new one.
 """
 import hashlib
 import json
 import os
 import plistlib
+import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -44,6 +47,12 @@ SOURCES = {
     "ios": ["web/iosapp/*.swift", "web/iosapp/*.yml", "web/iosapp/*.entitlements", "web/iosapp/build.sh",
             "web/linkkit/Package.swift", "web/linkkit/Sources/**/*.swift"],
 }
+# The profile inside the app now on the phone (build.sh copies it there after an install): a build alone proves nothing.
+INSTALLED = TENTHLEGION / "state" / "ios-build" / "installed.mobileprovision"
+PROFILES = [Path.home() / "Library" / "Developer" / "Xcode" / "UserData" / "Provisioning Profiles",
+            Path.home() / "Library" / "MobileDevice" / "Provisioning Profiles"]
+ASIDE = TENTHLEGION / "state" / "ios-build" / "old-profiles"
+IN_USE = 3              # build.sh: the app came to the front while it was building, not installed
 RENEW_DAYS = 2          # reinstall a free-signed build this close to expiry
 NAG_EVERY = 24 * 3600   # tell him at most once a day that the phone must join the Mac's Wi-Fi
 
@@ -83,16 +92,45 @@ def baseline(st: dict) -> dict:
     return st
 
 
-def profile_expiry(app: Path = IOS_APP):
-    """Expiry of the provisioning profile inside the last built iPhone app (free Apple ID: 7 days)."""
-    prof = app / "embedded.mobileprovision"
-    if not prof.exists():
-        return None
-    out = subprocess.run(["security", "cms", "-D", "-i", str(prof)], capture_output=True)
+def read_profile(path: Path) -> dict:
+    """A.mobileprovision as a dict; {} when missing or unreadable."""
+    if not path.exists():
+        return {}
+    out = subprocess.run(["security", "cms", "-D", "-i", str(path)], capture_output=True)
     try:
-        return plistlib.loads(out.stdout)["ExpirationDate"].replace(tzinfo=timezone.utc).timestamp()
-    except (ValueError, KeyError, plistlib.InvalidFileException):
-        return None
+        return plistlib.loads(out.stdout)
+    except (ValueError, plistlib.InvalidFileException):
+        return {}
+
+
+def expiry_of(profile: dict):
+    exp = profile.get("ExpirationDate")
+    return exp.replace(tzinfo=timezone.utc).timestamp() if exp else None
+
+
+def profile_expiry():
+    """Expiry of the signing of the app on his iPhone (free Apple ID: 7 days); before the first record, of the last build."""
+    return expiry_of(read_profile(INSTALLED if INSTALLED.exists() else IOS_APP / "embedded.mobileprovision"))
+
+
+def set_aside_profiles(now: float) -> list:
+    """Move Xcode's cached profiles of the Tenth Legion app that end within RENEW_DAYS away; returns [(from, to)]."""
+    moved = []
+    for f in [f for d in PROFILES if d.is_dir() for f in d.glob("*.mobileprovision")]:
+        prof = read_profile(f)
+        exp, app = expiry_of(prof), (prof.get("Entitlements") or {}).get("application-identifier", "")
+        if exp and exp - now < RENEW_DAYS * 86400 and ".local.tenthlegion." in app:
+            ASIDE.mkdir(parents=True, exist_ok=True)
+            moved.append((f, ASIDE / f.name))
+            shutil.move(str(f), str(ASIDE / f.name))
+    return moved
+
+
+def put_back(moved: list):
+    """A failed build: the old profiles return (unless Xcode fetched the same one again), still good until they end."""
+    for src, dst in moved:
+        if dst.exists() and not src.exists():
+            shutil.move(str(dst), str(src))
 
 
 def iphone_reachable() -> bool:
@@ -226,9 +264,19 @@ def apply(end: str) -> int:
             ok = r.returncode == 0
             msg = i18n.t("server.autoupdate.tf_uploaded") if ok else i18n.t("server.autoupdate.tf_failed")
         else:
-            note_install()
-            r = subprocess.run(HEAVY + ["bash", str(TENTHLEGION / "web" / "iosapp" / "build.sh")], cwd=str(WS))
+            moved = set_aside_profiles(time.time())
+            gate = f"{shlex.quote(sys.executable)} {shlex.quote(str(Path(__file__).resolve()))} clear-to-install"
+            r = subprocess.run(HEAVY + ["bash", str(TENTHLEGION / "web" / "iosapp" / "build.sh")], cwd=str(WS),
+                               env={**os.environ, "TENTHLEGION_IOS_GATE": gate})
             ok = r.returncode == 0
+            if r.returncode not in (0, IN_USE):
+                put_back(moved)
+            if r.returncode == IN_USE:      # nothing failed: the next tick installs it
+                st = load()
+                st.setdefault(end, {}).update(pid=None, finished=time.time(), result=None, told=True)
+                save(st)
+                print(datetime.now().isoformat(timespec="seconds"), end, "app in front, install put off", flush=True)
+                return IN_USE
             exp = profile_expiry()
             until = datetime.fromtimestamp(exp).strftime("%m/%d %H:%M") if exp else "?"
             msg = (i18n.t("server.autoupdate.dev_reinstalled", until=until) if ok
@@ -253,6 +301,11 @@ def main(argv) -> int:
     if cmd == "tick":
         for line in tick():
             print(line)
+        return 0
+    if cmd == "clear-to-install":       # build.sh asks right before installing: the build may have queued for minutes
+        if phone_in_use():
+            return 1
+        note_install()
         return 0
     if cmd == "apply" and len(argv) > 1 and argv[1] in ("mac", "ios"):
         return apply(argv[1])

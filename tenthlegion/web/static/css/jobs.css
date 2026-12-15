@@ -108,7 +108,7 @@ a.joblink { text-decoration: none; border-bottom: 1px dashed currentColor; curso
 .jd-el .jd-k { font-size: 11px; }
 .jd-eta { flex: none; margin-left: auto; padding-left: 8px; font-size: 11.5px; color: var(--text-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .jd-eta .jd-k { font-size: 11px; }
-.jd-eta.over, .jd-eta.none { color: var(--text-3); }
+.jd-eta.over, .jd-eta.none, .jd-eta.paused, .jd-eta.queued { color: var(--text-3); }
 .jsheet .job-hd .dur .jd-eta { margin-left: 0; padding-left: 0; font-size: inherit; }
 @media (max-width: 520px) { .jd-row > .jd-el { grid-column: -2; } }   /* flush right even when the status column is empty, like the remaining time below it */
 /* The rail is narrow: the remaining time shares a line with the checklist bar, under the time used; the now-doing line gets its own line. */
@@ -127,7 +127,7 @@ a.joblink { text-decoration: none; border-bottom: 1px dashed currentColor; curso
 .jd-row + .jd-sec { margin-top: 6px; }
 .jd-row.standing .jd-task { display: flex; align-items: center; gap: 6px; color: var(--text); }
 .jd-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--idle); }
-.jd-dot.run { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-wash); animation: breathe 1.4s ease-in-out infinite; }
+.jd-dot.run { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-wash); animation: breathe 1.4s steps(6) infinite; }
 .jd-dot.warn { background: var(--warm); }
 .jd-dot.bad { background: var(--bad); }
 .jd-sst { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }

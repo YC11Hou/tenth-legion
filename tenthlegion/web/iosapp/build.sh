@@ -10,7 +10,8 @@
 # Env: TENTHLEGION_IOS_ENTITLEMENTS=1 (paid developer account), TENTHLEGION_APS_ENV=development|production (development = sandbox
 # APNs for Xcode builds; TestFlight / App Store builds use production), TENTHLEGION_IOS_BUNDLE (bundle id override),
 # TENTHLEGION_IOS_TEAM (team; may be empty with --project), TENTHLEGION_IOS_NOSESSION=1 (no web session token baked in),
-# TENTHLEGION_IOS_BUILD (CFBundleVersion, default 1).
+# TENTHLEGION_IOS_BUILD (CFBundleVersion, default 1), TENTHLEGION_IOS_GATE (command run right before installing; when it fails
+# nothing is installed and this exits 3: an install kills the app he may have opened meanwhile).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TENTHLEGION="$(cd "$HERE/../.." && pwd)"
@@ -130,5 +131,10 @@ xcodebuild -quiet -project TenthLegion.xcodeproj -scheme TenthLegion -configurat
   -derivedDataPath derived -allowProvisioningUpdates build
 APP="$BUILD/derived/Build/Products/Release-iphoneos/TenthLegion.app"
 [ -n "$DEVICE" ] || missing "built $APP but no iPhone is connected: plug it in, tap Trust, turn on Developer Mode, then run this again"
+if [ -n "${TENTHLEGION_IOS_GATE:-}" ] && ! eval "$TENTHLEGION_IOS_GATE"; then
+  echo "ios: built $APP, not installed: the app is in front on the iPhone" >&2
+  exit 3
+fi
 xcrun devicectl device install app --device "$DEVICE" "$APP"
+cp "$APP/embedded.mobileprovision" "$BUILD/installed.mobileprovision"     # what the phone now runs on (autoupdate.py)
 echo "installed Tenth Legion on $DEVICE (free Apple ID: first launch needs Settings > General > VPN & Device Management > Trust)"

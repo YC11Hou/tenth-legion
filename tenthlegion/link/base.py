@@ -31,7 +31,40 @@ PONG_LOST_S = 3 * PING_S + 5   # no pong this long: the socket is half dead (rel
 PROBE_S = 120                  # how often each ingress is checked (HTTPS GET /v1/status), so a stopped one is never handed out
 PROBE_TIMEOUT_S = 6
 BODY_CAP = 64 * 1024 * 1024
-CHUNK = 192 * 1024
+CHUNK = 24 * 1024              # one whole message must reach a slow phone well within the 4 s its probe waits (12/15)
+SSE_LINE_CAP = 4 * 1024 * 1024 # one event of the page's stream; the agent panel's alone passes 128 KB on a busy day
+WINDOW, WINDOW_MAX = 48 * 1024, 1024 * 1024    # response bytes on their way to a device that reports `got` (PROTOCOL.md 5.2)
+WINDOW_FAST, WINDOW_SLOW = 0.25, 0.5           # s a piece waited beyond the path's own round trip: grow below, shrink above
+GOT_LOST_S = 30                                # nothing reported this long: that response is given up with an error
+SIDE_RETRY_S = 5               # a side task that failed starts again after this long
+
+
+class Window:
+    """Keeps at most `size` bytes of one response on their way to the device, so a chat message or a receipt sent
+ meanwhile waits behind a fraction of a second of file, never behind a whole one."""
+
+    def __init__(self):
+        self.size, self.sent, self.got, self.times, self.more = WINDOW, 0, 0, [], asyncio.Event()
+        self.trip = None            # the shortest time from sending a piece to its `got`: the path itself, no queue
+
+    def arrived(self, n: int):
+        now, self.got = time.monotonic(), max(self.got, n)
+        took = None
+        while self.times and self.times[0][0] <= self.got:
+            took = now - self.times.pop(0)[1]
+        if took is not None:
+            self.trip = took if self.trip is None else min(self.trip, took)
+            queued = took - self.trip
+            self.size = min(WINDOW_MAX, self.size + CHUNK) if queued < WINDOW_FAST else \
+                max(CHUNK, self.size - CHUNK) if queued > WINDOW_SLOW else self.size
+        self.more.set()
+
+    async def room(self, n: int):
+        while self.sent and self.sent + n - self.got > self.size:
+            self.more.clear()
+            await asyncio.wait_for(self.more.wait(), GOT_LOST_S)
+        self.sent += n
+        self.times.append((self.sent, time.monotonic()))
 
 
 class FileLog:
@@ -78,6 +111,29 @@ def deflatable(asked: bool, status: int, headers) -> bool:
 def deflate(data: bytes) -> bytes:
     c = zlib.compressobj(6, zlib.DEFLATED, -15)
     return c.compress(data) + c.flush()
+
+
+async def stream_lines(content, cap: int = None):
+    """Lines of a response body without aiohttp's 128 KB line limit (12/15: one long `jobs` event raised LineTooLong
+ and ended the Base 260 times); a line over `cap` is dropped and logged, the ones after it still arrive."""
+    cap = cap or SSE_LINE_CAP
+    buf, dropped = bytearray(), 0
+    async for data in content.iter_any():
+        *ended, rest = data.split(b"\n")
+        for i, part in enumerate(ended + [rest]):
+            if dropped or len(buf) + len(part) > cap:
+                dropped += len(buf) + len(part)
+                buf.clear()
+            else:
+                buf += part
+            if i == len(ended):
+                break
+            if dropped:
+                log.warning("event stream: skipped a line of %d bytes (cap %d)", dropped, cap)
+                dropped = 0
+            else:
+                yield bytes(buf)
+                buf.clear()
 
 
 async def aiter_list(items):
@@ -131,6 +187,7 @@ class Base:
         self.relay_at = 0            # which ingress of relays the Base is using
         self.down = set()            # ingresses whose last status probe failed (e.g. a parked ingress)
         self.inflight = {}           # (dev, id) -> forwarding task
+        self.windows = {}            # (dev, id) -> Window of a response whose device reports what arrived
         self.uploads = {}            # (dev, id) -> request waiting for its streamed body
         self.cut = set()             # (dev, id) whose response lost pieces while the relay was down: ended on reconnect
         self.http = None
@@ -198,17 +255,28 @@ class Base:
 
     async def run(self):
         self.http = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=None, sock_connect=10))
-        tasks = [asyncio.ensure_future(self.control_server())]
+        tasks = [asyncio.ensure_future(self.side("control socket", self.control_server))]
         if self.cfg.get("relay"):
             tasks.append(asyncio.ensure_future(self.relay_loop()))
-            tasks.append(asyncio.ensure_future(self.watch_replies()))
-            tasks.append(asyncio.ensure_future(self.notifier.run()))
+            tasks.append(asyncio.ensure_future(self.side("event stream", self.watch_replies)))
+            tasks.append(asyncio.ensure_future(self.side("notifier", self.notifier.run)))
             if len(self.relays()) > 1:
-                tasks.append(asyncio.ensure_future(self.watch_relays()))
+                tasks.append(asyncio.ensure_future(self.side("relay probe", self.watch_relays)))
         try:
             await asyncio.gather(*tasks)
         finally:
             await self.http.close()
+
+    @staticmethod
+    async def side(name: str, start):
+        """Runs a task beside the relay connection: whatever it raises is logged and it starts again, the socket stays up."""
+        while True:
+            try:
+                await start()
+                log.warning("%s ended, starting it again", name)
+            except Exception:
+                log.exception("%s failed, starting it again in %ss", name, SIDE_RETRY_S)
+            await asyncio.sleep(SIDE_RETRY_S)
 
     async def relay_loop(self):
         delay = 1
@@ -329,8 +397,10 @@ class Base:
         except crypto.LinkError:
             log.warning("undecryptable message from %s", dev)
             return
-        self.store.touch(dev, last_seen=int(time.time()))
         op = p.get("op")
+        if op == "got":             # one per piece: no write to disk
+            return self.on_got(dev, p)
+        self.store.touch(dev, last_seen=int(time.time()))
         if op == "req":
             self.start_request(dev, d, p)
         elif op == "bchunk":
@@ -364,6 +434,11 @@ class Base:
 
     # ------------------------------------------------------------ forwarding (PROTOCOL.md 5)
 
+    def on_got(self, dev: str, p: dict):
+        w = self.windows.get((dev, p.get("id")))
+        if w:
+            w.arrived(int(p.get("n") or 0))
+
     def start_request(self, dev: str, d: dict, p: dict):
         if p.get("stream"):
             self.uploads[(dev, p.get("id"))] = {"req": p, "body": bytearray()}
@@ -383,8 +458,10 @@ class Base:
             return
         asked = any(k.lower() == "x-link-accept" and "deflate" in str(v).lower() for k, v in (p.get("headers") or {}).items())
         headers = {k: v for k, v in (p.get("headers") or {}).items() if k.lower() not in DROP_REQ}
+        headers["Accept-Encoding"] = "identity"     # else the page packs it, aiohttp unpacks it and the phone gets it whole
         cookies = {"jv_session": d.get("session") or ""}
         # one line per file a phone opens and per write it sends (a chat post whose answer never reached the phone)
+        window = self.windows[(dev, rid)] = Window() if p.get("ack") else None
         seen = FileLog(dev, path) if path.startswith("/api/media/") or str(p.get("method") or "GET").upper() != "GET" else None
         try:
             async with self.http.request(str(p.get("method") or "GET").upper(), self.local + path, data=body,
@@ -403,6 +480,8 @@ class Base:
                     return self.cut.add((dev, rid))
                 pieces = (packed[i:i + CHUNK] for i in range(0, len(packed), CHUNK)) if packed is not None else None
                 async for piece in (aiter_list(pieces) if pieces is not None else r.content.iter_chunked(CHUNK)):
+                    if window:
+                        await window.room(len(piece))
                     if not await self.to_device(dev, {"op": "chunk", "id": rid, "data": crypto.b64u(piece)}):
                         seen and seen.done("device gone")
                         return self.cut.add((dev, rid))     # a gap in an event stream loses replies: end it, the page resyncs
@@ -414,7 +493,10 @@ class Base:
             raise
         except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as e:
             seen and seen.done(f"local: {type(e).__name__}")
-            await self.to_device(dev, {"op": "end", "id": rid, "error": f"local: {type(e).__name__}"})
+            if not await self.to_device(dev, {"op": "end", "id": rid, "error": f"local: {type(e).__name__}"}):
+                self.cut.add((dev, rid))
+        finally:
+            self.windows.pop((dev, rid), None)
 
     async def end_cut(self):
         """After a relay drop: end every response that lost pieces, so the page reopens its event stream and reloads the chat."""
@@ -522,7 +604,7 @@ class Base:
                         data["events_session"] = token
                 async with self.http.get(self.local + "/api/events", cookies={"jv_session": token},
                                          timeout=aiohttp.ClientTimeout(total=None, sock_read=90)) as r:
-                    async for line in r.content:
+                    async for line in stream_lines(r.content):
                         item = reply_item(line)
                         if item:
                             self.notifier.add(item)

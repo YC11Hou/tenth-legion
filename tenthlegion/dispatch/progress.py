@@ -261,14 +261,10 @@ def spoken(rec) -> str:
     who = (rec.get('project') or '') + (i18n.t("server.progress.seq", seq=seq) if seq else '')
     what = r["doing"] or i18n.t("server.progress.busy")
     part = i18n.t("server.progress.checklist", done=r['done'], of=r['of']) if r["of"] else ""
-    try:
-        from datetime import datetime
-        from zoneinfo import ZoneInfo
-        t0 = datetime.fromisoformat(rec.get("started") or rec.get("created")).replace(tzinfo=localtz.STORE)
-        mins = max(1, round((time.time() - t0.timestamp() - (rec.get("paused_secs") or 0.0)) / 60))
-        part += i18n.t("server.progress.mins", mins=mins)
-    except (TypeError, ValueError):
-        pass
+    import eta
+    used = eta.used_secs(rec)
+    if used:                                  # not started, or no valid start: say nothing of time
+        part += i18n.t("server.progress.mins", mins=max(1, round(used / 60)))
     return i18n.t("server.progress.spoken", who=who, what=what, part=part)
 
 

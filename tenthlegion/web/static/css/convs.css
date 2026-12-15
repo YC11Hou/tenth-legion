@@ -25,18 +25,21 @@
   color: var(--text-2); text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background .12s, color .12s; }
 .cv-all .cv-ic { width: 15px; height: 15px; stroke-width: 2; opacity: .8; }
 
-/* ---- phone drawer: 46 px rows on the drawer grid (text at the item's 10 px inset), 16 px titles ---- */
-.cv-phone .cv-label { margin: 22px 10px 6px; font: 500 13px/18px var(--sans); color: var(--text-3); }
-.cv-phone .cv-row { min-height: 44px; padding: 0 10px; border-radius: 12px; font: 400 16px/1.3 var(--sans); }
-.cv-phone .cv-item { border-radius: 12px; }
+/* ---- phone drawer: 44 px rows on the drawer grid (text at the item's 10 px inset), 16 px titles ---- */
+.cv-phone .cv-label { margin: 18px 10px 6px; font: 500 13px/18px var(--sans); color: var(--text-3); }
+.cv-phone .cv-group { gap: 2px; }
+.cv-phone .cv-row { min-height: 44px; padding: 0 10px; border-radius: 10px; font: 400 16px/1.3 var(--sans); }
+.cv-phone .cv-item { border-radius: 10px; }
 .cv-phone .cv-row:active { background: var(--track); transform: scale(.985); }
 .cv-phone .cv-item.on .cv-row { background: var(--track); font-weight: 500; }
-.cv-phone .cv-all { min-height: 44px; margin-top: 1px; padding: 0 10px; border-radius: 12px; font: 400 15px/1 var(--sans); color: var(--text-3); }
+.cv-phone .cv-all { min-height: 44px; margin-top: 2px; padding: 0 10px; border-radius: 10px; font: 400 15px/1 var(--sans); color: var(--text-3); }
 .cv-phone .cv-all:active { background: var(--track); }
 
-/* ---- desktop sidebar: 34 px rows, 14 px titles, ⋯ on hover / focus like ChatGPT ---- */
-.cv-desk .cv-label { padding: 16px 10px 6px; font: 500 12.5px/16px var(--sans); color: var(--text-3); }
-.cv-desk .cv-row { height: 34px; padding: 0 10px; font: 400 14px/1 var(--sans); }
+/* ---- desktop sidebar: the sidebar's own row metric (--row-*, shell.css), 14 px titles, ⋯ on hover / focus like ChatGPT ---- */
+.cv-desk .cv-label { padding: 14px var(--row-x, 8px) 6px; font: 500 12.5px/16px var(--sans); color: var(--text-3); }
+.cv-desk .cv-item { border-radius: var(--row-r, 8px); }
+.cv-desk .cv-group { gap: var(--row-gap, 2px); }
+.cv-desk .cv-row { height: var(--row-h, 36px); padding: 0 var(--row-x, 8px); font: 400 14px/1 var(--sans); }
 .cv-desk .cv-row .cv-t { line-height: 20px; }
 .cv-desk .cv-item:hover .cv-row, .cv-desk .cv-item.menu-open .cv-row { background: var(--cv-hover); }
 .cv-desk .cv-item.on .cv-row { background: var(--cv-on); }
@@ -47,7 +50,7 @@
 .cv-item:is(:hover, :focus-within, .menu-open) > .cv-more { opacity: 1; pointer-events: auto; }
 .cv-desk .cv-item:is(:hover, :focus-within, .menu-open) .cv-row { padding-right: 36px; }
 .cv-desk .cv-item:is(:hover, :focus-within, .menu-open) .cv-row :is(.cv-dot, .cv-busy, .cv-tag) { display: none; }
-.cv-desk .cv-all { height: 32px; margin-top: 2px; padding: 0 10px; border-radius: 10px; font: 400 13px/1 var(--sans); color: var(--text-3); }
+.cv-desk .cv-all { height: var(--row-h, 36px); margin-top: var(--row-gap, 2px); padding: 0 var(--row-x, 8px); border-radius: var(--row-r, 8px); font: 400 13px/1 var(--sans); color: var(--text-3); }
 .cv-desk .cv-all:hover { background: var(--cv-hover); color: var(--text-2); }
 :root[data-side="closed"] .cv-list.cv-desk { display: none; }
 @media (hover: none) { .cv-desk .cv-more { opacity: 1; pointer-events: auto; } .cv-desk .cv-row { padding-right: 36px; } }
@@ -202,11 +205,11 @@
 
 /* ---- where the list sits: desktop sidebar under the pages, its footer pinned (ChatGPT); ⌘K dialog groups (js/desk.js) ---- */
 @media (min-width: 768px) {
-  :root:not([data-native="ios"]) .tabs .dk-recent { flex: none; margin-top: 14px; }
-  :root:not([data-native="ios"]) .tabs .dk-foot { position: sticky; bottom: -16px; margin-bottom: -16px; padding-bottom: 16px; z-index: 1;
+  :root:not([data-native="ios"]) .tabs .dk-recent { flex: none; }
+  :root:not([data-native="ios"]) .tabs .dk-foot { position: sticky; bottom: -12px; margin-bottom: -12px; padding-bottom: 12px; z-index: 1;
     background: linear-gradient(var(--side-bg), var(--side-bg)), var(--bg); }   /* opaque: rows scroll under it unseen */
   /* a long recents list scrolls the sidebar: its head (mark + fold, under TenthLegion.app's traffic lights) stays put, as in ChatGPT */
-  :root:not([data-native="ios"]) .tabs .side-head { position: sticky; top: 0; z-index: 2; background: var(--bg); box-shadow: -10px 0 0 var(--bg), 10px 0 0 var(--bg); }
+  :root:not([data-native="ios"]) .tabs .side-head { position: sticky; top: 0; z-index: 2; background: var(--bg); box-shadow: calc(-1 * var(--side-x)) 0 0 var(--bg), var(--side-x) 0 0 var(--bg); }
   .dk-sec { margin: 10px 12px 4px; font: 500 12px/18px var(--sans); color: var(--text-3); }
   .dk-sec:first-child { margin-top: 2px; }
   .dk-hit.dk-conv { flex-direction: row; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; }
@@ -216,11 +219,10 @@
 /* the sidebar is nav.tabs, whose generic `.tabs button` (tabbar.css: a stacked, centred tab with a sliding mask) must not reach the rows */
 .tabs .cv-list button { flex-direction: row; justify-content: flex-start; height: auto; gap: 8px; border-radius: 8px; -webkit-mask-image: none; mask-image: none;
   letter-spacing: 0; text-align: left; }
-.tabs .cv-list .cv-row { height: 34px; color: var(--text); }
+.tabs .cv-list .cv-row { height: var(--row-h); color: var(--text); }
 .tabs .cv-list .cv-more { position: absolute; justify-content: center; height: 28px; }
-.tabs .cv-list .cv-all { height: 32px; gap: 2px; color: var(--text-3); }
+.tabs .cv-list .cv-all { height: var(--row-h); gap: 2px; color: var(--text-3); }
 .tabs .cv-list .cv-t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
-/* phone drawer: recents between the work pages and the agents, on the drawer's own grid */
-.md-recent { margin-top: 18px; }
+/* phone drawer: recent chats between the pages and the agents, on the drawer's own grid */
 .md-recent:empty { display: none; }

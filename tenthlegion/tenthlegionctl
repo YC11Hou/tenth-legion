@@ -44,7 +44,9 @@ usage: tenthlegionctl <command>
   grant       trigger every macOS privacy prompt (Mail/Notes/Reminders/Messages/Calendar/System Events,
               EventKit, Desktop folder) under the service identity, so you approve them once
   update-claude  refresh bin/claude from the installed Claude Code and restart
-  fda         open System Settings > Full Disk Access and reveal the python3 to add (one-time)
+  fda [--grant]  Full Disk Access for the service python3 and bin/claude (one-time): with SIP off and passwordless sudo
+              from the command line (TCC.db backed up, written, read back), otherwise the steps to do by hand and an
+              offer to open the pane; --grant is the command line only, it never opens System Settings
   deps        install the vendored Python packages (discord.py, webauthn) into tenthlegion/vendor with the service python
   setup [run|status|questions]
               first-run setup: language, who you are, phone link, channels, folders, macOS permissions, MCP;
@@ -191,12 +193,23 @@ case "$cmd" in
     grep -q '"public_key"' "$HERE/state/web/auth.json" 2>/dev/null || "$HERE/tenthlegionctl" web-enroll   # first visit: the page needs a code
     ;;
   fda)
-    echo "In the System Settings pane that opens, click +, press ⌘⇧G, paste each path, Return, Open (both are needed):"
+    rc=0; "$PYTHON" "$HERE/core/privacy.py" fda "$PYTHON" "$HERE/bin/claude" || rc=$?
+    if [ "$rc" = 0 ]; then
+      : > "$LOG_DIR/launchd.err.log"
+      echo "✅ Full Disk Access is on. Next: ./tenthlegionctl restart && ./tenthlegionctl grant"; exit 0
+    fi
+    [ "$rc" = 3 ] && echo "Not possible from the command line on this Mac (it needs SIP off and sudo without a password)."
+    [ "${1:-}" = "--grant" ] && exit "$rc"
+    echo "By hand: System Settings > Privacy & Security > Full Disk Access, click +, press ⌘⇧G, paste each path, Return, Open (both are needed):"
     echo "   $PYTHON"
     echo "   $HERE/bin/claude"
     echo "then run: ./tenthlegionctl restart && ./tenthlegionctl grant"
     : > "$LOG_DIR/launchd.err.log"
-    open "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
+    if [ -t 0 ]; then
+      read -r -p "Open that page of System Settings now? [y/N] " yes || yes=""
+      case "$yes" in [yY]*) "$PYTHON" "$HERE/core/privacy.py" open Privacy_AllFiles || echo "not opened" ;; esac
+    fi
+    exit 1
     ;;
   uninstall)
     is_loaded "$LABEL" && launchctl bootout "$DOMAIN/$LABEL" || true

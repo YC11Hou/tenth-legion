@@ -17,6 +17,7 @@ from .inboxwatch import InboxWatch
 from . import deploy
 from .nightly import Nightly
 from .autopush import AutoPush
+from . import mergeq
 from .starve import Starve, freeze_agents
 from .ops import (announce_restart, code_reloader, veil_keeper, dispatch_watcher, grant_permissions, overseer_keeper, reminder_keeper, standing_keeper,
                   start_net_backlog)
@@ -201,6 +202,7 @@ def main():
     Initiative(cfg).start()
     Nightly(cfg, channels).start()      # the full benchmark suite once a night, failures to chat (core/nightly.py)
     AutoPush(cfg, channels).start()     # periodic GitHub push with privacy check, only with headroom
+    mergeq.Keeper(lambda text: broadcast([c for c in channels if c.name != "web"] or channels, text)).start()   # handed-in branches go up together
     deploy.Service(started).ready()     # service.json: what redeploy reads back (pid, start, head), core/deploy.py
     if cfg.get("auto_reload", True):
         threading.Thread(target=code_reloader, args=(every, channels), kwargs={"started": started},

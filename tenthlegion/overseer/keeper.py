@@ -479,15 +479,13 @@ def finish(d, it, jobs, now) -> list:
         if any(r["state"] not in ledger.SETTLED for r in it["reqs"]) \
                 or any(view.job_state(d, j) in ("live", "paused", view.WAIT_EXT) for j in jobs):
             return []
-        met = [r for r in it["reqs"] if r["state"] == "met"]
-        last = max(met, key=lambda r: r["proof"]["at"])["proof"] if met else None
-        it = ledger.close(it["id"], f"{len(met)} requirement(s) verified" + (f"; last: {last['result']}" if last else ""))
+        it = ledger.close(it["id"], i18n.t("server.overseer.closed_by", n=len([r for r in it["reqs"] if r["state"] == "met"])))
     key = "done@" + it["closed"]["at"][:16]         # reopened and closed again: said again
     if not it["jobs"] or told(it["id"], key) or not speaking(now):
         return []
     tell(it["id"], key, now)
     return [(origin_of(it, jobs), i18n.t("server.overseer.finished", title=it["title"], n=len(it["reqs"]),
-                                         why=it["closed"]["why"]))]
+                                         what=i18n.t("server.overseer.brief_join").join(ledger._clip(r["text"], 40) for r in it["reqs"])))]
 
 
 def late(it, jobs, now) -> list:
@@ -545,6 +543,9 @@ def tick(d, ask=None, now=None) -> list:
             if not it.get("closed"):
                 if table is None and any(j["status"] in d.LIVE for j in jobs):
                     table = d.governor.process_table(envs=False)
+                if not any(j["status"] in d.LIVE for j in jobs) and intake.link(d, it, jobs):
+                    it = ledger.load(it["id"])
+                    jobs = view.leaves(d, it)
                 it = settle(d, it, jobs, ask, now)
                 out += thaw(d, it, jobs, table, now)
                 nudge(d, it, jobs, now)

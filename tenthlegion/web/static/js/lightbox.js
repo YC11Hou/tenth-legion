@@ -103,8 +103,9 @@ const Lightbox = (() => {
     el.alt = set[at].caption || "";
     el.src = set[at].src;
     chrome();
+    sharper(set[at], el);
     if (el.complete && el.naturalWidth) measure();
-    if (viaShare()) blobOf(set[at].src);
+    if (viaShare() && !set[at].full) blobOf(set[at].src);
   }
   // move by STEP images with a short slide; from a swipe the image is already partly off screen
   function go(step) {
@@ -248,10 +249,25 @@ const Lightbox = (() => {
     && navigator.canShare({ files: [new File([""], "x.jpg", { type: "image/jpeg" })] }));
   const media = (src) => /^\/api\/media\/[^?#]+$/.test(src.replace(location.origin, ""));
   function nameOf(it) {
-    const path = (it.src.split(/[?#]/)[0].split("/").pop() || "image").replace(/%[0-9a-f]{2}/gi, (m) => { try { return decodeURIComponent(m); } catch { return "_"; } });
+    const path = ((it.full || it.src).split(/[?#]/)[0].split("/").pop() || "image").replace(/%[0-9a-f]{2}/gi, (m) => { try { return decodeURIComponent(m); } catch { return "_"; } });
     const ext = (/\.([a-z0-9]{2,5})$/i.exec(path) || [])[1] || "jpg";
     const cap = String(it.caption || "").replace(/[\\/:*?"<>|\n\r]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
     return cap ? `${cap}.${ext}` : path;
+  }
+  // A phone's chat holds a small copy (pics.js): it shows at once, the original takes its place when it has arrived.
+  function sharper(it, el) {
+    if (!it.full) return;
+    Pics.full(it.full).then((src) => {
+      if (set[at] !== it || box().hidden) return;
+      el.onload = () => {
+        if (!v.nw || !zoomed()) return measure();
+        const k = el.naturalWidth / v.nw;
+        v.nw = el.naturalWidth; v.nh = el.naturalHeight;
+        v.s /= k; v.fit /= k; v.max = Math.max(1, v.fit * 4);
+        paint();
+      };
+      el.src = src;
+    }).catch(() => {});
   }
   function blobOf(src) {
     if (!blobs.has(src)) {
@@ -269,7 +285,8 @@ const Lightbox = (() => {
     if (!it) return;
     if (!viaShare()) {
       const a = document.createElement("a");
-      a.href = media(it.src) ? `${it.src}?dl=1&as=${encodeURIComponent(nameOf(it))}` : it.src;
+      const own = it.full || it.src;
+      a.href = media(own) ? `${own}?dl=1&as=${encodeURIComponent(nameOf(it))}` : own;
       a.download = nameOf(it);
       document.body.appendChild(a);
       a.click();
@@ -277,7 +294,7 @@ const Lightbox = (() => {
       return;
     }
     try {
-      const data = await blobOf(it.src);
+      const data = await blobOf(it.full ? await Pics.full(it.full) : it.src);
       const file = new File([data], nameOf(it), { type: data.type || "image/jpeg" });
       await navigator.share({ files: [file] });
     } catch (err) {
@@ -301,17 +318,18 @@ const Lightbox = (() => {
     box().focus({ preventScroll: true });
   }
   // every image of the message IMG sits in (attachments, single images, galleries, card posters and stills), IMG's own first shown
+  const srcOf = (x) => (x.dataset.pic ? `${x.dataset.pic}?s=p` : x.currentSrc || x.src);   // still a placeholder: its small copy
   function openFrom(el, scope) {
     const root = scope || el.closest(".msg, [data-mid]") || el.parentElement;
     const seen = new Set(), items = [];
     root.querySelectorAll(".atts img, .rich-img img, .rich-zoom").forEach((x) => {
-      const src = x.currentSrc || x.src;
+      const src = srcOf(x);
       if (!src || seen.has(src)) return;
       seen.add(src);
-      items.push({ src, caption: (x.closest("figure")?.querySelector("figcaption")?.textContent || x.alt || "").trim() });
+      items.push({ src, full: x.dataset.full || "", caption: (x.closest("figure")?.querySelector("figcaption")?.textContent || x.alt || "").trim() });
     });
-    const mine = el.currentSrc || el.src;
-    if (!seen.has(mine)) items.unshift({ src: mine, caption: el.alt || "" });
+    const mine = srcOf(el);
+    if (!seen.has(mine)) items.unshift({ src: mine, full: el.dataset.full || "", caption: el.alt || "" });
     open(items, Math.max(0, items.findIndex((x) => x.src === mine)));
   }
   function close() {

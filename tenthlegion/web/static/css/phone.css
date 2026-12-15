@@ -33,7 +33,15 @@
 .m-badge { position: absolute; top: 7px; right: 7px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--m-btn); }
 :root[data-form="phone"] .m-title { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center;
   font: 600 17px/22px var(--sans); letter-spacing: -.01em; color: var(--text); }
-:root[data-form="phone"] .top-right { justify-self: end; gap: 8px; }
+:root[data-form="phone"] .m-title[hidden] { display: none; }
+:root[data-form="phone"] .page-seg { grid-column: 2; height: 36px; border-radius: 18px; }
+:root[data-form="phone"] .page-seg button { height: 32px; padding: 0 13px; border-radius: 16px; font: 500 14px/32px var(--sans); }
+:root[data-form="phone"] .page-seg button { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+:root[data-form="phone"]:not([lang^="zh"]) .page-seg button { padding: 0 8px; }   /* "Heartbeat Initiative Memory" between the two round buttons */
+@media (max-width: 374px) { :root[data-form="phone"] .page-seg button, :root[data-form="phone"]:not([lang^="zh"]) .page-seg button { padding: 0 5px; font-size: 13px; }
+  :root[data-form="phone"][lang^="zh"] .page-seg button { padding: 0 9px; } }
+@media (max-width: 340px) { :root[data-form="phone"]:not([lang^="zh"]) .page-seg button { padding: 0 2px; font-size: 12px; } }
+:root[data-form="phone"] .top-right { grid-column: 3; justify-self: end; gap: 8px; }
 :root[data-form="phone"]:not([data-incognito="on"]) .top-right > .inc-btn { color: var(--text); }
 :root[data-form="phone"] #live.on { display: none; }   /* only a broken connection earns a mark in the header */
 :root[data-form="phone"] #live { width: 8px; height: 8px; margin: 0 4px; }
@@ -131,32 +139,32 @@
 :root[data-form="phone"].m-anim :is(.m-drawer, .m-scrim, .top, main, .dock) { transition: transform .32s var(--m-ease), opacity .32s var(--m-ease); }
 @media (prefers-reduced-motion: reduce) { :root[data-form="phone"].m-anim :is(.m-drawer, .m-scrim, .top, main, .dock) { transition-duration: .01s; } }
 
-/* one grid for the whole drawer: highlight and search at 12, icons / dots / mark on the 33 pt centre line, text at 58 */
-.md-head { flex: none; padding: 10px 12px 8px; }
-.md-search { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; border-radius: 12px; background: var(--track); color: var(--text-3); }
-.md-search svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-.md-search input { flex: 1; min-width: 0; height: 38px; padding: 0; border: 0; background: none; font-size: 16px; box-shadow: none !important; -webkit-appearance: none; }
-.md-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 12px 16px; -webkit-overflow-scrolling: touch; }
-.md-label { display: flex; align-items: baseline; gap: 8px; margin: 22px 10px 6px; font: 500 13px/18px var(--sans); color: var(--text-3); }
-.md-n { font-weight: 400; color: var(--text-3); }
+/* one grid for the whole drawer: rows inset 8, icons on the 29 px centre line, text at 50; 44 px rows, 2 px apart, 10 px corners */
+:root[data-form="phone"] .m-drawer.md-fit { width: max-content; max-width: none; }
+.md-rule { height: 1px; margin: 8px 10px; border: 0; background: var(--hair); }
+.md-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 8px 16px; -webkit-overflow-scrolling: touch; }
+.md-label { display: flex; align-items: baseline; gap: 8px; margin: 18px 10px 6px; font: 500 13px/18px var(--sans); color: var(--text-3); }
+.md-n { font-weight: 400; white-space: nowrap; color: var(--text-3); }
 .md-n::before { content: "·"; margin-right: 8px; }
-.md-group { display: grid; gap: 1px; }
-.md-item, .md-job, .md-hit { -webkit-appearance: none; appearance: none; display: flex; align-items: center; gap: 14px; width: 100%; min-height: 46px; padding: 0 10px;
-  border: 0; border-radius: 12px; background: none; color: var(--text); font: 500 16px/1.3 var(--sans); text-align: left; cursor: pointer;
+.md-group { display: grid; gap: 2px; }
+.md-item, .md-job, .md-hit { -webkit-appearance: none; appearance: none; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 10px;
+  border: 0; border-radius: 10px; background: none; color: var(--text); font: 500 16px/1.3 var(--sans); text-align: left; cursor: pointer;
   -webkit-tap-highlight-color: transparent; transition: background .12s, transform .12s; }
 .md-item:active, .md-job:active, .md-hit:active { background: var(--track); transform: scale(.985); }
 .md-item.on { background: var(--track); }
 .md-item svg { flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; color: var(--text-2); }
 .md-item.on svg { color: var(--text); }
-.md-item > span { flex: 1; min-width: 0; }
-.md-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.md-item > span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.md-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .md-job { align-items: center; min-height: 52px; padding: 6px 10px; }
-.md-live { flex: none; width: 8px; height: 8px; margin: 0 7px; border-radius: 50%; background: var(--warm); animation: breathe 1.4s ease-in-out infinite; }
+.md-live { flex: none; width: 8px; height: 8px; margin: 0 7px; border-radius: 50%; background: var(--warm); animation: breathe 1.4s steps(6) infinite; }
+.md-live.held { background: var(--text-3); animation: none; }
 .md-jt { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .md-jt b, .md-jt small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .md-jt b { font-size: 15px; font-weight: 500; }
 .md-jt small { font-size: 13px; color: var(--text-3); }
-.md-el { flex: none; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.md-el { flex: none; text-align: right; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.md-el > b { display: block; font-weight: 500; color: var(--text-2); }
 .md-none { margin: 4px 10px; font-size: 14px; color: var(--text-3); }
 /* a hit: the matched words first (15 px), who / when under them in grey; the match in his ink at 600 on a faint wash */
 .md-hit { flex-direction: column; align-items: stretch; gap: 3px; min-height: 0; padding: 10px; }
@@ -164,18 +172,12 @@
 .md-hit span { font-size: 15px; line-height: 1.45; color: var(--text); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .md-hit mark { padding: 0 1px; background: color-mix(in srgb, var(--accent) 22%, transparent); color: inherit; font-weight: 600; border-radius: 3px; }
 .md-count { margin: 6px 10px 4px; font: 500 13px/18px var(--sans); color: var(--text-3); }
-.md-foot { flex: none; display: flex; align-items: center; gap: 9px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px)) 17px; }
-.md-foot .seal { width: 32px; height: 32px; border-radius: 10px; font-size: 16px; }
-.md-who { flex: 1; min-width: 0; display: grid; }
-/* + New chat: the solid pill bottom-right, as in Claude's and ChatGPT's drawers (the reference screenshot) */
-.md-newbtn { -webkit-appearance: none; appearance: none; flex: none; display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 16px 0 13px;
-  border: 0; border-radius: 20px; background: var(--text); color: var(--bg); font: 600 15px/1 var(--sans); cursor: pointer; -webkit-tap-highlight-color: transparent;
-  box-shadow: 0 1px 2px rgba(0,0,0,.12); transition: transform .12s, opacity .12s; }
-.md-newbtn:active { transform: scale(.96); opacity: .85; }
-.md-newbtn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
-.md-foot .md-who small { max-width: 100%; }
-.md-who b { font-size: 15px; font-weight: 600; }
-.md-who small { font-size: 12.5px; color: var(--text-3); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* the footer is the sidebar's: connection state left, settings right */
+.md-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px calc(6px + env(safe-area-inset-bottom, 0px)) 18px;
+  box-shadow: inset 0 .5px 0 var(--hair-2); }
+.md-state { display: flex; align-items: center; gap: 8px; min-width: 0; font: 500 13px/1 var(--sans); color: var(--text-3); }
+.md-state::before { content: ""; width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--good); }
+.md-state.off::before { background: var(--warm); }
 .md-gear { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-2); cursor: pointer; }
 .md-gear:active { background: var(--track); }
 .md-gear svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }

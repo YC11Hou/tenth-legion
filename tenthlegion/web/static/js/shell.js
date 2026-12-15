@@ -26,9 +26,33 @@ const Shell = (() => {
     if (root.style.getPropertyValue("--sbw") !== w) root.style.setProperty("--sbw", w);
   }
 
+  // Folded rows show their name beside the icon as soon as the pointer or the keyboard is on them.
+  function hoverNames() {
+    const nav = document.querySelector("nav.tabs"), tip = document.createElement("div");
+    if (!nav) return;
+    tip.className = "side-tip"; tip.hidden = true; tip.setAttribute("aria-hidden", "true");
+    document.body.append(tip);
+    let at = null;
+    const hide = () => { if (at) at.title = at.dataset.tip; at = null; tip.hidden = true; };
+    const show = (e) => {
+      const b = e.target.closest?.("button");
+      if (b === at) return;
+      hide();
+      if (!b || root.dataset.side !== "closed" || !matchMedia("(min-width: 768px)").matches || !b.title) return;
+      if (e.type === "focusin" && !b.matches(":focus-visible")) return;
+      const r = b.getBoundingClientRect();
+      at = b; b.dataset.tip = b.title; b.removeAttribute("title");   // the system's own title would come up a second later, twice the same words
+      tip.textContent = b.dataset.tip; tip.style.left = `${r.right + 12}px`; tip.style.top = `${r.top + r.height / 2}px`; tip.hidden = false;
+    };
+    nav.addEventListener("pointerover", (e) => e.pointerType !== "touch" && show(e));
+    nav.addEventListener("focusin", show);
+    for (const ev of ["pointerleave", "focusout", "click"]) nav.addEventListener(ev, hide);
+  }
+
   function wire() {
     gutter();
-    for (const b of document.querySelectorAll(".tabs button[data-page]")) b.title ||= b.querySelector("span")?.textContent || "";
+    for (const b of document.querySelectorAll(".tabs button[data-entry]")) b.title = Pages.tip(Pages.ENTRIES.find((e) => e.id === b.dataset.entry));
+    hoverNames();
     addEventListener("resize", gutter);
     if (typeof ResizeObserver === "function") new ResizeObserver(gutter).observe(document.body);
     for (const b of document.querySelectorAll(".side-toggle")) {

@@ -23,7 +23,7 @@
 .dock .composer:focus-within { box-shadow: var(--lg-shadow), 0 0 0 3px var(--accent-wash); }
 
 .tabs { position: fixed; z-index: 7; left: 50%; transform: translateX(-50%); bottom: var(--tabs-b); width: var(--barw); height: var(--tabh);
-  display: grid; grid-template-columns: repeat(7, 1fr); padding: 0 calc(var(--pill-y) - var(--pill-x)); border-radius: calc(var(--tabh) / 2);
+  display: grid; grid-template-columns: repeat(3, 1fr); padding: 0 calc(var(--pill-y) - var(--pill-x)); border-radius: calc(var(--tabh) / 2);
   touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; --lift: 0; }
 .tabs button, .tab-ghost { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 100%;
   font: 500 10.5px/1 var(--sans); letter-spacing: .01em; }
@@ -47,16 +47,25 @@
   box-shadow: inset 1px 1.5px 0 -.5px var(--lg-hi), inset -1px -1px 0 -.5px var(--lg-hi-2), inset 0 0 0 .5px var(--lg-edge),
     inset 0 0 calc(4px + 10px * var(--lift)) calc(-2px + 1px * var(--lift)) var(--lg-glow),
     0 calc(8px * var(--lift)) calc(22px * var(--lift)) calc(-4px * var(--lift)) var(--lg-drop); }
-.tab-lens { position: absolute; left: 0; top: 0; display: grid; grid-template-columns: repeat(7, 1fr); pointer-events: none;
+.tab-lens { position: absolute; left: 0; top: 0; display: grid; grid-template-columns: repeat(3, 1fr); pointer-events: none;
   padding: 0 calc(var(--pill-y) - var(--pill-x)); color: var(--accent-strong); will-change: transform; }
 
 @media (prefers-reduced-motion: reduce) { .tab-pill, .tab-lens { will-change: auto; } }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .tabs, .dock .composer { background: var(--glass-solid); }
 }
-/* Seven tabs on a phone: a slot is narrower than the bar is tall, so a full capsule pill turns into a circle and its
- curve cuts the longest label (Cycle) where the text sits; a smaller radius and label keep it whole in the lens. */
+/* A narrow phone: a smaller radius and label keep the longest label whole in the lens. */
 @media (max-width: 430px) { .tabs button, .tab-ghost { font-size: 9.5px; letter-spacing: 0; } .tab-pill { border-radius: 18px; } }
 @media (max-width: 350px) { .tabs button, .tab-ghost { font-size: 8.5px; } }
+
+/* The header's page switch (js/pages.js): the pages of one entry side by side, in every form. */
+.page-seg { display: inline-flex; flex: none; gap: 2px; height: 32px; padding: 2px; border-radius: 10px; background: var(--track); }
+.page-seg[hidden] { display: none; }
+.page-seg button { appearance: none; height: 28px; padding: 0 12px; border: 0; border-radius: 8px; background: none; font: 500 13.5px/28px var(--sans); color: var(--text-2);
+  white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background .15s, color .15s; }
+.page-seg button:hover { color: var(--text); }
+.page-seg button[aria-selected="true"] { background: light-dark(var(--surface), color-mix(in srgb, var(--text) 18%, var(--surface-2))); color: var(--text); box-shadow: 0 1px 2px var(--shadow-1), 0 0 0 .5px var(--hair-2); }
+.page-seg button:focus-visible { outline: 2px solid color-mix(in srgb, var(--text) 45%, transparent); outline-offset: 1px; }
+.side-rule { display: none; }
 
 /* Wide windows (>= 768 px) turn this bar into the desktop sidebar: css/shell.css. */

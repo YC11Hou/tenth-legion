@@ -14,15 +14,17 @@ decides the next step and gives it to someone.
 """
 from __future__ import annotations
 
+import re
 import time
 from datetime import datetime, timedelta
 
 from core import i18n, localtz
 
-from . import ledger, view
+from . import intake, ledger, view
 
 KEEP, MAX_IDLE, PLAIN_MAX = 12, 4, 2
 GAP_S = 600
+TALK_S, TALK_N, NOISE = 6 * 3600, 14, ("⏸", "▶", "⏹", "🐢")      # the chat read before planning; status lines
 OWN_LOST_S = 3600               # an own step not back after this (the service restarted under it) counts as ended
 STOPPED_S = 3600                # a job ended on purpose: whoever ended it gets this long to say what comes instead
 RANK = {"open": 0, "him": 0, "claimed": 1, "met": 2, "void": 2}
@@ -81,7 +83,7 @@ def waiting(it, now, jobs=()) -> bool:
         return not p or p["words"] >= len(it["said"])
     if not p or p["words"] < len(it["said"]):
         return False
-    if p["action"] in ("him", "told"):
+    if p["action"] in ("him", "told") and (it.get("next") or {}).get("who") == "him":
         return not any(j["created"] > p["at"] for j in jobs)
     if p["action"] == "wait":
         return now < ledger.ts_of(p["until"])
@@ -108,10 +110,19 @@ def due(d, it, jobs, judged, now) -> bool:
     return True
 
 
-def request(d, it, jobs, facts) -> str:
+def talk(now) -> str:
+    """The end of the conversation, status lines left out: what Tenth Legion already told or asked him, and started."""
+    rows = [r for r in intake.messages(ledger.now_iso(now - TALK_S)) if not r["text"].startswith(NOISE)]
+    return "\n".join(f"- {r['ts'][11:16]} {'he' if r['role'] == 'user' else 'Tenth Legion'}: {ledger._clip(r['text'], 700)}" for r in rows[-TALK_N:])
+
+
+def request(d, it, jobs, facts, now=None) -> str:
     said = "\n".join(f"- {s['at'][5:16].replace('T', ' ')} {s['words']}" for s in it["said"][-12:])
     reqs = "\n".join(f"{r['n']}. ({r['state']}) {r['text']}" + (f"\n   proof: {r['proof']['how']} -> {r['proof']['result']} [{r['proof']['ref']}]" if r.get("proof") else "")
                      for r in it["reqs"])
+    live = "\n".join(f"- {j['id']} ({j['project']}): {ledger._clip(j.get('prompt'), 300)}" + "".join(
+        f" | supplement: {ledger._clip(f['text'], 300)}" for f in (j.get("followups") or [])[-4:])
+        for j in d.live_jobs() if not j.get("confine") and j["id"] not in {x["id"] for x in jobs})[:9000] or "(none)"
     plans = "\n".join(f"- {p['at'][5:16].replace('T', ' ')} {p['action']} · method \"{p['method']}\" · for {p['reqs']} · "
                       + ("moved something" if moved(it, p) else "moved NOTHING") + (f" · came back: {p['back']}" if p.get("back") else "")
                       for p in (it.get("plans") or [])) or "(none yet)"
@@ -119,11 +130,14 @@ def request(d, it, jobs, facts) -> str:
     others = "\n".join(f"- {r['id']} {r['title']} ({r['status']})" for r in ((ledger.read_json(ledger.home() / "index.json") or {}).get("rows") or [])
                        if r["id"] != it["id"] and not r.get("closed"))[:3000] or "(none)"
     return i18n.t("prompts.overseer.plan_request", others=others, title=it["title"], said=said, reqs=reqs, plans=plans, jobs=chain, facts=facts,
+                  live=live, timed=d.scheduled.list_text(d.STATE) or "(none)", talk=talk(now or time.time()) or "(none)",
                   planned=(it.get("next") or {}).get("what") or "-", now=datetime.now(localtz.STORE).strftime("%Y-%m-%d %H:%M"), projects=d.registry_prompt()[:6000])
 
 
 def outward(d, text) -> bool:
-    return bool(d.outward.gated(text))
+    """Whether TEXT sends or gives up something for good; a clause that forbids a thing is no plan to do it."""
+    parts = re.split(i18n.pattern("patterns.overseer.clause"), text or "")
+    return bool(d.outward.gated("\n".join(c for c in parts if not re.match(i18n.pattern("patterns.overseer.forbids"), c.strip()))))
 
 
 def task(it, p, n) -> str:
@@ -147,7 +161,7 @@ def plan(d, it, jobs, ask, facts, now) -> dict:
     """Ask for the next step and write it down; returns the plan, {} when no usable answer came. A method already used
  without moving anything is refused once by name, then the plan is dropped until the next round."""
     used = {ledger.norm(p["method"]) for p in idle(it)}
-    body, p = request(d, it, jobs, facts), {}
+    body, p = request(d, it, jobs, facts, now), {}
     for again in ("", "refused"):
         p = ask(i18n.t("prompts.overseer.plan_system"), body + (i18n.t("prompts.overseer.plan_again", method=p["method"]) if again else ""), PLAN)
         if p.get("action") in ("wait", "him", "own") or ledger.norm(p.get("method")) not in used:
@@ -174,8 +188,16 @@ def carry_out(d, it, p, jobs, origin) -> str:
     """Start what was planned; returns the id of the job on it now, '' when no agent is involved."""
     if p["action"] == "him":
         d.pending.ask(d.STATE, dict(jobs[0] if jobs else {"id": it["id"], "project": "tenthlegion-workspace"}, origin=origin),
-                      {"step": p["next"], "blocked_on": p["why"] if p["why"] != "" else i18n.t("server.overseer.needs_word"),
+                      {"step": f"{it['title']} ({p['method']})" if p.get("options") else p["next"], "blocked_on": p["why"] if p["why"] != "" else i18n.t("server.overseer.needs_word"),
                        "question": p["next"] if p.get("options") else "", "options": p.get("options") or []})
+        return ""
+    on = next((j for j in d.live_jobs() if j["id"] == p.get("job")), None) if p["action"] == "wait" else \
+        intake.link(d, it, jobs) if p["action"] in ("resume", "dispatch") else None
+    if on:                                          # somebody took it up meanwhile, or is on it under another name
+        if p["action"] == "wait":
+            ledger.add_job(it["id"], on["id"])
+            ledger.update(it["id"], lambda x: x.update(next={"who": "agent", "what": ledger._clip(p["next"], 80)}))
+        mark(it["id"], job=on["id"], until=ledger.now_iso())     # its end, not a clock, brings the matter back
         return ""
     if p["action"] not in ("resume", "dispatch"):
         return ""

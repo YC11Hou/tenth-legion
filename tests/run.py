@@ -31,6 +31,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
+sys.path.insert(0, str(HERE))
+import common  # noqa: E402
 # Test servers listen on localhost: never send that through the macOS system proxy (the proxy app dropped them).
 LOCAL = "127.0.0.1,localhost,::1"
 # A git hook exports where its repo is; a benchmark's own `git init` / `git -C tmp` must never act on that repo
@@ -40,7 +42,7 @@ GIT_REPO_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
 BENCH = {p.name.split("-", 1)[0]: p for p in sorted(HERE.iterdir()) if p.is_dir() and p.name[:1].isdigit() and (p / "run.py").exists()}
 # resource -> (benchmarks using it, how many of them may run at once)
 GROUPS = {"notes": ({"1", "2", "17", "24"}, 1),    # real Notes.app: live reads, TenthLegionTest-* folders, call-count timing gates
-          "browser": ({"4", "8", "10", "11", "12", "14", "15", "41"}, 2),   # Playwright WebKit pools: memory heavy
+          "browser": ({"4", "8", "10", "11", "12", "14", "15", "41"}, 5),   # pages of the run's one shared WebKit (page_browser)
           "speech": ({"16"}, 1),                     # real `say` / Whisper: the speech engine crashes under load
           "xcode": ({"33"}, 1)}                      # simulators + xcodebuild: one native bench at a time on the Mac
 # benchmarks running at once on the whole Mac, across every concurrent run.py: up to MACHINE_MAX, beyond MACHINE_FLOOR
@@ -51,8 +53,9 @@ RAMP_SEC = 20                    # a benchmark started this recently has not rea
 NEED_DEFAULT, NEED_CLAMP = {"browser": 1 << 30}, (300 << 20, 4 << 30)   # bytes, before a benchmark's peak is measured
 sys.path.insert(0, str(ROOT / "tenthlegion" / "dispatch"))
 import governor  # noqa: E402 (the one headroom judge: dispatched agents and tests weigh this Mac the same way)
-# runs its own pool of up to 6 browsers with touch-timing checks (80 ms flick): never beside another browser benchmark
-ALONE_IN = {"4": "browser"}
+# a benchmark that must have a whole group to itself. 4 was one while every page test launched its own browsers; now they
+# share one browser and one budget of page tasks (page_jobs), so it runs beside the others (12/15: it held them back 150 s)
+ALONE_IN = {}
 # benchmarks that make real speech (say, Whisper, the live Doubao service): never run while the user sleeps
 #; tenthlegion/core/nightly.py runs them in its day pass. TENTHLEGION_TESTS_LOUD=1 overrides.
 LOUD, QUIET_HOURS = {"16"}, (23, 8)
@@ -72,12 +75,24 @@ PRIVATE = HERE / "private"
 DEPS, TIMES, MEM = PRIVATE / "deps", PRIVATE / "bench-times.json", PRIVATE / "bench-mem.json"
 
 
+PAGE_TOKENS_ENV = "TENTHLEGION_PAGE_TOKENS"   # the page tasks' own budget (make_tokens)
+PAGE_WAIT = GROUPS["browser"][0]         # page benchmarks: their tasks mostly wait on timers and paint
+
+
+def page_jobs(n):
+    """Page tasks at once where N ordinary ones may run: one uses ~0.15 of a core (4-ui 12/15: 107 CPU s over 750 task s)."""
+    return min(10, 2 * n)
+
+
 BENCH_JOBS_ENV = "TENTHLEGION_BENCH_JOBS"   # how wide one benchmark's own pool may go (tests/common.py bench_jobs)
 
 
 def bench_env(key):
     env = {k: v for k, v in os.environ.items() if k not in GIT_REPO_VARS}
-    env.setdefault(BENCH_JOBS_ENV, str(machine_cap()))   # its internal pools follow the Mac-wide cap (5, 2 at the Mac)
+    width = page_jobs(machine_cap()) if key in PAGE_WAIT else machine_cap()
+    env.setdefault(BENCH_JOBS_ENV, str(width))   # its internal pools follow the Mac-wide cap (5, 2 at the Mac)
+    if key in PAGE_WAIT and os.environ.get(PAGE_TOKENS_ENV):
+        env[common.TOKENS_ENV] = os.environ[PAGE_TOKENS_ENV]
     for k in ("NO_PROXY", "no_proxy"):
         env[k] = ",".join(x for x in (env.get(k), LOCAL) if x)
     env.setdefault("TENTHLEGION_LOCAL_TZ", "UTC")   # benchmarks assume the record clock's zone
@@ -485,19 +500,35 @@ TASKPOLICY = "/usr/sbin/taskpolicy"
 
 def make_tokens(n):
     """The worker budget all benchmarks of this run share (tests/common.take_slot): N slot files in a dir of its own, its
- path in the env the benchmarks inherit; a nested run under a held one keeps its parent's."""
-    import common
+ path in the env the benchmarks inherit, and page_jobs(N) more for page tasks; a nested run keeps its parent's."""
     if os.environ.get(common.TOKENS_ENV):
         return
     import atexit
     import shutil
     d = PRIVATE / "bench-tokens" / str(os.getpid())
     shutil.rmtree(d, ignore_errors=True)
-    d.mkdir(parents=True)
-    for i in range(max(1, n)):
-        (d / f"slot-{i}").touch()
-    os.environ[common.TOKENS_ENV] = str(d)
+    for sub, width in ((d, n), (d / "pages", page_jobs(n))):
+        sub.mkdir(parents=True)
+        for i in range(max(1, width)):
+            (sub / f"slot-{i}").touch()
+    os.environ[common.TOKENS_ENV], os.environ[PAGE_TOKENS_ENV] = str(d), str(d / "pages")
     atexit.register(shutil.rmtree, d, True)
+
+
+def page_browser(keys):
+    """Start the one WebKit every page benchmark of this run connects to (its address in the env they inherit); without
+ it, or if it does not start, each launches its own as before."""
+    sys.path.insert(0, str(HERE / "4-ui"))
+    import harness
+    if not PAGE_WAIT & set(keys) or os.environ.get(harness.WS_ENV["webkit"]) or not Path(harness.PW_PY).exists():
+        return
+    import atexit
+    srv = harness.BrowserServer("webkit", python=harness.PW_PY)
+    atexit.register(srv.stop)
+    if srv.ws:
+        os.environ[harness.WS_ENV["webkit"]] = srv.ws
+    else:
+        print("run: the shared WebKit did not start; each page benchmark launches its own", flush=True)
 
 
 def qos(key, cmd):
@@ -579,6 +610,14 @@ def run_parallel(keys, jobs):
 
 
 UNKNOWN_SEC = 600
+NIGHT = range(0, 6)          # hours in which a dispatched agent may still start whole benchmarks
+
+
+def by_day(env, hour=None) -> bool:
+    """True when a dispatched agent asks for whole benchmarks by day: 2026-12-15 eleven of them queued for the one lane."""
+    hour = time.localtime().tm_hour if hour is None else hour
+    return bool(env.get("DISPATCH_JOB")) and hour not in NIGHT and not any(
+        env.get(k) for k in ("TENTHLEGION_FULL_TESTS", "TENTHLEGION_RUN_33", runlock.HELD_ENV, PAGE_ENV))
 
 
 def estimate(keys):
@@ -612,6 +651,12 @@ def main():
         if not keys or (extra and len(keys) > 1):
             print(f"usage: run.py [-j N] all | N [N ...] | N [args for that benchmark]; have {list(BENCH)}")
             return 2
+    if by_day(os.environ):
+        print("run: whole benchmarks run at night (core/nightly.py), not from a dispatched agent by day (the user "
+              "testing must take far less time than developing).\n     Your change: `python3 tests/gate.py` (only the cases it touches, 60 s at "
+              "most), commit, then\n     `python3 tenthlegion/core/mergeq.py submit --title \"...\"` and end your turn: the merge queue tests and "
+              "ships it with the others.\n TENTHLEGION_FULL_TESTS=1 only when the user asks for a whole benchmark now.")
+        return 3
     DEPS.mkdir(parents=True, exist_ok=True)
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(sig, stop)
@@ -647,6 +692,7 @@ def main():
                                keys=None if extra else keys)
     jobs = min(jobs or MACHINE_MAX, machine_cap())
     make_tokens(jobs)
+    page_browser(keys)
     t0 = time.time()
     if len(keys) == 1 or jobs == 1:
         results = [(k,) + run_one(k, extra) for k in keys]

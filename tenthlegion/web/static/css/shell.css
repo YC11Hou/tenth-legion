@@ -13,6 +13,8 @@
 @media (min-width: 768px) {
   :root:not([data-native="ios"]) {
     --panel-w: 248px; --side-mini: 60px; --side-w: var(--panel-w); --side: var(--side-w); --top-l: 0px; --tabh: 0px; --tabs-b: 8px; --headh: 52px; --colw: 768px;
+    /* One metric for every row of the sidebar, folded or open: the icon centre stays at 30 px (half of --side-mini), so folding moves nothing. */
+    --row-h: 36px; --row-gap: 2px; --row-x: 8px; --row-r: 8px; --side-x: 12px;
     --side-bg: var(--bg); --side-hover: light-dark(rgba(0, 0, 0, .045), rgba(255, 255, 255, .06));
     --side-on: light-dark(rgba(0, 0, 0, .06), rgba(255, 255, 255, .09));
   }
@@ -30,34 +32,36 @@
   /* sidebar: a column in its own tone with a right hairline (ChatGPT / Grok desktop), under a header row that stays one surface
  across the window, so its top --headh is --bg. */
   :root:not([data-native="ios"]) .tabs { left: 0; top: 0; bottom: 0; width: var(--side); height: auto; transform: none;
-    display: flex; flex-direction: column; gap: 2px; padding: 0 10px 16px; overflow: hidden auto; border-radius: 0;
+    display: flex; flex-direction: column; gap: var(--row-gap); padding: 0 var(--side-x) 12px; overflow: hidden auto; border-radius: 0;
     background: var(--side-bg); box-shadow: inset -1px 0 0 var(--hair);
     -webkit-backdrop-filter: none; backdrop-filter: none; touch-action: auto; white-space: nowrap; }
   :root:not([data-native="ios"]) .tabs { box-shadow: none;
     background: linear-gradient(var(--bg), var(--bg)) 0 0 / 100% var(--headh) no-repeat,
       linear-gradient(var(--hair), var(--hair)) 100% 100% / 1px calc(100% - var(--headh)) no-repeat,
       linear-gradient(var(--side-bg), var(--side-bg)) 0 100% / 100% calc(100% - var(--headh)) no-repeat; -webkit-backdrop-filter: none; backdrop-filter: none; touch-action: auto; white-space: nowrap; }
+  /* Actions (new chat, search) | pages: one hairline between the groups, in the same place folded and open. */
+  :root:not([data-native="ios"]) .side-rule { display: block; flex: none; height: 1px; margin: 6px var(--row-x); border: 0; background: var(--hair); }
   /* Folded rows: the icon alone, centred; the label stays for screen readers and is the hover title (js/shell.js); the
  mark and the fold button leave the head (the header's button unfolds it; in TenthLegion.app the head is under the traffic lights). */
   :root[data-side="closed"]:not([data-native="ios"]) .tabs button[data-page] > span { position: absolute; width: 1px; height: 1px; min-width: 0; overflow: hidden; clip-path: inset(50%); }
   :root[data-side="closed"]:not([data-native="ios"]) .tabs button[data-page] { gap: 0; padding: 0; }
-  :root[data-side="closed"]:not([data-native="ios"]) .tabs em { top: 7px; right: 7px; transform: none; }
+  :root[data-side="closed"]:not([data-native="ios"]) .tabs em { top: 5px; right: 5px; transform: none; }
   :root[data-side="closed"]:not([data-native="ios"]) .side-head .side-toggle { display: none; }
   :root[data-side="closed"][data-native="mac"] .side-brand { display: none; }
   /* Mirror of the agent rail (same --panel-w): the mark alone, no word, centred in the column, and each row's icon + label
  centred too; labels share one 3em box so the icons stay in one column. */
   /* Head: the mark + "Tenth Legion" on the left, the fold button on the right (ChatGPT / Grok desktop, design spec 3.2); rows left-aligned. */
   :root:not([data-native="ios"]) .side-head { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none; height: var(--headh);
-    margin-bottom: 6px; padding-left: max(6px, calc(var(--chrome-l) - 10px)); }
+    margin-bottom: 6px; padding-left: max(5px, calc(var(--chrome-l) - var(--side-x))); }
   :root:not([data-native="ios"]) .side-brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
   :root:not([data-native="ios"]) .side-brand .seal { width: 26px; height: 26px; border-radius: 8px; font-size: 14px; }
   :root[data-side="open"]:not([data-native="ios"]) .side-brand::after { content: "Tenth Legion"; font: 600 17px/24px var(--sans); letter-spacing: -.01em; color: var(--text); }
   :root[data-side="closed"]:not([data-native="ios"]) .side-head { justify-content: center; padding-left: 0; }
   :root:not([data-native="ios"]) .tabs button[data-page] > span { min-width: 0; text-align: left; }
-  :root:not([data-native="ios"]) .tabs button[data-page] { flex: none; flex-direction: row; justify-content: flex-start; gap: 8px; height: 36px; padding: 0 8px;
-    border-radius: 8px; font: 400 14px/1 var(--sans); letter-spacing: 0; color: var(--text); -webkit-mask-image: none; mask-image: none;
+  :root:not([data-native="ios"]) .tabs button[data-page] { flex: none; flex-direction: row; justify-content: flex-start; gap: 8px; height: var(--row-h); padding: 0 var(--row-x);
+    border-radius: var(--row-r); font: 400 14px/1 var(--sans); letter-spacing: 0; color: var(--text); -webkit-mask-image: none; mask-image: none;
     transition: background .15s, color .15s; }
-  :root[data-side="closed"]:not([data-native="ios"]) .tabs button[data-page] { justify-content: center; width: 40px; height: 40px; margin: 0 auto; }
+  :root[data-side="closed"]:not([data-native="ios"]) .tabs button[data-page] { justify-content: center; width: var(--row-h); }
   :root:not([data-native="ios"]) .tabs button[data-page]:hover { background: var(--side-hover); }
   :root:not([data-native="ios"]) .tabs button[data-page].on { background: var(--side-on); font-weight: 400; }
   :root:not([data-native="ios"]) .tabs button[data-page]:focus-visible { outline: 2px solid color-mix(in srgb, var(--text) 45%, transparent); outline-offset: -2px; }
@@ -86,12 +90,9 @@
   :root:not([data-native="ios"]) .top-right > button svg { width: 20px; height: 20px; stroke-width: 1.75; }
   :root:not([data-native="ios"]) .top .side-toggle { order: -2; margin-left: -4px; }
   :root:not([data-native="ios"]) .top::before { order: -1; margin: 0 auto 0 6px; font: 600 15px var(--sans); letter-spacing: -.01em; color: var(--text); white-space: nowrap; }
-  :root:not([data-native="ios"]) .app[data-page="today"] .top::before { content: var(--ui-css-shellToday); }
-  :root:not([data-native="ios"]) .app[data-page="week"] .top::before { content: var(--ui-css-shellWeek); }
-  :root:not([data-native="ios"]) .app[data-page="cycle"] .top::before { content: "Cycle"; }
-  :root:not([data-native="ios"]) .app[data-page="heartbeat"] .top::before { content: var(--ui-css-shellHeartbeat); }
-  :root:not([data-native="ios"]) .app[data-page="initiative"] .top::before { content: var(--ui-css-shellInitiative); }
-  :root:not([data-native="ios"]) .app[data-page="memory"] .top::before { content: var(--ui-css-shellMemory); }
+  /* An entry with several pages names the open one in its switch (#page-seg), in the title's place (js/pages.js). */
+  :root:not([data-native="ios"]) .top > .page-seg { order: -1; margin: 0 auto 0 4px; }
+  :root:not([data-native="ios"]) .top:has(> .page-seg:not([hidden]))::before { display: none; }
   :root:not([data-native="ios"]) .app[data-page="chat"] .top::before { content: attr(data-title); }   /* the open conversation's title (desk.js), as ChatGPT (D-21) */
 
   /* chat: messages and composer share one 768 px column, as on claude.ai */
@@ -221,28 +222,32 @@
 
 /* ---- Desktop interaction (js/desk.js, DESIGN.md 11): sidebar search row and footer, ⌘K dialog, settings menu, empty composer
  = voice key, page fade. Same items and wording as the phone drawer; only the layout is desktop. ---- */
+/* Folded: the row's name in a chip right of the icon at once (js/shell.js), not after the system's 1-2 s title delay. */
+.side-tip { position: fixed; z-index: 60; transform: translateY(-50%); padding: 7px 10px; border-radius: 8px; background: var(--text); color: var(--bg); font: 500 13px/18px var(--sans);
+  white-space: nowrap; pointer-events: none; box-shadow: 0 4px 14px var(--shadow-1); }
+.side-tip[hidden] { display: none; }
 @media (max-width: 767.98px) { .tabs :is(.dk-row, .dk-foot) { display: none; } }
 :root[data-native="ios"] .tabs :is(.dk-row, .dk-foot) { display: none; }
 @media (min-width: 768px) {
-  :root:not([data-native="ios"]) .tabs button.dk-row { flex: none; display: flex; flex-direction: row; justify-content: flex-start; align-items: center; -webkit-mask-image: none; mask-image: none; gap: 8px; height: 36px; margin-bottom: 0; padding: 0 8px;
-    border: 0; border-radius: 8px; background: none; font: 400 14px/1 var(--sans); color: var(--text); cursor: pointer; transition: background .15s, color .15s; }
+  :root:not([data-native="ios"]) .tabs button.dk-row { flex: none; display: flex; flex-direction: row; justify-content: flex-start; align-items: center; -webkit-mask-image: none; mask-image: none; gap: 8px; height: var(--row-h); padding: 0 var(--row-x);
+    border: 0; border-radius: var(--row-r); background: none; font: 400 14px/1 var(--sans); color: var(--text); cursor: pointer; transition: background .15s, color .15s; }
   :root:not([data-native="ios"]) .tabs .dk-row:hover { background: var(--side-hover); color: var(--text); }
   :root:not([data-native="ios"]) .tabs .dk-row svg, .dk-foot svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
   :root:not([data-native="ios"]) .tabs .dk-row span { flex: 1; text-align: left; }
   .tabs .dk-row kbd, .dk-field kbd, .dk-keys kbd { padding: 2px 6px; border-radius: 6px; background: var(--track); font: 500 11.5px/1.3 var(--sans); color: var(--text-3); }
   :root:not([data-native="ios"]) .tabs .dk-row kbd { opacity: 0; transition: opacity .15s; }
   :root:not([data-native="ios"]) .tabs .dk-row:is(:hover, :focus-visible) kbd { opacity: 1; }
-  :root[data-side="closed"]:not([data-native="ios"]) .tabs button.dk-row { justify-content: center; width: 40px; height: 40px; margin: 0 auto 6px; padding: 0; }
+  :root[data-side="closed"]:not([data-native="ios"]) .tabs button.dk-row { justify-content: center; width: var(--row-h); padding: 0; }
   :root[data-side="closed"]:not([data-native="ios"]) .tabs .dk-row :is(span, kbd) { display: none; }
-  :root:not([data-native="ios"]) .tabs .dk-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none; margin-top: auto; padding: 10px 4px 0 10px;
+  :root:not([data-native="ios"]) .tabs .dk-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none; margin-top: auto; padding: 8px 0 0 var(--row-x);
     background: none; box-shadow: inset 0 1px 0 var(--hair); }   /* one colour down to the bottom, frosted Mac sidebar included (D-26) */
   .dk-state { display: flex; align-items: center; gap: 8px; min-width: 0; font: 500 13px/1 var(--sans); color: var(--text-3); }
   .dk-state i { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--good); }
   .dk-foot.off .dk-state i { background: var(--bad); } .dk-foot.off .dk-state { color: var(--bad); }
-  .tabs button.dk-gear { flex-direction: row; width: 36px; height: 36px; padding: 0; border-radius: 10px; -webkit-mask-image: none; mask-image: none; }
+  .tabs button.dk-gear { flex-direction: row; width: var(--row-h); height: var(--row-h); padding: 0; border-radius: var(--row-r); -webkit-mask-image: none; mask-image: none; }
   .dk-gear { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--text-2); cursor: pointer; transition: background .15s; }
   .dk-gear:hover, .dk-gear[aria-expanded="true"] { background: var(--side-hover); color: var(--text); }
-  :root[data-side="closed"]:not([data-native="ios"]) .tabs .dk-foot { justify-content: center; padding: 10px 0 16px; }
+  :root[data-side="closed"]:not([data-native="ios"]) .tabs .dk-foot { justify-content: center; padding-left: 0; }
   :root[data-side="closed"]:not([data-native="ios"]) .tabs .dk-state > span { display: none; }
   :root[data-side="closed"]:not([data-native="ios"]) .tabs .dk-foot .dk-state { display: none; }
 

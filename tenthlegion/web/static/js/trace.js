@@ -21,11 +21,16 @@ const Trace = (() => {
     const skew = (j.now || Date.now() / 1000) - Date.now() / 1000;
     const out = { ...(old || {}), ...j, t0: j.started - skew };
     if (!j.steps && old && old.steps) out.steps = old.steps;
+    if (j.tail && j.steps && old && (old.steps || []).length) {      // only the newest steps came: added to those held here
+      const ids = new Set(j.steps.map((s) => s.id));
+      out.steps = old.steps.filter((s) => !ids.has(s.id)).concat(j.steps);
+      out.omitted = old.omitted || 0;
+    }
     return out;
   }
 
   function jobStats(j) {
-    const el = isLive(j) ? `<span class="mono" data-jel="${j.t0}">${dur(Date.now() / 1000 - j.t0)}</span>` : dur(j.secs || 0);
+    const el = isLive(j) && !j.paused ? `<span class="mono" data-jel="${j.t0}">${dur(Date.now() / 1000 - j.t0)}</span>` : dur(j.secs || 0);
     return [j.n ? t("ui.trace.calls", { n: j.n }) : "", el, j.cost ? `$${(+j.cost).toFixed(2)}` : ""].filter(Boolean).join(" · ");
   }
 
@@ -167,13 +172,38 @@ const Trace = (() => {
   const linked = (t) => ((t && t.steps) || []).flatMap((s) => s.jobs || []);
 
   // The folded trace on a message: Tenth Legion's own turn, or (on a dispatch report) the reporting job's.
-  function disclosure(m, open) {
+  // LAZY (the chat list): the steps are left out until their box comes within a screen of the reader (near) or a folded
+  // report is opened. The chat's reasoning box has one fixed height, so nothing moves; off screen they were 62 % of the page's
+  // elements, and every root style change restyled them all.
+  const stepsOf = (m) => {
+    const t = m.trace, j = m.job && norm(m.job, S.jobs[m.job.id]);
+    return steps(t.steps, { ended: !j || !isLive(j), bg: !j, root: j ? jobActor(j) : t.actor || "Tenth Legion" });
+  };
+  // What the left-out steps would show, so a changed trace still replaces its block (app.js paintChat).
+  const sign = (t) => { let h = 0; for (const c of t.steps.map((s) => [s.id, s.state, (s.text || "").length, s.out, (s.jobs || []).map((id) => { const j = S.jobs[id] || {}; return [id, j.status, j.n, !!j.steps]; })].join()).join("|")) h = (h * 31 + c.charCodeAt(0)) | 0; return h; };
+  function fill(ol) {
+    const m = S.chat.find((x) => String(x.id) === ol.dataset.box);
+    if (!m || !m.trace) return;
+    ol.innerHTML = stepsOf(m);
+    delete ol.dataset.lazy;
+  }
+  const near = typeof IntersectionObserver === "function" && new IntersectionObserver((es) => es.forEach(({ target, isIntersecting }) => {
+    if (!isIntersecting) return;
+    near.unobserve(target);
+    target.querySelectorAll(".tbox[data-lazy]").forEach(fill);
+    settle(target);
+  }), { root: document.body, rootMargin: "100% 0px" });
+  const unfold = (e) => { const d = e.target.closest && e.target.closest("details.trace"); if (d) d.querySelectorAll(":scope > ol[data-lazy]").forEach(fill); };
+  document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest("summary")) unfold(e); }, true);
+  document.addEventListener("toggle", unfold, true);
+
+  function disclosure(m, open, lazy) {
     const t = m.trace, j = m.job && norm(m.job, S.jobs[m.job.id]);
     const edits = Diff.total(t && t.steps), plus = edits ? ` · ${edits}` : "";
     const head = j ? `${jobChip(j)}<span class="sum">${window.t("ui.trace.trace")} · ${STATUS[j.status] || j.status} · ${jobStats(j)}${plus}</span>`
       : `${chip((t && t.actor) || "Tenth Legion", "tenthlegion")}<span class="sum"><b class="thought">${window.t(mulled(t) ? "ui.trace.thoughtFor" : "ui.trace.workedFor", { d: thought(mindSecs(t)) })}</b>${t && t.n ? ` · ${window.t("ui.trace.calls", { n: t.n })}` : ""}${plus}${t && t.steps && t.steps[0] && t.steps[0].none ? ` · ${window.t("ui.trace.noThinking")}` : ""}</span>`;
     if (!t || !(t.steps || []).length) return j ? `<div class="trace-line">${head}</div>` : "";
-    const list = `<ol class="steps${j ? "" : " tbox"}" data-box="${esc(m.id)}">${steps(t.steps, { ended: !j || !isLive(j), bg: !j, root: j ? jobActor(j) : t.actor || "Tenth Legion" })}</ol>`;
+    const list = `<ol class="steps${j ? "" : " tbox"}" data-box="${esc(m.id)}"${lazy && near && !(j && open) ? ` data-lazy="${sign(t)}"></ol>` : `>${stepsOf(m)}</ol>`}`;
     // Tenth Legion's own reasoning is the same fixed box as the live card, never folded, headed by a plain line 
     if (!j) return `<div class="trace mind" data-id="${m.id}" role="group" aria-label="${window.t("ui.trace.process")}"><div class="mind-sum">${head}</div>
       ${list}</div>`;
@@ -262,7 +292,10 @@ const Trace = (() => {
   // A reasoning box follows its newest line until the reader scrolls it up; one never scrolled shows its newest lines.
   function settleBoxes(root) {
     const boxes = [...(root.matches && root.matches(".tbox") ? [root] : []), ...root.querySelectorAll(".tbox")];
+    const wait = boxes.filter((b) => b.dataset.lazy != null).map((b) => [b, b.closest(".msg") || b]).map(([b, k]) => [b, k, k.getBoundingClientRect()]);
+    wait.forEach(([b, k, r]) => (r.height && r.bottom > 0 && r.top < innerHeight ? fill(b) : near.observe(k)));
     boxes.forEach((b) => {
+      if (b.dataset.lazy != null) return;
       const p = pos.get("box:" + b.dataset.box);
       if (skipped(b) || !b.clientHeight) return;
       const to = !p || (p.end && b.classList.contains("following")) ? b.scrollHeight : p.top, g = parseFloat(getComputedStyle(b).lineHeight) || 0;

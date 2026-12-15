@@ -101,7 +101,16 @@ You can read, edit or switch off every entry. Agents work inside the projects yo
   </picture>
 </p>
 
-## 4. How it is built
+## 4. Every screen
+
+Every page and panel of the app, in six groups, on invented demo data. Open the picture to read it at full size.
+
+<p><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/tour-dark.png">
+  <img src="docs/screenshots/tour-light.png" alt="All screens in six groups. Chat and agents: chat, an agent at work, an approval, answers with pictures and files, the picture viewer, the file viewer. Conversations and voice: voice call, voice chat, incognito chat, search, all chats, commands. Every day: today, week, three-day goals, hourly check, work done unasked, adding a to-do. Memory and self-evolution: standing preferences, adding one, project routing. Setup and settings: first run, all settings, passkey sign-in, appearance, shortcuts, the Mac out of reach. On the phone: chat, menu, an agent at work, today, hourly check, voice call." width="100%">
+</picture></p>
+
+## 5. How it is built
 
 <p><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/architecture-dark.svg">
@@ -121,7 +130,7 @@ The chat and every agent are [Claude Code](https://docs.claude.com/en/docs/claud
   <tr><td valign="top">Time log, goals, preferences, reminders</td><td valign="top"><code>skills/</code></td></tr>
 </table>
 
-## 5. Install
+## 6. Install
 
 You need macOS 14 or later, Claude Code installed and signed in, and Apple's Command Line Tools (`xcode-select --install`), whose Python runs the service. A clone inside Desktop or Documents also needs Full Disk Access: `./tenthlegionctl fda` opens the right pane. Xcode is needed only to build the apps, and a Cloudflare account only for the phone relay.
 
@@ -141,7 +150,7 @@ Then open <http://localhost:8787>, enter the code and register a passkey (`./ten
 
 It looks before it asks, says why it wants to know, and takes "skip" for an answer. Language comes first (English or Simplified Chinese, for the whole interface). Folders are proposed one by one and created only after you agree. macOS permissions are explained, opened and read back. Prefer a form? **All settings** shows every question on one page, and `./tenthlegionctl setup` does the same in a terminal.
 
-## 6. Status
+## 7. Status
 
 This is the first public release, and it is early.
 
@@ -155,7 +164,7 @@ This is the first public release, and it is early.
 
 Expect rough edges, and please [open an issue](https://github.com/YC11Hou/tenth-legion/issues) when you hit one.
 
-## 7. How Tenth Legion differs
+## 8. How Tenth Legion differs
 
 Other products put several agents on a job too. This is how Tenth Legion does it, next to what two of them document, as of 2026-12.
 
@@ -168,7 +177,7 @@ Other products put several agents on a job too. This is how Tenth Legion does it
   <tr><td valign="top">What you can change</td><td valign="top">Every rule, memory and line of code</td><td valign="top"><a href="https://docs.openclaw.ai/concepts/memory">Memory files you can edit</a></td><td valign="top"><a href="https://help.openai.com/en/articles/20001529">Custom rules; single memories cannot be viewed or edited</a></td></tr>
 </table>
 
-## 8. Your data
+## 9. Your data
 
 1. The repository holds code and `*.example.*` templates only. Your settings, chats, memory and preferences are written to git-ignored files on your Mac.
 2. Conversations go to the AI account you connect. The relay passes ciphertext; Discord and Telegram, if you turn them on, see what passes through them.
@@ -176,7 +185,7 @@ Other products put several agents on a job too. This is how Tenth Legion does it
 
 Developing on it: see [CONTRIBUTING.md](CONTRIBUTING.md). Security reports: see [SECURITY.md](SECURITY.md).
 
-## 9. License
+## 10. License
 
 Copyright (c) 2026 Yuchen Hou. All rights not expressly granted are reserved.
 

@@ -11,8 +11,10 @@ No model calls; two signals, both already on disk:
  pace so far gives elapsed * (1 - f) / f. Blended with (1) in log space, weight f: the further along, the more the
  pace counts. Every item done -> wrapping up (the supervisor verdict comes next).
 
-estimate -> {"state": "est" | "wrap" | "over" | "none", "end", "lo", "hi" (epochs), "n", "basis", "key"}.
-"over": it has outlived nearly every comparable job and nothing else says how far it is; "none": no history at all.
+estimate -> {"state": "est" | "wrap" | "over" | "none" | "paused" | "queued", "end", "lo", "hi" (epochs), "n", "basis", "key"}.
+"over": it has outlived nearly every comparable job and nothing else says how far it is; "none": fewer than MIN_LEFT
+comparable jobs, or a result past MAX_SECS; "paused" / "queued": its clock is not running, so no hours are given
+(2026-12-15: agents frozen since 11:09 read about 99 hours left at 20:15).
 end / lo / hi are absolute, so the page counts down between refreshes; key changes only when the estimate moves by a
 minute, so it can sit in the panel's change key without pushing every tick. Python 3.9 compatible.
 """
@@ -82,11 +84,22 @@ def _quantile(xs, q):
     return xs[lo] + (xs[min(lo + 1, len(xs) - 1)] - xs[lo]) * (i - lo)
 
 
+def used_secs(rec, now=None) -> float:
+    """Seconds REC's agent has really run: since its start (0 before it), minus every finished pause and the one now."""
+    now = now or time.time()
+    started = _epoch(rec.get("started")) or now
+    since = (rec.get("paused") or {}).get("since_ts")
+    return max(0.0, (min(now, max(since, started)) if since else now) - started - (rec.get("paused_secs") or 0.0))
+
+
 def estimate(rec, items=None, now=None, hist=None) -> dict:
     """Estimate for a live job record REC; ITEMS = its brief's checklist [{"state"}], HIST = durations (tests)."""
     now = now or time.time()
-    started = _epoch(rec.get("started")) or _epoch(rec.get("created")) or now
-    t = max(0.0, now - started - (rec.get("paused_secs") or 0.0))     # frozen time is not time used
+    if rec.get("status") == "queued" or not rec.get("started"):
+        return _out("queued", now, None, None, None, 0, [])
+    if rec.get("paused"):
+        return _out("paused", now, None, None, None, 0, [])
+    t = used_secs(rec, now)
     hist = hist or durations(now=now)
     own = hist["by"].get(rec.get("project") or "", [])
     pool, scope = (own, i18n.t("server.eta.scope_project")) if len(own) >= MIN_PROJECT else (hist["all"], i18n.t("server.eta.scope_all"))
@@ -110,8 +123,8 @@ def estimate(rec, items=None, now=None, hist=None) -> dict:
             else:
                 g = lambda a, b: math.exp(f * math.log(max(a, 1)) + (1 - f) * math.log(max(b, 1)))
                 rem, lo, hi = g(pace, rem), g(pace * .6, lo), g(pace * 1.6, hi)
-    if rem is None:
-        return _out("over" if pool else "none", now, None, None, None, len(pool), basis)
+    if rem is None or rem > MAX_SECS:
+        return _out("over" if rem is None and len(pool) >= MIN_LEFT else "none", now, None, None, None, len(pool), basis)
     return _out("est", now, rem, lo, hi, len(pool), basis)
 
 
@@ -119,7 +132,7 @@ def _out(state, now, rem, lo, hi, n, basis) -> dict:
     if state != "est":
         return {"state": state, "end": None, "lo": None, "hi": None, "n": n, "basis": i18n.t("server.eta.sep").join(basis), "key": state}
     end = now + rem
-    return {"state": "est", "end": round(end), "lo": round(now + min(lo, rem)), "hi": round(now + max(hi, rem)), "n": n,
+    return {"state": "est", "end": round(end), "lo": round(now + min(lo, rem)), "hi": round(now + min(max(hi, rem), MAX_SECS)), "n": n,
             "basis": i18n.t("server.eta.sep").join(basis), "key": f"est{round(end / 60)}"}
 
 

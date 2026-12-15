@@ -10,7 +10,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import i18n
+from . import i18n, privacy
 from .config import log
 from .stream import StreamMapper
 
@@ -116,7 +116,7 @@ def claude_env():
     env = dict(os.environ)
     env.pop("CLAUDECODE", None)
     env.pop("CLAUDE_CODE_ENTRYPOINT", None)
-    return env
+    return privacy.guarded(env)             # no chat lane or heartbeat ever opens System Settings
 
 
 class ClaudeRunner:

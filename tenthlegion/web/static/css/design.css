@@ -85,6 +85,17 @@
 :root body .chat > .msg.tenthlegion.notice { display: flex; align-self: center; justify-content: center; align-items: baseline; flex-wrap: wrap; gap: 0 8px;
   max-width: min(100%, 600px); margin: 0 auto; padding: 0 12px; text-align: center; font: 400 13px/20px var(--sans); color: var(--text-3); }
 :root body .chat > .msg.tenthlegion.notice > .ts { display: inline; margin: 0; opacity: 1; color: var(--text-3); font: 400 12px/20px var(--sans); font-variant-numeric: tabular-nums; }
+:root body .chat > .msg.tenthlegion.notice.run { display: block; }
+.notice.run summary { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 10px; border-radius: 14px; list-style: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.notice.run summary::-webkit-details-marker { display: none; }
+.notice.run summary:hover { background: var(--track); }
+.notice.run summary:focus-visible { outline: 2px solid var(--accent-line); }
+.notice.run summary svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s; }
+.notice.run details[open] summary svg { transform: rotate(180deg); }
+:root body .chat .notice.run .ts { display: inline; margin: 0; opacity: 1; color: var(--text-3); font: 400 12px/20px var(--sans); font-variant-numeric: tabular-nums; }
+.notice.run ul { display: grid; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; text-align: left; }
+.notice.run li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; overflow-wrap: anywhere; }
+:root[data-form="phone"] .notice.run summary { min-height: 44px; }
 
 /* 3. Rhythm: on a pointer device his time sits under the bubble only on hover and takes no room, so bubble to bubble is the
  chat gap alone (it added 21 px of invisible row before) */

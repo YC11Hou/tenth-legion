@@ -18,6 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import lean
 import exectrace as trace
 
 TENTHLEGION = Path(__file__).resolve().parent.parent
@@ -77,7 +78,8 @@ class JobTraces:
         seq = rec.get("seq") or 0
         return {"id": rec["id"], "project": rec["project"], "seq": seq, "actor": trace.job_actor(rec["project"], seq),
                 "status": rec.get("status") or "queued", "started": started, "now": time.time(),
-                "secs": round((end or time.time()) - started), "n": t["n"] if t else 0, "cost": rec.get("cost_usd"),
+                "paused": end is None and bool(rec.get("paused") or not rec.get("started")),      # the page stops its clock at secs; started stays put, so no push per tick
+                "secs": round(end - started if end else eta.used_secs(rec)), "n": t["n"] if t else 0, "cost": rec.get("cost_usd"),
                 "turns": rec.get("turns")}
 
     # ------------------------------------------------------------ tracking
@@ -128,7 +130,8 @@ class JobTraces:
     def _tick(self, jid):
         j = self.jobs[jid]
         rec = self.record(jid) or j["rec"]
-        status_changed = rec.get("status") != j["rec"].get("status") or rec.get("started") != j["rec"].get("started")
+        status_changed = rec.get("status") != j["rec"].get("status") or rec.get("started") != j["rec"].get("started") \
+            or bool(rec.get("paused")) != bool(j["rec"].get("paused"))
         if status_changed and rec.get("started") and not j["trace"]["steps"]:
             j["trace"]["started"] = epoch(rec["started"]) or j["trace"]["started"]
         rec["seq"] = j["rec"].get("seq") or rec.get("seq")
@@ -184,6 +187,14 @@ class JobTraces:
             v["steps"] = j["trace"]["steps"][-LIVE_STEPS:]
             v["omitted"] = j["trace"].get("omitted", 0) + max(0, len(j["trace"]["steps"]) - LIVE_STEPS)
         return v
+
+    @staticmethod
+    def brief(v, tail) -> dict:
+        steps = (v or {}).get("steps")
+        if not steps or len(steps) <= tail:
+            return v
+        kept = steps[len(steps) - tail:]
+        return dict(v, steps=kept, omitted=(v.get("omitted") or 0) + len(steps) - len(kept), tail=True)
 
     def _save(self, jid, j):
         try:
@@ -259,14 +270,14 @@ class JobTraces:
         for r in live:
             progress.kick(dict(r, seq=dispatch.job_seq(r)))      # a stale brief is remade in the background; the next tick shows it
         held = dispatch.pending.panel_rows(dispatch.STATE, {r["id"] for r in live})   # Held-step rows, one per source job (resumed: none)
-        return [self.summary(r) for r in live + ended] + held + dispatch.standing.panel_rows(dispatch) + dispatch.scheduled.panel_rows(dispatch.STATE)   # Standing + scheduled rows
+        return [lean.slim(self.summary(r)) for r in live + ended] + held + dispatch.standing.panel_rows(dispatch) + dispatch.scheduled.panel_rows(dispatch.STATE)   # Standing + scheduled rows
 
     @staticmethod
     def panel_key(rows) -> list:
         """What a panel change means: membership, status, timing, cost and the estimate's minute, not the ticking clock;
  a standing line's heartbeat counts every 30 s, so its age on the page never drifts from the server's."""
         return [(r["id"], r["status"], r["started"], r["ended"], r["cost"], r["seq"],
-                 [(f["n"], f["delivered"]) for f in r.get("followups") or []], (r.get("brief") or {}).get("key"), (r.get("ask") or {}).get("at"),
+                 [(f["n"], f["delivered"]) for f in r.get("followups") or []], (r.get("brief") or {}).get("key"), (r.get("ask") or {}).get("at"), r.get("paused"),
                  (r.get("eta") or {}).get("key"), int((r.get("beat") or 0) // 30)) for r in rows]   # Standing heartbeat: re-pushed every 30 s
 
     def detail(self, jid):
@@ -364,9 +375,15 @@ class JobTraces:
         (dispatch.STATE / dispatch.terminal.LAST_SIZE).write_text(json.dumps({"cols": cols, "rows": rows}))
         return True
 
-    def views_for(self, items) -> dict:
+    def views_for(self, items, tail=None, near=()) -> dict:
         """Job views for GET /api/chat: every job the shown messages link to, plus the running ones. A job whose
- report message is among the items comes without steps (the report carries them)."""
+ report message is among the items comes without steps (the report carries them). With TAIL (a phone, a catch-up)
+ a job linked from ITEMS or NEAR has only its last TAIL steps and another running one none, marked `tail`: the
+ page adds them to what it holds. Every running agent's 200 steps made each "anything new?" 900 KB (12/15)."""
+        if tail is not None:
+            seen = [s for m in [*items, *near] for s in (m.get("trace") or {}).get("steps") or []]
+            shown = {jid for s in seen for jid in s.get("jobs") or []}
+            return {jid: self.brief(v, tail if jid in shown else 0) for jid, v in self.views_for(items).items()}
         reported = {m["job"]["id"] for m in items if isinstance(m.get("job"), dict)}
         linked = [jid for m in items for s in ((m.get("trace") or {}).get("steps") or []) for jid in s.get("jobs") or []]
         out = {}
