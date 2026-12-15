@@ -11,9 +11,9 @@ You give the order. The legion gets it done. Tenth Legion is a team of AI agents
   <img src="docs/team-light.svg" alt="You give one order from iPhone, Mac, the web, voice, Discord or Telegram. The commander also keeps watch on mail, messages and MCP sources. It sends three agents out at the same time, each in its own project folder, judges each against a checklist, sends one back to fix what is missing, and reports to you." width="100%">
 </picture></p>
 
-<p><a href="#5-install">Install</a> · <a href="#4-how-it-is-built">How it is built</a> · <a href="#9-license">License</a></p>
+<p><a href="#6-install">Install</a> · <a href="#5-how-it-is-built">How it is built</a> · <a href="#10-license">License</a></p>
 
-<p><i>Early release. What has been tested and what has not is under <a href="#6-status">Status</a>.</i></p>
+<p><i>Early release. What has been tested and what has not is under <a href="#7-status">Status</a>.</i></p>
 
 ## 1. It commands
 
@@ -103,12 +103,12 @@ You can read, edit or switch off every entry. Agents work inside the projects yo
 
 ## 4. Every screen
 
-Every page and panel of the app, in six groups, on invented demo data. Open the picture to read it at full size.
+The pages and panels of the app in six groups, on invented demo data. Full size: <a href="docs/screenshots/tour-light.png">light</a> · <a href="docs/screenshots/tour-dark.png">dark</a>.
 
-<p><picture>
+<p><a href="docs/screenshots/tour-light.png"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/tour-dark.png">
   <img src="docs/screenshots/tour-light.png" alt="All screens in six groups. Chat and agents: chat, an agent at work, an approval, answers with pictures and files, the picture viewer, the file viewer. Conversations and voice: voice call, voice chat, incognito chat, search, all chats, commands. Every day: today, week, three-day goals, hourly check, work done unasked, adding a to-do. Memory and self-evolution: standing preferences, adding one, project routing. Setup and settings: first run, all settings, passkey sign-in, appearance, shortcuts, the Mac out of reach. On the phone: chat, menu, an agent at work, today, hourly check, voice call." width="100%">
-</picture></p>
+</picture></a></p>
 
 ## 5. How it is built
 
