@@ -1,19 +1,15 @@
 <p><img src="docs/screenshots/cover.png" alt="Tenth Legion. You give the order. The legion gets it done. On iPhone, Mac, the web, voice, Discord and Telegram; beside it the chat on a Mac and on a phone, with two agents at work." width="100%"></p>
 
-<p>Tenth Legion is a team of AI agents that lives on your Mac. Say what you need in one message, and the lead agent splits up the work and puts several agents on it at once. It follows through: every result is checked and sent back if it falls short, urgent messages reach you without asking, and a correction made once is kept for good.</p>
+You give the order. The legion gets it done. Tenth Legion is a team of AI agents that lives on your Mac, led by one commander, and the commander is the only one you talk to.
+
+1. **It commands.** Say roughly what you want. It finds the right project, briefs the agents, sets several to work at once, follows them through, and calls the job done only when the result passes its checks.
+2. **It takes the initiative.** When you say nothing, it still checks your messages and uses idle time for work worth doing.
+3. **It learns how you work.** It has memory, and it evolves itself.
 
 <p><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/team-dark.svg">
   <img src="docs/team-light.svg" alt="You give one order from iPhone, Mac, the web, voice, Discord or Telegram. The commander also keeps watch on mail, messages and MCP sources. It sends three agents out at the same time, each in its own project folder, judges each against a checklist, sends one back to fix what is missing, and reports to you." width="100%">
 </picture></p>
-
-<table>
-  <tr>
-    <td width="33.33%" valign="top"><b>It commands.</b><br>One message in, finished work out.</td>
-    <td width="33.33%" valign="top"><b>It takes the initiative.</b><br>Watches every source, works while you rest.</td>
-    <td width="33.33%" valign="top"><b>It learns how you work.</b><br>Every correction becomes a standing order.</td>
-  </tr>
-</table>
 
 <p><a href="#5-install">Install</a> · <a href="#4-how-it-is-built">How it is built</a> · <a href="#9-license">License</a></p>
 
