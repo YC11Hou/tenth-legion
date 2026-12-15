@@ -77,8 +77,9 @@ def ocr_bin() -> Path:
     out = home.own_state("bin", "ocr")
     if not out.is_file():
         p = subprocess.run(["git", "-C", str(TENTHLEGION), "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True, text=True)
-        shared = Path(p.stdout.strip()).parent / "tenthlegion/state/bin/ocr" if p.returncode == 0 and p.stdout.strip() else out
-        out = shared if shared.is_file() else out
+        if p.returncode == 0 and p.stdout.strip() and TENTHLEGION.parent in out.parents:     # a worktree: the main checkout's copy
+            shared = Path(p.stdout.strip()).parent / out.relative_to(TENTHLEGION.parent)
+            out = shared if shared.is_file() else out
     if not out.is_file():
         out.parent.mkdir(parents=True, exist_ok=True)
         run("swiftc", "-O", OCR_SRC, "-o", out, timeout=400)
