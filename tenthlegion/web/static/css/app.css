@@ -114,6 +114,9 @@ input[type="checkbox"] { accent-color: var(--accent); }
 /*.top spans the main area, so its left padding is the brand's x: never let it start inside the window-control strip. */
 .top { padding-left: max(var(--top-l), calc(var(--half) - 50%)); }
 .brand { display: flex; align-items: center; gap: 9px; font: 600 13px var(--sans); letter-spacing: .14em; color: var(--text); }
+/* the mark itself, in place of a letter */
+.seal { font-size: 0 !important; color: transparent !important; background: #201e22 url("../icons/seal.svg") center / cover no-repeat !important; }
+.seal.big { width: 64px !important; height: 64px !important; padding: 0 !important; }
 .seal { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; background: var(--accent); color: var(--on-accent); border-radius: 7px;
   font: 700 14px/1 var(--sans); letter-spacing: 0; }
 .seal.big { width: auto; height: auto; font-size: 30px; line-height: 1; letter-spacing: .04em; padding: 16px 18px; border-radius: 18px; margin: 0 auto 26px; text-align: center; }
