@@ -17,7 +17,7 @@ TENTHLEGION = Path(__file__).resolve().parent.parent
 if str(TENTHLEGION) not in sys.path:
     sys.path.insert(0, str(TENTHLEGION))
 
-from core import i18n  # noqa: E402 (interface language)
+from core import home as jvhome, i18n  # noqa: E402 (data root, interface language)
 from link import crypto  # noqa: E402
 from link.apns import Apns  # noqa: E402
 from link.notify import Notifier  # noqa: E402
@@ -30,6 +30,7 @@ PING_S = 30
 PONG_LOST_S = 3 * PING_S + 5   # no pong this long: the socket is half dead (relay closed it, NAT dropped it)
 PROBE_S = 120                  # how often each ingress is checked (HTTPS GET /v1/status), so a stopped one is never handed out
 PROBE_TIMEOUT_S = 6
+PROBE_TRIES, PROBE_AGAIN_S = 3, 3  # an ingress is down only after this many failures in a row, this far apart
 BODY_CAP = 64 * 1024 * 1024
 CHUNK = 24 * 1024              # one whole message must reach a slow phone well within the 4 s its probe waits (12/15)
 SSE_LINE_CAP = 4 * 1024 * 1024 # one event of the page's stream; the agent panel's alone passes 128 KB on a busy day
@@ -45,6 +46,7 @@ class Window:
 
     def __init__(self):
         self.size, self.sent, self.got, self.times, self.more = WINDOW, 0, 0, [], asyncio.Event()
+        self.lost = False           # the relay socket carrying unreported bytes is gone
         self.trip = None            # the shortest time from sending a piece to its `got`: the path itself, no queue
 
     def arrived(self, n: int):
@@ -59,8 +61,15 @@ class Window:
                 max(CHUNK, self.size - CHUNK) if queued > WINDOW_SLOW else self.size
         self.more.set()
 
+    def dropped(self):
+        if self.got < self.sent:
+            self.lost = True
+            self.more.set()
+
     async def room(self, n: int):
-        while self.sent and self.sent + n - self.got > self.size:
+        while self.lost or self.sent and self.sent + n - self.got > self.size:
+            if self.lost:
+                raise ConnectionError("pieces lost with the relay socket")
             self.more.clear()
             await asyncio.wait_for(self.more.wait(), GOT_LOST_S)
         self.sent += n
@@ -143,7 +152,7 @@ async def aiter_list(items):
 
 def load_cfg() -> dict:
     try:
-        cfg = json.loads((TENTHLEGION / "config.local.json").read_text(encoding="utf-8"))
+        cfg = json.loads(jvhome.own_config().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         cfg = {}
     link = dict(cfg.get("link") or {})
@@ -176,7 +185,7 @@ class Base:
     def __init__(self, cfg: dict, store: Store = None, sessions: WebSessions = None):
         self.cfg = cfg
         self.store = store or Store()
-        self.sessions = sessions or WebSessions(TENTHLEGION / "state" / "web")
+        self.sessions = sessions or WebSessions(jvhome.own_state("web"))
         self.apns = Apns(cfg.get("apns") or {})
         self.local = f"http://127.0.0.1:{cfg.get('port', 8787)}"
         self.ws = None
@@ -184,6 +193,7 @@ class Base:
         self.online = set()          # device ids the relay says are connected
         self.foreground = set()      # device ids with the app in front
         self.pending = {}            # sid -> pairing request waiting for Allow
+        self.pong_at = 0.0           # when the relay socket last brought anything
         self.relay_at = 0            # which ingress of relays the Base is using
         self.down = set()            # ingresses whose last status probe failed (e.g. a parked ingress)
         self.inflight = {}           # (dev, id) -> forwarding task
@@ -224,12 +234,21 @@ class Base:
         """One status GET per ingress; returns whether the set of down ingresses changed."""
         hid = self.store.host_id()
 
+        # One lost GET took the preferred ingress off every phone's list for 2 min while the Base's own socket ran through
+        # it, leaving only the one some networks block: tried again, and never the one in use.
         async def one(u):
-            try:
-                async with self.http.get(self.status_url(u, hid), timeout=aiohttp.ClientTimeout(total=PROBE_TIMEOUT_S)) as r:
-                    return r.status < 500
-            except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError):
-                return False
+            for n in range(PROBE_TRIES):
+                if n:
+                    await asyncio.sleep(PROBE_AGAIN_S)
+                try:
+                    async with self.http.get(self.status_url(u, hid), timeout=aiohttp.ClientTimeout(total=PROBE_TIMEOUT_S)) as r:
+                        if r.status < 500:
+                            return True
+                except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError):
+                    pass
+                if self.state == "connected" and urls[self.relay_at % len(urls)] == u and time.time() - self.pong_at < PING_S + 10:
+                    return True
+            return False
         urls = self.relays()
         oks = await asyncio.gather(*(one(u) for u in urls))
         down = {u for u, ok in zip(urls, oks) if not ok}
@@ -315,6 +334,8 @@ class Base:
             await self.send_relay({"t": "revoked", "list": self.store.revocation_doc()})
             await self.send_push_tokens()
             await self.end_cut()
+            for w in list(self.windows.values()):  # what was on its way went with the old socket: ended now, asked again
+                w.dropped()
             for dev in list(self.online):          # a switch of ingress reaches the phones now, not at their next hello
                 await self.to_device(dev, {"op": "relays", "urls": self.device_relays()})
             self.pong_at = time.time()
@@ -425,6 +446,9 @@ class Base:
             if op == "hello":
                 self.store.touch(dev, app=str(p.get("app") or "")[:40] or None)
                 await self.to_device(dev, {"op": "relays", "urls": self.device_relays()})
+        elif op == "leave":   # the device unpaired itself (App Review 5.1.1(v)): the Base forgets it too, same as a revoke
+            log.info("device %s left (unpaired on the device)", dev)
+            await self.revoke(dev)
         elif op == "push":
             tok = str(p.get("token") or "")
             if tok and all(c in "0123456789abcdefABCDEF" for c in tok):

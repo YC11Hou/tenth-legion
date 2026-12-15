@@ -19,6 +19,10 @@
 .jd-el { min-width: 4.2em; text-align: right; font-size: 11.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .jst.aborted { color: var(--text-3); }
 .jd-row.running > .jst { display: none; }   /* the header already says they run: a row shows its status only when it is not running */
+.jobs-dock .jd-list .jd-row > .jst.waits { display: block; grid-column-end: -1; justify-self: end; color: var(--text-2); background: var(--track); }
+.jobs-dock .jd-list .jd-sec.jd-total { display: block; line-height: 1.5; }
+.jd-half { display: inline-block; }
+.jd-sec .jd-half { font-weight: inherit; }
 @media (min-width: 521px) { .jd-list { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr) auto auto; }
   .jd-row { grid-column: 1 / -1; grid-template-columns: subgrid; } .jd-row > .jst { grid-column: 3; } .jd-row > .jd-el { grid-column: 4; } }   /* one column per field across rows, so the tasks line up */
 /* A phone row has no room for chip and task side by side: the task takes its own line. */

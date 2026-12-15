@@ -15,7 +15,8 @@ import Foundation
 // the user's local zone, the one setting (tenthlegion/core/localtz.py): $TENTHLEGION_LOCAL_TZ, else config `timezone`.
 func localZoneName() -> String {
     if let e = ProcessInfo.processInfo.environment["TENTHLEGION_LOCAL_TZ"], TimeZone(identifier: e) != nil { return e }
-    let cfg = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    let data = ProcessInfo.processInfo.environment["TENTHLEGION_HOME"] ?? ""      // the data root (tenthlegion/core/home.py)
+    let cfg = !data.isEmpty ? URL(fileURLWithPath: data + "/config.local.json") : URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .appendingPathComponent("../../tenthlegion/config.local.json").standardized
     if let d = try? Data(contentsOf: cfg), let j = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
        let z = j["timezone"] as? String, TimeZone(identifier: z) != nil { return z }
@@ -24,7 +25,8 @@ func localZoneName() -> String {
 
 // The record clock (config `record_timezone`, else this Mac's zone) and its short label.
 func configValue(_ key: String) -> String? {
-    let cfg = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    let data = ProcessInfo.processInfo.environment["TENTHLEGION_HOME"] ?? ""      // the data root (tenthlegion/core/home.py)
+    let cfg = !data.isEmpty ? URL(fileURLWithPath: data + "/config.local.json") : URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .appendingPathComponent("../../tenthlegion/config.local.json").standardized
     guard let d = try? Data(contentsOf: cfg), let j = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
           let v = j[key] as? String, !v.isEmpty else { return nil }

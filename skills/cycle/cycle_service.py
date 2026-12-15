@@ -41,7 +41,8 @@ sys.path.insert(0, str(HERE.parent / "timeline"))
 import tl_service  # noqa: E402 Timeline reads (evidence) and the shared ActionError
 import note_write  # noqa: E402 on sys.path via tl_service
 import tl_line     # noqa: E402
-from core import i18n  # noqa: E402 on sys.path via tl_line; Cycle note words written in the interface language, read in every pack's
+from core import home as jvhome  # noqa: E402 (the data root)
+from core import i18n, owner  # noqa: E402 on sys.path via tl_line; Cycle note words written in the interface language, read in every pack's
 
 TZ = tl_line.localtz.zone()   # the user's zone at load (core/localtz.py); live reads use tl_line.sgt_now
 FOLDER = os.environ.get("CYCLE_FOLDER", "Cycle")   # tests point this at a throwaway folder
@@ -299,7 +300,7 @@ def health_rule():
 
 WORKSPACE = HERE.parent.parent
 DISPATCH_STATE = Path(os.environ.get("DISPATCH_STATE")
-                      or Path(os.environ.get("TENTHLEGION_STATE_DIR") or WORKSPACE / "tenthlegion" / "state") / "dispatch")
+                      or jvhome.state("dispatch"))
 
 
 def project_dir(name):
@@ -397,7 +398,7 @@ def cycle_part(ev) -> list:
 
 
 def rules():
-    return json.loads((HERE / "goal_rules.json").read_text(encoding="utf-8"))
+    return json.loads(owner.fill((HERE / "goal_rules.json").read_text(encoding="utf-8")))
 
 
 def rule_for(cfg, name):
@@ -1023,7 +1024,7 @@ def main():
         if a.cmd == "check":
             need = duties()
             if not need:
-                print(f"SKIP: nothing pending at {tl_line.rec_now():%a %H:%M} {tl_line.localtz.abbr()}"); sys.exit(3)
+                print(f"SKIP: nothing pending at {tl_line.sgt_now():%a %H:%M} {tl_line.localtz.abbr()}"); sys.exit(3)
             print("\n".join(need))
         elif a.cmd == "status":
             print(json.dumps(status(date.fromisoformat(a.date) if a.date else None), ensure_ascii=False, indent=1))

@@ -1,6 +1,7 @@
 // BaseMenu.swift: the Base manager in the menu bar (design 7.2): link status, add a device by QR + 4-digit code,
 // the device list with removal, and opening the chat window. All socket I/O runs on a background queue.
 import Cocoa
+import WebKit
 
 final class BaseMenu: NSObject, NSMenuDelegate {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -14,6 +15,7 @@ final class BaseMenu: NSObject, NSMenuDelegate {
     var slow: Timer?
     var fast: Timer?
     lazy var pair = PairWindow(owner: self)
+    var eraseOff: String? = L("native.base.eraseOwn")      // why "Delete All Tenth Legion Data" is unavailable; nil = available
 
     init(openMain: @escaping () -> Void) {
         self.openMain = openMain
@@ -27,6 +29,7 @@ final class BaseMenu: NSObject, NSMenuDelegate {
         item.menu = menu
         rebuild()
         refresh()
+        checkErase()
         slow = every(15) { [weak self] in self?.refresh() }
         if let dir = ProcessInfo.processInfo.environment["TENTHLEGION_BASE_SNAPSHOT"], !dir.isEmpty { snapshot(to: dir) }
     }
@@ -70,7 +73,7 @@ final class BaseMenu: NSObject, NSMenuDelegate {
     }
 
     func rebuild() {
-        let sig = "\(statusLine)|\(state.pending.map { $0.sid })|" + state.devices.map {
+        let sig = "\(statusLine)|\(eraseOff ?? "")|\(state.pending.map { $0.sid })|" + state.devices.map {
             "\($0.dev),\($0.name),\($0.online),\($0.lastSeen ?? 0),\($0.push),\($0.app ?? "")"
         }.joined(separator: ";")
         guard sig != shown else { return }
@@ -95,6 +98,16 @@ final class BaseMenu: NSObject, NSMenuDelegate {
         menu.addItem(devs)
         menu.addItem(.separator())
         menu.addItem(action(L("native.base.openChat"), #selector(openChat)))
+        menu.addItem(.separator())
+        let erase = action(L("native.base.erase"), #selector(eraseAll))
+        erase.isEnabled = eraseOff == nil
+        menu.addItem(erase)
+        if let why = eraseOff {
+            let row = NSMenuItem(title: L("native.base.eraseOff", ["why": why]), action: nil, keyEquivalent: "")
+            row.attributedTitle = NSAttributedString(string: row.title, attributes: [.font: NSFont.menuFont(ofSize: 11), .foregroundColor: NSColor.tertiaryLabelColor])
+            row.isEnabled = false
+            menu.addItem(row)
+        }
         item.button?.appearsDisabled = !state.up
         item.button?.title = state.pending.isEmpty ? "" : " \(state.pending.count)"
     }
@@ -168,6 +181,58 @@ final class BaseMenu: NSObject, NSMenuDelegate {
                     e.runModal()
                 }
                 self.refresh()
+            }
+        }
+    }
+
+    // core/erase.py decides and deletes; this only asks. An app built without TENTHLEGION_HOME never gets past checkErase.
+    private static func runErase(_ args: [String]) -> (code: Int32, out: String) {
+        let p = Process(), pipe = Pipe()
+        p.executableURL = URL(fileURLWithPath: "/Library/Developer/CommandLineTools/usr/bin/python3")
+        p.arguments = [tenthlegionHome + "/tenthlegion/core/erase.py"] + args
+        p.environment = ProcessInfo.processInfo.environment.merging(["TENTHLEGION_HOME": tenthlegionData, "LANG": "en_US.UTF-8"]) { $1 }
+        p.standardOutput = pipe
+        p.standardError = pipe
+        do { try p.run() } catch { return (-1, error.localizedDescription) }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return (p.terminationStatus, String(decoding: data, as: UTF8.self))
+    }
+
+    func checkErase() {
+        guard info["TenthLegionData"] is String else { return }
+        io.async {
+            let (_, out) = Self.runErase(["--check"])
+            let said = (try? JSONSerialization.jsonObject(with: Data(out.utf8))) as? [String: Any]
+            let why = said?["ok"] as? Bool == true ? nil : (said?["why"] as? String ?? L("native.base.unknown"))
+            DispatchQueue.main.async { self.eraseOff = why; self.rebuild() }
+        }
+    }
+
+    @objc func eraseAll() {
+        guard eraseOff == nil else { return }
+        let a = NSAlert(), field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        a.alertStyle = .critical
+        a.messageText = L("native.base.eraseAsk")
+        a.informativeText = L("native.base.eraseNote", ["path": tenthlegionData, "phrase": "DELETE"])
+        a.accessoryView = field
+        a.addButton(withTitle: L("native.common.cancel"))
+        a.addButton(withTitle: L("native.base.eraseGo")).hasDestructiveAction = true
+        a.window.initialFirstResponder = field
+        NSApp.activate(ignoringOtherApps: true)
+        guard a.runModal() == .alertSecondButtonReturn else { return }
+        let typed = field.stringValue
+        io.async {
+            let (code, out) = Self.runErase(["--confirm", typed])
+            DispatchQueue.main.async {
+                let done = NSAlert()
+                done.messageText = L(code == 0 ? "native.base.eraseDone" : "native.base.eraseFailed")
+                done.informativeText = out
+                done.runModal()
+                guard code == 0 else { return self.refresh() }
+                WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {
+                    NSApp.terminate(nil)
+                }
             }
         }
     }

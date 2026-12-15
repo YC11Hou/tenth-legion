@@ -4,6 +4,7 @@
  "server.overseer.st_frozen": "被冻住",
  "server.overseer.st_idle": "没人在做",
  "server.overseer.st_verify": "待核实",
+ "server.overseer.st_check": "刚交回，在核",
  "server.overseer.st_doing": "在做",
  "server.overseer.st_paused": "排队",
  "server.overseer.st_done": "结束",
@@ -49,11 +50,18 @@
  "server.overseer.brief_him": "🙋 等你 {n}：{names}",
  "server.overseer.brief_more": " 另 {n} 件",
  "server.overseer.brief_join": "；",
+ "server.overseer.brief_far": " {met}/{total}，还差「{left}」",
  "server.overseer.brief_step": "（{what}）",
  "server.overseer.needs_him": " · 等你：{what}",
  "server.overseer.st_wait": "等条件",
  "server.overseer.plain": "原样接上",
  "server.overseer.d_plans": "规划",
  "server.overseer.no_move": "（没有推进）",
- "server.overseer.needs_word": "这一步对外发出去收不回，要你明说才做"
+ "server.overseer.needs_word": "这一步对外发出去收不回，要你明说才做",
+ "server.overseer.act_resume": "打回原来那单",
+ "server.overseer.act_dispatch": "另派一单",
+ "server.overseer.act_own": "Tenth Legion 自己核",
+ "server.overseer.act_wait": "等条件",
+ "server.overseer.act_him": "找你定",
+ "server.overseer.act_told": "停下并告诉你"
 }

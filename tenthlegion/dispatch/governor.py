@@ -59,6 +59,15 @@ for a while instead of dispatching less, and when the computer gets bigger the l
  Making way for another job is parked after MAKE_WAY_PARK_SEC, the rest after PARK_AFTER_SEC. A step that is
  writing (writers: git commit / push..., a held *.lock file, a Notes write, a redeploy) is continued alone and
  finishes first, at most WRITE_MAX_SEC. An open permission dialog is never parked.
+ 14. Few and finished instead of many and frozen (the user 22 agents live, 18 of them 101 h old and
+ 89 h of it frozen): a start needs real room for one more (START_NEED, agents still starting counted: starting) and
+ its turn in the line (line_key: whom he waits on at hand, what he said is urgent, what he handed over, the rest;
+ work already begun before new work; oldest first), also when the Mac is merely not tight. The long wait of rule 4
+ never overcommits: overdue needs the Mac not tight after one more. On CPU load alone agents are lowered first,
+ and then only those that really burn CPU are frozen. place = where each waiting job stands, for the panel.
+ 15. A cap on agents open at once, running and frozen together (open_cap / full;; room alone let one more in whenever the Mac had a quiet minute, and everything begun stayed
+ open). At the cap a new or closed one waits in the line of 14 and starts by itself when a place is free; one already
+ open goes on as before; nothing is ended for the cap. One more place for a job he is waiting on at hand or a relief job.
  3. A job about to start while the machine is tight does not launch its claude yet (admit, called by the worker):
  it waits as a held start and is released like a paused one. A new agent is the costliest moment (claude plus
  its MCP servers), so holding it frees real memory where freezing a running one cannot.
@@ -126,6 +135,7 @@ from zoneinfo import ZoneInfo
 import frontgate  # noqa: E402 
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import i18n  # noqa: E402 (interface language of the chat lines)
 from core import localtz  # noqa: E402 record clock (config record_timezone)
 
@@ -159,6 +169,10 @@ TIMELINE = Path(__file__).resolve().parents[2] / "skills" / "timeline"
 MIN_ACTIVE = 1
 JOB_DEFAULT = 600 << 20      # an agent's typical footprint before any has been measured
 JOB_CLAMP = (300 << 20, 8 * GB)
+START_NEED = JOB_DEFAULT     # a start or a continuation: claude plus its MCP servers, whatever idle agents shrink to
+OPEN_FRAC = 0.20             # of RAM: what agents can have beside his apps, Tenth Legion and macOS (12/16: 3.1-3.9 of 16 GB, 4 reads)
+OPEN_MAX = int(os.environ.get("DISPATCH_OPEN_MAX") or 0)    # agents open at once, 0 = OPEN_FRAC of RAM / START_NEED (16 GB: 5)
+BUSY_CPU = 30.0              # % CPU of a tree that is worth freezing when only the CPU is short
 PAUSE_LOG = 10
 STALE_SEC = 90               # no governor tick for this long = no service running: a held start re-judges itself
 CARRY_GRACE = 180            # a --for target that stopped unfinished this recently may still be resumed (liveness)
@@ -349,7 +363,8 @@ def writing(cmd) -> bool:
 
 def lock_holders(pids) -> set:
     """Those of PIDS with a *.lock file open for writing (git's index.lock, the dispatch store,...). The test lanes'
- slot files do not count: a frozen holder's run is ended to free them (yield_lane)."""
+ slot files do not count (a frozen holder's run is ended to free them, yield_lane) but the quick gate's does: it is
+ over within a minute, and a frozen one kept every other agent's gate waiting."""
     try:
         out = subprocess.run(["lsof", "-nPw", "-a", "-d", "3-200", "-p", ",".join(map(str, pids)), "-F", "pan"],
                              capture_output=True, text=True, timeout=10).stdout if pids else ""
@@ -361,7 +376,8 @@ def lock_holders(pids) -> set:
             pid = int(line[1:])
         elif line[:1] == "a":
             mode = line[1:].strip()
-        elif line[:1] == "n" and mode in ("w", "u") and line.endswith(".lock") and not os.path.basename(line).startswith("slot-"):
+        elif line[:1] == "n" and mode in ("w", "u") and line.endswith(".lock") and (
+                not os.path.basename(line).startswith("slot-") or "/slot-gate-" in line):
             held.add(pid)
     return held
 
@@ -374,6 +390,17 @@ def writers(root, pids, table) -> set:
     for p in busy - {root}:
         out |= set(tree(p, table))
     return out & set(pids) - {root}
+
+
+def freeze(root, pids, table) -> set:
+    """Stop a job's PIDS (ROOT = its claude) except those in the middle of a write or with a lock file open (writers),
+ which go on and are stopped by a later tick (refreeze). Locks are looked up after the stop, when none can be taken
+ any more. a child of mcps 1 was stopped holding dispatch's.lock, and every tick, park,
+ run and follow waited behind it for 11 minutes. Every freeze goes through here."""
+    signal_tree(pids, signal.SIGSTOP)
+    busy = writers(root, pids, table)
+    signal_tree(busy, signal.SIGCONT)
+    return busy
 
 
 def stopped(pid, table) -> bool:
@@ -433,7 +460,10 @@ def footprint(pid, table, job_id=None) -> dict:
 
 
 GUARD_CMD = ("tenthlegion/tenthlegion_bot.py", "tenthlegion/voicechat/")   # the service; the voice listener (listener / realtime)
-SERVICE_FILE = Path(os.environ.get("TENTHLEGION_STATE_DIR") or Path(__file__).resolve().parents[1] / "state") / "service.json"
+# what the service starts that is not Tenth Legion itself: dispatch workers, and its batch runs (merge queue, night tests). Their
+# trees counted as Tenth Legion, so the queue's own governor cases could stop nothing and read as "red on main"
+NOT_TENTHLEGION = ("dispatch/dispatch.py", "core/mergeq.py", "core/nightly.py", "core/nightfix.py", "tests/run.py", "tests/gate.py")
+SERVICE_FILE = jvhome.state("service.json")
 
 
 def cmd_head(cmd) -> str:
@@ -449,7 +479,7 @@ def cmd_head(cmd) -> str:
 
 
 def guarded(rows=None, svc=None) -> set:
-    """Tenth Legion itself, never frozen: the service, its own children except dispatch workers
+    """Tenth Legion itself, never frozen: the service, its own children except NOT_TENTHLEGION
  (main chat session, heartbeat, router), the voice listener, and everything under those (aec helper). ROWS =
  [(pid, ppid, command)] for tests; a stale claude_pid reused by one of them is how it could land in a job's tree."""
     if rows is None:
@@ -472,13 +502,14 @@ def guarded(rows=None, svc=None) -> set:
     for p, pp, _ in rows:
         kids.setdefault(pp, []).append(p)
     head = {p: cmd_head(c) for p, c in cmd.items()}
-    roots = {p for p, h in head.items() if any(g in h for g in GUARD_CMD) and "dispatch/dispatch.py" not in h}
+    batch = {p for p, h in head.items() if any(g in h for g in NOT_TENTHLEGION)}
+    roots = {p for p, h in head.items() if any(g in h for g in GUARD_CMD)} - batch
     if svc in cmd:
-        roots |= {svc} | {k for k in kids.get(svc, []) if "dispatch/dispatch.py" not in head[k]}
+        roots |= {svc} | (set(kids.get(svc, [])) - batch)
     out, todo = {svc} & set(cmd), [r for r in roots if r != svc]
     while todo:
         p = todo.pop()
-        if p not in out and "dispatch/dispatch.py" not in head[p]:   # a job's tree is never Tenth Legion itself, svc read or not
+        if p not in out and p not in batch:          # nor is anything below one, svc read or not
             out.add(p)
             todo += kids.get(p, [])
     return out
@@ -997,6 +1028,29 @@ def _label(job) -> str:
     return i18n.t("server.gov.label", project=job['project'], seq=job.get('seq') or '?')
 
 
+def open_cap(total=None) -> int:
+    """How many agents may be open (running or frozen) at once on this Mac."""
+    total = total or int(_sysctl("hw.memsize", "0") or 0) or 16 * GB
+    return OPEN_MAX or max(2, int(OPEN_FRAC * total / START_NEED))
+
+
+def is_open(job, table) -> bool:
+    """JOB holds processes: running, frozen, or let go and still starting. Held starts and closed (parked) ones do not."""
+    if job["status"] not in ("queued", "running") or (paused(job) and job["paused"].get("kind") != "run"):
+        return False
+    # an empty table is a ps that failed on a busy Mac, not a Mac without agents (12 open read as 0)
+    return not table or (job.get("claude_pid") or job.get("pid")) in table
+
+
+def full(job, jobs, table, total=None, more=0) -> bool:
+    """Would opening JOB pass the cap, with MORE opened in this same tick? A frozen one is open already: going on adds
+ nothing. One place past the cap is kept for a job he is waiting on at hand or one that brings the load down."""
+    if is_open(job, table):
+        return False
+    n = more + sum(1 for j in jobs if j["id"] != job["id"] and is_open(j, table))
+    return n >= open_cap(total) + (at_hand(job) or relief(job))
+
+
 def fits(d, job_id, measure=snapshot, table=None):
     """(start now?, reason): yes for a priority job, when fewer than MIN_ACTIVE other agents run, or when not tight."""
     me = d.read_job(job_id)
@@ -1009,20 +1063,70 @@ def fits(d, job_id, measure=snapshot, table=None):
     heat = hot(me, d.all_jobs())
     if heat and heat != ((me.get("hot") or {}).get("why") or ""):
         me = _mark(d, job_id, hot={"why": heat, "at": now_iso()}, urgent=True)
-    if pinned(me):
-        return True, i18n.t("server.gov.fits_pinned", why=pin(me))
-    others = [j for j in d.all_jobs() if j["id"] != job_id and j["status"] in d.LIVE and j.get("claude_pid")
+    jobs = d.all_jobs()
+    others = [j for j in jobs if j["id"] != job_id and j["status"] in d.LIVE and j.get("claude_pid")
               and not paused(j) and d.pid_alive(j["claude_pid"])]
+    tbl = process_table(envs=False) if table is None else table
+    ahead = sum(1 for j in jobs if j["id"] != job_id and waiting(j) and line_key(j) < line_key(me))
+    if full(dict(me, paused={"kind": "start"}), jobs, tbl):
+        return False, i18n.t("server.gov.open_full", cap=open_cap(), n=ahead + 1)
+    if pinned(me) and (at_hand(me) or relief(me) or sum(1 for j in others if pinned(j)) < PIN_FULL):
+        return True, i18n.t("server.gov.fits_pinned", why=pin(me))
     if len(others) < MIN_ACTIVE:
         return True, i18n.t("server.gov.fits_alone")
-    tbl = process_table(envs=False) if table is None else table
-    verdict, why = judge(measure(), typical(footprint(j["claude_pid"], tbl)["rss"] for j in others))
-    if urgent(me):
-        return verdict != "tight", (i18n.t("server.gov.fits_urgent") if verdict != "tight" else
-                                    i18n.t("server.gov.fits_urgent_tight", why=why))
-    if verdict != "room" and cut_in(me, others):
+    snap = measure()
+    verdict, why = judge(snap, typical(footprint(j["claude_pid"], tbl)["rss"] for j in others))
+    fits_in = judge(with_starts(snap, starting(jobs, job_id) + 1), 0)[0]
+    # What he handed over himself goes first: two of them at a time need no spare room, only a Mac not made tight
+    ok = not ahead and (fits_in == "room" or fits_in == "hold" and urgent(me) and sum(1 for j in others if urgent(j)) < PIN_FULL)
+    if ok:
+        return True, i18n.t("server.gov.fits_urgent") if urgent(me) else why
+    if verdict == "tight":
+        return False, i18n.t("server.gov.fits_urgent_tight", why=why) if urgent(me) else why
+    if cut_in(me, others):
         return False, i18n.t("server.gov.fits_no_cut", why=why)
-    return verdict != "tight", why
+    return False, i18n.t("server.gov.fits_line", n=ahead + 1, why=why)
+
+
+def at_hand(job) -> bool:
+    """He is at it right now: he waits to do his part, or it is the row he is working on."""
+    return bool(job.get("present") or job.get("focus") or "◐" in ((job.get("serves") or {}).get("why") or ""))
+
+
+def line_key(job) -> tuple:
+    """JOB's place in the one line of waiting jobs (module docstring 14)."""
+    return (not at_hand(job), not pinned(job), tier(job), not job.get("started"), job["created"])
+
+
+def waiting(job) -> bool:
+    """In the line for room: paused and not held for another job or by the front gate."""
+    return job["status"] in ("queued", "running") and paused(job) and not manual(job)
+
+
+def place(jobs) -> dict:
+    """{job id: how many waiting jobs go before it} for every live paused job: the line first, then the ones that wait
+ for another job to end."""
+    held = [j for j in jobs if j["status"] in ("queued", "running") and paused(j)]
+    return {j["id"]: n for n, j in enumerate(sorted(held, key=lambda j: (manual(j), line_key(j))))}
+
+
+def starting(jobs, but="", now=None) -> int:
+    """Agents let go so recently that the Mac does not show their weight yet: no claude so far, or started or resumed
+ less than ACT_GAP_SEC ago."""
+    now = time.time() if now is None else now
+    n = 0
+    for j in jobs:
+        if j["id"] == but or j["status"] not in ("queued", "running") or paused(j):
+            continue
+        since = [x for x in (j.get("started"), ((j.get("paused_log") or [{}])[-1]).get("until")) if x]
+        ago = now - datetime.fromisoformat(max(since)).replace(tzinfo=TZ).timestamp() if since else 0
+        n += not j.get("claude_pid") or 0 <= ago < ACT_GAP_SEC
+    return n
+
+
+def with_starts(snap, n) -> dict:
+    """SNAP as it will be once N more agents have started."""
+    return dict(snap, avail=snap["avail"] - n * START_NEED)
 
 
 def admit(d, job_id, measure=snapshot, table=None) -> bool:
@@ -1040,12 +1144,12 @@ def admit(d, job_id, measure=snapshot, table=None) -> bool:
 
 
 def overdue(job, snap, now=None) -> bool:
-    """A held start of the user's that has waited HOLD_MAX_SEC: it starts now unless the machine is in real danger."""
+    """A wait of the user's past HOLD_MAX_SEC: it goes on without full room, as long as one more does not make the Mac
+ tight (2026-12-15: let through whatever the Mac said, every job ran ten minutes and was frozen again)."""
     p = job.get("paused") or {}
     now = time.time() if now is None else now
     return (bool(p) and not p.get("manual") and not initiative(job) and now - p.get("since_ts", now) >= HOLD_MAX_SEC
-            and snap["level"] < 4 and snap["avail"] >= RESERVE_MIN / 2 and paging_of(snap) < PAGING_FULL
-            and not lagging(snap) and snap["load1"] < LOAD_MAX * max(1, snap["ncpu"]) and not snap.get("starve"))
+            and judge(snap if p.get("kind") == "run" else with_starts(snap, 1), 0)[0] != "tight" and not snap.get("starve"))
 
 
 def lagging(snap) -> bool:
@@ -1087,9 +1191,10 @@ def let_through(job, now) -> bool:
     return now - until < HOLD_MAX_SEC
 
 
-def wait_admitted(d, job_id, poll=5.0, measure=snapshot):
+def wait_admitted(d, job_id, poll=5.0, measure=snapshot, aside=None):
     """Block the worker while its job is a held start; returns once the governor releases it (or it was aborted).
- With no service ticking (governor.json older than STALE_SEC) the worker re-judges by itself, so it never hangs."""
+ With no service ticking (governor.json older than STALE_SEC) the worker re-judges by itself, so it never hangs;
+ with one it has nothing to judge, and ASIDE (dispatch.step_aside) swaps it for a small waiter."""
     while True:
         job = d.read_job(job_id)
         if not paused(job) or job["status"] not in d.LIVE:
@@ -1107,14 +1212,18 @@ def wait_admitted(d, job_id, poll=5.0, measure=snapshot):
             if overdue(job, measure()) and not cut_in(job, d.all_jobs()):
                 resume(d, job, i18n.t("server.governor.queue_timeout"))
                 return
+        elif aside:
+            aside()
         time.sleep(poll)
 
 
 class Deadline:
-    """The run cap as a Timer that does not count frozen time: fires FIRE once now >= DEADLINE + frozen seconds."""
+    """The run cap as a Timer that does not count frozen time: fires FIRE once now >= DEADLINE + frozen seconds. A job
+ still at work then (ALIVE true) is left alone until it goes quiet or MORE further seconds are used up (`spent`)."""
 
-    def __init__(self, read, deadline, fire, poll=5.0):
+    def __init__(self, read, deadline, fire, poll=5.0, alive=None, more=0.0):
         self.read, self.deadline, self.fire, self.poll = read, deadline, fire, poll
+        self.alive, self.more, self.spent = alive, more, False
         self._stop = threading.Event()
         self.daemon = True
 
@@ -1126,8 +1235,11 @@ class Deadline:
                 extra = 0.0
             left = self.deadline + extra - time.time()
             if left <= 0:
-                self.fire()
-                return
+                self.spent = bool(self.more) and left + self.more <= 0
+                if self.spent or not (self.alive and self.alive()):
+                    self.fire()
+                    return
+                left = self.poll
             self._stop.wait(min(self.poll, left))
 
     def start(self):
@@ -1191,10 +1303,12 @@ def carried_on(jid, jobs, now=None) -> bool:
 
 def hold_over(job, jobs, now=None) -> bool:
     """A manual pause ends once the job it made way for and its continuations have ended (without one: once no other
- agent runs); a front-gate pause ends once the gate opens (frontgate.py)."""
+ agent runs); a front-gate pause ends once the gate opens, or his words close it: the hook then denies the call
+ instead of holding the job (frontgate.py 7)."""
     p = job.get("paused") or {}
     if p.get("gate"):
-        return not frontgate.status(now)["closed"] or (not p.get("hand") and frontgate.exempt(job, frontgate.cached_rows()))
+        return not frontgate.status(now)["closed"] or (not p.get("hand") and (
+            bool(frontgate.by_words(now)) or frontgate.exempt(job, frontgate.cached_rows())))
     live = {j["id"]: j for j in jobs if j["status"] in ("queued", "running")}
     if p.get("for"):
         return not carried_on(p["for"], jobs, now)
@@ -1214,12 +1328,12 @@ def hold(d, job_id, why="", for_job=None, table=None, front=False) -> dict:
     tbl = process_table() if table is None else table
     running = bool(job.get("claude_pid")) and job["claude_pid"] in tbl
     fp = footprint(job.get("claude_pid"), tbl, job_id) if running else {"pids": [], "rss": 0}
-    signal_tree(fp["pids"], signal.SIGSTOP)
     why = why or (i18n.t("server.gov.make_way_for", job=for_job) if for_job else i18n.t("server.gov.front_wait") if front
                   else i18n.t("server.gov.make_way"))
     rec = {"since": now_iso(), "since_ts": time.time(), "why": why, "kind": "run" if running else "park" if (job.get("paused") or {}).get("kind") == "park" else "start",
            "rss_mb": round(fp["rss"] / (1 << 20)), "told": True, "manual": True, "for": for_job}
-    out = _mark(d, job_id, paused=dict(rec, gate=True, hand=True) if front else rec)
+    out = _mark(d, job_id, paused=dict(rec, gate=True, hand=True) if front else rec)   # on record before it stops
+    freeze(job.get("claude_pid"), fp["pids"], tbl)
     for name, owner, _pid, queued in held_locks(tbl) if running else []:   # making way frees what it held
         if owner == job_id and (queued or name == "testrun"):
             revoke_lock(name, i18n.t("server.governor.yield_frozen", job_id=job_id))
@@ -1286,7 +1400,9 @@ def prioritize(d, job_id, table=None, pressing=False, present=None) -> dict:
  paused, only `dispatch.py resume` lifts that (an urgent follow must not)."""
     job = _mark(d, job_id, urgent=True, **({"pressing": True} if pressing else {}), **({"present": present} if present else {}))
     if paused(job) and not manual(job):
-        job = resume(d, job, i18n.t("server.governor.prioritized"), table)
+        tbl = process_table(envs=False) if table is None else table
+        if not full(job, d.all_jobs(), tbl):          # at the cap it stays in the line, now at its head
+            job = resume(d, job, i18n.t("server.governor.prioritized"), table)
     elif (job.get("paused") or {}).get("gate"):
         job = frontgate.lift(d, sys.modules[__name__], job_id, i18n.t("server.governor.urgent"))   # urgent now serves him: gate pause ends
     return job
@@ -1304,11 +1420,13 @@ def yield_lane(job_id, table):
 
 
 def pause(d, job, why, table) -> dict:
+    """Freeze JOB, its record written first: a stop nothing on record explains is never let go by itself."""
     fp = footprint(job.get("claude_pid"), table, job["id"])
-    signal_tree(fp["pids"], signal.SIGSTOP)
+    out = _mark(d, job["id"], paused={"since": now_iso(), "since_ts": time.time(), "why": why, "kind": "run",
+                                      "rss_mb": round(fp["rss"] / (1 << 20)), "told": False})
+    freeze(job.get("claude_pid"), fp["pids"], table)
     yield_lane(job["id"], table)
-    return _mark(d, job["id"], paused={"since": now_iso(), "since_ts": time.time(), "why": why, "kind": "run",
-                                       "rss_mb": round(fp["rss"] / (1 << 20)), "told": False})
+    return out
 
 
 def park_after(job) -> float:
@@ -1340,9 +1458,8 @@ def park(d, job, why, table) -> dict:
  resumed (dispatch.work). Marked before the kill, so the worker never reads it as a crash. WHY is kept only by
  callers without a reason of their own on the pause."""
     p = job.get("paused") or {}
-    mins = max(1, round((time.time() - p.get("since_ts", time.time())) / 60))
     j = _mark(d, job["id"], paused=dict(p, kind="park", parked_at=now_iso(), told=False,
-                                        why=i18n.t("server.gov.park_why", mins=mins, why=p.get("why") or why)))
+                                        why=p.get("why") or why))
     pid = job.get("claude_pid")
     if pid and pid in table and pid not in guarded():
         if hasattr(d, "kill_tree"):
@@ -1479,17 +1596,23 @@ def decide(snap, jobs, table, now, last_action):
     out += [("unhold", j, i18n.t("server.governor.yield_end")) for j in frozen if manual(j) and hold_over(j, jobs)]
     frozen = [j for j in frozen if not manual(j)]
     keep = kept(active)
-    if verdict == "tight":                           # step 1: lower priority before any freeze; kept pins full speed
-        out += [("demote", j, why) for j in active if j["id"] not in keep]
-    elif verdict == "room":
-        out += [("undemote", j, why) for j in active if j.get("demoted")]
+    cpu_only = verdict == "tight" and not mem_tight(snap, need) and not snap.get("starve")
+    burning = {j["id"] for j in active if footprint(j["claude_pid"], table, j["id"])["cpu"] >= BUSY_CPU} if cpu_only else set()
+    if verdict == "tight":                           # step 1: lower priority before any freeze; kept pins full speed,
+        out += [("demote", j, why) for j in active if j["id"] not in keep or j["id"] in burning]   # unless they are the load
+    # raised again with room, or at once on getting a full-speed slot: tight all day, a kept job lowered earlier never
+    # came back
+    out += [("undemote", j, why) for j in active
+            if j.get("demoted") and (verdict == "room" or j["id"] in keep and j["id"] not in burning)]
     released, slots = set(), PIN_FULL - sum(1 for j in active if pinned(j))
+    opened, shut = 0, lambda j: full(j, jobs, table, snap["total"], opened)   # opened: let go in this tick
     for j in sorted(frozen, key=lambda j: (pin_rank(j), j["created"])):   # pinned since frozen: back, up to PIN_FULL
-        if pinned(j) and len(released) < slots:
+        if pinned(j) and len(released) < slots and not shut(j):
             released.add(j["id"])
+            opened += not is_open(j, table)
             out.append(("release" if j["paused"].get("kind") == "start" else "resume", j, i18n.t("server.gov.pinned_back", why=pin(j))))
     frozen = [j for j in frozen if j["id"] not in released]
-    first = sorted(frozen, key=lambda j: (tier(j), j["created"]))
+    first = sorted((j for j in frozen if not shut(j)), key=line_key)   # at the cap only those open already go on
     outside = any(stopped_ext(j, table) for j in live)
     if not active and first and not outside and not severe_why(snap):   # nothing is running: one runs, tight or not;
         # never while agents are stopped from outside or the Mac is past the severe line (with
@@ -1504,7 +1627,9 @@ def decide(snap, jobs, table, now, last_action):
         return out + [("overdue", late[0], i18n.t("server.gov.overdue", mins=mins, why=why))], verdict, why
     severe = severe_why(snap)
     victims = [j for j in active if j["id"] not in keep and (severe or (not let_through(j, now) and not heavy_blocks(j, line)))
-               and (not pinned(j) or j.get("demoted") or severe or mem_tight(snap, need))]   # a pin on CPU load: lowered first
+               and (j.get("demoted") or severe or mem_tight(snap, need))]   # on CPU load: lowered first, frozen a round later
+    if burning:                                      # freezing an agent that only waits for the model frees no CPU (12/15
+        victims = [j for j in victims if j["id"] in burning]   # 23:18: a kept one's tests at load 51, four idle ones frozen)
     if verdict == "tight" and len(active) > MIN_ACTIVE and victims:
         heavy = line[0]                              # freezing the simulator holder stalls everyone queued behind it
         order = sorted(victims, key=lambda j: (j["id"] != heavy, not pinned(j), tier(j), j.get("started") or j["created"]),
@@ -1516,12 +1641,12 @@ def decide(snap, jobs, table, now, last_action):
     if verdict == "room" and not snap.get("starve"):  # the service itself starving: nothing is let go meanwhile
         for j in first:
             p = j["paused"]
-            if p.get("kind") == "start":
-                return out + [("release", j, why)], verdict, why
-            if now - p.get("since_ts", now) >= MIN_PAUSE_SEC:
-                big = max(need, (p.get("rss_mb") or 0) << 20)
-                if judge(snap, big)[0] == "room":
-                    return out + [("resume", j, why)], verdict, why
+            if p.get("kind") == "run" and now - p.get("since_ts", now) < MIN_PAUSE_SEC:
+                continue
+            fits_in = with_starts(snap, starting(jobs, now=now) + (p.get("kind") != "run"))
+            if judge(fits_in, max(need, (p.get("rss_mb") or 0) << 20) if p.get("kind") == "run" else 0)[0] == "room":
+                return out + [("release" if p.get("kind") == "start" else "resume", j, why)], verdict, why
+            break                                    # its turn: nobody smaller slips past it
     return out, verdict, why
 
 
@@ -1575,7 +1700,7 @@ def tick(d, measure=snapshot, table=None, now=None, dry=False) -> list:
                 lines.append((job.get("origin"), i18n.t("server.governor.dry", act=act, v2=_label(job) if job.get('created') else job['id'], reason=reason)))
             continue
         if act == "refreeze":
-            signal_tree(footprint(job.get("claude_pid"), tbl, job["id"])["pids"], signal.SIGSTOP)
+            freeze(job.get("claude_pid"), footprint(job.get("claude_pid"), tbl, job["id"])["pids"], tbl)
         elif act == "clear":
             resume(d, job, reason, tbl)
         elif act in ("demote", "undemote"):
@@ -1642,7 +1767,9 @@ def status_text(d, measure=snapshot, table=None) -> str:
     keep = kept(active)
     rows = [i18n.t("server.governor.status_mac", v1=snap['total'] / GB, v2=snap['avail'] / GB, v3=reserve(snap) / GB, get=PRESSURE.get(snap['level'], snap['level']), v5=snap['swap_used'] / GB, v6=snap['swap_total'] / GB, load1=snap['load1'], ncpu=snap['ncpu']) + ("" if snap.get("idle") is None else i18n.t("server.governor.status_idle", idle=snap['idle'])),
             i18n.t("server.governor.status_verdict", verdict=verdict, why=why, v3=need / (1 << 20), capacity=capacity(snap, len(active), need), len=len(active), sum=sum((1 for j in live if paused(j))))
-            + ("" if enabled() else i18n.t("server.governor.status_off"))]
+            + ("" if enabled() else i18n.t("server.governor.status_off")),
+            i18n.t("server.governor.status_open", n=sum(1 for j in live if is_open(j, tbl)), cap=open_cap(snap["total"]),
+                   line=sum(1 for j in live if not is_open(j, tbl)))]
     for j in live:
         fp = footprint(j.get("claude_pid"), tbl)
         p = j.get("paused") or {}

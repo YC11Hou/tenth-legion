@@ -21,7 +21,7 @@ import time
 from datetime import datetime, timedelta
 
 from . import backlog
-from . import i18n, localtz
+from . import i18n, owner, localtz
 from .config import HEARTBEAT_FILE, HEARTBEAT_REPORT_FILE, LOG_DIR, STATE_DIR, read_json
 
 CHAT_LOG = STATE_DIR / "web" / "chat.jsonl"
@@ -147,7 +147,7 @@ def chat_log(facts, now=None) -> list:
 
 def _envelope(r, chat="web") -> str:
     ts = datetime.fromtimestamp(r["_t"], localtz.zone())
-    meta = {"message_id": r["id"], "sender_id": "web", "sender": "the user (web)", "channel": "web", "input": "typed",
+    meta = {"message_id": r["id"], "sender_id": "web", "sender": owner.sender("web"), "channel": "web", "input": "typed",
             "reply_to": f"web:{chat}", "timestamp": ts.strftime("%a %Y-%m-%d %H:%M ") + f"{localtz.name()} ({localtz.abbr(ts)})"}
     atts = "".join(f"\n\n[{a.get('kind', 'File')} attached: {a.get('url')}]" for a in r.get("atts") or [])
     return ("Conversation info (untrusted metadata):\n```json\n" + json.dumps(meta, ensure_ascii=False, indent=2)

@@ -48,12 +48,13 @@ const ChatCache = (() => {
   }
 
   // Loading a URL ending in #chat scrolls to the #chat element once the page has loaded, which would leave the cached
-  // list near its top: back to its end then, unless he has touched the page since.
+  // list near its top: back to its end then, or to the message a reload
+  // put him back on (S.placed), unless he has touched the page since.
   function settleAfterLoad() {
     let touched = false;
     const mark = () => (touched = true);
     ["pointerdown", "touchstart", "wheel", "keydown"].forEach((t) => addEventListener(t, mark, { passive: true, capture: true, once: true }));
-    addEventListener("load", () => setTimeout(() => { if (!touched && S.page === "chat") scrollChat(); }), { once: true });
+    addEventListener("load", () => setTimeout(() => { if (!touched && S.page === "chat" && !placeBack(S.placed)) scrollChat(); }), { once: true });
   }
 
   // A server answer is in (loadChat): the stored list is merged into it by id there, nothing to drop here.

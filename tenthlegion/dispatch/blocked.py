@@ -94,8 +94,9 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.localtz
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import localtz  # noqa: E402 the user's local zone: what he is shown; records stay on TZ
-from core import i18n  # noqa: E402 interface language of the chat lines and reminders
+from core import i18n, owner  # noqa: E402 interface language of the chat lines and reminders
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parent))
 import livecheck  # noqa: E402 the matter's live sources, read right before any nag (rule 12)
@@ -153,7 +154,7 @@ def fmt(ts) -> str:
 
 def default_state() -> Path:
     """The dispatch state dir as dispatch.py computes it (hb_doctor runs outside the service)."""
-    base = os.environ.get("DISPATCH_STATE") or Path(os.environ.get("TENTHLEGION_STATE_DIR") or ROOT / "tenthlegion" / "state") / "dispatch"
+    base = os.environ.get("DISPATCH_STATE") or jvhome.state("dispatch")
     return Path(base)
 
 
@@ -261,7 +262,7 @@ def report(state, channel, reason="", entry="", tried="", source="", origin=None
             return dict(done)
         quiet = next((r for r in st["records"] if r["key"] == k and r["status"] != "open" and source != "cli"
                       and now - (r.get("cleared_at") or 0) < QUIET_H * 3600
-                      and (r.get("cleared_by") in ("cli", "the user", "check") or (r.get("settled") or {}).get("kind"))), None)
+                      and (r.get("cleared_by") in ("cli", owner.ref(), "check") or (r.get("settled") or {}).get("kind"))), None)
         if quiet and not rec:       # rule 9: he (or a check) just ended it; only `blocked.py report` reopens it
             return dict(quiet)
         if rec:
@@ -720,7 +721,7 @@ def settle_by_him(state, now=None, probes=True, chat=None, jobs=None) -> list:
         ag = None if said else agent_said(state, r, jobs or [], others)
         mt = "" if said or ag else matter_said(r, jobs or [])
         got = "" if said or ag or mt or not probes else probe(r)
-        ev = (("the user", i18n.t("server.blocked.he_said", said=said)) if said else (ag[0], i18n.t("server.blocked.agent_progress", ag=ag[1])) if ag else
+        ev = ((owner.ref(), i18n.t("server.blocked.he_said", said=said)) if said else (ag[0], i18n.t("server.blocked.agent_progress", ag=ag[1])) if ag else
               ("matters", mt) if mt else ("check", i18n.t("server.blocked.check", got=got)) if got else None)
         if ev:
             found.append((r["key"], r["since"], ev))
@@ -937,7 +938,7 @@ def tick(state, now=None, remind=None, unremind=None, recount=None) -> list:
 
 def main(argv) -> int:
     import argparse
-    ap = argparse.ArgumentParser(description="Blocked channels only the user can unblock (tenthlegion/dispatch/blocked.py).")
+    ap = argparse.ArgumentParser(description=f"Blocked channels only {owner.ref()} can unblock (tenthlegion/dispatch/blocked.py).")
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("report")
     r.add_argument("channel")

@@ -39,6 +39,7 @@ WAIT_MAX_MIN = float(os.environ.get("VOICE_WAIT_MAX_MIN") or 3)   # a switch nev
 FRESH_S = 10.0                                              # an active source silent this long has gone away
 EVERY_S = 2.0
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import localtz  # noqa: E402 record clock (config record_timezone)
 from core import i18n  # noqa: E402 log lines in the interface language
 REC_TZ = localtz.STORE
@@ -46,7 +47,7 @@ NAMES = {"mac": i18n.t("server.voice.activity.name_mac"), "doubao": i18n.t("serv
 
 
 def state_dir(state=None):
-    return Path(state or os.environ.get("TENTHLEGION_STATE_DIR") or Path(__file__).resolve().parents[1] / "state")
+    return Path(state or jvhome.state())
 
 
 def _write(path, data):
@@ -125,7 +126,7 @@ def note(text, state=None):
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
         with open(p, "a", encoding="utf-8") as f:
-            f.write(f"voice: [restart {datetime.now(REC_TZ):%m-%d %H:%M:%S}] {text}\n")
+            f.write(f"voice: [restart {datetime.now:%m-%d %H:%M:%S}] {text}\n")
     except OSError:
         pass
 

@@ -112,8 +112,8 @@ const Desk = (() => {
       row(window.t("ui.desk.language"), window.t("ui.desk.languageNote"),
         `<div class="dk-seg" role="radiogroup">${Object.entries(I18N.langs).map(([v, l]) =>
           `<button type="button" role="radio" aria-checked="${I18N.lang === v}" data-lang-set="${v}">${l}</button>`).join("")}</div>`);
-    if (tab === "voice") return typeof VoiceLog === "undefined" ? row(window.t("ui.desk.voiceChat"), window.t("ui.desk.noVoice"), "") :
-      row(window.t("ui.desk.voiceMerge"), window.t("ui.desk.voiceMergeNote"), toggle("voice-merge", !VoiceLog.split()));
+    if (tab === "voice") return `<div data-features="voice"></div>` + (typeof VoiceLog === "undefined" ? row(window.t("ui.desk.voiceChat"), window.t("ui.desk.noVoice"), "") :
+      row(window.t("ui.desk.voiceMerge"), window.t("ui.desk.voiceMergeNote"), toggle("voice-merge", !VoiceLog.split())));
     if (tab === "keys" && root.dataset.form === "phone") return row(window.t("ui.desk.shortcuts"), window.t("ui.desk.shortcutsPhone"), "");
     if (tab === "keys") return [[window.t("ui.desk.searchChats"), "⌘K"], [window.t("ui.desk.keySidebar"), "⌘⇧S"], [window.t("ui.desk.keySend"), "↩"], [window.t("ui.desk.keyNewline"), "⇧↩"], [window.t("ui.desk.keyClose"), "esc"]]
       .map(([a, k]) => row(a, "", `<kbd>${k}</kbd>`)).join("");
@@ -126,7 +126,7 @@ const Desk = (() => {
       const fresh = typeof S === "undefined" || !S.ui || S.ui === about.ui;
       return row(window.t("ui.desk.macVersion"), window.t("ui.desk.commit", { head: about.head }) + (about.up ? window.t("ui.desk.liveSince", { up: about.up }) : ""), `<code class="dk-ver">${about.head}</code>`) +
         row(window.t("ui.desk.thisPage"), fresh ? window.t("ui.desk.fresh") : window.t("ui.desk.stale"),
-          `<span class="dk-pill${fresh ? "" : " off"}"><i></i>${fresh ? window.t("ui.desk.latest") : window.t("ui.desk.pending")}</span>`);
+          `<span class="dk-pill${fresh ? "" : " off"}"><i></i>${fresh ? window.t("ui.desk.latest") : window.t("ui.desk.pending")}</span>`) + legal;
     }
     const device = (window.tenthlegionShellCaps || []).includes("settings")   // the iPhone app's own pairing page lives here too
       ? row(window.t("ui.desk.device"), window.t("ui.desk.deviceNote"), `<button type="button" class="dk-pill dk-go" data-act="device">${window.t("ui.desk.open")}</button>`) : "";
@@ -138,6 +138,7 @@ const Desk = (() => {
     $(".dk-nav", menu).innerHTML = SECTIONS.map(([k, l]) => `<button type="button" data-tab="${k}" aria-current="${k === tab}">${l}</button>`).join("");
     $(".dk-pane h2", menu).textContent = SECTIONS.find(([k]) => k === tab)[1];
     $(".dk-rows", menu).innerHTML = pane();
+    Features.mount($(".dk-rows [data-features]", menu));
   }
   function openMenu(at) {
     if (!menu) {

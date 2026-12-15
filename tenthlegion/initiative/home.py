@@ -16,6 +16,7 @@ import sys
 
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import i18n  # noqa: E402 text in the interface language; recognizers take every pack
 
 RULES = i18n.t("prompts.initiative.home.rules")
@@ -109,12 +110,15 @@ def _sb(path) -> str:
     return '"' + os.path.realpath(os.path.expanduser(str(path))).replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+AI_SESSIONS = jvhome.own_state("ai", "sessions")        # a non-Claude agent keeps its history here
+
+
 def profile(c, job_state) -> str:
     """Seatbelt policy (last match wins): the whole machine stays readable and runnable; only these writes are refused.
  Outside the protected trees Claude Code keeps what it needs (~/.claude sessions, caches, temp)."""
     deny = " ".join(f"(subpath {_sb(p)})" for p in PROTECTED)
     return (f"(version 1)(allow default)(deny appleevent-send)(deny file-write* {deny})"
-            f"(allow file-write* (subpath {_sb(root(c))}) (subpath {_sb(job_state)}))")
+            f"(allow file-write* (subpath {_sb(root(c))}) (subpath {_sb(job_state)}) (subpath {_sb(AI_SESSIONS)}))")
 
 
 def confine(c, job_state) -> dict:

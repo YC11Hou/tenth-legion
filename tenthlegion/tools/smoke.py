@@ -36,12 +36,12 @@ import time
 from pathlib import Path
 
 TENTHLEGION = Path(__file__).resolve().parents[1]
-WS, STATE = TENTHLEGION.parent, TENTHLEGION / "state"
 PY = os.environ.get("TENTHLEGION_PYTHON") or "/Library/Developer/CommandLineTools/usr/bin/python3"
 if __name__ == "__main__" and sys.version_info[:2] != (3, 9) and os.path.exists(PY) and not os.environ.get("TENTHLEGION_SMOKE_PY"):
     os.execve(PY, [PY, *sys.argv], {**os.environ, "TENTHLEGION_SMOKE_PY": "1"})       # the vendored libraries need it
 sys.path[:0] = [str(TENTHLEGION), str(TENTHLEGION / "web")]
-from core import deploy, i18n  # noqa: E402
+from core import deploy, home as jvhome, i18n  # noqa: E402
+WS, STATE = TENTHLEGION.parent, jvhome.own_state()
 
 LIMIT_S = 43.0
 SSE_S = 10.0
@@ -70,7 +70,7 @@ class Smoke:
     def __init__(self, head="", model=True):
         self.head, self.model, self.children = head, model, []
         self.t0 = time.monotonic()
-        self.cfg = json.loads((TENTHLEGION / "config.local.json").read_text(encoding="utf-8"))
+        self.cfg = json.loads(jvhome.own_config().read_text(encoding="utf-8"))
         self.port = int((self.cfg.get("web") or {}).get("port") or 8787)
         self.token, self.lock = "", threading.Lock()
 

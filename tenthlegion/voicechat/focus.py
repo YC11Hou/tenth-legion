@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))     # `voicechat.prefetch` also when run as a script
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import i18n  # noqa: E402 prompt words in the interface language; recognizers take every pack
 
 
@@ -31,7 +32,7 @@ def _words(key):
     """The word alternatives of KEY over every language pack."""
     return tuple(i18n.pattern(key).split("|"))
 
-PATH = Path(os.environ.get("TENTHLEGION_STATE_DIR") or Path(__file__).resolve().parents[1] / "state") / "voicechat" / "focus.json"
+PATH = jvhome.state("voicechat", "focus.json")
 PARTS = {"original": tuple(i18n.pattern("patterns.voice.focus.part_original").split("|")),
          "meaning": _words("patterns.voice.focus.part_meaning"),
          "steps": _words("patterns.voice.focus.part_steps"),

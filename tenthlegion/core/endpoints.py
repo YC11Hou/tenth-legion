@@ -32,6 +32,7 @@ TENTHLEGION = Path(__file__).resolve().parent.parent
 if str(TENTHLEGION) not in sys.path:
     sys.path.insert(0, str(TENTHLEGION))
 
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import i18n, localtz  # noqa: E402
 from core import veil  # noqa: E402 
 
@@ -52,7 +53,7 @@ def state_dir() -> Path:
     root = os.environ.get("TENTHLEGION_ENDPOINTS_DIR")
     if root:
         return Path(root)
-    return Path(os.environ.get("TENTHLEGION_STATE_DIR") or TENTHLEGION / "state") / "endpoints"
+    return jvhome.state("endpoints")
 
 
 class Rejected(ValueError):

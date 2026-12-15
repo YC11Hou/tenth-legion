@@ -36,13 +36,14 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tenthlegion"))
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import localtz  # noqa: E402 record clock (config record_timezone)
 from core import i18n  # noqa: E402 the preference file's words in the interface language
 
 HERE = Path(__file__).resolve().parent
 WORKSPACE = HERE.parent.parent
-STORE = Path(os.environ.get("PREF_STORE", HERE / "state" / "preferences.json"))
-MD = Path(os.environ.get("PREF_MD", WORKSPACE / "context" / "PREFERENCES.md"))
+STORE = Path(os.environ.get("PREF_STORE", jvhome.skill("preferences", "state", "preferences.json")))
+MD = Path(os.environ.get("PREF_MD", jvhome.context("PREFERENCES.md")))
 TZ = localtz.STORE
 
 CATEGORIES = {c: i18n.t("prompts.prefs.cat." + c) for c in ("priority", "gating", "scope", "habits")}

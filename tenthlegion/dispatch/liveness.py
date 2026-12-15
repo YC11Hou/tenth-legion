@@ -27,11 +27,16 @@ Two layers, each where it can see the failure:
  other kind on a round falls back to the line, which starts a fresh round within seconds (standing.py). An ordinary
  job whose resumes ran out (exhausted) is handed to Tenth Legion's patrol at once (patrol.kick from the watcher), which
  judges and pushes it on; the report says so instead of "waiting for your decision".
+5. The run cap is there to end a hung or runaway job, not a working one. 2026-12-09..15: it ended 45 of 200 jobs, 44 of
+ them with a sign of work in the last 30 min, each losing its background work and starting over in a new job. So at the
+ cap a job that is at_work goes on in its own session; it ends once quiet, or when run_more is used up (the same total
+ a chain of timeouts got), and then goes to the patrol like any exhausted chain.
 
 Python 3.9 compatible (imported by the Tenth Legion service).
 """
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import time
@@ -46,10 +51,25 @@ STALL_SEC = float(os.environ.get("DISPATCH_STALL_SEC") or 20 * 60)
 BACKOFF_SEC = tuple(float(x) for x in (os.environ.get("DISPATCH_BACKOFF") or "60,180,300").split(","))
 MAX_RETYPE = int(os.environ.get("DISPATCH_MAX_RETYPE") or 3)      # in-session pushes per job
 MAX_RESUME = int(os.environ.get("DISPATCH_MAX_RESUME") or 2)      # lost-process continuations per chain
+ACTIVE_SEC = 40 * 60       # past the run cap, a sign of work this recent means the agent is working, not hung
 RESUMABLE = ("vanished", "exited", "timeout")
 KIND_ZH = {"api_error": i18n.t("server.liveness.api_error"), "stall": i18n.t("server.liveness.stall"), "vanished": i18n.t("server.liveness.vanished"), "exited": i18n.t("server.liveness.exited"),
            "timeout": i18n.t("server.liveness.timeout"), "quota": i18n.t("server.liveness.quota"), "worker": i18n.t("server.liveness.worker"), "turn": i18n.t("server.liveness.turn")}
 QUOTA = re.compile(r"usage limit|hit your (usage )?limit|limit reached|credit balance|out of (extra )?usage", re.I)
+
+
+def at_work(last, cap_sec, transcript=None, now=None) -> bool:
+    """Was there a sign of work lately: the session's LAST event, or a line one of its subagents wrote (their own files
+ beside TRANSCRIPT; the main session is silent meanwhile)? The window never exceeds a quarter of the run cap."""
+    for p in (Path(transcript).with_suffix("") / "subagents").glob("*.jsonl") if transcript else ():
+        with contextlib.suppress(OSError):
+            last = max(last, p.stat().st_mtime)
+    return (time.time() if now is None else now) - last < min(ACTIVE_SEC, cap_sec / 4)
+
+
+def run_more(job, cap_sec) -> float:
+    """Seconds a working job may go on past its run cap: what its chain's continuations would have added up to."""
+    return cap_sec * max(0, MAX_RESUME - ((job or {}).get("liveness") or {}).get("resumes", 0))
 
 
 def is_api_error(text) -> bool:

@@ -25,6 +25,9 @@ import time
 from pathlib import Path
 
 TENTHLEGION = Path(__file__).resolve().parents[1]
+if str(TENTHLEGION) not in sys.path:
+    sys.path.append(str(TENTHLEGION))
+from core import home as jvhome  # noqa: E402 (the data root)
 SHIMS = TENTHLEGION / "tools" / "shims"
 FLAG = "TENTHLEGION_NO_SETTINGS"
 TCC = Path("/Library/Application Support/com.apple.TCC/TCC.db")
@@ -36,9 +39,13 @@ class GrantError(RuntimeError):
 
 
 def guarded(env) -> dict:
-    """A copy of ENV in which nothing can open System Settings through `open` or open_settings."""
+    """A copy of ENV in which nothing opens System Settings or shows a browser window (tools/shims/open, screen.py)."""
+    try:
+        from . import screen
+    except ImportError:                          # run as a script by tenthlegionctl: no package around it
+        import screen
     rest = [p for p in (env.get("PATH") or os.defpath).split(os.pathsep) if p != str(SHIMS)]
-    return {**env, FLAG: "1", "PATH": os.pathsep.join([str(SHIMS), *rest])}
+    return {**env, **screen.offscreen(env), FLAG: "1", "PATH": os.pathsep.join([str(SHIMS), *rest])}
 
 
 def open_settings(anchor: str) -> bool:
@@ -94,7 +101,7 @@ def _requirement(client) -> str:
 
 def backup() -> Path:
     """A copy of TCC.db in the git-ignored state folder, checked before anything is written."""
-    out = TENTHLEGION / "state" / "tcc-backup" / time.strftime("TCC-%Y%m%d-%H%M%S.db")
+    out = jvhome.own_state("tcc-backup") / time.strftime("TCC-%Y%m%d-%H%M%S.db")
     out.parent.mkdir(parents=True, exist_ok=True)
     _sql(f".backup {_quoted(out)}")
     if not out.exists() or not out.stat().st_size:

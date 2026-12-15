@@ -66,8 +66,9 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 if str(ROOT / "tenthlegion") not in sys.path:
     sys.path.append(str(ROOT / "tenthlegion"))   # tenthlegion/: core.i18n
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import i18n  # noqa: E402 (interface language of the chat lines)
-STORE = Path(os.environ.get("TENTHLEGION_DRAFTS") or ROOT / "tenthlegion" / "state" / "drafts.json")
+STORE = Path(os.environ.get("TENTHLEGION_DRAFTS") or jvhome.own_state("drafts.json"))
 MAIL_ROOT = Path(os.path.expanduser("~/Library/Mail"))
 CLAUDE_JSON = Path(os.path.expanduser("~/.claude.json"))
 PROJECTS = Path(os.path.expanduser("~/.claude/projects"))

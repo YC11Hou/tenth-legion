@@ -51,11 +51,12 @@ from pathlib import Path
 if __package__ in (None, ""):                       # run as a script:./tenthlegionctl backlog...
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     import core  # noqa: F401 (puts dispatch/ on sys.path for the audit)
-    from core import i18n, localtz
+    from core import i18n, owner, localtz
     from core.config import STATE_DIR, log, read_json, write_json
 else:
-    from . import i18n, localtz
+    from . import i18n, localtz, owner
     from .config import STATE_DIR, log, read_json, write_json
+import ai  # noqa: E402
 
 FILE = Path(os.environ.get("TENTHLEGION_NET_BACKLOG") or STATE_DIR / "net_backlog.json")   # tests/run.py: never the live one
 LEGACY = STATE_DIR / "chat_backlog.json"
@@ -467,8 +468,9 @@ def _env_proxy():
     return {k: v for k, v in urllib.request.getproxies_environment().items() if k in ("http", "https", "no")}
 
 
-def online(url=PROBE_URL, timeout=8) -> bool:
+def online(url=None, timeout=8) -> bool:
     """The API host answers over HTTPS on the CLI's path (any status but a region block)."""
+    url = url or ai.probe_url(PROBE_URL)
     try:
         opener = urllib.request.build_opener(urllib.request.ProxyHandler(_env_proxy()))
         opener.open(urllib.request.Request(url, method="GET"), timeout=timeout)

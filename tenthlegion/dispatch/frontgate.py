@@ -14,7 +14,9 @@ fix was Tenth Legion pausing jobs by hand after the fact.
 2. What counts as taking the foreground (grabs): opening / driving a browser instance (agent-browser, computer use,
  Claude in Chrome tools; `auto_browser.sh start|place|...`), WeChat UI sends (wechat_send_*, wechat-send,
  wechat.sh), keyboard / mouse simulation (osascript activate / keystroke / click, cliclick, pyautogui, CGEvent),
- and `open` of an app / file / URL (`open -g` stays in the background and passes).
+ and `open` of an app / file / URL (`open -g` stays in the background and passes). AppleScript / JXA is read for what
+ it does (script_grabs: -e lines, heredoc, pipe, script file, `bash -c`, python): open, make new window, reopen, set
+ frontmost / index / visible... are grabs, queries (get, count, properties) are not.
 3. How a job makes way (hook): every dispatched claude runs this file as a PreToolUse hook (inbox.hook_settings;
  subagents' calls included). A grabbing call while the gate is closed is not denied: the hook records a gate pause
  on the job (governor `paused` with gate=True, kind run, manual: room / overdue never release it, frozen time does
@@ -38,6 +40,12 @@ fix was Tenth Legion pausing jobs by hand after the fact.
 6. mcps's machine-wide foreground lock can ask the same gate before it takes the lock:
  `frontgate.py check` exits 0 when the gate is open and 1 (JSON reason on stdout) when closed (open for a dispatched
  job the hook exempts, DISPATCH_JOB); Python callers use `frontgate.status["closed"]`. The state file is STATE/frontgate.json.
+7. Closed by his words there is no exemption (an urgent job opened
+ a Mail window beside his full-screen film; nearly every job he hands over is urgent, so the gate held nobody). Urgent,
+ serves, front and OPEN_MARK count only against his ◐ row. The call is denied at once with the ways that open no
+ window (hook), the job neither waits nor is frozen, and `open -g` / wincap.py count as grabs too. The one job that
+ passes is the one he asked to open something in after he closed the gate (asked_since: his own message in the chat
+ log, carried by the job or given to `front allow JOB --said`).
 Any internal error lets the call through (never wedge an agent). Python 3.9 compatible.
 """
 from __future__ import annotations
@@ -45,6 +53,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -52,6 +61,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import localtz  # noqa: E402 record clock (config record_timezone)
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
@@ -60,7 +70,7 @@ from core import i18n  # noqa: E402 interface language (core/i18n.py)
 HERE = Path(__file__).resolve().parent
 TZ = localtz.STORE
 TIMELINE = HERE.parents[1] / "skills" / "timeline"
-STATE = Path(os.environ.get("DISPATCH_STATE") or Path(os.environ.get("TENTHLEGION_STATE_DIR") or HERE.parent / "state") / "dispatch")
+STATE = Path(os.environ.get("DISPATCH_STATE") or jvhome.state("dispatch"))
 QUIET_HOURS = float(os.environ.get("FRONT_QUIET_HOURS") or 4)
 OPEN_HOURS = 1.0              # `front open` without --hours: how long it overrides his ◐ row
 CHAT_ENV = "DISPATCH_FROM_CHAT"   # set for the chat session's claude only (core/claude.py, dispatch.CHAT_ENV)
@@ -81,9 +91,30 @@ TOOL_GRABS = (("mcp__agent-browser__", i18n.t("server.frontgate.browser_instance
 BASH_GRABS = ((re.compile(r"auto_browser\.sh\b[^\n;&|]*\b(start|ensure-window|wait-and-ensure|place|show|front)\b"), i18n.t("server.frontgate.open_browser")),
               (re.compile(r"\bwechat-send\b|\bwechat\.sh\b[^\n;&|]*\b(open|send|type|shot|scroll|clear)\b"
                           r"|\bsender\.send_(text|file)\b"), i18n.t("server.frontgate.wechat_send")),
-              (re.compile(r"osascript\b[^\n]*\b(activate|keystroke|key code|click|frontmost|reopen)\b"), i18n.t("server.frontgate.osascript")),
               (re.compile(r"\b(cliclick|pyautogui|CGEventPost|CGEventCreateKeyboardEvent|chrome_keys\.py)\b"), i18n.t("server.frontgate.keys")),
-              (re.compile(r"(?:^|[;&|(]\s*|\n\s*|\bthen\s+|\bdo\s+)open\s+(?!(?:[^\n;&|]*\s)?-g\b)(?=[-\"'~/$\w])", re.M), i18n.t("server.frontgate.open_app")))
+              (re.compile(r"(?:^|[;&|(]\s*|\n\s*|\bthen\s+|\bdo\s+)open\s+(?!for\s+access\b)(?!(?:[^\n;&|]*\s)?-g\b)(?=[-\"'~/$\w])", re.M), i18n.t("server.frontgate.open_app")))
+
+# Closed by his words, a window that opens behind his own counts too (wincap.py launches an app that is not running).
+BEHIND = re.compile(r"(?:^|[;&|(\n]\s*|\bthen\s+|\bdo\s+)open\s+-|\bwincap\.py\b")
+ASK_OPEN = re.compile(i18n.pattern("patterns.frontgate.ask_open"), re.I)
+NOT_ASK = re.compile(i18n.pattern("patterns.frontgate.not_ask"), re.I)
+
+# AppleScript statements that open a window or take the front, at the start of a statement (or after to / then / else).
+AT = r"(?:^|\b(?:to|then|else)\s+)\s*"
+WINDOWS = r"(?:windows?|documents?|messages?|message viewers?|viewers?|tabs?|presentations?|workbooks?|terminals?)"
+SCRIPT_GRABS = re.compile(
+    AT + r"(?:activate|reopen|launch|run\s*$|open(?!\()(?!\s+for\s+access)|reveal|show|select|click|keystroke|key\s+(?:code|down)"
+    r"|perform\s+action|do\s+script|display\s+(?:dialog|alert)|choose\s+(?:file|folder|from|application|color|url))\b"
+    r"|\b(?:make\s+(?:a\s+)?new|create)\s+(?:\w+\s+){0,2}?" + WINDOWS + r"\b"
+    r"|\bset\s+(?:the\s+|its\s+|my\s+|\(\s*)*(?:frontmost|index|visible|zoomed|bounds|position|selection|current\s+tab|active\s+tab\s+index"
+    r"|selected\s+tab)\b[^\n]*?\bto\s+(?!false\b)|\bset\s+(?:the\s+|its\s+|my\s+|\(\s*)*(?:miniaturized|collapsed)\b[^\n]*?\bto\s+false\b"
+    r"|\bset\s+(?:the\s+|its\s+|my\s+|\(\s*)*value\s+of\s+attribute\b", re.I | re.M)
+JXA_GRABS = re.compile(r"\.(?:activate|reopen|launch|open|openLocation|show|reveal|select|click|keystroke|keyCode|doScript|displayDialog)\(|"
+                       r"\.(?:frontmost|visible)\s*=\s*true|\.index\s*=[^=]|\.(?:Window|Document|OutgoingMessage|Tab)\(", re.I)
+HEREDOC = re.compile(r"<<(-?)[ \t]*(['\"]?)([A-Za-z_]\w*)\2")
+SHELLS = ("bash", "sh", "zsh", "source", ".", "python3", "python")
+SCRATCH = ("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/")    # where agents keep throwaway scripts
+TALK = {"git", "grep", "egrep", "rg", "sed", "awk", "ls", "cat", "head", "tail", "gh", "mdfind"}    # only name a script
 
 
 def now_iso() -> str:
@@ -113,7 +144,7 @@ def quiet(why="", hours=None, by="Tenth Legion", now=None) -> dict:
     """Close the gate on his words for HOURS (default QUIET_HOURS)."""
     now = time.time() if now is None else now
     st = read()
-    st["quiet"] = {"since": now_iso(), "until_ts": now + 3600 * (QUIET_HOURS if hours is None else hours),
+    st["quiet"] = {"since": now_iso(), "since_ts": now, "until_ts": now + 3600 * (QUIET_HOURS if hours is None else hours),
                    "why": why or i18n.t("server.frontgate.quiet_default"), "by": by}
     st["opened"] = None                              # his words close it again over an earlier `front open`
     _write(st)
@@ -191,8 +222,131 @@ def status(now=None, rows=None) -> dict:
     return {"closed": False, "source": None, "why": i18n.t("server.frontgate.not_busy")}
 
 
-def grabs(tool, inp) -> str:
-    """What foreground action this tool call is ('' when it does not take the foreground)."""
+def by_words(now=None) -> dict:
+    """status when his words keep the gate closed, else {}; never reads the Timeline."""
+    st = status(now, rows=[])
+    return st if st["source"] == "words" else {}
+
+
+def _heredocs(cmd):
+    """(CMD with each heredoc replaced by a word HEREDOC<n>, its bodies)."""
+    out, bodies, lines, i = [], [], cmd.split("\n"), 0
+    while i < len(lines):
+        line, ends = lines[i], []
+        i += 1
+        for m in HEREDOC.finditer(line):
+            ends.append((m.group(3), bool(m.group(1))))
+        line = HEREDOC.sub(lambda m: f" HEREDOC{len(bodies) + [e[0] for e in ends].index(m.group(3))} ", line)
+        for word, tabs in ends:
+            body = []
+            while i < len(lines) and (lines[i].lstrip("\t") if tabs else lines[i]) != word:
+                body.append(lines[i])
+                i += 1
+            i += 1
+            bodies.append("\n".join(body))
+        out.append(line)
+    return "\n".join(out), bodies
+
+
+def _script_file(path, cwd):
+    """The text of a script file an osascript call names; None when it is not there (yet) or cannot be read."""
+    p = Path(os.path.expandvars(path)).expanduser()
+    try:
+        data = (p if p.is_absolute() else Path(cwd or ".") / p).read_bytes()[:400000]
+    except OSError:
+        return None
+    if data[:4] != b"Fasd":
+        return data.decode("utf-8", "replace")
+    try:                                             # a compiled script: decompiled as text, never run
+        return subprocess.run(["osadecompile", str(p)], capture_output=True, text=True, timeout=10).stdout or None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def script_sources(cmd, cwd="", depth=0) -> list:
+    """[(text, exact)] of every AppleScript / JXA text the shell command CMD runs. EXACT is False for a whole command
+ handed back because the script in it could not be told apart (a pipe, a variable, python)."""
+    if "osascript" not in cmd and not any(s in cmd for s in SCRATCH):
+        return []
+    flat, bodies = _heredocs(cmd.replace("\\\n", " "))
+    lex = shlex.shlex(flat, posix=True, punctuation_chars=";|&()<>\n")
+    lex.whitespace, lex.whitespace_split, lex.commenters = " \t\r", True, ""
+    try:
+        words = list(lex)
+    except ValueError:                               # unbalanced quotes: not plain shell
+        return [(cmd, False)] if "osascript" in cmd else []
+    segs = [[]]
+    for w in words:
+        if re.fullmatch(r"[;|&()<>\n]+", w) and "<" not in w and ">" not in w:
+            segs.append([])
+        else:
+            segs[-1].append(w)
+    out, written = [], {}                            # scripts this command writes itself, by file name
+    for seg in segs:
+        body = next((bodies[int(w[7:])] for w in seg if re.fullmatch(r"HEREDOC\d+", w) and int(w[7:]) < len(bodies)), None)
+        if body is not None and any(">" in w for w in seg[:-1]):
+            written[os.path.basename(seg[next(i for i, w in enumerate(seg) if ">" in w) + 1])] = body
+    for seg in segs:
+        while seg and "osascript" not in seg[0] and re.fullmatch(r"\w+=.*|do|then|else|\{|!|time|nohup|exec", seg[0], re.S):
+            seg = seg[1:]
+        ran = next((w for w in seg[1:] if not w.startswith("-")), "") if seg and os.path.basename(seg[0]) in SHELLS else (seg or [""])[0]
+        if ran and depth < 3 and "osascript" not in ran:
+            full = ran if os.path.isabs(ran) else os.path.join(cwd or ".", ran)
+            body = written.get(os.path.basename(ran)) or (_script_file(full, cwd) if full.startswith(SCRATCH) else None)
+            if body and "osascript" in body:         # a throwaway script run by a shell or python
+                inner = script_sources(body, os.path.dirname(full), depth + 1)
+                out += inner if any(exact for _, exact in inner) else [(body, False)]
+        here = [bodies[int(w[7:])] for w in seg if re.fullmatch(r"HEREDOC\d+", w) and int(w[7:]) < len(bodies)]
+        at = next((i for i, w in enumerate(seg) if os.path.basename(w) == "osascript"), None)
+        if not seg or os.path.basename(seg[0]) in TALK:
+            continue
+        if at is None:
+            for w in seg + here:
+                if "osascript" in w:
+                    inner = script_sources(w, cwd, depth + 1) if depth < 3 and w != cmd else []
+                    out += inner if any(exact for _, exact in inner) else [(w, False)]
+            continue
+        lines, args, rest, i = [], [], seg[at + 1:], 0
+        while i < len(rest):
+            w = rest[i]
+            if w in ("-e", "-l", "-s"):
+                lines += rest[i + 1:i + 2] if w == "-e" else []
+                i += 2
+            elif re.fullmatch(r"[<>&]+", w):
+                args += rest[i + 1:i + 2] if w == "<" else []
+                i += 2
+            else:
+                if not re.fullmatch(r"-\w*|HEREDOC\d+|\d", w):
+                    args.append(w)
+                i += 1
+        text = "\n".join(lines) if lines else here[0] if here else _script_file(args[0], cwd) if args else None
+        whole = text is None or re.fullmatch(r"\s*(\$\w+|\$\{\w+\}|\$\(.*\)|`.*`)\s*", text, re.S)
+        out.append((cmd, False) if whole else (text, True))
+    return out
+
+
+def script_grabs(cmd, cwd="") -> bool:
+    """An osascript run by CMD opens a window, brings one to the front or drives the keyboard / mouse."""
+    for text, exact in script_sources(cmd, cwd):
+        for inner in re.findall(r'do shell script\s+"((?:[^"\\]|\\.)*)"', text):
+            if grabs("Bash", {"command": inner.replace('\\"', '"')}):
+                return True
+        if re.search(r"\bApplication\(|\bObjC\b", text) and JXA_GRABS.search(text):
+            return True
+        text = re.sub(r"\u00ac[ \t]*\n", " ", text)
+        if exact:                                    # words inside its strings and comments do nothing
+            text = re.sub(r'"(?:[^"\\]|\\.)*"', '""', text)
+            text = re.sub(r"\(\*.*?\*\)|(?:--|#)[^\n]*", " ", text, flags=re.S)
+        else:                                        # each quoted piece may start a statement
+            text = re.sub(r"['\"]", "\n", re.sub(r"\btell\s+app(?:lication)?\s+\\?['\"][^'\"\n]*['\"]", "tell it", text))
+        if SCRIPT_GRABS.search(text):
+            return True
+    return False
+
+
+def grabs(tool, inp, strict=False) -> str:
+    """What foreground action this tool call is ('' when it does not take the foreground). STRICT (closed by his
+ words): a window opened behind counts too."""
     tool = tool or ""
     for prefix, what in TOOL_GRABS:
         if tool.startswith(prefix):
@@ -202,6 +356,10 @@ def grabs(tool, inp) -> str:
         for rx, what in BASH_GRABS:
             if rx.search(cmd):
                 return what
+        if script_grabs(cmd, (inp or {}).get("cwd") or ""):
+            return i18n.t("server.frontgate.osascript")
+        if strict and BEHIND.search(cmd):
+            return i18n.t("server.frontgate.open_app")
     return ""
 
 
@@ -232,9 +390,36 @@ def serves(job, rows=None) -> str:
     return ""
 
 
+def said_open(clause) -> bool:
+    """A clause of his asks to open / show something (no complaint, question or negation about it)."""
+    return bool(ASK_OPEN.search(clause)) and not NOT_ASK.search(clause)
+
+
+def asked_since(job) -> str:
+    """His own words, sent after he closed the gate, asking to open what JOB is for: a clause of a chat message of his
+ that the job's task, follow-ups or `front allow --said` carries; "" when there is none. Read from the chat log, so
+ an agent's or Tenth Legion's wording never stands in for it."""
+    q = read().get("quiet") or {}
+    try:
+        since = q.get("since_ts") or datetime.strptime(q["since"], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=TZ).timestamp()
+        import livecheck
+    except (KeyError, ValueError, ImportError):
+        return ""
+    text = _norm("\n".join([job.get("prompt") or "", job.get("front_said") or ""] + [f.get("text") or "" for f in job.get("followups") or []]))
+    for at, role, words in livecheck.messages(os.environ.get("FRONT_CHAT_FILE") or livecheck.CHAT_FILE):
+        if role != "user" or at <= since:
+            continue
+        for clause in re.split(r"[\uff0c,\u3002\uff01!\uff1f?\uff1b;\n]", words):
+            if said_open(clause) and len(_norm(clause)) >= 4 and _norm(clause) in text:
+                return clause.strip()
+    return ""
+
+
 def exempt(job, rows=None) -> bool:
     """A show-me job he is waiting for, one marked front (he asked for that foreground action himself), or one
- serving what he is doing now (serves)."""
+ serving what he is doing now (serves). Closed by his words: only a job he asked to open in since (asked_since)."""
+    if by_words():
+        return bool(asked_since(job))
     if job.get("front") or OPEN_MARK in (job.get("prompt") or ""):
         return True
     try:
@@ -287,15 +472,32 @@ def _out(msg):
     print(json.dumps({"systemMessage": msg}, ensure_ascii=False))
 
 
+def _deny(what, why):
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                             "permissionDecisionReason": i18n.t("server.frontgate.denied", what=what, why=why)}},
+                     ensure_ascii=False))
+
+
 def hook(raw, env=None, poll=POLL) -> int:
-    """PreToolUse body: wait while the gate is closed and this call takes the foreground; always exits 0."""
+    """PreToolUse body: deny a call that takes the foreground while his words close the gate, wait while his ◐ row
+ does; always exits 0."""
     env = os.environ if env is None else env
     jid = env.get("DISPATCH_JOB")
     payload = json.loads(raw or "{}")
-    what = grabs(payload.get("tool_name"), payload.get("tool_input"))
+    shut = by_words()
+    what = grabs(payload.get("tool_name"), {"cwd": payload.get("cwd"), **(payload.get("tool_input") or {})}, strict=bool(shut))
     if not jid or not what:
         return 0
     sys.path.insert(0, str(HERE))
+    if shut:                                         # no exemption but his own later ask; never waits, never freezes
+        try:
+            import dispatch as d
+            job = d.read_job(jid)
+        except Exception:                            # noqa: BLE001 (unknown job: no words of his, so denied)
+            job = {}
+        if not asked_since(job):
+            _deny(what, shut["why"])
+        return 0
     import dispatch as d
     import governor
     job = d.read_job(jid)
@@ -326,6 +528,12 @@ def hook(raw, env=None, poll=POLL) -> int:
         if job["status"] not in d.LIVE:
             return 0
         p = job.get("paused") or {}
+        shut = by_words()
+        if shut and not asked_since(job):            # his words came while this call waited at his ◐ row
+            if p.get("since_ts") == mine["since_ts"]:
+                governor.resume(d, job, i18n.t("server.frontgate.denied_resume"))
+            _deny(what, shut["why"])
+            return 0
         if p.get("since_ts") != mine["since_ts"]:
             _out(i18n.t("server.frontgate.hook_lifted", what=what))
             return 0                                 # resumed by the governor or by hand: go ahead

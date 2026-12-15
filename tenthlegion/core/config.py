@@ -10,12 +10,13 @@ import subprocess
 import sys
 from pathlib import Path
 
+from . import home as jvhome
 from . import localtz
 
 TENTHLEGION = Path(__file__).resolve().parent.parent          # tenthlegion/
 WORKSPACE = TENTHLEGION.parent
-CONFIG_FILE = TENTHLEGION / "config.local.json"
-STATE_DIR = Path(os.environ.get("TENTHLEGION_STATE_DIR") or TENTHLEGION / "state")   # tests point this at a temp dir
+CONFIG_FILE = jvhome.own_config()
+STATE_DIR = jvhome.state()   # core/home.py; tests point this at a temp dir
 LOG_DIR = STATE_DIR / "logs"
 MEDIA_DIR = STATE_DIR / "media"
 SESSION_FILE = STATE_DIR / "sessions.json"

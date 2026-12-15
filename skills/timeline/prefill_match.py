@@ -65,7 +65,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tl_line  # noqa: E402 row grammar v2; convert/newentry delegate to tl_line.start
-from core import i18n  # noqa: E402 on sys.path via tl_line
+from core import i18n, owner  # noqa: E402 on sys.path via tl_line
 
 DAY_RE = re.compile(r"^<div>(?:" + tl_line.every("patterns.timeline.line.weekday") + r")\s*\(\d{1,2}/\d{1,2}\)")
 TIMED_RE = re.compile(r"<b>\d{2}:\d{2}-")
@@ -215,7 +215,7 @@ def cmd_convert(args):
     if not hits:
         sys.exit(f"no prefilled item matching {args.text!r} in {args.day}")
     if len(hits) > 1:
-        sys.exit(f"ambiguous: {args.text!r} matches {len(hits)} items — ask the user")
+        sys.exit(f"ambiguous: {args.text!r} matches {len(hits)} items — ask {owner.ref()}")
     r = hits[0]
     r.status, r.segs = "running", [(args.start, None)]
     if args.name:

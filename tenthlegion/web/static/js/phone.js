@@ -93,13 +93,12 @@ const Phone = (() => {
   let agentsHtml = "";
   function paintAgents() {
     const rows = (typeof Jobs !== "undefined" ? Jobs.rows || [] : []).filter((r) => r.status === "running" || r.status === "queued");
-    const now = Date.now() / 1000, frozen = (r) => r.paused && r.status === "running", held = rows.filter(frozen).length, on = rows.length - held;
-    const count = [on ? t("ui.phone.running", { n: on }) : "", held ? t("ui.phone.nPaused", { n: held }) : ""].filter(Boolean).join(" · ");
+    const now = Date.now() / 1000, frozen = (r) => Jobs.waits(r), count = rows.length ? Jobs.total() : "";
     $("#md-agents-h").innerHTML = `Agent${count ? `<span class="md-n">${count}</span>` : ""}`;
     const html = rows.length ? rows.map((r) => {
       const who = r.actor || `${r.project} · ${r.seq ? t("ui.phone.seqNo", { n: r.seq }) : ""}`;
       const t0 = r.paused ? now - (r.secs || 0) : r.started - ((r.now || now) - now);
-      return `<button type="button" class="md-job" data-job-open="${esc(r.id)}"><i class="md-live${frozen(r) ? " held" : ""}" aria-hidden="true"></i><span class="md-jt"><b>${esc(who)}</b><small>${esc(r.task || "")}</small></span><span class="md-el">${frozen(r) ? `<b>${t("ui.phone.paused")}</b>` : ""}${t("ui.phone.minutes", { n: Math.max(1, Math.round((now - t0) / 60)) })}</span></button>`;
+      return `<button type="button" class="md-job" data-job-open="${esc(r.id)}"><i class="md-live${frozen(r) ? " held" : ""}" aria-hidden="true"></i><span class="md-jt"><b>${esc(who)}</b><small>${esc(r.task || "")}</small></span><span class="md-el">${frozen(r) ? `<b>${t(r.phase === "queued" ? "ui.jobs.stWaiting" : "ui.jobs.stPaused")}</b>${r.ahead ? t("ui.phone.ahead", { n: r.ahead }) : t("ui.phone.next")}` : t("ui.phone.minutes", { n: Math.max(1, Math.round((now - t0) / 60)) })}</span></button>`;
     }).join("") : `<p class="md-none">${t(typeof Jobs !== "undefined" && Jobs.at ? "ui.phone.noAgents" : "ui.phone.agentsLoading")}</p>`;
     if (html !== agentsHtml) $("#md-agents").innerHTML = agentsHtml = html;   // unchanged: the row under his finger stays
   }

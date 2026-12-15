@@ -685,7 +685,7 @@ function msgHtml(m, lazy) {   // lazy: the chat list, whose traces are drawn as 
       <span class="ts">${m.voice ? VTAG : ""}${m.inserted ? `<span class="ins">${t("ui.app.inserted")}</span>` : ""}${wallHm(m.ts)}</span></div>`;
   }
   if (isNotice(m)) return `<div class="msg tenthlegion notice" data-mid="${esc(m.id)}"><span class="nt">${esc(noticeText(m.text))}</span><span class="ts">${wallHm(m.ts)}</span></div>`;
-  return `<div class="msg tenthlegion${m.job ? " report" : ""}" data-mid="${esc(m.id)}">${Trace.disclosure(m, S.openTraces.has(m.id), lazy === true)}${Rich.html(m, (t) => Jobs.linkify(md(t), m))}${Reroute.html(m)}${Trace.pins(m)}<span class="ts">${m.text ? COPY_BTN : ""}${m.voice ? VTAG : ""}${wallHm(m.ts)}</span></div>`;
+  return `<div class="msg tenthlegion${m.job ? " report" : ""}" data-mid="${esc(m.id)}">${Trace.disclosure(m, S.openTraces.has(m.id), lazy === true)}${Rich.html(m, (t) => Jobs.linkify(md(t), m))}${Reroute.html(m)}${Trace.pins(m)}<span class="ts">${m.text ? COPY_BTN : ""}${m.voice ? VTAG : ""}${wallHm(m.ts)}${(m.text && window.ReportReply?.btn) || ""}</span></div>`;
 }
 
 // The line a reader is on, as a chain of keyed blocks from the message down to the deepest step that crosses the top
@@ -1579,6 +1579,7 @@ function reloadIfIdle() {
 function placeBack(at) {
   const el = at && $(`#chat > [data-mid="${CSS.escape(at.mid)}"]`);
   if (!el) return false;
+  S.placed = at;
   S.stick = false;
   el.style.contentVisibility = "visible";   // its real height, not the 96 px placeholder it has while off screen
   document.body.scrollTop += el.getBoundingClientRect().top - at.y;

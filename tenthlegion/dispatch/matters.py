@@ -30,10 +30,11 @@ from datetime import datetime, timedelta
 from pathlib import Path
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import i18n  # noqa: E402 interface language (core/i18n.py)
 
 ROOT = Path(__file__).resolve().parents[2]
-STORE = Path(os.environ.get("TENTHLEGION_MATTERS") or ROOT / "tenthlegion" / "state" / "matters.json")
+STORE = Path(os.environ.get("TENTHLEGION_MATTERS") or jvhome.own_state("matters.json"))
 SYNC_MIN = 10
 LOOKBACK_DAYS = 30
 

@@ -38,15 +38,16 @@ from datetime import datetime, timedelta
 from pathlib import Path
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
-from core import i18n  # noqa: E402 interface language (core/i18n.py)
+from core import home as jvhome  # noqa: E402 (the data root)
+from core import i18n, owner  # noqa: E402 interface language (core/i18n.py)
 
 HERE = Path(__file__).resolve().parent
 TENTHLEGION = HERE.parent
 WORKSPACE = TENTHLEGION.parent
-STATE = Path(os.environ.get("TENTHLEGION_STATE_DIR") or TENTHLEGION / "state")
+STATE = jvhome.state()
 BASE = HERE / "requirements.base.json"
 STORE = Path(os.environ.get("TENTHLEGION_REQUIREMENTS") or STATE / "requirements.json")
-LESSONS = WORKSPACE / "context" / "LESSONS.md"
+LESSONS = jvhome.context("LESSONS.md")
 JOBS = Path(os.environ.get("DISPATCH_STATE") or STATE / "dispatch")
 PREFS_DIR = WORKSPACE / "skills" / "preferences"
 
@@ -74,7 +75,7 @@ KIND_RX = {k: re.compile(rx, re.I) for k, (_, rx) in KINDS.items()}
 STOP = set(i18n.pattern("patterns.requirements.stop"))
 LATIN_STOP = {"with", "that", "this", "from", "have", "tenthlegion", "the", "and", "for", "python3", "true", "false"}
 SAID_RX = (re.compile(r"(?:" + i18n.pattern("patterns.requirements.said_word") + r")[^\u300c\n]{0,24}\u300c([^\u300c\u300d]{4,240})\u300d"),
-           re.compile(r"the user (?:" + i18n.pattern("patterns.outward.said_label") + r")[:\uff1a]\s*([^\n]{4,240})"))
+           re.compile(owner.rx() + r" (?:" + i18n.pattern("patterns.outward.said_label") + r")[:\uff1a]\s*([^\n]{4,240})"))
 
 
 # ---------------------------------------------------------------- text features
@@ -114,7 +115,7 @@ def rules() -> list:
     for r in (_read_json(BASE, {}).get("rules") or []) + (_read_json(STORE, {}).get("rules") or []):
         if r.get("status", "active") == "active" and r.get("rule"):
             out.append({"id": r["id"], "kinds": list(r.get("kinds") or []), "keywords": list(r.get("keywords") or []),
-                        "rule": r["rule"], "source": r.get("source", "")})
+                        "rule": r["rule"], "source": owner.fill(r.get("source", ""))})
     return out
 
 

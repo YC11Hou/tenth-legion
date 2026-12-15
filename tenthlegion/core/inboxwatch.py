@@ -71,6 +71,7 @@ import time
 from datetime import date, datetime
 
 from . import backlog, egress, i18n, localtz, owner
+import ai  # noqa: E402
 import tripjob  # noqa: E402 
 from .config import STATE_DIR, WORKSPACE, log, read_json, write_json
 
@@ -559,7 +560,7 @@ def judge(item, cfg):
     if item.get("security"):
         request += ("\nChecked by the system: no Tenth Legion job running or ended in the last 2 h and no chat in that window "
                     "touched this account, so it was not Tenth Legion's own operation.")
-    cmd =[cfg["claude_bin"], "-p", request, "--model", (cfg.get("inbox_watch") or {}).get("model", MODEL),
+    cmd =[ai.bin("judge", cfg["claude_bin"]), "-p", request, "--model", (cfg.get("inbox_watch") or {}).get("model", MODEL),
            "--tools", "", "--strict-mcp-config", "--system-prompt", owner.fill(SYSTEM), "--no-session-persistence",
            "--disable-slash-commands", "--output-format", "json", "--json-schema", json.dumps(SCHEMA)]
     from .claude import claude_env
@@ -893,7 +894,7 @@ class InboxWatch(threading.Thread):
         if self.note:
             try:
                 self.note(f"[Runtime: inbox watch (core/inboxwatch.py) handed an incoming message to the project that "
-                          f"has the matter in hand; the user was told: {line}]")
+                          f"has the matter in hand; {owner.ref()} was told: {line}]")
             except Exception:
                 log.exception("inbox watch: session note failed")
 
@@ -1014,7 +1015,7 @@ class InboxWatch(threading.Thread):
         if self.note:
             try:
                 self.note(f"[Runtime: inbox watch (core/inboxwatch.py) held back an account notice because it matches "
-                          f"our own operation; not pushed to the user, do not raise it unasked: {line}]")
+                          f"our own operation; not pushed to {owner.ref()}, do not raise it unasked: {line}]")
             except Exception:
                 log.exception("inbox watch: session note failed")
         return True
@@ -1046,7 +1047,7 @@ class InboxWatch(threading.Thread):
             log.info("inbox watch: pushed %s (%s) %.0fs after arrival", it["key"], it.get("sender"), lag)
             if self.note:
                 try:
-                    self.note(f"[Runtime: inbox watch (core/inboxwatch.py) just pushed this incoming message to the user "
+                    self.note(f"[Runtime: inbox watch (core/inboxwatch.py) just pushed this incoming message to {owner.ref()} "
                               f"in the chat; he has it, do not repeat it unasked:\n{text}]")
                 except Exception:
                     log.exception("inbox watch: session note failed")

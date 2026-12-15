@@ -4,6 +4,7 @@
  "server.overseer.st_frozen": "frozen",
  "server.overseer.st_idle": "nobody on it",
  "server.overseer.st_verify": "to verify",
+ "server.overseer.st_check": "back, being checked",
  "server.overseer.st_doing": "in progress",
  "server.overseer.st_paused": "queued",
  "server.overseer.st_done": "closed",
@@ -49,11 +50,18 @@
  "server.overseer.brief_him": "🙋 Waiting for you {n}: {names}",
  "server.overseer.brief_more": " and {n} more",
  "server.overseer.brief_join": "; ",
+ "server.overseer.brief_far": " {met}/{total}, left: \"{left}\"",
  "server.overseer.brief_step": " ({what})",
  "server.overseer.needs_him": " · needs you: {what}",
  "server.overseer.st_wait": "waiting",
  "server.overseer.plain": "resumed as it was",
  "server.overseer.d_plans": "Plans",
  "server.overseer.no_move": " (no progress)",
- "server.overseer.needs_word": "This goes out and cannot be taken back, so it needs your explicit word"
+ "server.overseer.needs_word": "This goes out and cannot be taken back, so it needs your explicit word",
+ "server.overseer.act_resume": "Sent back",
+ "server.overseer.act_dispatch": "New agent",
+ "server.overseer.act_own": "Tenth Legion itself",
+ "server.overseer.act_wait": "Waiting",
+ "server.overseer.act_him": "Asked you",
+ "server.overseer.act_told": "Stopped and told you"
 }

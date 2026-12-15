@@ -14,18 +14,19 @@ import logging
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 try:
-    from . import i18n
+    from . import home as jvhome, i18n
 except ImportError:     # imported standalone, tenthlegion/core on sys.path
     import i18n
+    from core import home as jvhome      # i18n put tenthlegion/ on sys.path
 
 log = logging.getLogger("tenthlegion.vault")
 
 VAULT_CLI = os.environ.get("TENTHLEGION_VAULT_CLI") or os.path.expanduser(str((json.loads(
-    (Path(__file__).resolve().parents[1] / "config.local.json").read_text(encoding="utf-8")) if (
-    Path(__file__).resolve().parents[1] / "config.local.json").exists() else {}).get("vault_cli") or ""))   # config `vault_cli`
+    jvhome.own_config().read_text(encoding="utf-8")) if jvhome.own_config().exists() else {}).get("vault_cli") or ""))   # config `vault_cli`
 PENDING = os.environ.get("TENTHLEGION_VAULT_PENDING", "tenthlegion-vault.pending.")
 MASK = i18n.t("server.vault.mask")
 SECRET_KW = r"(?:" + i18n.pattern("patterns.vault.secret_kw") + r"|PIN|pin|passcode|Passcode|password|Password|PASSWORD|pwd)"

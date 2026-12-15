@@ -180,7 +180,7 @@ import outward
 import selfdo
 import tripjob
 from blocked import localtz  # the user's local zone (core/localtz.py), one import path
-from blocked import i18n  # interface language (core/i18n.py) of the chat lines
+from blocked import i18n, owner  # interface language (core/i18n.py) of the chat lines
 
 TZ = localtz.STORE
 MAX_TRIES = int(os.environ.get("PENDING_MAX_TRIES") or 2)
@@ -249,7 +249,7 @@ UNBLOCK_SCHEMA = {
         "why": {"type": "string"}}, "required": ["id", "state", "why"]}}},
     "required": ["items"],
 }
-UNBLOCK_SYSTEM = """You help Tenth Legion, the user's assistant, keep track of steps that dispatched jobs left unfinished.
+UNBLOCK_SYSTEM = owner.fill("""You help Tenth Legion, <NAME>'s assistant, keep track of steps that dispatched jobs left unfinished.
 You get the open items (each: the step, the job it came from, what it waits on) and one job that has just ended
 (its project, request and final result). For every item answer:
 - "done": the ended job itself already did this step (e.g. it sent the very file to the very person). Never let a
@@ -257,7 +257,7 @@ You get the open items (each: the step, the job it came from, what it waits on) 
 - "unblocked": the ended job removed what the item waits on (built or fixed the tool, granted the permission, produced
   the file, finished the work it depended on), so the step can now be done.
 - "still": anything else, including when unsure.
-"why": one short Chinese sentence citing the ended job's result. Answer with JSON only."""
+"why": one short Chinese sentence citing the ended job's result. Answer with JSON only.""")
 
 
 def now_iso():
@@ -280,12 +280,21 @@ def load(state, pid) -> dict:
     return json.loads((home(state) / f"{pid}.json").read_text(encoding="utf-8"))
 
 
+_ITEMS_CACHE: dict = {}     # path -> ((mtime_ns, size), marshal bytes); the panel once re-read every item every 2 s
+
+
 def items(state, statuses=OPEN) -> list:
+    """Items whose status is in STATUSES; unchanged files come from a stat-keyed cache, each call gets fresh copies."""
+    import marshal
     out = []
     for p in sorted(home(state).glob("P*.json")) if home(state).exists() else []:
         try:
-            it = json.loads(p.read_text(encoding="utf-8"))
-        except ValueError:
+            st = p.stat()
+            sig, hit = (st.st_mtime_ns, st.st_size), _ITEMS_CACHE.get(str(p))
+            if hit is None or hit[0] != sig:
+                hit = _ITEMS_CACHE[str(p)] = (sig, marshal.dumps(json.loads(p.read_text(encoding="utf-8"))))
+            it = marshal.loads(hit[1])
+        except (OSError, ValueError):
             continue
         if statuses is None or it.get("status") in statuses:
             out.append(it)

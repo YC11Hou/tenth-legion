@@ -33,6 +33,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.append(str(HERE.parent))   # tenthlegion/: core.localtz
 import scheduled  # noqa: E402
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import localtz  # noqa: E402
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
@@ -210,7 +211,7 @@ def done(state, rid, why="") -> dict:
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--state", default=str(HERE.parent / "state" / "dispatch"))
+    ap.add_argument("--state", default=str(jvhome.own_state("dispatch")))
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list")
     q = sub.add_parser("done")

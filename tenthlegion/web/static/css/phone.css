@@ -144,8 +144,7 @@
 .md-rule { height: 1px; margin: 8px 10px; border: 0; background: var(--hair); }
 .md-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 8px 16px; -webkit-overflow-scrolling: touch; }
 .md-label { display: flex; align-items: baseline; gap: 8px; margin: 18px 10px 6px; font: 500 13px/18px var(--sans); color: var(--text-3); }
-.md-n { font-weight: 400; white-space: nowrap; color: var(--text-3); }
-.md-n::before { content: "·"; margin-right: 8px; }
+.md-n { display: block; font-weight: 400; line-height: 1.5; color: var(--text-3); }   /* its own line: the total is a sentence */
 .md-group { display: grid; gap: 2px; }
 .md-item, .md-job, .md-hit { -webkit-appearance: none; appearance: none; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 10px;
   border: 0; border-radius: 10px; background: none; color: var(--text); font: 500 16px/1.3 var(--sans); text-align: left; cursor: pointer;

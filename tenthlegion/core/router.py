@@ -57,9 +57,10 @@ import uuid
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+import ai
 import dispatch
 
-from . import i18n, localtz
+from . import features, i18n, owner, localtz
 from .config import STATE_DIR, log
 
 TENTHLEGION_TARGET = "tenthlegion"
@@ -147,17 +148,17 @@ SCHEMA = {
 }
 
 SYSTEM = i18n.t("prompts.router.system_head") + dispatch.URGENT_RULE + i18n.t("prompts.router.system_tail")
-REQUEST = """Live jobs:
+REQUEST = owner.fill("""Live jobs (and recently STOPPED / WAITING ON <NAME_CAPS> ones):
 {jobs}
 
 Recent conversation (oldest first):
 {recent}
 
-the user's Timeline now:
+<NAME>'s Timeline now:
 {timeline}
 
 Message to route:
-{text}"""
+{text}""")
 
 
 def now_iso():
@@ -194,7 +195,7 @@ def _waiting(job):
 
 def _jobs_table(jobs):
     return "\n".join(i18n.t("prompts.router.jobs_row", id=j['id'], project=j['project'], v5=j.get('seq') or '?')
-                     + (f" WAITING ON the user ({need[:160]})" if (need := _waiting(j)) else
+                     + (f" WAITING ON {owner.ref().upper()} ({need[:160]})" if (need := _waiting(j)) else
                         " STOPPED" if j.get("status") in dispatch.ENDED else "")
                      + (f" STANDING {line}" if (line := _line(j)) else "")
                      + f": {' '.join(j['prompt'].split())[:200]}" for j in jobs) or "(none)"
@@ -205,7 +206,7 @@ def model_classify(cfg, text, recent, table, jobs, timeline=""):
     home = (cfg.get("initiative") or {}).get("home_project") or INITIATIVE_PROJECT
     system = SYSTEM.format(duties=DUTIES, table=table, initiative=home)          # stable across calls, so it stays cached
     request = REQUEST.format(jobs=_jobs_table(jobs), recent=recent or "(none)", timeline=timeline or "(none)", text=text)
-    cmd = [cfg["claude_bin"], "-p", request, "--model", cfg.get("router_model", ROUTER_MODEL),
+    cmd = [ai.bin("judge", cfg["claude_bin"]), "-p", request, "--model", cfg.get("router_model", ROUTER_MODEL),
            "--tools", "", "--strict-mcp-config", "--system-prompt", system, "--no-session-persistence",
            "--disable-slash-commands", "--output-format", "json", "--json-schema", json.dumps(SCHEMA)]
     from .claude import claude_env
@@ -316,6 +317,8 @@ def plainly_duty(text, msg):
  said by voice (the user a spoken turn is one conversation with Tenth Legion, never cut up and sent to
  projects piecemeal; the chat session still dispatches what it decides is project work)."""
     if text.startswith("/") or msg.get("sender_id") == "timeline" or msg.get("forced_duty") or msg.get("channel") == "voice":
+        return True
+    if features.named(text):                 # Turning the wake phrase on or off: the chat session flips the switch itself
         return True
     try:
         import tl_service
@@ -463,7 +466,7 @@ class Router:
                 continue
             name = self.formal_project(text, w)
             if not name:
-                hint = (f"[Runtime router: this is work the user asked for himself, so it must not go to {self.initiative_home()} "
+                hint = (f"[Runtime router: this is work {owner.ref()} asked for himself, so it must not go to {self.initiative_home()} "
                         f", and no dedicated project "
                         f"in the routing table owns it. Do not do it yourself and do not squeeze it into a similar "
                         f"project: {self.NEW_STEPS}]")
@@ -515,7 +518,7 @@ class Router:
                 f"{' / '.join(gaps)} for it from the conversation, and no dispatch goes out without them. Do not do "
                 f"the work yourself. Understand it first from the recent conversation and the project's records; if "
                 f"you can then write all three concretely in Chinese, dispatch it yourself (dispatch.py run {project} "
-                f"... or follow <job>..., --background / --problem / --goal); if not, ask the user what you are missing.]")
+                f"... or follow <job> ..., --background / --problem / --goal); if not, ask {owner.ref()} what you are missing.]")
 
     @staticmethod
     def hold_hint(hold_all, named):
@@ -529,7 +532,7 @@ class Router:
         quoted = " ".join(i18n.t("prompts.router.ask_quote", join=' '.join(q.split())) for q in asks)
         rest = ("The rest of that message was project work and was dispatched as usual; only these questions are "
                 "yours, " if dispatched else "Nothing of it was dispatched; ")
-        return (f"[Runtime router: the user asked Tenth Legion directly and wants the conclusion from you now: {quoted}. "
+        return (f"[Runtime router: {owner.ref} asked Tenth Legion directly and wants the conclusion from you now: {quoted}. "
                 f"{rest}answer every one in this reply: look it up first, read-only (the project's files and records, "
                 f"dispatch.py status / tail <job> for a live job, mail, notes), then state the conclusion plainly. Never "
                 f"reply only that it was passed to an agent. When a question leaves a choice that is his to make (what "

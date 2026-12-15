@@ -30,11 +30,12 @@ from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 try:
-    from . import i18n
+    from . import home as jvhome, i18n, owner
 except ImportError:          # run as a script, or loaded as a top-level module
-    import i18n
+    import i18n, owner
+    from core import home as jvhome      # i18n put tenthlegion/ on sys.path
 
-CONFIG = Path(os.environ.get("TENTHLEGION_CONFIG") or Path(__file__).resolve().parents[1] / "config.local.json")
+CONFIG = jvhome.config()
 WORKSPACE = Path(__file__).resolve().parents[2]
 
 
@@ -202,7 +203,7 @@ def note() -> str:
     n, d = name(), now()
     away = n != STORE_NAME
     return (
-        f"the user's local time zone: {label()}, now {d:%Y-%m-%d %H:%M} there; the one "
+        f"{owner.ref()}'s local time zone: {label()}, now {d:%Y-%m-%d %H:%M} there; the one "
         f"setting is `{WORKSPACE}/tenthlegionctl tz` (tenthlegion/core/localtz.py), changed only on his word. Every time you show "
         f"him, put in his Timeline / reminders / plans or take as his 'now' uses it: `TZ={n} date '+%Y-%m-%d %H:%M'`"
         + (f" (not TZ={STORE_NAME}: the {ABBR.get(STORE_NAME, STORE_NAME)} rule in the global CLAUDE.md is suspended while "
@@ -236,7 +237,7 @@ def show() -> str:
 
 def main(argv=None) -> int:
     import argparse
-    ap = argparse.ArgumentParser(description="the user's local time zone (one setting).")
+    ap = argparse.ArgumentParser(description=f"{owner.ref()}'s local time zone (one setting).")
     sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("show")
     sub.add_parser("name")

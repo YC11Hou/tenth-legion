@@ -36,6 +36,7 @@ from datetime import datetime, timedelta, timezone
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAIL_ROOT = os.path.expanduser("~/Library/Mail")
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[2] / "tenthlegion"))
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import localtz  # noqa: E402 record clock (config record_timezone)
 from core import i18n  # noqa: E402 attachment labels in the interface language
 REC_TZ = localtz.STORE
@@ -49,7 +50,7 @@ INBOX_BOX = re.compile(r"/INBOX$|%E6%94%B6%E4%BB%B6%E7%AE%B1$", re.I)
 
 def account_names():
     try:
-        return json.load(open(os.path.join(HERE, "config.local.json"), encoding="utf-8")).get("mail_accounts", {})
+        return json.load(open(jvhome.skill("daily-check", "config.local.json"), encoding="utf-8")).get("mail_accounts", {})
     except (OSError, ValueError):
         return {}
 
@@ -121,7 +122,7 @@ def sync_health(path, newest):
     names = account_names()
     for uuid, ts in sorted(newest.items(), key=lambda kv: -kv[1]):
         name = names.get(uuid, uuid[:8])
-        info.append(f"{name} {datetime.fromtimestamp(ts, REC_TZ).strftime('%m-%d %H:%M')}")
+        info.append(f"{name} {datetime.fromtimestamp.strftime('%m-%d %H:%M')}")
         if name in names.values() and now - ts > ACCOUNT_STALE_H * 3600:
             warns.append(f"{name}: no message for {(now - ts) / 3600:.0f}h, the account may be offline in Mail.app")
     return warns, "newest per account: " + ", ".join(info)

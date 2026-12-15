@@ -43,7 +43,8 @@ import Foundation
 // the user's local zone, the one setting (tenthlegion/core/localtz.py): $TENTHLEGION_LOCAL_TZ, else config `timezone`.
 func localZoneName() -> String {
     if let e = ProcessInfo.processInfo.environment["TENTHLEGION_LOCAL_TZ"], TimeZone(identifier: e) != nil { return e }
-    let cfg = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    let data = ProcessInfo.processInfo.environment["TENTHLEGION_HOME"] ?? ""      // the data root (tenthlegion/core/home.py)
+    let cfg = !data.isEmpty ? URL(fileURLWithPath: data + "/config.local.json") : URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .appendingPathComponent("../../tenthlegion/config.local.json").standardized
     if let d = try? Data(contentsOf: cfg), let j = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
        let z = j["timezone"] as? String, TimeZone(identifier: z) != nil { return z }
@@ -53,7 +54,8 @@ let hereName = localZoneName()
 
 // The Reminders list for dated important items: config `reminders_list` (first-run setup), else "Tenth Legion".
 func configuredList() -> String {
-    let cfg = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    let data = ProcessInfo.processInfo.environment["TENTHLEGION_HOME"] ?? ""      // the data root (tenthlegion/core/home.py)
+    let cfg = !data.isEmpty ? URL(fileURLWithPath: data + "/config.local.json") : URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .appendingPathComponent("../../tenthlegion/config.local.json").standardized
     if let d = try? Data(contentsOf: cfg), let j = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
        let l = j["reminders_list"] as? String, !l.isEmpty { return l }
@@ -129,7 +131,7 @@ print("title      : \(title)")
 print("list       : \(listName)")
 print("due tz     : \(tzName)")
 print("due (wall) : \(due)")
-print("fires here: \(here.string(from: fireDate)) [the user's zone \(hereName)]")
+print("fires here : \(here.string(from: fireDate)) [the owner's zone \(hereName)]")
 print("fires local: \(local.string(from: fireDate)) [\(TimeZone.current.identifier)]")
 
 // ---------- abandoned-company gate (the given-up verdict wins over any mail / SMS that re-invites) ----------
@@ -164,7 +166,7 @@ if !allowAgent {
         try? p.run(); p.waitUntilExit()
         if p.terminationStatus == 4 {
             let why = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-            FileHandle.standardError.write("REFUSED: not a reminder for the user, no reminder written.\n\(why)".data(using: .utf8)!)
+            FileHandle.standardError.write("REFUSED: not a reminder for the owner, no reminder written.\n\(why)".data(using: .utf8)!)
             exit(4)
         }
     } else {

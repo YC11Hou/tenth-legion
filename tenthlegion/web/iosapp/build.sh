@@ -12,11 +12,15 @@
 # TENTHLEGION_IOS_TEAM (team; may be empty with --project), TENTHLEGION_IOS_NOSESSION=1 (no web session token baked in),
 # TENTHLEGION_IOS_BUILD (CFBundleVersion, default 1), TENTHLEGION_IOS_GATE (command run right before installing; when it fails
 # nothing is installed and this exits 3: an install kills the app he may have opened meanwhile).
+# TENTHLEGION_IOS_PUBLIC=1 (release.sh sets it): the App Store build. Its page files come from the bundle (bundle_front.py,
+# Front.swift), it has the first-open onboarding and carries no address of this Mac; TENTHLEGION_DEMO_PAIRING = the demo
+# Base's pairing link ("" hides the demo button). Off everywhere else: pages come from the Mac as always.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TENTHLEGION="$(cd "$HERE/../.." && pwd)"
 BUILD="${TENTHLEGION_IOS_BUILD_DIR:-$TENTHLEGION/state/ios-build}"     # tests/33-native builds in its own folder
 MODE="${1:-device}"
+PUBLIC="${TENTHLEGION_IOS_PUBLIC:-0}"
 missing() { echo "ios: $1" >&2; exit 2; }
 
 # Fresh sources each run; derived/ is kept so builds are incremental.
@@ -28,6 +32,8 @@ stage() {
   cp "$TENTHLEGION/web/linkkit/Sources/LinkKit/"*.swift "$BUILD/LinkKit/"
   [ ! -d "$HERE/UITests" ] || cp "$HERE/UITests/"*.swift "$BUILD/UITests/"     # this tree ships without the UI tests
   cp "$TENTHLEGION/web/static/offline.html" "$BUILD/"     # cold start with the Mac offline (README 4.2.16)
+  local front=(); [ "$PUBLIC" = 1 ] && front=(--public)
+  OWNER_CONFIG="$TENTHLEGION/config.local.json" /usr/bin/python3 "$HERE/bundle_front.py" "$TENTHLEGION/web/static" "$BUILD/front" ${front[@]+"${front[@]}"}
   # Interface strings (Swift L, static/i18n/<lang>/native.json) and the permission prompts per device language.
   rm -rf "$BUILD/Localized"
   for lang in en zh-CN; do cp "$TENTHLEGION/web/static/i18n/$lang/native.json" "$BUILD/native-$lang.json"; done
@@ -55,9 +61,11 @@ export DEVELOPER_DIR="$XCODE"     # per-process, so the machine-wide Command Lin
 command -v xcodegen >/dev/null || brew install xcodegen
 export TENTHLEGION_APS_ENV="${TENTHLEGION_APS_ENV:-development}"
 export TENTHLEGION_IOS_BUILD="${TENTHLEGION_IOS_BUILD:-1}"
+export TENTHLEGION_PUBLIC="$PUBLIC" TENTHLEGION_DEMO_PAIRING="${TENTHLEGION_DEMO_PAIRING:-}"
 
 # Funnel origin for the fallback: config web.origin, else https://<this Mac's tailnet name>; empty if neither is known.
 origin() {
+  [ "$PUBLIC" = 1 ] && return 0
   /usr/bin/python3 - "$TENTHLEGION" <<'PY' 2>/dev/null || true
 import json, subprocess, sys
 web = json.load(open(sys.argv[1] + "/config.local.json")).get("web") or {}
@@ -78,11 +86,13 @@ generate() {  # team bundle origin session
     TENTHLEGION_APP_ENTITLEMENTS="$app_ent" TENTHLEGION_NOTIFY_ENTITLEMENTS="$notify_ent" xcodegen generate --quiet
 }
 
+[ "$PUBLIC" != 1 ] || [ "$MODE" != device ] || missing "TENTHLEGION_IOS_PUBLIC=1 is for release.sh and the simulator, never the phone's dev install"
+
 if [ "$MODE" = "--project" ]; then
   BUNDLE="${TENTHLEGION_IOS_BUNDLE:-}"
   [ -n "$BUNDLE" ] || missing "--project needs TENTHLEGION_IOS_BUNDLE"
   SESSION=""
-  [ "${TENTHLEGION_IOS_NOSESSION:-0}" = 1 ] || SESSION="$("$TENTHLEGION/tenthlegionctl" web-session)"
+  [ "$PUBLIC" = 1 ] || [ "${TENTHLEGION_IOS_NOSESSION:-0}" = 1 ] || SESSION="$("$TENTHLEGION/tenthlegionctl" web-session)"
   generate "${TENTHLEGION_IOS_TEAM:-}" "$BUNDLE" "$(origin)" "$SESSION"
   echo "$BUILD/TenthLegion.xcodeproj"
   exit 0

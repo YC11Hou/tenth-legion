@@ -15,6 +15,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
+from . import home as jvhome
 from . import i18n, localtz
 from .config import STATE_DIR, log
 
@@ -86,7 +87,7 @@ def scan(workspace):
         snap = _read_json(d / "snapshot.json", {})
         first = not snap
         for rel in TRACKED:
-            now = _lines(ws / rel)
+            now = _lines(jvhome.user(rel, ws))
             if now is None:
                 continue
             was = snap.get(rel)

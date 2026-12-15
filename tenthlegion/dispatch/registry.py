@@ -24,11 +24,12 @@ from pathlib import Path
 import sys
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import i18n  # noqa: E402 interface language (core/i18n.py)
 
 HERE = Path(__file__).resolve().parent
 EXAMPLE = HERE / "projects.example.json"
-REGISTRY = Path(os.environ.get("DISPATCH_REGISTRY", HERE / "projects.local.json"))   # tests point this elsewhere
+REGISTRY = Path(os.environ.get("DISPATCH_REGISTRY", jvhome.registry()))   # tests point this elsewhere
 DEFAULT_SCAN_ROOTS = ["~/Projects"]   # route also finds unregistered project folders here (first-run setup sets it)
 PURPOSE_MAX = 60           # characters: one line in the table
 AUTO_PURPOSE = i18n.t("server.registry.auto_purpose")
@@ -399,7 +400,7 @@ def map_file():
     env = os.environ.get("DISPATCH_MAP")
     if env:
         return Path(env)
-    return WORKSPACE / "context" / "MAP.md" if _live_registry() else None
+    return jvhome.context("MAP.md") if _live_registry() else None
 
 
 def _fix_map(old, new, purpose) -> list:

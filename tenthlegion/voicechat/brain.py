@@ -35,6 +35,7 @@ import uuid
 from pathlib import Path
 
 from voicechat import addressee, convo, focus, merge, protocol
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import owner  # the owner's address / profile in the persona (config `owner`)
 from core import i18n  # interface language of the spoken lines and prompts; recognizers take every pack
 
@@ -1113,7 +1114,7 @@ def persona(rows_fn=None, recent_path=None):
     except Exception:                               # noqa: BLE001 (no Timeline: the persona still stands)
         pass
     try:
-        text = Path(recent_path or tenthlegion.parent / "context" / "RECENT.md").read_text(encoding="utf-8")
+        text = Path(recent_path or jvhome.context("RECENT.md")).read_text(encoding="utf-8")
         today = text.split("## 1.", 1)[1].split("## 2.", 1)[0] if "## 1." in text else ""
         if today.strip():
             parts.append(i18n.t("prompts.voice.brain.today_summary") + " ".join(today.split())[:RECENT_CHARS])

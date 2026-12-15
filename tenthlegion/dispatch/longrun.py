@@ -33,7 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from core import localtz  # noqa: E402 record clock (config record_timezone)
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
-from core import i18n  # noqa: E402 interface language (core/i18n.py)
+from core import i18n, owner  # noqa: E402 interface language (core/i18n.py)
 
 TZ = localtz.STORE
 KINDS = ("resource", "billing", "done", "failed", "lost")
@@ -274,5 +274,5 @@ def system_note(dispatch_py) -> str:
             "status file> [--results <where the output lands>] [--pid <pid or pid file>] [--on <state>=<kind>[+<kind>]] "
             "[--rate \"<currency> <n>/h\"]`. Kinds: resource (got the GPU / machine), billing (paid time starts), done, "
             "failed, lost (resource dropped). The status file must hold a `state=<word>` line (or JSON \"state\") that "
-            "the task rewrites at each milestone. Tenth Legion then tells the user in chat the moment it gets the resource, "
+            f"the task rewrites at each milestone. Tenth Legion then tells {owner.ref()} in chat the moment it gets the resource, "
             "starts billing, finishes, fails or loses it. Say in your final message what you registered.")

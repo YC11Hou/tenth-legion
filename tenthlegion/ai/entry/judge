@@ -1,0 +1,2 @@
+#!/bin/sh
+exec "${TENTHLEGION_PYTHON:-python3}" "$(cd "$(dirname "$0")/.." && pwd)/shim.py" judge "$@"

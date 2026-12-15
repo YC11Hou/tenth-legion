@@ -15,7 +15,7 @@ from .claude import ClaudeStream, clean_reply, finished_turn_text, transcript_pa
 from .config import HEARTBEAT_FILE, MEDIA_DIR, RESTART_FILE, log, read_json, write_json
 from .heartbeat import HEARTBEAT_LOCK, HEARTBEAT_TRIGGER
 from . import backlog
-from . import i18n
+from . import i18n, owner
 from . import lanesync
 from . import memsync
 from . import localtz
@@ -35,9 +35,9 @@ from .rich import deliver, missed_note
 from .router import Router, candidates, chat_note, notice
 
 SWALLOWED_MIN = 30      # non-space chars of earlier text before a NO_REPLY ending is held as a swallowed answer
-SILENT_NUDGE = ("[Runtime check: your last turn ended with NO_REPLY, so nothing reached the user, yet earlier in that "
+SILENT_NUDGE = (f"[Runtime check: your last turn ended with NO_REPLY, so nothing reached {owner.ref()}, yet earlier in that "
                 "turn (before your tool calls) you wrote the text quoted below. Only the final text of a turn is "
-                "sent. If that text, or part of it, answers the user, reply now with the complete answer as plain text "
+                f"sent. If that text, or part of it, answers {owner.ref()}, reply now with the complete answer as plain text "
                 "and make no tool calls after it. If it was only narration for an internal step and nothing should "
                 "be sent, reply exactly NO_REPLY.]\n\n")
 SPARES = 3              # typed messages answered at once while the main session is mid-turn, see Brain
@@ -272,6 +272,11 @@ def fresh_after_fallback(w, key, s, model):
                 s.sid[:8], key, model)
 
 
+def same_ai(s) -> bool:
+    """Whether stream S still runs on the AI chosen for the chat (ClaudeStream.current)."""
+    return getattr(s, "current", lambda: True)()
+
+
 class Brain:
     """One more always-on Tenth Legion session beside the main one (lane "voice", "spare1".."spareN"). Same system prompt,
  permissions, envelope and reply checks as the main session; its transcript is kept and resumed (key "<chat>#lane",
@@ -299,7 +304,7 @@ class Brain:
             key = f"{session_key}#{self.lane}"
             sid, existed = w.sessions.get(key)
             s = self.stream
-            if s and s.alive() and (s.sid == sid or s.busy()):
+            if s and s.alive() and (s.sid == sid and same_ai(s) or s.busy()):
                 return s
             if s:
                 s.stop()
@@ -362,7 +367,7 @@ class Brain:
  result line never came is taken from the transcript."""
         s = self.stream
         if not (s and s.busy()):
-            if s and self.lane.startswith("spare") and time.time() - self.active > SPARE_IDLE_S:
+            if s and self.spare_now() and time.time() - self.active > SPARE_IDLE_S:
                 log.info("brain lane %s: idle %.0f s, closed to free memory (resumed on its next message)",
                          self.lane, time.time() - self.active)
                 self.stop()             # claude + its MCP servers (~0.5 GB); warm resumes the session on demand
@@ -391,6 +396,13 @@ class Brain:
             self.on_result(s, {"ok": True, "text": text})
             if s is self.stream:
                 self.stop()
+
+    def spare_now(self):
+        """Closed when idle: the spares, and the voice lane while the wake phrase is switched off (a phone call reopens it)."""
+        if self.lane.startswith("spare"):
+            return True
+        ch = self.w.chs.get("voice")
+        return self.lane == "voice" and ch is not None and not getattr(ch, "wanted", lambda: True)()
 
     def compact_if_due(self, s):
         """the CLI auto-compacted the voice lane at 967k tokens inside a spoken turn, a 100 s silence
@@ -712,13 +724,20 @@ class ChatWorker(threading.Thread):
     def attach(self, ch):
         self.chs[ch.name] = ch
         if ch.name == "voice" and self.home_key and (self.cfg.get("voice") or {}).get("warm", True):
-            threading.Thread(target=self.warm_voice, name="voice-lane-warm", daemon=True).start()
+            ch.warm_lane, ch.cool_lane = self.warm_voice, self.cool_voice
+            if getattr(ch, "wanted", lambda: True)():
+                threading.Thread(target=self.warm_voice, name="voice-lane-warm", daemon=True).start()
 
     def warm_voice(self):
         try:
             self.voice.warm(self.home_key)      # always on: the first spoken turn never pays a cold start
         except Exception:
             log.exception("voice lane warm-up failed")
+
+    def cool_voice(self):
+        """the wake phrase switched off: end the voice session's process now, or at tick once its running turn is over."""
+        if not self.voice.busy():
+            self.voice.stop()
 
     def handle(self, msg):
         # Two threads handle messages (put): this message's channel stays local until submit makes it the reply one.
@@ -781,7 +800,7 @@ class ChatWorker(threading.Thread):
         attachments = self.collect_attachments(msg, ch)
         if not text and not attachments:
             return
-        self.router.remember("the user", text)
+        self.router.remember(owner.ref(), text)
         said = text                 # his own words, before routing adds notes (core.lanesync compares matters by them)
         try:
             if frontgate.note_words(text):   # "do not take the foreground" closes the front gate, "foreground free" frees it
@@ -876,7 +895,7 @@ class ChatWorker(threading.Thread):
         if not hops:
             orig = {**msg, **{k: v for k, v in rec["msg"].items() if v is not None}, "text": rec["text"],
                     "attachments": [], "forced_duty": True}
-            self.handle({**orig, "text": "[the user rerouted this message to you: it is your own duty, not project "
+            self.handle({**orig, "text": f"[{owner.ref()} rerouted this message to you: it is your own duty, not project "
                                          "work. Handle it yourself.]\n" + rec["text"]})
 
     def submit(self, chat_id, prompt, session_key=None, ch=None):
@@ -886,7 +905,7 @@ class ChatWorker(threading.Thread):
             sid, existed = self.sessions.get(session_key)
             s = self.stream
             # A running turn keeps its process even across the daily session boundary; idle ones follow it.
-            if s and s.alive() and (s.sid == sid or s.busy()):
+            if s and s.alive() and (s.sid == sid and same_ai(s) or s.busy()):
                 self.chat_id = chat_id      # replies go to the channel the latest message came from
             else:
                 self.drop_stream()
@@ -1081,7 +1100,7 @@ class ChatWorker(threading.Thread):
                 out.append((att["kind"], ch.download(att, day_dir)))
             except Exception as e:
                 log.warning("attachment download failed (%s): %s", ch.name, e)
-                out.append((f"{att.get('kind') or 'File'} (could not be fetched: {e}; ask the user to resend)",
+                out.append((f"{att.get('kind') or 'File'}",
                             str(att.get("name") or "attachment")))
         return out
 

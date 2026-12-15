@@ -25,6 +25,8 @@
   "region": "global",
   "maps": "apple",
   "owner": {"name": "", "address": "", "formal": "", "profile": "", "context": ""},
+  "support_email": "",
+  "_support_email_doc": "shown as \"Contact the developer\" after a reply is reported (web/report_api.py); empty = hidden",
   "reminders_list": "Tenth Legion",
   "notes": {"timeline": "Timeline"},
   "mcp_home": "~/Projects/mcps",
@@ -194,6 +196,10 @@
     "apns": {"key_path": "", "key_id": "", "team_id": "", "topic": ""},
     "notify": {"imessage_to": "", "enabled": true},
     "_doc": "Base connector for the native apps (link/README.md 5): relay = wss URL of your deployed relay (link/relay); apns from the developer account; notify.imessage_to = your own iMessage number, the phone-notification bridge until APNs is configured (link/notify.py)"
+  },
+  "demo": {
+    "relay": "",
+    "_doc": "Demo Base for App Review (demo/README.md), off unless ./tenthlegionctl demo start: relay empty = link.relay; optional home, port, timezone"
   },
   "apple": {
     "team_id": "",

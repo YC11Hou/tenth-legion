@@ -23,11 +23,11 @@ import re
 from pathlib import Path
 
 try:
-    from core import i18n
+    from core import home as jvhome, i18n
 except ImportError:     # loaded without tenthlegion/ on sys.path
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from core import i18n
+    from core import home as jvhome, i18n
 
 PHONE_MODEL = re.compile(r"^(iPhone|iPad)", re.I)
 HOMESCREEN = re.compile(i18n.pattern("patterns.pushroute.homescreen"), re.I)
@@ -36,7 +36,7 @@ WHY = (i18n.t("server.pushroute.why"))
 
 
 def link_file() -> Path:
-    base = os.environ.get("TENTHLEGION_LINK_DIR") or Path(__file__).resolve().parent.parent / "state" / "link"
+    base = os.environ.get("TENTHLEGION_LINK_DIR") or jvhome.own_state("link")
     return Path(base) / "link.json"
 
 

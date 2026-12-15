@@ -37,13 +37,14 @@ sys.path.insert(0, str(HERE))
 import heavylock  # noqa: E402
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
-from core import i18n  # noqa: E402 interface language (core/i18n.py)
+from core import home as jvhome  # noqa: E402 (the data root)
+from core import i18n, owner  # noqa: E402 interface language (core/i18n.py)
 
 LOCK = heavylock.DIR / "slot-testrun.lock"
 QUEUE = heavylock.DIR / "testrun-queue"
 HELD_ENV = "TENTHLEGION_TESTRUN_HELD"
 GATE_MAX_SEC = float(os.environ.get("TENTHLEGION_TESTRUN_GATE_MAX") or 900)
-STATE = Path(os.environ.get("TENTHLEGION_STATE_DIR") or HERE.parent / "state")
+STATE = jvhome.state()
 STARVE = STATE / "starve.json"
 JOBS = STATE / "dispatch"
 
@@ -118,7 +119,7 @@ def native_hold(idle=None, snap=None) -> str:
         return ""
     idle = hid_idle_min() if idle is None else idle
     if idle is not None and idle < AWAY_MIN:
-        return f"the user is at the Mac (last input {idle:.0f} min ago)"
+        return f"{owner.ref()} is at the Mac (last input {idle:.0f} min ago)"
     try:
         import governor
         snap = snap or governor.snapshot()

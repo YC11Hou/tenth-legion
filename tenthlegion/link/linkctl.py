@@ -2,7 +2,8 @@
 
 run (foreground) | start / stop / restart (launchd agent ai.tenthlegion.link) | status | pair [--png FILE] | approve SID |
 deny SID | devices | revoke DEV | push-test [TEXT] | notify-test [TEXT] (one phone notification now, APNs or
-the iMessage bridge, tenthlegion/link/notify.py). Everything except run / start / stop talks to the running
+the iMessage bridge, tenthlegion/link/notify.py) | deploy-relay [--dry-run] [--replace] (your own relay on your own free
+Cloudflare account, deploy_relay.py). Everything except run / start / stop talks to the running
 connector over state/link/link.sock.
 """
 import json
@@ -18,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 TENTHLEGION = HERE.parent
 sys.path.insert(0, str(TENTHLEGION))
 from link.store import default_dir  # noqa: E402
-from core import i18n  # noqa: E402 (interface language)
+from core import home as jvhome, i18n  # noqa: E402 (data root, interface language)
 
 LABEL = "ai.tenthlegion.link"
 PLIST = Path.home() / "Library" / "LaunchAgents" / f"{LABEL}.plist"
@@ -44,13 +45,13 @@ def ask(cmd: dict, timeout=20) -> dict:
 
 
 def write_plist():
-    log = TENTHLEGION / "state" / "logs" / "link.log"
+    log = jvhome.own_state("logs", "link.log")
     log.parent.mkdir(parents=True, exist_ok=True)
     PLIST.parent.mkdir(parents=True, exist_ok=True)
     plist = {"Label": LABEL, "ProgramArguments": [PY, str(HERE / "base.py")], "RunAtLoad": True, "KeepAlive": True,
              "ThrottleInterval": 10, "WorkingDirectory": str(TENTHLEGION), "StandardOutPath": str(log),
              "StandardErrorPath": str(log), "EnvironmentVariables": {"PYTHONUNBUFFERED": "1", "LANG": "en_US.UTF-8",
-                                                                     "HOME": str(Path.home())}}
+                                                                     "HOME": str(Path.home()), **jvhome.env()}}
     PLIST.write_bytes(plistlib.dumps(plist))
 
 
@@ -119,6 +120,11 @@ def main(argv) -> int:
         return show(ask({"cmd": "notify", "body": " ".join(argv[1:]) or i18n.t("server.link.notify_test")}, timeout=90))
     if cmd == "push-test":
         return show(ask({"cmd": "push", "kind": "reply", "body": " ".join(argv[1:]) or i18n.t("server.link.push_test")}, timeout=60))
+    if cmd == "deploy-relay":
+        from link import deploy_relay
+        from link.store import Store
+        running = lambda: launchctl("print", f"{domain()}/{LABEL}").returncode == 0
+        return deploy_relay.main(argv[1:], restart=lambda: running() and main(["restart"]) == 0, host_id=lambda: Store().host_id())
     print(__doc__)
     return 2
 

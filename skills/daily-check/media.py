@@ -51,12 +51,13 @@ from pathlib import Path
 
 if str(Path(__file__).resolve().parents[2] / "tenthlegion") not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[2] / "tenthlegion"))
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import i18n  # noqa: E402 prompts and recognizers in the interface language
 
 HERE = Path(__file__).resolve().parent
 TENTHLEGION_CLAUDE = HERE.parents[1] / "tenthlegion" / "bin" / "claude"   # same binary (and macOS grants) as the Tenth Legion service
 VENV_PY = HERE / ".venv" / "bin" / "python"
-FILE_CACHE = HERE / "state" / "media_files.sqlite"
+FILE_CACHE = jvhome.skill("daily-check", "state", "media_files.sqlite")
 MODEL_EDGE = 1568        # the model's native long edge; anything larger only burns tokens
 TILE_FROM = 2 * MODEL_EDGE   # above this long edge, small text would shrink 2x+, so add native-resolution crops
 TILE_EDGE = 2048         # preferred crop edge in source pixels (shrinks only ~1.3x to MODEL_EDGE)
@@ -64,7 +65,7 @@ MAX_TILES = 6            # token cap: a tiled image costs at most 1 + MAX_TILES 
 TILE_OVERLAP = 0.08      # each crop reaches this share of its size into its neighbours, so no line is cut in half
 WHISPER_MODEL = "mlx-community/whisper-large-v3-turbo"
 WHISPER_PROMPT = i18n.t("prompts.media.whisper_prompt")
-AUDIO_ARCHIVE = HERE / "state" / "audio"   # <md5>/ raw Whisper output, flags, proofread changes, final text
+AUDIO_ARCHIVE = jvhome.skill("daily-check", "state", "audio")   # <md5>/ raw Whisper output, flags, proofread changes, final text
 CHUNK_S, CHUNK_MIN, CHUNK_MAX = 120, 80, 150   # long clips: cut near every CHUNK_S at the quietest point in [MIN, MAX]
 FRAME_S = 0.05                                 # energy frame for picking cut points
 CUT_FRAMES = 8                                 # quiet window (0.4 s) a cut lands in the middle of
@@ -88,7 +89,16 @@ PROOF_SYSTEM = "You correct speech-recognition errors in a transcript for a pers
 
 
 def default_claude_bin():
-    return str(TENTHLEGION_CLAUDE) if TENTHLEGION_CLAUDE.exists() else "claude"
+    """Claude Code, or the program standing in for the AI chosen for small questions (tenthlegion/ai)."""
+    own = str(TENTHLEGION_CLAUDE) if TENTHLEGION_CLAUDE.exists() else "claude"
+    try:
+        sys.path.append(str(HERE.parents[1] / "tenthlegion"))
+        import ai
+    except ImportError:
+        return own
+    finally:
+        sys.path.pop()
+    return ai.bin("judge", own)
 
 
 def _tool(name):

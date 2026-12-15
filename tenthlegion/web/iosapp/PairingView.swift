@@ -7,6 +7,8 @@ final class PairingController: UIViewController, AVCaptureMetadataOutputObjectsD
     var onSkip: (() -> Void)?
     var initialLink: String?
     var cameraEnabled = true
+    var demo = false                    // the demo Base (App Store build): no scanning, its link is built in
+    var skipTitle = L("native.pair.skip")
 
     private let camera = UIView()
     private let cameraNote = UILabel()
@@ -24,10 +26,10 @@ final class PairingController: UIViewController, AVCaptureMetadataOutputObjectsD
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
         let title = UILabel()
-        title.text = L("native.pair.title")
+        title.text = L(demo ? "native.demo.title" : "native.pair.title")
         title.font = .systemFont(ofSize: 28, weight: .bold)
         let hint = UILabel()
-        hint.text = L("native.pair.hint")
+        hint.text = L(demo ? "native.demo.hint" : "native.pair.hint")
         hint.numberOfLines = 0
         hint.font = .systemFont(ofSize: 15)
         hint.textColor = .secondaryLabel
@@ -64,7 +66,7 @@ final class PairingController: UIViewController, AVCaptureMetadataOutputObjectsD
         status.font = .systemFont(ofSize: 15)
         status.textColor = .secondaryLabel
 
-        skipButton.setTitle(L("native.pair.skip"), for: .normal)
+        skipButton.setTitle(skipTitle, for: .normal)
         skipButton.isHidden = onSkip == nil
         skipButton.addAction(UIAction { [weak self] _ in self?.onSkip?() }, for: .touchUpInside)
 
@@ -72,6 +74,7 @@ final class PairingController: UIViewController, AVCaptureMetadataOutputObjectsD
         stack.axis = .vertical
         stack.spacing = 14
         stack.setCustomSpacing(6, after: title)
+        if demo { [camera, row].forEach { $0.isHidden = true } }
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
         NSLayoutConstraint.activate([
@@ -99,6 +102,7 @@ final class PairingController: UIViewController, AVCaptureMetadataOutputObjectsD
     }
 
     private func startCamera() {
+        guard !demo else { return }
         guard let device = AVCaptureDevice.default(for: .video) else {
             cameraNote.text = L("native.pair.noCamera")
             return
@@ -164,8 +168,8 @@ final class PairingController: UIViewController, AVCaptureMetadataOutputObjectsD
                                                     model: Self.model(), store: LinkHub.shared.store) { digits in
                     DispatchQueue.main.async {
                         self?.code.text = digits
-                        self?.code.isHidden = false
-                        self?.status.text = L("native.pair.verify")
+                        self?.code.isHidden = self?.demo == true
+                        if self?.demo != true { self?.status.text = L("native.pair.verify") }
                     }
                 }
                 await MainActor.run {
@@ -203,6 +207,7 @@ final class LinkSettingsController: UITableViewController {
 
     private var rows: [(String, String)] = []
     private var actions: [(String, Bool, () -> Void)] = []
+    private var legal: [(String, Bool, () -> Void)] = []        // readable in every state, from the app bundle
 
     init() { super.init(style: .insetGrouped) }
     required init?(coder: NSCoder) { fatalError() }
@@ -222,6 +227,7 @@ final class LinkSettingsController: UITableViewController {
         actions = []
         if let p = hub.pairing {
             rows.append((L("native.settings.state"), usingFallback ? L("native.state.online") : Self.words(hub.state)))
+            if Demo.active { rows.append((L("native.demo.state"), "✓")) }
             rows.append((L("native.settings.hostId"), p.hostId))
             rows.append((L("native.settings.deviceId"), p.deviceId))
             rows.append((L("native.settings.relay"), p.relay))
@@ -230,10 +236,13 @@ final class LinkSettingsController: UITableViewController {
             actions.append((L("native.settings.reconnect"), false, { [weak self] in
                 if self?.usingFallback == true { self?.dismiss(animated: true) { self?.onLink?() } } else { hub.client?.reconnectNow() }
             }))
-            actions.append((L("native.settings.unpair"), true, { [weak self] in self?.confirmUnpair() }))
+            actions.append((L(Demo.active ? "native.demo.leave" : "native.settings.unpair"), true, { [weak self] in self?.confirmUnpair() }))
         } else {
             rows.append((L("native.settings.state"), L("native.settings.notPaired")))
             actions.append((L("native.settings.pairMac"), false, { [weak self] in self?.dismiss(animated: true) { self?.onPair?() } }))
+        }
+        legal = ["privacy", "terms"].map { page in
+            (L("native.legal." + page), false, { [weak self] in if let self { LegalController.present(page, from: self) } })
         }
         tableView.reloadData()
     }
@@ -250,19 +259,21 @@ final class LinkSettingsController: UITableViewController {
     }
 
     private func confirmUnpair() {
-        let alert = UIAlertController(title: L("native.settings.unpairAsk"), message: L("native.settings.unpairNote"),
+        let alert = UIAlertController(title: L(Demo.active ? "native.demo.leaveAsk" : "native.settings.unpairAsk"),
+                                      message: L(Demo.active ? "native.demo.leaveNote" : "native.settings.unpairNote"),
                                       preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: L("native.common.cancel"), style: .cancel))
-        alert.addAction(UIAlertAction(title: L("native.settings.unpair"), style: .destructive) { [weak self] _ in
-            LinkHub.shared.wipe(why: "unpaired")
-            self?.dismiss(animated: true) { self?.onUnpair?() }
+        alert.addAction(UIAlertAction(title: L(Demo.active ? "native.demo.leave" : "native.settings.unpair"), style: .destructive) { [weak self] _ in
+            LinkHub.shared.leave {
+                self?.dismiss(animated: true) { self?.onUnpair?() }
+            }
         })
         present(alert, animated: true)
     }
 
-    override func numberOfSections(in tableView: UITableView) -> Int { 2 }
+    override func numberOfSections(in tableView: UITableView) -> Int { 3 }
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        section == 0 ? rows.count : actions.count
+        [rows.count, actions.count, legal.count][section]
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
@@ -274,8 +285,9 @@ final class LinkSettingsController: UITableViewController {
             content.secondaryTextProperties.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
             cell.selectionStyle = .none
         } else {
-            content.text = actions[indexPath.row].0
-            content.textProperties.color = actions[indexPath.row].1 ? .systemRed : .tintColor
+            let action = (indexPath.section == 1 ? actions : legal)[indexPath.row]
+            content.text = action.0
+            content.textProperties.color = action.1 ? .systemRed : .tintColor
         }
         cell.contentConfiguration = content
         return cell
@@ -283,6 +295,7 @@ final class LinkSettingsController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
+        if indexPath.section == 2 { return legal[indexPath.row].2() }
         guard indexPath.section == 1 else { return }
         actions[indexPath.row].2()
         if indexPath.row < actions.count { reload() }

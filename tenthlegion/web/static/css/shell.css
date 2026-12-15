@@ -5,26 +5,36 @@
  animated length that the sidebar's slide, the main column's margin and every fixed element (composer, toast, back to
  bottom, hold-to-talk card) all read, so folding and unfolding move together with nothing left behind or overlapping.
  The iPhone app keeps its native bar and phone widths keep the floating capsule (tabbar.css); none of this applies there. */
-@property --side { syntax: "<length>"; inherits: true; initial-value: 0px; }
-@property --rail { syntax: "<length>"; inherits: true; initial-value: 0px; }
+/* Neither length is inherited or lives on:root: one moving there restyled the whole page on every frame of the slide (12/16: ~45 ms
+ a frame with a long chat). Each element that reads one is listed in --side's and --rail's own rules below, and slides by itself. */
+@property --side { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --rail { syntax: "<length>"; inherits: false; initial-value: 0px; }
 
 .side-head, .side-toggle, .rail-open { display: none; }
 
 @media (min-width: 768px) {
   :root:not([data-native="ios"]) {
-    --panel-w: 248px; --side-mini: 60px; --side-w: var(--panel-w); --side: var(--side-w); --top-l: 0px; --tabh: 0px; --tabs-b: 8px; --headh: 52px; --colw: 768px;
+    --panel-w: 248px; --side-mini: 60px; --side-w: var(--panel-w); --tabh: 0px; --tabs-b: 8px; --headh: 52px; --colw: 768px;
     /* One metric for every row of the sidebar, folded or open: the icon centre stays at 30 px (half of --side-mini), so folding moves nothing. */
     --row-h: 36px; --row-gap: 2px; --row-x: 8px; --row-r: 8px; --side-x: 12px;
     --side-bg: var(--bg); --side-hover: light-dark(rgba(0, 0, 0, .045), rgba(255, 255, 255, .06));
     --side-on: light-dark(rgba(0, 0, 0, .06), rgba(255, 255, 255, .09));
   }
   /* Folded: the icon column only; in TenthLegion.app the header clears what of the traffic lights the column does not. */
-  :root[data-side="closed"]:not([data-native="ios"]) { --side: var(--side-mini); --top-l: max(0px, calc(var(--chrome-l) - var(--side-mini))); }
-  :root.side-ready:not([data-native="ios"]) { transition: --side .24s cubic-bezier(.2, .8, .2, 1), --rail .24s cubic-bezier(.2, .8, .2, 1); }
+  :root:not([data-native="ios"]) :is(body, .app, .top, .tabs, .dock, .toast, .to-bottom, .push-ask, .chat-loading, .voice, .jobs-dock) { --side: var(--side-w); }
+  :root:not([data-native="ios"]) .dock::before { --side: var(--side-w); }
+  :root[data-side="closed"]:not([data-native="ios"]) :is(body, .app, .top, .tabs, .dock, .toast, .to-bottom, .push-ask, .chat-loading, .voice, .jobs-dock) { --side: var(--side-mini); }
+  :root[data-side="closed"]:not([data-native="ios"]) .dock::before { --side: var(--side-mini); }
+  :root:not([data-native="ios"]) .top { --top-l: 0px; }
+  :root[data-side="closed"]:not([data-native="ios"]) .top { --top-l: max(0px, calc(var(--chrome-l) - var(--side-mini))); }
+  :root.side-ready:not([data-native="ios"])::before, :root.side-ready:not([data-native="ios"]) .dock::before,
+  :root.side-ready:not([data-native="ios"]) :is(body, .app, .top, .tabs, .dock, .toast, .to-bottom, .push-ask, .chat-loading, .voice, .jobs-dock) { transition: --side .24s cubic-bezier(.2, .8, .2, 1), --rail .24s cubic-bezier(.2, .8, .2, 1); }
   /*.rail-cut (js/jobs.js, one frame): the rail came or went because the page changed (Today -> Chat) or the first data arrived,
  not because it was folded or an agent started; it takes its place at once instead of sliding in from the right. */
-  :root.side-ready.rail-cut:not([data-native="ios"]) { transition: --side .24s cubic-bezier(.2, .8, .2, 1); }
-  @media (prefers-reduced-motion: reduce) { :root.side-ready:not([data-native="ios"]) { transition: none; } }
+  :root.side-ready.rail-cut:not([data-native="ios"])::before,
+  :root.side-ready.rail-cut:not([data-native="ios"]) :is(body, .app, .top, .tabs, .dock, .toast, .to-bottom, .push-ask, .chat-loading, .voice, .jobs-dock) { transition: --side .24s cubic-bezier(.2, .8, .2, 1); }
+  @media (prefers-reduced-motion: reduce) { :root.side-ready:not([data-native="ios"])::before, :root.side-ready:not([data-native="ios"]) .dock::before,
+    :root.side-ready:not([data-native="ios"]) :is(body, .app, .top, .tabs, .dock, .toast, .to-bottom, .push-ask, .chat-loading, .voice, .jobs-dock) { transition: none; } }
   /* TenthLegion.app: the sidebar keeps the frosted window (as macOS sidebars do); the main column is solid, so the header
  and the page are one surface and scrolled text never shows through either. */
   :root[data-native="mac"] { --bg: light-dark(#f9f8f7, #1e1d1d); --side-bg: light-dark(rgba(238, 237, 234, .62), rgba(20, 19, 19, .55)); }
@@ -165,7 +175,7 @@
  --side and --sbw + --rail. js/jobs.js keeps the list unfolded in this mode (no fold chevron). */
 @media (min-width: 1180px) {
   :root:not([data-native="ios"]) { --rail-w: var(--panel-w); }
-  :root[data-rail="on"]:not([data-native="ios"]) { --rail: var(--rail-w); }
+  :root[data-rail="on"]:not([data-native="ios"])::before, :root[data-rail="on"]:not([data-native="ios"]) :is(body, .app, .top, .tabs, .dock, .toast, .to-bottom, .push-ask, .chat-loading, .voice, .jobs-dock) { --rail: var(--rail-w); }
   :root:not([data-native="ios"]) body { margin-right: var(--rail); }
   /* The body's classic scrollbar (--sbw) sits flush against the rail and read as part of it, so the right column looked a
  scrollbar wider than the sidebar. Its track takes the main column's colour; in TenthLegion.app, where
@@ -207,6 +217,7 @@
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-task { font: 500 13.5px/1.45 var(--sans); }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-now { font-size: 12px; color: var(--text-3); }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row > .jst { grid-column: 2; grid-row: 1; font-size: 11.5px; }
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row > .jst.waits { grid-column: 2 / -1; }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row > .jd-el { grid-column: 3; grid-row: 1; min-width: 0; }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-task { grid-column: 1 / -1; grid-row: 2; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
     white-space: normal; line-height: 1.5; color: var(--text); }

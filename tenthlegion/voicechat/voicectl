@@ -5,7 +5,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TENTHLEGION="$(dirname "$HERE")"
 # Same fixed-path CLT python as the service: the microphone grant (TCC) binds to the real executable path.
 BASE_PY="${TENTHLEGION_PYTHON:-/Library/Developer/CommandLineTools/usr/bin/python3}"
-VPY="$HERE/.venv/bin/python"
+VPY="${VOICE_PY:-$HERE/.venv/bin/python}"
+EAR="${VOICE_LISTENER:-$HERE/listener.py}"   # VOICE_PY / VOICE_LISTENER: tests only (a fake ear that opens no microphone)
 LABEL="${VOICE_LABEL:-ai.tenthlegion.voice}"   # VOICE_LABEL: tests only (a throwaway label, never the real listener)
 LABEL_B="$LABEL.b"                 # the second label a hand-over alternates to (one label cannot run two processes)
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
@@ -16,13 +17,15 @@ write_plist() {
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>$1</string>
-  <key>ProgramArguments</key><array><string>$VPY</string><string>-W</string><string>ignore</string><string>$HERE/listener.py</string><string>run</string></array>
+  <key>ProgramArguments</key><array><string>$VPY</string><string>-W</string><string>ignore</string><string>$EAR</string><string>run</string></array>
   <key>WorkingDirectory</key><string>$TENTHLEGION</string>
   <key>EnvironmentVariables</key><dict>
     <key>HOME</key><string>$HOME</string>
     <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
     <key>LANG</key><string>en_US.UTF-8</string>
-    <key>PYTHONUNBUFFERED</key><string>1</string>
+    <key>PYTHONUNBUFFERED</key><string>1</string>${TENTHLEGION_STATE_DIR:+
+    <key>TENTHLEGION_STATE_DIR</key><string>$TENTHLEGION_STATE_DIR</string>}${TENTHLEGION_HOME:+
+    <key>TENTHLEGION_HOME</key><string>$TENTHLEGION_HOME</string>}
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
@@ -34,7 +37,7 @@ write_plist() {
 PL
 }
 DOMAIN="gui/$(id -u)"
-STATE="${TENTHLEGION_STATE_DIR:-$TENTHLEGION/state}"
+STATE="${TENTHLEGION_STATE_DIR:-${TENTHLEGION_HOME:-$TENTHLEGION}/state}"
 LOG="$STATE/logs/voice.log"
 STOPPED="$STATE/voicechat/stopped.json"   # voice turned off: a listener's SIGTERM is not a hand-over (handover.py 4)
 label_pid() { launchctl print "$DOMAIN/$1" 2>/dev/null | awk '/^\tpid = /{print $3}'; }
@@ -55,10 +58,11 @@ usage: tenthlegionctl voice <command>
   run      foreground (Ctrl-C to stop): hold the key (voice.hotkey, default ctrl+option+j) to talk, release to send;
            the microphone is open only while the key is held (voice.trigger "wake" = the old the wake phrase ear)
   mic [DEV] record 2 s as a one-shot launchd job (the agent's own identity) and print the level; peak 0 = denied / lid closed
-  start    run it as launchd agent $LABEL (starts at login, restarts if it dies); a running one is handed over with
+  start    turn the wake phrase on: self-test, then launchd agent $LABEL (starts at login, restarts if it dies), and wait
+           until it really listens; one that does not come up is put back to off with the reason. A running one is handed over with
            no gap: self-test, the new process gets ready under the other label ($LABEL_B), the old one keeps
            listening and leaves in a gap between sentences; a new one not ready in 60 s is removed (handover.py)
-  stop     stop both labels ($LABEL, $LABEL_B) and every listener process, then read back that none is left
+  stop     turn the wake phrase off (stays off over restarts, redeploys and reboots): stop both labels ($LABEL, $LABEL_B) and every listener process, then read back that none is left
   status   each label's state and pid, listener processes, off mark, last log lines
 USAGE
 }
@@ -71,6 +75,43 @@ deps() {
   "$VPY" -W ignore -c "from openwakeword import utils; utils.download_models(['hey_jarvis']); print('hey_jarvis model ready')" 2>&1 | grep -v '%|' || true
 }
 
+SWITCH="$HERE/switch.py"           # the off mark's writer and the status the settings page shows
+fail_start() {   # $1 = reason: nothing half-started stays behind
+  launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true; rm -f "$PLIST"
+  "$BASE_PY" "$SWITCH" mark failed "voicectl start" "$1"
+  "$BASE_PY" "$HERE/activity.py" note --key server.voice.ctl.start_failed "why=$1"
+  echo "not started, voice stays off: $1"; exit 1
+}
+start_cold() {
+  (cd "$TENTHLEGION" && "$BASE_PY" -m core.features room hey_jarvis) || true     # tight memory: say so, never refuse
+  "$BASE_PY" "$SWITCH" mark starting "voicectl start${DISPATCH_JOB:+ $DISPATCH_JOB}"
+  [ -x "$VPY" ] || fail_start "voicechat/.venv missing: ./tenthlegionctl voice deps"
+  local out why from pid
+  if ! out="$("$VPY" -W ignore "$EAR" check 2>&1)"; then
+    why="$(grep '^FAIL' <<<"$out" | sed 's/^FAIL *//' | paste -sd ';' - || true)"
+    fail_start "${why:-$(tail -n 1 <<<"$out")}"
+  fi
+  "$BASE_PY" "$SWITCH" starting || { echo "turned off meanwhile, not started"; exit 5; }
+  from="$( [ -f "$LOG" ] && wc -c < "$LOG" || echo 0 )"
+  rm -f "$STOPPED" "$STATE/voicechat/listener.pid"     # a dead listener's pid may be someone else's by now
+  write_plist "$LABEL"
+  launchctl bootstrap "$DOMAIN" "$PLIST" || fail_start "launchctl bootstrap failed"
+  for _ in $(seq 1 $(( ${VOICE_READY_S:-90} * 2 ))); do
+    [ -f "$STOPPED" ] && { echo "turned off meanwhile, not started"; exit 5; }
+    pid="$(label_pid "$LABEL")"
+    if [ -n "$pid" ] && grep -q "\"pid\": $pid[,}]" "$STATE/voicechat/listener.pid" 2>/dev/null; then
+      sleep 1
+      if [ "$(label_pid "$LABEL")" = "$pid" ]; then
+        "$BASE_PY" "$HERE/activity.py" note --key server.voice.ctl.started "pid=$pid"
+        echo "started $LABEL, listening, pid $pid (log: $LOG)"; exit 0
+      fi
+    fi
+    sleep 0.5
+  done
+  why="$(tail -c "+$((from + 1))" "$LOG" 2>/dev/null | grep -v '^ *$' | tail -n 1 | cut -c1-200 || true)"
+  fail_start "not ready in ${VOICE_READY_S:-90} s${why:+: $why}"
+}
+
 need() { [ -x "$VPY" ] || { echo "voicechat/.venv missing: ./tenthlegionctl voice deps"; exit 1; }; }
 
 cmd="${1:-}"; shift || true
@@ -81,7 +122,7 @@ case "$cmd" in
   run)    need; exec "$VPY" -W ignore "$HERE/listener.py" run ;;
   mic)
     need; mkdir -p "$(dirname "$LOG")"
-    probe="$LABEL.mic"; out="$TENTHLEGION/state/voicechat/mic_probe.json"; mkdir -p "$(dirname "$out")"; rm -f "$out"
+    probe="$LABEL.mic"; out="${TENTHLEGION_HOME:-$TENTHLEGION}/state/voicechat/mic_probe.json"; mkdir -p "$(dirname "$out")"; rm -f "$out"
     cat > "$HOME/Library/LaunchAgents/$probe.plist" <<PL
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -100,16 +141,15 @@ PL
     [ -s "$out" ] || { echo "no result in 20 s (log: $LOG)"; exit 1; }
     cat "$out"; grep -q '"heard": true' "$out" || { echo "silence: microphone denied, or the MacBook lid is closed (built-in mic off)"; exit 1; } ;;
   start)
-    need; mkdir -p "$(dirname "$LOG")"
+    mkdir -p "$(dirname "$LOG")" "$(dirname "$STOPPED")"
     old_label=""
     for l in "$LABEL" "$LABEL_B"; do launchctl print "$DOMAIN/$l" >/dev/null 2>&1 && old_label="$l"; done
     if [ -n "${VOICE_HANDOVER_ONLY:-}" ] && { [ -f "$STOPPED" ] || [ -z "$old_label" ]; }; then
       echo "voice is off: nothing to hand over (VOICE_HANDOVER_ONLY)"; exit 4   # deploy.ListenerCatchup never turns voice on
     fi
-    rm -f "$STOPPED"                  # turned on again: SIGTERM means a hand-over once more
-    if [ -z "$old_label" ]; then
-      write_plist "$LABEL"; launchctl bootstrap "$DOMAIN" "$(plist_of "$LABEL")"; echo "started $LABEL (log: $LOG)"; exit 0
-    fi
+    if [ -z "$old_label" ]; then start_cold; fi
+    need
+    rm -f "$STOPPED"                  # on: SIGTERM means a hand-over once more
     # Hand-over: self-test, new process up and ready under the other label, the old one
     # keeps listening until then and leaves in a gap; a new one that never gets ready is removed, the old one stays.
     new_label="$LABEL"; [ "$old_label" = "$LABEL" ] && new_label="$LABEL_B"
@@ -118,25 +158,25 @@ PL
       "$BASE_PY" "$HERE/activity.py" note --key server.voice.ctl.dirty "dirty=${dirty}" "old=${old_label}"
       echo "uncommitted listener code: ${dirty}- commit first (VOICE_HANDOVER_DIRTY=1 to override); ${old_label} keeps listening"; exit 3
     fi
-    if ! "$VPY" -W ignore "$HERE/listener.py" check >"$TENTHLEGION/state/voicechat/handover-check.log" 2>&1; then
+    if ! "$VPY" -W ignore "$EAR" check >"$STATE/voicechat/handover-check.log" 2>&1; then
       "$BASE_PY" "$HERE/activity.py" note --key server.voice.ctl.check_failed "old=$old_label"
       echo "self-test failed, $old_label keeps listening (state/voicechat/handover-check.log)"; exit 1
     fi
     old_pid="$(launchctl print "$DOMAIN/$old_label" | awk '/^\tpid = /{print $3}')"
-    printf '{"pid": %s}' "${old_pid:-0}" > "$TENTHLEGION/state/voicechat/listener.pid"
-    rm -f "$TENTHLEGION/state/voicechat/handover.json"
+    printf '{"pid": %s}' "${old_pid:-0}" > "$STATE/voicechat/listener.pid"
+    rm -f "$STATE/voicechat/handover.json"
     job=""; [ -n "${DISPATCH_JOB:-}" ] && job="$("$BASE_PY" "$HERE/activity.py" text server.voice.ctl.job "job=$DISPATCH_JOB")"
     "$BASE_PY" "$HERE/activity.py" note --key server.voice.ctl.handover "new=${new_label}" "old=$old_label" "pid=${old_pid:-?}" "job=$job"
     write_plist "$new_label"; launchctl bootout "$DOMAIN/$new_label" 2>/dev/null || true
     launchctl bootstrap "$DOMAIN" "$(plist_of "$new_label")"
     ready=""
     for _ in $(seq 1 120); do
-      grep -q "\"old\": ${old_pid:-x}," "$TENTHLEGION/state/voicechat/handover.json" 2>/dev/null && { ready=1; break; }
+      grep -q "\"old\": ${old_pid:-x}," "$STATE/voicechat/handover.json" 2>/dev/null && { ready=1; break; }
       sleep 0.5
     done
     if [ -z "$ready" ]; then
       launchctl bootout "$DOMAIN/$new_label" 2>/dev/null || true; rm -f "$(plist_of "$new_label")"
-      printf '{"pid": %s}' "${old_pid:-0}" > "$TENTHLEGION/state/voicechat/listener.pid"
+      printf '{"pid": %s}' "${old_pid:-0}" > "$STATE/voicechat/listener.pid"
       "$BASE_PY" "$HERE/activity.py" note --key server.voice.ctl.not_ready "old=$old_label"
       echo "new listener not ready in 60 s, $old_label keeps listening"; exit 1
     fi
@@ -145,7 +185,7 @@ PL
   stop)
     # a bare bootout's SIGTERM was taken for a hand-over and.b kept listening; mark off first.
     mkdir -p "$(dirname "$STOPPED")"
-    printf '{"at": %s, "by": "voicectl stop%s"}' "$(date +%s)" "${DISPATCH_JOB:+ $DISPATCH_JOB}" > "$STOPPED"
+    "$BASE_PY" "$SWITCH" mark off "voicectl stop${DISPATCH_JOB:+ $DISPATCH_JOB}"
     pids="$(listener_pids | sort -u | tr '\n' ' ')"
     for l in "$LABEL" "$LABEL_B"; do launchctl bootout "$DOMAIN/$l" 2>/dev/null || true; rm -f "$(plist_of "$l")"; done
     for _ in $(seq 1 20); do
@@ -163,6 +203,7 @@ PL
     [ -f "$LOG" ] && echo "voice: [restart $(date '+%m-%d %H:%M:%S')] $("$BASE_PY" "$HERE/activity.py" text server.voice.ctl.stopped "job=${DISPATCH_JOB:+ $DISPATCH_JOB}" "forced=$forced")" >> "$LOG"
     exit $bad ;;
   status)
+    echo "hey_jarvis: $("$BASE_PY" "$SWITCH")"
     for l in "$LABEL" "$LABEL_B"; do
       if launchctl print "$DOMAIN/$l" >/dev/null 2>&1; then
         echo "$l: loaded, $(launchctl print "$DOMAIN/$l" | awk '/^\tstate = /{print "state " $3}'), pid $(label_pid "$l")"

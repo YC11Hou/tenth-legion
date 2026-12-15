@@ -1,6 +1,6 @@
 {
  "patterns.overseer.clause": "[。；;，,\\n]|(?<=\\D)\\.\\s",
- "patterns.overseer.forbids": "(?:\\d+[.、]\\s*)?(?:并|也|但|且|同时|全程)?(?:不要|不许|不准|不得|绝不|切勿|勿|别|禁止|不(?:对外|发|联系|投|取消|拒绝|恢复|动))(?!.*(?:就|直接|而是|再|然后))",
+ "patterns.overseer.forbids": "(?:\\d+[.、]\\s*)?(?:并|也|但|且|同时|全程)?(?:只读)?(?:一律|一概|都|始终)?(?:不要|不许|不准|不得|绝不|切勿|勿|别|禁止|不(?:点|接|回|给|向|替|代|帮|跟|再|对外|发|联系|投|取消|拒绝|恢复|动))(?!.*(?:就|直接|而是|再|然后))",
  "patterns.overseer.waiting": "(排队|跑道|排到|等).{0,24}(测试|基准|跑完|轮到|第 ?\\d+ ?位)|waiting (for|on)\\b.{0,60}(test|benchmark|lane|commit|hook|run|suite)|\\b(queued?|in line)\\b|^\\s*(still )?waiting\\W*$",
  "patterns.overseer.asks": "做没做|做完|做好|搞定|搞完|弄完|弄好|进度|进展|怎么样了|什么情况|到哪|好了没|好了吗|完成没|完成了|还在|卡住|挂着|没做|忘了|\\b(status|progress|done|finished)\\b"
 }

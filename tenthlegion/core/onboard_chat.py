@@ -38,6 +38,7 @@ LOOK_ENTRIES = 300          # entries read per folder, one level, names only
 KEEP = 400                  # messages kept in the record
 COMPANION = {"timezone": ["region"], "link.notify.imessage_to": ["inbox_watch.ignore_senders"]}   # settled in one answer
 AI_SHOWN = 4                # AIs named at once; the rest behind "Show all"
+RELAY_CMD = "./tenthlegionctl link deploy-relay"              # link/deploy_relay.py: saves link.relay itself
 AI_INSTALL = {"claude": "curl -fsSL https://claude.ai/install.sh | bash", "codex": "npm install -g @openai/codex"}
 KEYLESS = ("ollama", "lmstudio", "custom")               # running on this Mac or of one's own: a key is optional
 PLAIN_WORDS = ("nice", "la", "est", "ist", "center", "easter", "troll")   # places only when capitalised or the whole answer
@@ -549,7 +550,16 @@ class Talk:
             return self.offer(*[(self.label(key, o), "value", o) for o in opts], skip if fresh_ask else None)
         if ideas:
             return self.offer(*[(self.label(key, v), "value", v) for v in ideas], (self.t("other"), "other"), skip if fresh_ask else None)
-        self.offer((self.t("not_now"), "skip"), (self.maybe(f"q.{key}.have") or self.t("have_one"), "other"))
+        self.offer((self.t("not_now"), "skip"), self.relay_chip(key), (self.maybe(f"q.{key}.have") or self.t("have_one"), "other"))
+
+    def relay_chip(self, key):
+        return (self.t("q.link.relay.make"), "relay") if key == "link.relay" else None
+
+    def make_relay(self, lead="how"):
+        """Their own relay, put up by one command; deploy_relay.py writes the address and marks the question answered."""
+        self.now["phase"] = "check"
+        self.say(self.t(f"q.link.relay.{lead}"), cmd=RELAY_CMD)
+        self.offer((self.t("check"), "check"), (self.t("q.link.relay.have"), "other"), self.out())
 
     def ask_zone(self):
         zone = self.cfg.get("timezone") or onboard.system_zone()
@@ -844,6 +854,9 @@ class Talk:
         key = self.now["step"]
         if key == "ai.roles":
             return self.check_ai()
+        if key == "link.relay":
+            url = onboard.get(onboard.load(), key)
+            return self.settle(key, url) if url else self.make_relay("still")
         if key == "mcp.connectors":
             have = self.connectors()
             ok, who = all(have.values()), [n for n, on in have.items() if on]
@@ -963,7 +976,7 @@ class Talk:
         self.now["phase"] = "other"
         if not quiet:
             self.say(self.maybe(f"q.{key}.type") or self.t("type_path" if onboard.BY_KEY[key]["kind"] == "path" else "type_value", name=self.name(key)))
-        ideas = []
+        ideas = [self.relay_chip(key)]
         if key == "scan_roots":
             ideas = [(self.t("use", value=f["path"]), "folder", [f["path"]]) for f in look([f"~/{d}" for d in USUAL]) if f["exists"] and f["writable"]][:3]
         self.offer(*ideas, self.out())
@@ -1189,7 +1202,7 @@ class Talk:
         if act == "value":
             return self.settle(self.now["step"], arg)
         {"skip": lambda: self.skip(), "other": lambda: self.other(), "folder": lambda: self.take_folder(arg), "want": lambda: self.want(arg),
-         "ai": lambda: self.pick_ai(arg), "ai_list": lambda: self.ai_list(), "ai_all": lambda: self.ai_list(every=True), "check": lambda: self.check(), "how": lambda: self.open_how(), "open": lambda: self.open_how(pane=True),
+         "ai": lambda: self.pick_ai(arg), "ai_list": lambda: self.ai_list(), "ai_all": lambda: self.ai_list(every=True), "check": lambda: self.check(), "relay": lambda: self.make_relay(), "how": lambda: self.open_how(), "open": lambda: self.open_how(pane=True),
          "finish": lambda: self.finish(), "change": lambda: self.change(arg), "goto": lambda: self.open(arg),
          "resume": lambda: self.open(self.now["step"])}[act]()
 

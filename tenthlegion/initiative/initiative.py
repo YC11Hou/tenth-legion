@@ -58,6 +58,7 @@ import planner  # noqa: E402
 import quota  # noqa: E402
 import sources  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import localtz  # noqa: E402 record clock (config record_timezone)
 from core import i18n  # noqa: E402 notices and agent orders in the interface language
 
@@ -69,7 +70,7 @@ def _words(key):
 
 
 log = logging.getLogger("tenthlegion")
-STATE = Path(os.environ.get("TENTHLEGION_STATE_DIR") or TENTHLEGION / "state") / "initiative"
+STATE = jvhome.state("initiative")
 TZ = localtz.STORE
 POLL_S = 30               # how often the service thread looks for a run-now request
 MAX_ATTEMPTS = 2
@@ -704,7 +705,7 @@ def main():
     q = sub.add_parser("report"); q.add_argument("--peek", action="store_true")
     q = sub.add_parser("ack"); q.add_argument("key"); q.add_argument("--why", default=i18n.t("server.initiative.main.handled"))
     a = ap.parse_args()
-    cfg = json.loads((TENTHLEGION / "config.local.json").read_text(encoding="utf-8"))
+    cfg = json.loads(jvhome.own_config().read_text(encoding="utf-8"))
     now = datetime.now(TZ)
     if a.cmd == "status":
         print(json.dumps(Backlog().load().data, ensure_ascii=False, indent=1) if a.json else status_text(cfg))

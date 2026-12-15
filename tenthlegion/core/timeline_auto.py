@@ -53,6 +53,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
+import ai
 from . import i18n, localtz
 from .config import STATE_DIR, log, read_json, write_json
 
@@ -591,7 +592,7 @@ def tick(jobs, now=None, state_file=STATE_FILE, titler=None, writer=write_row, w
 
 def live_tick(cfg=None, dry=False):
     import dispatch
-    bin_ = (cfg or {}).get("claude_bin") or dispatch.claude_bin()
+    bin_ = ai.bin("judge", (cfg or {}).get("claude_bin") or dispatch.claude_bin())
     today = localtz.now().strftime("%Y-%m-%d")
     jobs = [j for j in dispatch.all_jobs() if (j.get("created") or "") >= today]
     return tick(jobs, titler=None if dry else (lambda j, known: model_title(j, bin_, known)), waiting=dispatch.waiting_on_him,

@@ -12,8 +12,10 @@ owned by the logged-in `gh` account (a repo without a remote is only listed, nev
 3. privacy: everything a push would add to the remote (each commit's added lines in remote..local, file paths,
  commit author / committer emails) is scanned first; a hit means that ref is not pushed (a snapshot also waits
  for its branch, since it carries the branch's commits). Patterns: dev/tools/secrets-check.sh (generic) and the
- git-ignored dev/tools/secrets-local.txt (personal), plus private paths and credentials; personal identifiers and
- images block in public repos, private paths and credentials everywhere.
+ git-ignored dev/tools/secrets-local.txt (personal), plus private paths and credentials. A public repo passes the
+ public gate instead (publicgate.py: whole files, pictures, people, every commit);
+4. after the repos: publicgate.watch looks at what is online, then the public mirror is brought up to date when due
+.
 The service thread (`AutoPush`) only decides when: every `every_min` (default 120) and only while the governor says
 the Mac has room; the round itself is a detached, niced, utility-QoS process (`python3 -m tenthlegion.core.autopush round`),
 so the event loop and the chat never wait on git or tests. Each round appends one record to
@@ -46,7 +48,7 @@ CHECK_SH = WORKSPACE / "dev" / "tools" / "secrets-check.sh"
 LOCAL_PATTERNS = WORKSPACE / "dev" / "tools" / "secrets-local.txt"
 DEFAULTS = {"enabled": True, "every_min": 120, "machine": "mac", "root": None, "exclude": [], "allow_personal": [],
             "push_timeout": 10800, "clean_skip": [".claude", "__pycache__", "tests/private/logs", "tests/private/design",
-                                                   "tests/private/~tmp"], "gate_keep": ["tests/private/deps"], "public_mirrors": [],
+                                                   "tests/private/~tmp"], "gate_keep": ["tests/private/deps"], "public_mirrors": [], "public_sync": True,
             "snapshot_max_mb": 5, "retry_min": 20}
 NICE = 15
 # Paths that never leave this Mac, whatever the repo (local config, state, sessions, keys, private data).
@@ -455,8 +457,13 @@ def clean_checkout(repo, sha, skip=()):
         # GIT_CONFIG_PARAMETERS and every git call in the tests would inherit (6-build / 9-router).
         yield wt
     finally:
-        git_rc(repo, "worktree", "remove", "--force", str(wt))
-        git_rc(repo, "worktree", "prune")
+        # a slow removal must not raise: the push is done and its round still has to be written down 
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            git_rc(repo, "worktree", "remove", "--force", str(wt))
+        if wt.exists():
+            subprocess.Popen(["rm", "-rf", str(wt)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            git_rc(repo, "worktree", "prune")
 
 
 def push(repo, refspec, verify=True, timeout=10800):
@@ -502,6 +509,38 @@ def keep_gate_log(name, sha, out, wt, keep=40):
     return str(dst)
 
 
+def queue_tests(repo, base, sha, ledger=None):
+    """What the merge queue tested of BASE..SHA: its pre-push hook runs no tests any more, so a push
+ names the rounds that let these commits in, what was red on main all along (RED) and what was left to the night."""
+    ledger = Path(ledger or STATE_DIR / "mergeq" / "rounds.jsonl")
+    try:
+        rows = [json.loads(l) for l in ledger.read_text().splitlines() if l.strip()]
+    except (OSError, ValueError):
+        return None
+    new = set(git(repo, "rev-list", f"{base}..{sha}" if base else sha).split())
+    rows = [x for x in rows if x.get("merged") and x.get("head") in new]
+    if not rows:
+        return {"rounds": [], "commits_untested": len(new)}
+    last = rows[-1]
+    return {"rounds": [x["id"] for x in rows], "cases": sum(x.get("cases") or 0 for x in rows), "tested_to": last["head"][:9],
+            "commits_untested": len(git(repo, "rev-list", f"{last['head']}..{sha}").split()),
+            "red": sorted({k for x in rows for k in x.get("main_red") or {}}),
+            "night": sorted({k for x in rows for k in x.get("night") or {}})}
+
+
+def public_hits(repo, sha, have, slug, mirror):
+    """What the public gate (publicgate.py) holds against pushing SHA; an unfinished check is a hit like any other."""
+    from . import publicgate
+    try:
+        publicgate.free(slug)
+        v = publicgate.check(repo, [sha], have, slug, strict=mirror)
+    except Exception as e:                       # noqa: BLE001
+        return [{"at": sha[:9], "path": "", "why": i18n.t("server.publicgate.why.gap", reason=f"{type(e).__name__}: {str(e)[:120]}")}]
+    if v["ok"]:
+        publicgate.record(slug, [sha])
+    return [{"at": h["at"], "path": h["path"] or h["part"], "why": h["why"]} for h in v["hits"] + v["gaps"]]
+
+
 def do_repo(r, conf, state, dry=False):
     """Everything for one repo: its record {name, slug, visibility, pushed: [...], skipped: [...], hits: [...]}."""
     repo = Path(r["path"])
@@ -532,7 +571,7 @@ def do_repo(r, conf, state, dry=False):
             rec["skipped"].append({"ref": local, "why": i18n.t("server.autopush.diverged")})
             continue
         n = git(repo, "rev-list", "--count", f"{rsha}..{sha}" if rsha else sha).strip()
-        hits = scan_range(repo, have, sha, scanner)
+        hits = public_hits(repo, sha, have, r["slug"], mirror) if public else scan_range(repo, have, sha, scanner)
         if hits:
             rec["hits"] += [{**h, "ref": local} for h in hits]
             rec["skipped"].append({"ref": local, "why": i18n.t("server.autopush.hit_count", len=len(hits)), "head": sha[:9]})
@@ -551,13 +590,15 @@ def do_repo(r, conf, state, dry=False):
                     gate_memory(r["name"], wt, keep, save=True)
                     with contextlib.suppress(OSError):
                         gate["log"] = keep_gate_log(r["name"], sha, out, wt)
-            except RuntimeError as e:
+            except (RuntimeError, subprocess.TimeoutExpired) as e:     # a starved Mac: this repo waits, the round goes on
                 rc, out = 1, str(e)
         else:
             rc, out = push(repo, f"refs/heads/{local}:refs/heads/{remote}", timeout=conf["push_timeout"])
         if rc == 0:
             rec["pushed"].append({"ref": local, "remote": remote, "commits": int(n or 0), "from": (rsha or "")[:9],
                                   "head": sha[:9], **gate})
+            if repo.resolve() == WORKSPACE.resolve():
+                rec["pushed"][-1]["tests"] = queue_tests(repo, rsha, sha)
         else:
             rec["failed"].append({"ref": local, "head": sha[:9], "why": tail(out), **gate})
     if public:
@@ -626,6 +667,22 @@ def save_round_state(state):
     write_json(STATE_FILE, cur)
 
 
+def after_round(conf) -> dict:
+    """The public side of a round: what is online without having passed the gate, then the public mirror's own sync."""
+    from . import publicgate
+    out = {}
+    try:
+        out["watched"] = publicgate.watch()
+    except Exception as e:                       # noqa: BLE001
+        out["watch_error"] = f"{type(e).__name__}: {str(e)[:200]}"
+    script = WORKSPACE / "dev" / "public" / "sync.py"
+    if script.is_file() and conf.get("public_mirrors") and conf.get("public_sync", True):
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            p = subprocess.run([sys.executable, str(script), "run", "--if-due"], capture_output=True, text=True, timeout=conf["push_timeout"])
+            out["sync"] = tail(p.stdout + p.stderr, 12)
+    return out
+
+
 def run_round(conf, only=None, dry=False):
     """One round over every covered repo; the record is appended to ROUNDS (also on --dry, marked)."""
     HOME.mkdir(parents=True, exist_ok=True)
@@ -646,8 +703,9 @@ def run_round(conf, only=None, dry=False):
         rec["secs"] = round(time.time() - t0, 1)
         repos.append(rec)
         save_round_state(state)
+    more = {} if dry or only else after_round(conf)
     out = {"started": started, "ended": datetime.now().isoformat(timespec="seconds"), "dry": dry,
-           "pid": os.getpid(), "repos": repos, "uncovered": uncovered}
+           "pid": os.getpid(), "repos": repos, "uncovered": uncovered, **more}
     with open(ROUNDS, "a", encoding="utf-8") as f:
         f.write(json.dumps(out, ensure_ascii=False) + "\n")
     return out
@@ -776,6 +834,14 @@ class AutoPush(threading.Thread):
         from .heartbeat import broadcast
         broadcast(self.channels, text)          # every channel, the web / App chat included: he reads it there
 
+    def tell_gate(self, st, now):
+        """Relay what the public gate refused, wherever on this Mac it did."""
+        from . import publicgate
+        lines = publicgate.news(st.setdefault("told", {}), now)
+        if lines:
+            write_json(STATE_FILE, st)
+            self.notify(i18n.t("server.publicgate.notice_head") + "\n".join(f"{i}. {line}" for i, line in enumerate(lines[:8], 1)))
+
     def tick(self, now=None):
         conf = conf_of(self.cfg)
         now = now or time.time()
@@ -798,6 +864,7 @@ class AutoPush(threading.Thread):
                                 + i18n.t("server.autopush.notice_tail"))
                 st["told"] = {k: v for k, v in told.items() if now - v < 14 * 86400}
             write_json(STATE_FILE, st)
+        self.tell_gate(st, now)
         if not conf.get("enabled"):
             return "off"
         due = st.get("last_start", 0) + conf["every_min"] * 60
@@ -829,6 +896,29 @@ class AutoPush(threading.Thread):
 
 # ---------------------------------------------------------------- CLI
 
+def scan_push(repo, refs, public=False, ledger=None):
+    """The privacy scan for one `git push` of this repo (dev/hooks/pre-push), so a push made outside a round is judged
+ the same (00:57: two direct ones had no scan and no record). REFS = the hook's stdin lines.
+ Returns the hits; every call leaves a line in state/autopush/pushes.jsonl."""
+    scanner, hits, moved = Scanner(public), [], []
+    for ref in refs:
+        parts = ref.split()
+        if len(parts) != 4 or not parts[1].strip("0"):          # a deletion sends nothing
+            continue
+        _, sha, remote, old = parts
+        have = [old] if old.strip("0") and has(repo, old) else \
+            [x for x in git(repo, "for-each-ref", "--format=%(objectname)", "refs/remotes/origin").split() if x]
+        hits += [{**h, "ref": remote} for h in scan_range(repo, have, sha, scanner)]
+        moved.append({"ref": remote, "from": old[:9], "head": sha[:9]})
+    if moved:
+        ledger = Path(ledger or HOME / "pushes.jsonl")
+        ledger.parent.mkdir(parents=True, exist_ok=True)
+        with open(ledger, "a") as f:
+            f.write(json.dumps({"at": datetime.now().isoformat(timespec="seconds"), "by": os.environ.get("DISPATCH_JOB", ""),
+                                "refs": moved, "hits": hits}, ensure_ascii=False) + "\n")
+    return hits
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="autopush", description="periodic GitHub push")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -836,9 +926,15 @@ def main(argv=None):
     r.add_argument("--dry", action="store_true", help="scan and decide, push nothing")
     r.add_argument("--repo", action="append", help="only these repos (directory names)")
     sub.add_parser("repos", help="covered and uncovered repos")
+    sub.add_parser("scan-push", help="privacy scan of what a git push sends (pre-push hook, refs on stdin); exit 1 on a hit")
     s = sub.add_parser("status", help="the last rounds")
     s.add_argument("-n", type=int, default=1)
     a = ap.parse_args(argv)
+    if a.cmd == "scan-push":
+        hits = scan_push(os.getcwd(), sys.stdin.read().splitlines())
+        for h in hits[:10]:
+            print(f"pre-push: {h['at']} {h['path']}: {h['why']}", file=sys.stderr)
+        return 1 if hits else 0
     try:
         from .config import CONFIG_FILE
         cfg = json.loads(CONFIG_FILE.read_text())

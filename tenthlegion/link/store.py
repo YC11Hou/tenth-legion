@@ -12,6 +12,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+from core import home as jvhome
 from . import crypto
 
 PAIR_TTL = 300          # a pairing code lives 5 minutes (design 4.2)
@@ -19,7 +20,7 @@ PENDING_TTL = 120       # an unanswered request is dropped after the relay's pai
 
 
 def default_dir() -> Path:
-    return Path(os.environ.get("TENTHLEGION_LINK_DIR") or Path(__file__).resolve().parent.parent / "state" / "link")
+    return Path(os.environ.get("TENTHLEGION_LINK_DIR") or jvhome.own_state("link"))
 
 
 class Store:
@@ -77,7 +78,7 @@ class Store:
 
     # ------------------------------------------------------------ pairing tokens
 
-    def live_token(self, now=None, waiting=()) -> dict:
+    def live_token(self, now=None, waiting=(), ttl=PAIR_TTL) -> dict:
         """The current pairing token; a new one once it expired, unless a request on it still waits (K-login-3)."""
         now = now or time.time()
         with self.edit() as data:
@@ -85,7 +86,7 @@ class Store:
             live = [t for t in keep if t["expires"] > now]
             if not live:
                 live = [{"id": secrets.token_hex(4), "token": crypto.b64u(secrets.token_bytes(16)),
-                         "expires": int(now + PAIR_TTL)}]
+                         "expires": int(now + ttl)}]
                 keep += live
             data["tokens"] = keep
             return dict(live[-1])

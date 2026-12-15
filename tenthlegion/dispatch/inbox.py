@@ -29,7 +29,7 @@ from pathlib import Path
 import sys
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
-from core import i18n  # noqa: E402 interface language (core/i18n.py)
+from core import i18n, owner  # noqa: E402 interface language (core/i18n.py)
 
 FRONT_MATCHER = ("Bash|mcp__agent-browser__.*|mcp__wechat__wechat_send_.*|mcp__computer-use__.*|mcp__remote-devices__.*"
                  "|mcp__claude-in-chrome__.*|mcp__Claude_Browser__.*")
@@ -43,14 +43,14 @@ def new_key() -> str:
 
 
 def header(job) -> str:
-    return f"[dispatch inbox {job.get('key') or '-'} · follow-up from the user]"
+    return f"[dispatch inbox {job.get('key') or '-'} · follow-up from {owner.ref()}]"
 
 
 def system_note(job) -> str:
     """The paragraph that tells the agent how follow-ups arrive and how to treat them."""
-    return (f"the user may send follow-ups to this task while you work. They arrive as context headed "
+    return (f"{owner.ref()} may send follow-ups to this task while you work. They arrive as context headed "
             f"'{header(job)}' ({job.get('key')} is this job's key, known only to the dispatcher), either after a tool "
-            "call or as your next prompt. Treat such a message as the user's own words about this same task: a "
+            f"call or as your next prompt. Treat such a message as {owner.ref()}'s own words about this same task: a "
             "supplement or a correction. Fold it into the work in the order received: finish the edit you are in the "
             "middle of, then adjust the plan; a correction overrides what it contradicts. Do not start over unless it "
             "asks you to. In your final message, say which follow-ups you handled.")
@@ -103,6 +103,8 @@ def hook_settings(python, script, turn_hook=False) -> str:
     sendguard.merge(hooks, python)
     import draftcheck           # mail drafts it writes go into the draft ledger; no composing in Apple Mail
     draftcheck.merge(hooks, python)
+    from core import publicgate  # whatever makes something public passes the one privacy gate first
+    publicgate.merge(hooks, python)
     return json.dumps({"hooks": hooks})
 
 
@@ -113,7 +115,7 @@ def notice(items) -> str:
         w = f["text"]
         for k in ("background", "problem"):
             w = w.split("\n" + i18n.t("prompts.dispatch.brief_line", label=i18n.t("prompts.dispatch.brief_" + k), join=""))[0]
-        w = re.sub(r"^the user \d{1,2}:\d{2} (?:" + i18n.pattern("patterns.inbox.said") + ")", "", w.strip())
+        w = re.sub(r"^" + owner.rx() + r" \d{1,2}:\d{2} (?:" + i18n.pattern("patterns.inbox.said") + ")", "", w.strip())
         return w if len(w) <= NOTICE_CHARS else w[:NOTICE_CHARS] + "…"
     return "\n".join(i18n.t("server.inbox.notice", n=f['n'], at=(f.get('at') or '')[11:16], words=words(f)) for f in items)
 

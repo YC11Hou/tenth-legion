@@ -26,9 +26,15 @@ targets:
       - LinkAppShared.swift
       - CrashReporter.swift
       - DeviceSense.swift
+      - Front.swift
+      - PublicShell.swift
+      - Onboarding.swift
       - LinkKit
       - Assets.xcassets
       - path: offline.html
+        buildPhase: resources
+      - path: front            # legal pages; the whole front end in a public build (bundle_front.py)
+        type: folder
         buildPhase: resources
       - path: native-en.json
         buildPhase: resources
@@ -69,6 +75,9 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         TenthLegionOrigin: ${TENTHLEGION_ORIGIN}
         TenthLegionSession: ${TENTHLEGION_SESSION}
+        JVPublic: "${TENTHLEGION_PUBLIC}"                 # "1" = App Store build (Front.swift, Onboarding.swift)
+        JVDemoPairing: "${TENTHLEGION_DEMO_PAIRING}"     # the demo Base's pairing link; empty hides the button
+        JVFrontApiMin: "1"                          # oldest /api/about api_version the bundled page works with
         TenthLegionAPSEnv: $(TENTHLEGION_APS_ENV)
         TenthLegionKeychainGroup: $(AppIdentifierPrefix)$(TENTHLEGION_BUNDLE).shared
   TenthLegionNotify:

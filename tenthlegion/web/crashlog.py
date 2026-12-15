@@ -27,6 +27,7 @@ HERE = Path(__file__).resolve().parent
 TENTHLEGION = HERE.parent
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import i18n, localtz  # noqa: E402 record clock (config record_timezone)
 STORE_TZ = localtz.STORE
 KINDS = ("crash", "metrickit", "reinstalled", "exit-fg", "exit-bg")
@@ -34,7 +35,7 @@ MAX_BYTES = 2 << 20
 
 
 def root() -> Path:
-    return Path(os.environ.get("TENTHLEGION_CRASH_DIR") or (Path(os.environ.get("TENTHLEGION_STATE_DIR") or TENTHLEGION / "state") / "crash"))
+    return Path(os.environ.get("TENTHLEGION_CRASH_DIR") or jvhome.state("crash"))
 
 
 def phone_actions(since: float, until: float) -> list:

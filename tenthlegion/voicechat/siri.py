@@ -16,6 +16,7 @@ import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))     # core.* also when run as a script
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import i18n  # noqa: E402 spoken lines in the interface language
 
 HERE = Path(__file__).resolve().parent
@@ -31,7 +32,7 @@ LOOPS = 30                       # follow-up polls per turn (each waits up to vo
 
 
 def state_dir():
-    return Path(os.environ.get("TENTHLEGION_STATE_DIR") or TENTHLEGION / "state")
+    return jvhome.state()
 
 
 def token_path(base=None):
@@ -57,7 +58,7 @@ def token_ok(given, base=None) -> bool:
 
 
 def origin():
-    cfg = json.loads((TENTHLEGION / "config.local.json").read_text(encoding="utf-8")).get("web") or {}
+    cfg = json.loads(jvhome.own_config().read_text(encoding="utf-8")).get("web") or {}
     if cfg.get("origin"):
         return cfg["origin"]
     host = cfg.get("host") or json.loads(subprocess.check_output(["tailscale", "status", "--json"]))["Self"]["DNSName"].rstrip(".")

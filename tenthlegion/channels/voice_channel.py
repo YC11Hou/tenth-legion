@@ -14,14 +14,16 @@ import threading
 import time
 import uuid
 
+import ai
+from core import home as jvhome  # noqa: E402 (the data root)
 from core.claude import claude_env
-from core import i18n, localtz
+from core import i18n, owner, localtz
 from core.config import TENTHLEGION
 
 from .base import Channel
 
 sys.path.insert(0, str(TENTHLEGION))
-from voicechat import brief, convo, protocol, quick as quick_layer, talker as talker_layer  # noqa: E402
+from voicechat import brief, convo, protocol, quick as quick_layer, switch, talker as talker_layer  # noqa: E402
 
 log = logging.getLogger("tenthlegion.channels.voice")
 
@@ -45,6 +47,8 @@ class Voice(Channel):
         self.web = None                      # set by build_channels: the web page, where voice turns also show
         self.web_turn = False                # this spoken turn holds the web page's "working" state, see web_progress
         self.path = protocol.socket_path(state_dir)
+        self.state_dir = state_dir
+        self.warm_lane = self.cool_lane = None   # set by ChatWorker.attach: its voice session, kept warm while wanted
         self.clients, self.waiters, self.lock = set(), [], threading.Lock()
         self.deliver = None                  # the chat worker's inbox, set when run starts
         self.first_s = float(vc.get("siri_first_s", 15))  # Hey Siri: the first line is back well inside the URL timeout
@@ -53,10 +57,10 @@ class Voice(Channel):
         self.turns = {}
         self.siri = convo.Conversation()     # the Shortcut's rounds: fragments joined, empties counted, dismissal ends it
         self.origin = "phone"                # where the latest spoken request came from: its replies are said there
-        self.claude_bin = cfg.get("claude_bin", "claude")
+        self.claude_bin = ai.bin("judge", cfg.get("claude_bin", "claude"))
         self.quick = quick_layer.Warm(self.claude_bin, claude_env) if vc.get("quick", True) else None
         # the Mac conversation's own fast dialogue loop (voicechat/talker.py); the phone keeps the one-line quick tier
-        self.talker = talker_layer.Talker(self.claude_bin, claude_env, recent_path=TENTHLEGION.parent / "context" / "RECENT.md",
+        self.talker = talker_layer.Talker(self.claude_bin, claude_env, recent_path=jvhome.context("RECENT.md"),
                                           log=log.info) if vc.get("talker") else None   # on in config.local.json
         self.narrator = quick_layer.Narrator()
         self.brain_turn = None               # the Doubao fast voice's turn the main session is working on now
@@ -343,7 +347,7 @@ class Voice(Channel):
         with self.lock:
             self.waiters.append(w)
             self.turns[tid] = {"q": w, "done": False, "born": time.time()}
-        threading.Thread(target=self.take, args=(text, "the user (Siri)", self.deliver, tid), daemon=True).start()
+        threading.Thread(target=self.take, args=(text, owner.sender("Siri"), self.deliver, tid), daemon=True).start()
         return {"id": tid, **self.collect(tid, timeout or self.first_s)}
 
     def next(self, tid, timeout=None):
@@ -408,10 +412,10 @@ class Voice(Channel):
                 if not text:
                     continue
                 if msg.get("via") == "brain":
-                    self.think(text, "the user (voice)", on_message, msg.get("id"), msg.get("date"), msg.get("context") or "")
+                    self.think(text, owner.sender("voice"), on_message, msg.get("id"), msg.get("date"), msg.get("context") or "")
                     continue
                 go = self.fast if self.talker else self.take    # a thread each: a stop must reach a turn mid-stream
-                threading.Thread(target=go, args=(text, "the user (voice)", on_message, msg.get("id"), msg.get("date")),
+                threading.Thread(target=go, args=(text, owner.sender("voice"), on_message, msg.get("id"), msg.get("date")),
                                  name="voice-turn", daemon=True).start()
         finally:
             with self.lock:
@@ -426,12 +430,41 @@ class Voice(Channel):
                 log.exception("voice quick warm-up failed")
             time.sleep(60)
 
+    def wanted(self):
+        """the wake phrase is switched on (voicechat/switch.py): only then is anything kept running just for it."""
+        return switch.wanted(self.state_dir)
+
+    def call_open(self):
+        """A phone call opens while the wake phrase is off: its session starts now, not at the first sentence."""
+        if self.warm_lane and not self.wanted():
+            threading.Thread(target=self.warm_lane, name="voice-lane-warm", daemon=True).start()
+
+    def follow_switch(self, every=3.0):
+        """Start and end what serves only the wake phrase (the Mac fast voice's primed processes, the always-on voice
+ session) with the switch, without a service restart."""
+        was = None
+        while True:
+            on = self.wanted()
+            if on != was:
+                try:
+                    if self.talker:
+                        self.talker.pool.keep() if on else self.talker.pool.close()
+                    lane = None if was is None else self.warm_lane if on else self.cool_lane   # at start attach did it
+                    if lane:
+                        lane()
+                    if was is not None:
+                        log.info("the wake phrase switched %s: fast voice and voice session %s", "on" if on else "off",
+                                 "warming" if on else "closed")
+                except Exception:
+                    log.exception("following the the wake phrase switch failed")
+                was = on
+            time.sleep(every)
+
     def run(self, on_message):
         self.deliver = on_message
         if isinstance(self.quick, quick_layer.Warm):
             threading.Thread(target=self.keep_warm, name="voice-warm", daemon=True).start()
-        if self.talker:
-            self.talker.pool.keep()
+        threading.Thread(target=self.follow_switch, name="voice-switch", daemon=True).start()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         if self.path.exists():
             self.path.unlink()

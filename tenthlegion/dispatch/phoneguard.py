@@ -24,11 +24,12 @@ import time
 from pathlib import Path
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import i18n  # noqa: E402 interface language (core/i18n.py)
 
 HERE = Path(__file__).resolve().parent
 TENTHLEGION = HERE.parent
-LEDGER = TENTHLEGION / "state" / "crash" / "device_actions.jsonl"
+LEDGER = jvhome.own_state("crash", "device_actions.jsonl")
 FG_FRESH = 6 * 3600          # a foreground record older than this (a phone that vanished in front) no longer counts
 VERBS = {"launch", "terminate", "signal", "sendMemoryWarning", "resume", "suspend"}
 RUNNERS = {"bash", "sh", "zsh", "exec", "--", "nohup", "time", "caffeinate"}
@@ -37,7 +38,7 @@ HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?\n\s*\2\s*(?:\n|$)", re.
 
 
 def link_file() -> Path:
-    return Path(os.environ.get("TENTHLEGION_LINK_FILE") or TENTHLEGION / "state" / "link" / "link.json")
+    return Path(os.environ.get("TENTHLEGION_LINK_FILE") or jvhome.own_state("link", "link.json"))
 
 
 def in_use(now: float = None):

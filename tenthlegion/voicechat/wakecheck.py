@@ -15,6 +15,7 @@ import sys
 import time
 from pathlib import Path
 
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import i18n  # the call's words in every language pack
 
 TENTHLEGION = Path(__file__).resolve().parents[1]
@@ -41,7 +42,7 @@ class AsrCheck:
                 sys.path.append(p)                  # aiohttp lives with the service's vendored packages
         from voicechat import doubao
         self.doubao, self.url, self.timeout_s = doubao, url or doubao.WS_URL, timeout_s
-        self.cred = cred_path or str(TENTHLEGION / "state" / "voicechat" / "doubao-credentials.json")
+        self.cred = cred_path or str(jvhome.own_state("voicechat", "doubao-credentials.json"))
 
     async def _text(self, pcm):
         d = self.doubao.Dictation(lambda kind, data: None, self.cred, url=self.url)

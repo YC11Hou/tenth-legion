@@ -20,9 +20,12 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent  # tenthlegion/
-LOG = HERE / "state" / "logs" / "tenthlegion.log"
-STATE = HERE / "state" / "hb_audit.json"
-REPORT = HERE / "state" / "hb_audit_report.md"
+if str(HERE) not in sys.path:
+    sys.path.append(str(HERE))
+from core import home as jvhome  # noqa: E402 (the data root)
+LOG = jvhome.own_state("logs", "tenthlegion.log")
+STATE = jvhome.own_state("hb_audit.json")
+REPORT = jvhome.own_state("hb_audit_report.md")
 PROJECTS = Path.home() / ".claude" / "projects"
 
 SLOW_CALL_S = 20

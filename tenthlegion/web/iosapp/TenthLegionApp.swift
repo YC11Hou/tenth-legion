@@ -36,10 +36,11 @@ private let tabs: [(page: String, title: String, symbol: String)] = [
     ("heartbeat", "native.tab.heartbeat", "waveform.path.ecg"), ("initiative", "native.tab.initiative", "sparkles"), ("memory", "native.tab.memory", "bookmark"),
     ("chat", "native.tab.chat", "bubble.left"),
 ]
-private let paper = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.102, green: 0.102, blue: 0.102, alpha: 1)
-                                                             : UIColor(red: 0.969, green: 0.969, blue: 0.961, alpha: 1) }
-private let accent = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.878, green: 0.541, blue: 0.427, alpha: 1)
+let tenthlegionPaper = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.102, green: 0.102, blue: 0.102, alpha: 1)
+                                                           : UIColor(red: 0.969, green: 0.969, blue: 0.961, alpha: 1) }
+let tenthlegionAccent = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.878, green: 0.541, blue: 0.427, alpha: 1)
                                                               : UIColor(red: 0.757, green: 0.373, blue: 0.235, alpha: 1) }
+let tenthlegionSoft = UIColor { UIColor.label.resolvedColor(with: $0).withAlphaComponent(0.72) }     // body text, above 4.5:1
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
@@ -48,11 +49,15 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         CrashReporter.shared.start()            // last run's crash / abnormal exit → the Base (crashlog.py), handlers on
         UNUserNotificationCenter.current().delegate = self
         if simOrigin != nil { return true }     // test server: no notification prompt over the screenshots
+        if !Front.on || LinkHub.shared.isPaired { Self.askNotifications() }     // App Store build: asked once paired, not over the welcome
+        return true
+    }
+
+    static func askNotifications() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
             guard granted else { return }
-            DispatchQueue.main.async { application.registerForRemoteNotifications() }
+            DispatchQueue.main.async { UIApplication.shared.registerForRemoteNotifications() }
         }
-        return true
     }
 
     func applicationWillTerminate(_ application: UIApplication) { ExitLog.shared.note("term") }
@@ -140,6 +145,7 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
 
     private let bar = UITabBar()
     private let banner = LinkBanner()
+    private var updateView: UpdateView?     // App Store build: the Mac is too old for the bundled page
     private let schemes = LinkSchemeHandler()
     private var web: WKWebView!
     private var keyboardUp = false
@@ -168,7 +174,7 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = paper
+        view.backgroundColor = tenthlegionPaper
         let config = WKWebViewConfiguration()
         config.websiteDataStore = simOrigin == nil ? .default() : .nonPersistent()     // test server: no cookie from a past run
         config.allowsInlineMediaPlayback = true
@@ -187,12 +193,12 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
         web.navigationDelegate = self
         web.uiDelegate = self
         web.isOpaque = false
-        web.backgroundColor = paper
-        web.scrollView.backgroundColor = paper
+        web.backgroundColor = tenthlegionPaper
+        web.scrollView.backgroundColor = tenthlegionPaper
         web.scrollView.contentInsetAdjustmentBehavior = .never
         LocationSense.shared.web = web
         LocationSense.shared.promptAllowed = simOrigin == nil || ProcessInfo.processInfo.arguments.contains("-TenthLegionSimLocationPrompt")
-        if #available(iOS 16.4, *) { web.isInspectable = true }
+        if #available(iOS 16.4, *) { web.isInspectable = !Front.on }
         view.addSubview(web)
 
         bar.items = tabs.enumerated().map { UITabBarItem(title: L($1.title), image: UIImage(systemName: $1.symbol), tag: $0) }
@@ -200,7 +206,7 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
         // Hidden until the page asks for it ({app: true}, desktop form only): the phone form has its own drawer, and a
         // bar shown from the first frame flashed the old tabs over a blank page.
         bar.isHidden = true
-        bar.tintColor = accent
+        bar.tintColor = tenthlegionAccent
         bar.delegate = self
         bar.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(bar)
@@ -229,6 +235,7 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
         center.addObserver(self, selector: #selector(linkChanged), name: .linkState, object: nil)
         center.addObserver(self, selector: #selector(linkGone), name: .linkBye, object: nil)
         center.addObserver(self, selector: #selector(pageMoved), name: PageCache.indexChanged, object: nil)
+        center.addObserver(self, selector: #selector(gateChanged), name: PublicGate.changed, object: nil)
         center.addObserver(self, selector: #selector(cameBack), name: UIApplication.willEnterForegroundNotification, object: nil)
     }
 
@@ -263,7 +270,7 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
         //; with no copy yet it loads once the relay says online (linkChanged).
         showingOffline = true
         Coldstart.shared.mark("link")
-        if LinkHub.shared.state == .online || PageCache.hasIndex {
+        if LinkHub.shared.state == .online || (Front.on ? PublicGate.shared.hasHead : PageCache.hasIndex) {
             showingOffline = false
             Coldstart.shared.mark("load")
             web.load(URLRequest(url: linkHome))
@@ -300,6 +307,7 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
         // On the fallback the relay keeps retrying in the background: the moment it is up, go back and drop the banner.
         if mode == .funnel, state == .online, LinkHub.shared.isPaired, presentedViewController == nil { return startLink() }
         guard mode == .link else { return }
+        if state == .online { PublicGate.shared.check() }
         switch state {
         case .online:
             fallbackTimer?.cancel()         // a blip that healed never swaps the open page for the fallback later
@@ -333,6 +341,7 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
 
     @objc private func linkGone() {
         mode = .none
+        gateChanged()
         banner.show(.none)
         web.loadHTMLString("", baseURL: nil)
         showPairing(link: nil)
@@ -341,11 +350,71 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
     /// Back in the foreground: a phone on the fallback tries the relay again.
     func cameForward() {
         guard started, LinkHub.shared.isPaired else { return }
+        PublicGate.shared.check()
         if mode == .funnel, LinkHub.shared.state == .online { startLink() }
         else if mode == .funnel { LinkHub.shared.start(); LinkHub.shared.client?.reconnectNow() }
     }
 
+    // MARK: App Store build (Front.on)
+
+    private func showOnboarding(link: String?) {
+        if presentedViewController != nil { dismiss(animated: false) }
+        let step = OnboardingController.start()
+        let page = OnboardingController(step)
+        page.onScan = { [weak self, weak page] link in if let page { self?.pair(link, from: page) } }
+        page.onDemo = { [weak self, weak page] in if let page { self?.pair(Demo.link, from: page, demo: true) } }
+        if let link, step != .connect { page.link = link }
+        present(page, animated: false) { [weak self, weak page] in
+            if let link, step == .connect, let page { self?.pair(link, from: page) }
+        }
+    }
+
+    private func pair(_ link: String?, from host: UIViewController, demo: Bool = false) {
+        let pairing = PairingController()
+        pairing.initialLink = link
+        pairing.demo = demo
+        pairing.skipTitle = L("native.common.cancel")
+        pairing.onSkip = { [weak host] in host?.dismiss(animated: true) }
+        pairing.onPaired = { [weak self] in
+            self?.dismiss(animated: true) {
+                self?.startLink()
+                if !demo { AppDelegate.askNotifications() }
+            }
+        }
+        host.present(pairing, animated: true)
+    }
+
+    /// The Mac was checked: cover the page while it is too old, ask again when its AI service is another one.
+    @objc private func gateChanged() {
+        guard Front.on else { return }
+        let need = mode == .link ? PublicGate.shared.need : .none
+        if need == .update, updateView == nil {
+            let cover = UpdateView()
+            cover.frame = view.bounds
+            cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            cover.onRetry = { PublicGate.shared.check() }
+            cover.onDevice = { [weak self] in self?.showSettings() }
+            view.insertSubview(cover, belowSubview: banner)
+            updateView = cover
+        } else if need != .update, let cover = updateView {
+            cover.removeFromSuperview()
+            updateView = nil
+            web.reload()
+        }
+        guard case .consent(let service) = need, !(presentedViewController is OnboardingController) else { return }
+        if presentedViewController != nil { dismiss(animated: false) }
+        let page = OnboardingController(.reask(service))
+        page.onAnswer = { [weak self] yes in
+            if yes {
+                PublicGate.shared.agree(service)
+                self?.dismiss(animated: true)
+            } else { LinkHub.shared.leave {} }       // wipes here too, then.linkBye → linkGone
+        }
+        present(page, animated: true)
+    }
+
     func showPairing(link: String?) {
+        if Front.on { return showOnboarding(link: link) }
         if presentedViewController != nil { dismiss(animated: false) }
         let pairing = PairingController()
         pairing.initialLink = link

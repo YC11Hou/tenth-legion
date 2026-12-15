@@ -34,13 +34,14 @@ TENTHLEGION = HERE.parent.parent
 WS = TENTHLEGION.parent
 if str(TENTHLEGION) not in sys.path:
     sys.path.append(str(TENTHLEGION))
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import i18n  # noqa: E402
-STATE_DIR = Path(os.environ.get("TENTHLEGION_STATE_DIR") or TENTHLEGION / "state")      # tests point this at a temp dir
+STATE_DIR = jvhome.state()      # tests point this at a temp dir
 STATE = Path(os.environ.get("TENTHLEGION_AUTOUPDATE_STATE") or STATE_DIR / "autoupdate.json")
 # A test run of the heartbeat (temp TENTHLEGION_STATE_DIR) must never build or install for real; test 32 opts in.
-INERT = bool(os.environ.get("TENTHLEGION_STATE_DIR")) and not os.environ.get("TENTHLEGION_AUTOUPDATE_STATE")
-LOG = TENTHLEGION / "state" / "logs" / "autoupdate.log"
-IOS_APP = TENTHLEGION / "state" / "ios-build" / "derived" / "Build" / "Products" / "Release-iphoneos" / "TenthLegion.app"
+INERT = bool(os.environ.get("TENTHLEGION_STATE_DIR") or jvhome.root()) and not os.environ.get("TENTHLEGION_AUTOUPDATE_STATE")
+LOG = jvhome.own_state("logs", "autoupdate.log")
+IOS_APP = jvhome.own_state("ios-build") / "derived" / "Build" / "Products" / "Release-iphoneos" / "TenthLegion.app"
 MAC_APP = Path.home() / "Applications" / "TenthLegion.app"
 SOURCES = {
     "mac": ["web/macapp/*.swift", "web/macapp/build.sh"],
@@ -48,10 +49,10 @@ SOURCES = {
             "web/linkkit/Package.swift", "web/linkkit/Sources/**/*.swift"],
 }
 # The profile inside the app now on the phone (build.sh copies it there after an install): a build alone proves nothing.
-INSTALLED = TENTHLEGION / "state" / "ios-build" / "installed.mobileprovision"
+INSTALLED = jvhome.own_state("ios-build") / "installed.mobileprovision"
 PROFILES = [Path.home() / "Library" / "Developer" / "Xcode" / "UserData" / "Provisioning Profiles",
             Path.home() / "Library" / "MobileDevice" / "Provisioning Profiles"]
-ASIDE = TENTHLEGION / "state" / "ios-build" / "old-profiles"
+ASIDE = jvhome.own_state("ios-build") / "old-profiles"
 IN_USE = 3              # build.sh: the app came to the front while it was building, not installed
 RENEW_DAYS = 2          # reinstall a free-signed build this close to expiry
 NAG_EVERY = 24 * 3600   # tell him at most once a day that the phone must join the Mac's Wi-Fi
@@ -260,7 +261,8 @@ def apply(end: str) -> int:
         msg = i18n.t("server.autoupdate.mac_updated") if ok else i18n.t("server.autoupdate.mac_failed")
     else:
         if ios_mode() == "testflight":
-            r = subprocess.run(HEAVY + ["bash", str(HERE / "release.sh")], cwd=str(WS))
+            r = subprocess.run(HEAVY + ["bash", str(HERE / "release.sh")], cwd=str(WS),
+                               env={**os.environ, "TENTHLEGION_IOS_PUBLIC": "0"})      # his own build: pages from the Mac
             ok = r.returncode == 0
             msg = i18n.t("server.autoupdate.tf_uploaded") if ok else i18n.t("server.autoupdate.tf_failed")
         else:

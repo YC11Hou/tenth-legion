@@ -22,9 +22,9 @@ strip(reply, claims) -> the reply without the unsourced sentences (the last reso
 import re
 
 try:
-    from . import i18n, localtz
+    from . import i18n, owner, localtz
 except ImportError:          # loaded as a top-level module by tests
-    from core import i18n, localtz
+    from core import i18n, localtz, owner
 
 # A clause that is only a condition, a plan or a rule is no status: dropped before the claim test.
 CLAUSE = r"[^\uff0c\u3002\uff1b\uff01\uff1f\n]"
@@ -140,12 +140,12 @@ def nudge(miss, last=False):
         return ("[Runtime source check: your reply was NOT sent. It states how Tenth Legion's own system stands (App, Mac, "
                 "logs, dispatched agents) but this turn read nothing. Read the log / state / agent record it rests on "
                 "(tenthlegion/state/logs/tenthlegion.log, python3 tenthlegion/dispatch/dispatch.py status / tail <job id>), then answer "
-                "again from what you read; do not mention this check to the user.\n"
+                f"again from what you read; do not mention this check to {owner.ref()}.\n"
                 f"Sentences in question:\n{quoted}]")
     if last:
         return ("[Runtime source check, second time: your reply was again NOT sent, its status sentences are still "
                 f"unread this turn. Read the source now ({WHERE}) or leave those sentences out and say plainly what is "
-                "not confirmed yet. Do not mention this check to the user.\n"
+                f"not confirmed yet. Do not mention this check to {owner.ref()}.\n"
                 f"Sentences in question:\n{quoted}]")
     need = "any original source" if miss["need"] == ["any"] else "the conversation itself on " + " / ".join(miss["need"])
     return (i18n.t("prompts.sourcecheck.outward_nudge", need=need, v3=', '.join(miss['read']) or 'nothing', WHERE=WHERE, quoted=quoted))

@@ -55,6 +55,9 @@ Now every job goes through three steps:
  still listed an unfinished item): self_done runs donecheck.verify on every relay that says something is done: each
  screenshot offered as proof is read independently (OCR) and must show a finished page, a multi-item matter needs
  every claimed item verified, an errand needs a proof, not a sentence. Same function as blocked / pending / the reply.
+13. no native app window as proof (the 22:59 send-back asked for a
+ wincap.py shot of a sent mail's window, so the agent opened it over his film). A sent mail is proven by its Sent Items
+ read-back (proofshot.MAIL_RULE / mail_proof); no_windows takes such a demand out of the verdict.
 
 The verdict is stored on the job (`supervise`) and shown in the chat report (report_line). Supervisor messages carry
 the job's inbox key, so the agent knows they come from the dispatcher. Model calls run with no tools, no CLAUDE.md
@@ -81,7 +84,7 @@ import selfdo
 import sys
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
-from core import i18n  # noqa: E402 interface language (core/i18n.py)
+from core import i18n, owner  # noqa: E402 interface language (core/i18n.py)
 
 MAX_ROUNDS = int(os.environ.get("DISPATCH_SUPERVISE_MAX") or 3)    # "not done yet" nudges before the job is given up
 JUDGE_MODEL = "sonnet"
@@ -108,7 +111,7 @@ VERDICT_SCHEMA = {
     "required": ["verdict", "missing", "need", "why", "leftover"],
 }
 
-CRITERIA_SYSTEM = """You help Tenth Legion, the user's assistant, supervise a coding agent it dispatched into one of his
+CRITERIA_SYSTEM = owner.fill("""You help Tenth Legion, <NAME>'s assistant, supervise a coding agent it dispatched into one of his
 projects. Read his request (his own words, then the background / problem / goal Tenth Legion wrote, and possibly the earlier
 tasks this one continues) and write the acceptance checklist Tenth Legion will check the agent's work against.
 
@@ -118,8 +121,8 @@ Rules:
 2. Capture what he actually wants, including requirements he stated in passing (keep what used to work running,
    commit / push, how the result should be reported). Do not invent requirements he did not ask for.
 3. When a continued task already had a checklist, keep its items that still apply and add what the new words change.
-4. Only the user's own words authorise a real outward send or resuming a line he paused (see the rule below).
-Answer with JSON only."""
+4. Only <NAME>'s own words authorise a real outward send or resuming a line he paused (see the rule below).
+Answer with JSON only.""")
 
 VERDICT_SYSTEM = i18n.t("prompts.supervise.verdict_system")
 VERDICT_SYSTEM += "\n\nThe rule the agent was given: " + selfdo.RULE
@@ -131,12 +134,14 @@ CRITERIA_SYSTEM += "\n\nWhen the request asks for a probability / risk judgement
 VERDICT_SYSTEM += "\n\nRule for probability / risk judgements (also judge overlap in meaning the code cannot see: two " \
                   "dimensions or two cases that are one question / one case reworded, one piece of evidence counted " \
                   "twice; any of these is \"continue\"): " + probability.RULE
-CRITERIA_SYSTEM += "\n\nWhen the request is an errand done on the user's behalf (application, form, submission, " \
+CRITERIA_SYSTEM += f"\n\nWhen the request is an errand done on {owner.ref()}'s behalf (application, form, submission, " \
                    "account operation, outward send), one checklist item is the key-step screenshots of this rule: " \
                    + proofshot.RULE
 VERDICT_SYSTEM += "\n\nRule for errands (a relay that says the errand went through but attaches no review page before " \
                   "submitting and no success page is \"continue\"): " + proofshot.RULE
 VERDICT_SYSTEM += i18n.t("prompts.supervise.done_rule") + donecheck.RULE
+CRITERIA_SYSTEM += "\n\nOver every screenshot rule: " + proofshot.MAIL_RULE
+VERDICT_SYSTEM += "\n\nOver every screenshot rule above and in the requirements list: " + proofshot.MAIL_RULE
 CRITERIA_SYSTEM += (i18n.t("prompts.supervise.criteria_reqs"))
 VERDICT_SYSTEM += (i18n.t("prompts.supervise.verdict_reqs"))
 PROOF_ITEM = (i18n.t("prompts.supervise.proof_item"))
@@ -274,7 +279,7 @@ def system_note(job) -> str:
     crit = (job.get("supervise") or {}).get("criteria") or []
     rows = "\n".join(f"{i}. {c}" for i, c in enumerate(crit, 1))
     return (i18n.t("prompts.supervise.system_note", v1=job.get('key') or '-')
-            + (f"\nAcceptance checklist Tenth Legion wrote from the user's request:\n{rows}" if rows else ""))
+            + (f"\nAcceptance checklist Tenth Legion wrote from {owner.ref()}'s request:\n{rows}" if rows else ""))
 
 
 # ---------------------------------------------------------------- 2. wait
@@ -417,11 +422,12 @@ def check(job, final_text, log: Path, claude, can_wait=True, transcript=None) ->
         out = _ask(claude, VERDICT_SYSTEM, request, VERDICT_SCHEMA)
     except Exception as e:                       # noqa: BLE001
         return {"verdict": "unchecked", "why": i18n.t("prompts.supervise.check_err", e=e)[:300], "at": time.time()}
+    out = no_windows(out, final_text, log)       # the model's own items only, before the code checks add theirs
     if pending and out.get("verdict") == "done":
         out.update(verdict="continue", missing=(out.get("missing") or []) + [i18n.t("prompts.supervise.bg_unreported", join=', '.join(pending))])
     body = deliver.substantive(final_text, log)
     out = self_prob(job, self_report(self_deploy(job, self_do(out, final_text), final_text), files, body), files, body)
-    out = self_reqs(job, self_done(job, self_proof(job, out, final_text, body), final_text, body), log)
+    out = self_reqs(job, self_done(job, self_proof(job, out, final_text, body, log), final_text, body, log), log)
     return {**out, "at": time.time()}
 
 
@@ -479,14 +485,40 @@ def self_prob(job, out, files, body) -> dict:
     return out
 
 
-def self_proof(job, out, final_text, body) -> dict:
+# A demand to open / shoot a native app's window.
+APP_WINDOW = re.compile(i18n.pattern("patterns.supervise.app_window"), re.I)
+
+
+def mail_called(log) -> bool:
+    """The job's log shows a mail MCP call, so a read-back in its relay can be one; no log to read: not held against it."""
+    try:
+        return log is None or "mcp__mail__" in Path(log).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return True
+
+
+def no_windows(out, final_text, log=None) -> dict:
+    """Rule 13: no agent is sent back for a picture of a native app's window (proofshot.MAIL_RULE). Such an item is
+ dropped when the mail's read-back is in the relay, else it becomes the demand for that read-back."""
+    miss = out.get("missing") or []
+    if not any(APP_WINDOW.search(m) for m in miss):
+        return out
+    shown = proofshot.mail_proof(final_text) and mail_called(log)
+    kept = [m for m in miss if not APP_WINDOW.search(m)]
+    out = dict(out, missing=kept if shown else kept + [i18n.t("prompts.supervise.read_back")])
+    if not out["missing"] and out.get("verdict") == "continue":
+        out.update(verdict="done", why=i18n.t("prompts.supervise.mail_shown"))
+    return out
+
+
+def self_proof(job, out, final_text, body, log=None) -> dict:
     """Rule 11: an errand whose relay (FINAL_TEXT + BODY) says it went through without full key-step screenshots is
  sent back with what is missing. Initiative jobs only research and write drafts, so they are never errands."""
     if job.get("initiative"):
         return out
     asked = "\n".join([job.get("prompt") or ""] + [f.get("text") or "" for f in job.get("followups") or []])
     text = "\n".join(dict.fromkeys(t for t in (final_text or "", body or "") if t))
-    if not proofshot.asks(asked) or not proofshot.claims(text):
+    if not proofshot.asks(asked) or not proofshot.claims(text) or proofshot.mail_proof(text) and mail_called(log):
         return out
     miss = proofshot.lacking(text)
     if not miss:
@@ -497,7 +529,7 @@ def self_proof(job, out, final_text, body) -> dict:
     return out
 
 
-def self_done(job, out, final_text, body) -> dict:
+def self_done(job, out, final_text, body, log=None) -> dict:
     """Rule 12: a relay that says something is done must pass donecheck.verify (the one completion gate); else
  continue with what failed. Code jobs pass by themselves: their claims name no matter, errand or screenshot."""
     if job.get("initiative"):
@@ -505,7 +537,7 @@ def self_done(job, out, final_text, body) -> dict:
     asked = "\n".join([job.get("prompt") or ""] + [f.get("text") or "" for f in job.get("followups") or []])
     text = "\n".join(dict.fromkeys(t for t in (final_text or "", body or "") if t))
     try:
-        res = donecheck.verify(text, asked, by=job.get("id") or "")
+        res = donecheck.verify(text, asked, by=job.get("id") or "", mail=mail_called(log))
     except Exception as e:                       # noqa: BLE001 the check itself broke: never pass on a broken check
         res = {"ok": False, "problems": [i18n.t("prompts.supervise.done_err", e=e)[:120]]}
     if res["ok"]:

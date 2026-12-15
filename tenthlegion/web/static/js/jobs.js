@@ -46,7 +46,7 @@ const Jobs = (() => {
     if (root.dataset.rail !== v) {
       if (cut) root.classList.add("rail-cut");
       root.dataset.rail = v;
-      if (cut) { getComputedStyle(root).getPropertyValue("--rail"); requestAnimationFrame(() => root.classList.remove("rail-cut")); }
+      if (cut) { void document.body.offsetWidth; requestAnimationFrame(() => root.classList.remove("rail-cut")); }
     }
     const b = $("#rail-open");
     if (b) b.innerHTML = `${on ? '<span class="pulse"></span>' : ""}<span>Agent</span><b>${on || standing.length || held.length || sched.length}</b>`;
@@ -80,6 +80,7 @@ const Jobs = (() => {
     const why = e.basis ? "\n" + t("ui.jobs.basis", { basis: e.basis }) : "";
     if (e.state !== "est") {
       const [txt, tip] = ETA_STATE[e.state] || ETA_STATE.none;
+      if (waits(r)) return "";   // its line says its place (nowLine)
       const head = e.state === "paused" || e.state === "queued" ? "" : `<span class="jd-k">${t("ui.jobs.remaining")}</span>`;
       return `<span class="jd-eta ${e.state}" title="${esc(tip + why)}">${head}${txt}</span>`;
     }
@@ -87,6 +88,17 @@ const Jobs = (() => {
     const span = hi < 60 ? t("ui.jobs.rangeMin", { lo, hi }) : t("ui.jobs.range", { lo: left(lo * 60, true), hi: left(hi * 60, true) });
     return `<span class="jd-eta" title="${esc(t("ui.jobs.etaTip", { span }) + why)}"><span class="jd-k">${t("ui.jobs.remaining")}</span><span data-jeta="${local(e.end, r)}">${left(local(e.end, r) - now)}</span></span>`;
   }
+
+  // A waiting agent: its place in the one line (web/jobs.py phase), never hours.
+  const ahead = (r) => (r.ahead ? t("ui.jobs.ahead", { n: r.ahead }) : t("ui.jobs.nextUp"));
+  const waits = (r) => r.phase === "paused" || r.phase === "queued";
+  // What is left, over every live row: closed processes count, so the sum never shrinks because memory was freed.
+  function total() {
+    const on = rows.filter(live), wait = on.filter(waits).length;
+    const half = (x) => `<span class="jd-half">${x}</span>`;       // a narrow panel breaks between the halves only
+    return on.length ? wait ? half(t("ui.jobs.totalHead", { n: on.length })) + half(t("ui.jobs.totalSplit", { doing: on.length - wait, wait })) : half(t("ui.jobs.total", { n: on.length })) : "";
+  }
+  const stateOf = (r) => (waits(r) ? `<span class="jst waits ${r.phase}">${t(r.phase === "paused" ? "ui.jobs.stPaused" : "ui.jobs.stWaiting")}</span>` : `<span class="jst ${r.status}">${STATUS[r.status] || r.status}</span>`);
 
   // The standing line whose live round R is (its row then carries the line), or null.
   const lineOf = (r) => standing.find((s) => s.job === r.id && (s.status === "standing-running" || s.status === "standing-held")) || null;
@@ -100,7 +112,7 @@ const Jobs = (() => {
   function row(r) {
     return `<li class="jd-row ${r.status}${r.ask ? " asking" : ""}" data-open-job="${esc(r.id)}" role="button" tabindex="0" title="${esc(r.task)}">
       ${Trace.chip(label(r), `proj-${hue(r.project)}`, t("ui.jobs.chipTitle", { label: label(r), id: r.id }))}<span class="jd-task">${r.ask ? `<span class="jd-ask">${t("ui.jobs.awaitApproval")}</span>` : ""}${stTag(r)}${(r.followups || []).length ? `<span class="jd-fu">${t("ui.jobs.followupsN", { n: r.followups.length })}</span>` : ""}${esc(r.task)}</span>
-      <span class="jst ${r.status}">${STATUS[r.status] || r.status}</span><span class="jd-el" title="${t("ui.jobs.usedTime")}">${used(r)}</span>${nowLine(r)}</li>`;
+      ${stateOf(r)}${waits(r) ? "" : `<span class="jd-el" title="${t("ui.jobs.usedTime")}">${used(r)}</span>`}${nowLine(r)}</li>`;
   }
 
   // A held tail step (pending item, dispatch/pending.py): what is left, what it waits on; opening it opens the job it came from.
@@ -161,6 +173,10 @@ const Jobs = (() => {
   // The row's second line: the brief's now-doing (before the first brief, the agent's own latest words), n/m, and the
   // remaining time at its right end, under the time used.
   function nowLine(r) {
+    if (waits(r)) {
+      const n = r.brief || {};
+      return `<span class="jd-now" title="${esc(n.doing || "")}">${n.of ? bar(n.done, n.of) : ""}<span class="jd-doing">${ahead(r)}${t(r.phase === "paused" ? "ui.jobs.notePaused" : "ui.jobs.noteWaiting")}</span></span>`;
+    }
     const b = r.brief || {}, rem = eta(r);
     if (!(b.doing || b.said) && !rem) return "";
     const text = b.doing ? esc(b.doing) : b.said ? `<i>${esc(b.said)}</i>` : "";   // the Chinese brief once there is one; it catches up within a minute
@@ -233,16 +249,17 @@ const Jobs = (() => {
     const on = rows.filter(live), first = wasRunning === null, run = on.length || sOn();   // ended jobs stay in rows only so replies can still link to them
     if (wasRunning !== null && (wasRunning > 0) !== (run > 0)) railMan = null;   // started or all done: back to automatic
     wasRunning = run;
-    el.hidden = !on.length && !held.length && !standing.length && !sched.length;   // an offline line alone does not open the dock
+    el.hidden = !on.length && !held.length && !standing.length && !sched.length && !(typeof Ledger !== "undefined" && Ledger.n);   // an offline line alone does not open the dock
     if (el.hidden) { el.innerHTML = ""; lastDock = ""; syncRail(first); return; }
     const side = rail(), unfold = open || side;
     const ids = new Set(on.map((r) => r.id)), idle = standing.filter((s) => !(s.job && ids.has(s.job) && lineOf({ id: s.job })));   // a live round is listed once, as its job
     const sec = (name, n) => ((side || standing.length || offline.length || sched.length) && n ? `<li class="jd-sec" aria-hidden="true">${name}<span>${n}</span></li>` : "");
-    const list = unfold ? `<ol class="jd-list">${sec(t("ui.jobs.stRunning"), on.length)}${on.map(row).join("")}${sec(t("ui.jobs.secStandby"), idle.length)}${idle.map(standingRow).join("")}${sec(t("ui.jobs.held"), held.length)}${held.map(heldRow).join("")}${sec(t("ui.jobs.secSched"), sched.length)}${sched.map(schedRow).join("")}${sec(t("ui.jobs.secOff"), offline.length)}${offline.map(standingRow).join("")}</ol>` : "", old = $(".jd-list", el), top = old ? old.scrollTop : 0;
-    const head = [on.length ? t("ui.jobs.nRunning", { n: on.length }) : "", idle.length ? t("ui.jobs.nStandby", { n: idle.length }) : "", held.length ? t("ui.jobs.nHeld", { n: held.length }) : "", sched.length ? t("ui.jobs.nSched", { n: sched.length }) : ""].filter(Boolean).join(" · ");
+    const list = unfold ? `<ol class="jd-list">${side && on.length ? `<li class="jd-sec jd-total">${total()}</li>` : sec(t("ui.jobs.secLive"), on.length)}${on.map(row).join("")}${sec(t("ui.jobs.secStandby"), idle.length)}${idle.map(standingRow).join("")}${sec(t("ui.jobs.held"), held.length)}${held.map(heldRow).join("")}${sec(t("ui.jobs.secSched"), sched.length)}${sched.map(schedRow).join("")}${sec(t("ui.jobs.secOff"), offline.length)}${offline.map(standingRow).join("")}</ol>` : "", old = $(".jd-list", el), top = old ? old.scrollTop : 0;
+    const ledger = typeof Ledger !== "undefined" ? Ledger.bar() : "";   // what he handed over (js/overseer.js)
+    const head = [total(), idle.length ? t("ui.jobs.nStandby", { n: idle.length }) : "", held.length ? t("ui.jobs.nHeld", { n: held.length }) : "", sched.length ? t("ui.jobs.nSched", { n: sched.length }) : ""].filter(Boolean).join(" · ");
     const html = side
-      ? `<div class="jd-head jd-rail-head" title="${head}"><span class="jd-title">Agent</span>${run ? '<span class="pulse"></span>' : ""}<button type="button" class="rail-toggle" id="rail-close" aria-label="${t("ui.jobs.foldRail")}" title="${t("ui.jobs.foldRail")}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M14.5 4v16"/></svg></button></div>${list}`
-      : `<div class="jd-head" role="button" tabindex="0" aria-expanded="${open}">${run ? '<span class="pulse"></span>' : ""}<b>${head}</b><i class="jd-chev"></i></div>${list}`;
+      ? `<div class="jd-head jd-rail-head" title="${head.replace(/<[^>]*>/g, "")}"><span class="jd-title">Agent</span>${run ? '<span class="pulse"></span>' : ""}<button type="button" class="rail-toggle" id="rail-close" aria-label="${t("ui.jobs.foldRail")}" title="${t("ui.jobs.foldRail")}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M14.5 4v16"/></svg></button></div>${ledger}${list}`
+      : `<div class="jd-head" role="button" tabindex="0" aria-expanded="${open}">${run ? '<span class="pulse"></span>' : ""}<b>${head}</b><i class="jd-chev"></i></div>${unfold ? ledger : ""}${list}`;
     // Unchanged apart from the clocks the 1 s ticker rewrites anyway: keep the DOM (no re-blur of the glass, no layout).
     const key = html.replace(/(data-(?:jel|jeta)="[^"]*">)[^<]*/g, "$1");
     if (key !== lastDock || !el.firstChild) { el.innerHTML = html; lastDock = key; }
@@ -275,6 +292,7 @@ const Jobs = (() => {
       if (k && !asked.has(k)) { asked.add(k); if (!(cur && cur.id === r.id && !$("#sheet").hidden)) toast(t("ui.jobs.askToast", { label: label(r) })); }
     }
     render();
+    if (typeof Ledger !== "undefined") Ledger.poke();
     if (cur) {
       const r = rows.find((x) => x.id === cur.id);
       if (r && (r.status !== cur.status || r.cost !== cur.cost || (r.brief && cur.brief && r.brief.key !== cur.brief.key)
@@ -463,5 +481,5 @@ const Jobs = (() => {
     if (cur && id === cur.id && live(cur)) reload();
   }
 
-  return { setRows, patched, render, openJob, linkify, wire, onJob, closed, get rows() { return rows; }, get at() { return listAt; } };
+  return { total, waits, setRows, patched, render, openJob, linkify, wire, onJob, closed, get rows() { return rows; }, get at() { return listAt; } };
 })();

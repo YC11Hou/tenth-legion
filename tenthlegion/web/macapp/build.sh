@@ -4,7 +4,7 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WS="$(cd "$HERE/../../.." && pwd)"
-PORT="$(/usr/bin/python3 -c "import json;print(json.load(open('$WS/tenthlegion/config.local.json')).get('web',{}).get('port',8787))" 2>/dev/null || echo 8787)"
+PORT="$(/usr/bin/python3 -c "import json;print(json.load(open('${TENTHLEGION_HOME:-$WS/tenthlegion}/config.local.json')).get('web',{}).get('port',8787))" 2>/dev/null || echo 8787)"
 MIC="$(cd "$WS/tenthlegion" && /usr/bin/python3 -c "from core import i18n; print(i18n.t('native.mac.micUsage'))" 2>/dev/null || echo "Voice input")"   # microphone prompt in the interface language
 OUT="${1:-$HOME/Applications}/TenthLegion.app"
 TMP="$(mktemp -d)"
@@ -36,7 +36,8 @@ cat > "$TMP/TenthLegion.app/Contents/Info.plist" <<EOF
   <key>NSHighResolutionCapable</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>$MIC</string>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
-  <key>TenthLegionHome</key><string>$WS</string>
+  <key>TenthLegionHome</key><string>$WS</string>${TENTHLEGION_HOME:+
+  <key>TenthLegionData</key><string>$TENTHLEGION_HOME</string>}
   <key>TenthLegionPort</key><string>$PORT</string>
 </dict></plist>
 EOF

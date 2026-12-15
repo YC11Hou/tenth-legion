@@ -64,14 +64,15 @@ from zoneinfo import ZoneInfo
 
 TENTHLEGION = Path(__file__).resolve().parent.parent
 WORKSPACE = TENTHLEGION.parent
-STATE = Path(os.environ.get("TENTHLEGION_STATE_DIR") or TENTHLEGION / "state")
 LABEL = os.environ.get("TENTHLEGION_LABEL") or "ai.tenthlegion.bot"
 SERVICE_PY = os.environ.get("TENTHLEGION_PYTHON") or "/Library/Developer/CommandLineTools/usr/bin/python3"
 if str(TENTHLEGION) not in sys.path:
     sys.path.append(str(TENTHLEGION))
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import localtz  # noqa: E402 record clock (config record_timezone)
 from core import i18n  # noqa: E402
 TZ = localtz.STORE
+STATE = jvhome.state()
 QUIET_S = float(os.environ.get("DEPLOY_QUIET_S") or 120)          # a file written this recently may be half done
 FORCE_AFTER_S = float(os.environ.get("DEPLOY_FORCE_AFTER_S") or 30 * 60)   # committed code never waits longer on others
 HEALTHY_SEC = float(os.environ.get("DEPLOY_HEALTHY_SEC") or 30)  # up this long = a version that can start
@@ -532,6 +533,11 @@ class Deployer:
             if req.get("state") in ("restarting", "up") or self.ld.pid() not in (old, None):
                 return
             if not self.service_fresh():
+                # the service may have taken the request and gone down since it was read above (this process stalled in
+                # between): a kick now would kill its successor and roll a good version back (23:35)
+                again = read(self.p.request, {}) or {}
+                if again.get("id") == rid and again.get("state") != "pending" or self.ld.pid() not in (old, None):
+                    continue
                 self.say(i18n.t("server.deploy.heartbeat_stopped"))
                 break
             time.sleep(self.poll)
@@ -569,10 +575,12 @@ class Deployer:
         if self.ld.pid() != pid or not pid_alive(pid) or st.get("pid") != pid:
             # this deploy was frozen (SIGSTOP) in the wait above while another redeploy replaced
             # the new process; resumed, it took that for a crash, "rolled back" and restarted a healthy service again.
-            # Only a later redeploy request that is up on exactly that process counts; a crash relaunched by KeepAlive fails.
+            # Only a redeploy request that is up on exactly that process counts; a crash relaunched by KeepAlive fails.
+            # This deploy's own request counts too (>=): asked while another one's restart was under way, it took that
+            # one's process for its own and then replaced it itself (a good release rolled back).
             later, req = self.ld.pid(), read(self.p.request, {}) or {}
             if not (later and later != pid and pid_alive(later) and st.get("pid") == later
-                    and st.get("ready_at", 0) > ready and req.get("requested", 0) > t0
+                    and st.get("ready_at", 0) > ready and req.get("requested", 0) >= t0
                     and req.get("state") == "up" and req.get("new_pid") == later):
                 raise Failed(3, i18n.t("server.deploy.exited_again", pid=pid, secs=int(HEALTH_SEC)))
             pid, how = later, i18n.t("server.deploy.replaced", id=req.get('id', '?'), later=later)

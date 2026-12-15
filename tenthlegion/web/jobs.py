@@ -52,6 +52,41 @@ def epoch(iso):
         return None
 
 
+JOB_ID = re.compile(r"J\d{8}-\d{6}-[0-9a-f]{4}")
+
+
+def title(rec, depth=8) -> str:
+    """What REC is about, on one line: its task without the opening note that only says which job it continues; one that
+ merely goes on by itself after a break (liveness) has the title of the job it continues."""
+    text = " ".join((rec.get("prompt") or "").split())
+    before = (rec.get("decision") or {}).get("of")
+    if not before:
+        return text
+    own, close = text, {"(": ")", "\uff08": "\uff09"}.get(text[:1])
+    if close:
+        level = 0
+        for i, c in enumerate(text):
+            level += (c == text[0]) - (c == close)
+            if not level:
+                own = text[i + 1:].strip() if JOB_ID.search(text[:i]) else text
+                break
+    if own and not (rec.get("liveness") or {}).get("from"):
+        return own
+    prev = dispatch.jobs_named([before]) if depth else []
+    return title(prev[0], depth - 1) if prev else own or text
+
+
+def phase(rec, place) -> dict:
+    """What the panel says of a live job: `doing`, `paused` (begun, its memory given back or about to be) or `queued` (not
+ begun), and how many waiting jobs go before it (PLACE, governor.place). Every live job has one, so a closed process
+ never makes a row disappear."""
+    if rec.get("status") not in dispatch.LIVE:
+        return {}
+    if not rec.get("paused"):
+        return {"phase": "doing"}
+    return {"phase": "paused" if rec.get("started") else "queued", "ahead": place.get(rec["id"], 0)}
+
+
 class JobTraces:
     def __init__(self, state_dir: Path, publish):
         self.dir = Path(state_dir) / "job_traces"
@@ -243,8 +278,7 @@ class JobTraces:
         """One panel row: the header plus a one-line task, when it ended, and (live jobs) what it is doing now and the
  remaining-time estimate (eta.py)."""
         rec = dict(rec, seq=dispatch.job_seq(rec))
-        task = " ".join((rec.get("prompt") or "").split())
-        return dict(cls.header(rec), task=task[:140], ended=epoch(rec.get("finished")) if rec.get("status") in ENDED else None,
+        return dict(cls.header(rec), task=title(rec)[:140], ended=epoch(rec.get("finished")) if rec.get("status") in ENDED else None,
                     followups=cls.followups(rec), decision=rec.get("decision"), tty=rec.get("tty"),
                     brief=progress.row(rec) if rec.get("status") in dispatch.LIVE else None,
                     ask=rec.get("ask") if rec.get("status") in dispatch.LIVE else None,
@@ -257,7 +291,7 @@ class JobTraces:
                  "delivered": epoch(f.get("delivered")), "via": f.get("via")} for f in rec.get("followups") or []]
 
     def panel(self) -> list:
-        """Live jobs (oldest first), jobs that ended within PANEL_HOURS (newest first), then held tail steps (kind
+        """Live jobs (the ones under way, then the waiting ones in the order they go on), jobs that ended within PANEL_HOURS (newest first), then held tail steps (kind
  'pending', dispatch/pending.py) and the projects kept running all day (kind 'standing', dispatch/standing.py). The page lists the live ones and the held steps; the ended ones let replies
  that name them link to their sheet."""
         dispatch.reconcile()
@@ -270,14 +304,16 @@ class JobTraces:
         for r in live:
             progress.kick(dict(r, seq=dispatch.job_seq(r)))      # a stale brief is remade in the background; the next tick shows it
         held = dispatch.pending.panel_rows(dispatch.STATE, {r["id"] for r in live})   # Held-step rows, one per source job (resumed: none)
-        return [lean.slim(self.summary(r)) for r in live + ended] + held + dispatch.standing.panel_rows(dispatch) + dispatch.scheduled.panel_rows(dispatch.STATE)   # Standing + scheduled rows
+        place = dispatch.governor.place(live)
+        live.sort(key=lambda r: place.get(r["id"], -1))      # stable: the ones under way stay oldest first
+        return [lean.slim(dict(self.summary(r), **phase(r, place))) for r in live + ended] + held + dispatch.standing.panel_rows(dispatch) + dispatch.scheduled.panel_rows(dispatch.STATE)   # Standing + scheduled rows
 
     @staticmethod
     def panel_key(rows) -> list:
         """What a panel change means: membership, status, timing, cost and the estimate's minute, not the ticking clock;
  a standing line's heartbeat counts every 30 s, so its age on the page never drifts from the server's."""
         return [(r["id"], r["status"], r["started"], r["ended"], r["cost"], r["seq"],
-                 [(f["n"], f["delivered"]) for f in r.get("followups") or []], (r.get("brief") or {}).get("key"), (r.get("ask") or {}).get("at"), r.get("paused"),
+                 [(f["n"], f["delivered"]) for f in r.get("followups") or []], (r.get("brief") or {}).get("key"), (r.get("ask") or {}).get("at"), r.get("paused"), r.get("phase"), r.get("ahead"),
                  (r.get("eta") or {}).get("key"), int((r.get("beat") or 0) // 30)) for r in rows]   # Standing heartbeat: re-pushed every 30 s
 
     def detail(self, jid):

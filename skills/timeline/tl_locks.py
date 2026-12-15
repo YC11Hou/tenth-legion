@@ -23,6 +23,7 @@ from pathlib import Path
 
 if str(Path(__file__).resolve().parents[2] / "tenthlegion") not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[2] / "tenthlegion"))
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import i18n  # noqa: E402 lock words in every pack, family names in the interface language
 
 WS = Path(os.environ.get("TENTHLEGION_WORKSPACE", Path(__file__).resolve().parents[2]))
@@ -99,7 +100,7 @@ def parse(text):
 
 
 def load():
-    path = Path(os.environ.get("TL_LOCKS_FROM") or WS / "context" / "MEMORY.md")
+    path = Path(os.environ.get("TL_LOCKS_FROM") or jvhome.user("context/MEMORY.md", WS))
     try:
         return parse(path.read_text(encoding="utf-8"))
     except OSError as e:

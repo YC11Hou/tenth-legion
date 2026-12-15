@@ -12,9 +12,10 @@ from pathlib import Path
 import pref_service  # long-term preferences: context for decisions
 import tripjob  # noqa: E402 
 
+from . import home as jvhome
 from . import backlog
 from . import hb_report, inboxwatch
-from . import i18n, localtz
+from . import i18n, owner, localtz
 from .claude import clean_reply
 from .config import (DRYRUN_FILE, HEARTBEAT_FILE, HEARTBEAT_REPORT_FILE, WATCHDOG_FILE, log, read_json, sync_claude_bin,
                      write_json)
@@ -202,7 +203,7 @@ class Heartbeat(threading.Thread):
             sys_prompt = self.prompts.build(main_session=False, heartbeat=True)
             prompt = ("Read context/HEARTBEAT.md if it exists (workspace context). Follow it strictly. Do not infer or "
                       "repeat old tasks from prior chats. If nothing needs attention, reply HEARTBEAT_OK.\n"
-                      f"When reading HEARTBEAT.md, use workspace file {Path(cwd) / 'context' / 'HEARTBEAT.md'} (exact case).\n"
+                      f"When reading HEARTBEAT.md, use workspace file {jvhome.user('context/HEARTBEAT.md', cwd)} (exact case).\n"
                       + self.prompts.now_line())
             seen = inboxwatch.heartbeat_note()      # pushed live already: daily-check must not report them twice
             if seen:
@@ -212,7 +213,7 @@ class Heartbeat(threading.Thread):
             prompt = step["prompt"] + "\n\n" + self.prompts.now_line() + (
                 "\nThis run was started automatically by the Tenth Legion heartbeat, with nobody watching. Do not "
                 "ask questions; decide by the rules in the skill, finish, and end with the skill's standard "
-                "report. Your final reply is sent verbatim to the user in the chat.\n" + i18n.reply_rule())
+                f"report. Your final reply is sent verbatim to {owner.ref()} in the chat.\n" + i18n.reply_rule())
         if step.get("pref_scope"):
             prompt = pref_service.context(step["pref_scope"]) + "\n" + prompt
         trip = tripjob.note()       #: job-radar / timeline-plan put trip interviews to the user

@@ -27,6 +27,7 @@ import threading
 import time
 from pathlib import Path
 
+import ai
 from core import i18n  # bridge lines in the interface language; correction words of every pack
 
 JUDGE_TIMEOUT_S = 4.0      # from the newer reply's first line: no verdict by then -> append (the old keeps playing)
@@ -129,8 +130,8 @@ def parse(data):
 
 
 def claude_bin():
-    return shutil.which("claude", path=":".join([str(Path.home() / ".local/bin"), "/usr/local/bin", "/opt/homebrew/bin",
-                                                 "/usr/bin", "/bin"])) or "claude"
+    return ai.bin("judge", shutil.which("claude", path=":".join([str(Path.home() / ".local/bin"), "/usr/local/bin", "/opt/homebrew/bin",
+                                                 "/usr/bin", "/bin"])) or "claude")
 
 
 class Judge:

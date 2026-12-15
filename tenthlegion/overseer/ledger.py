@@ -27,6 +27,7 @@ from pathlib import Path
 TENTHLEGION = Path(__file__).resolve().parents[1]
 if str(TENTHLEGION) not in sys.path:
     sys.path.append(str(TENTHLEGION))
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import localtz  # noqa: E402 record clock
 
 ROOT = TENTHLEGION.parent
@@ -45,7 +46,7 @@ class LedgerError(ValueError):
 
 
 def state_dir() -> Path:
-    return Path(os.environ.get("TENTHLEGION_STATE_DIR") or TENTHLEGION / "state")
+    return jvhome.state()
 
 
 def home() -> Path:

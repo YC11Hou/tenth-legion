@@ -1,0 +1,20 @@
+{
+ "server.publicgate.notice_head": "🔒 公开隐私闸：\n",
+ "server.publicgate.refused": "{slug}：{route}被公开隐私闸拦下，命中 {hits} 处、没检查完 {gaps} 处（{top}）",
+ "server.publicgate.route.new_public": "刚变成公开的仓库",
+ "server.publicgate.route.online": "线上已有内容（没经过闸就出去了）",
+ "server.publicgate.route.push": "推送",
+ "server.publicgate.route.release": "发布文件",
+ "server.publicgate.route.sync": "公开版同步",
+ "server.publicgate.route.visibility": "转为公开",
+ "server.publicgate.sync_stopped": "公开版这次没同步：{why}",
+ "server.publicgate.synced": "公开版已同步：{files} 个文件、{pictures} 张新图，提交 {tip}（{title}）",
+ "server.publicgate.why.credential": "凭证",
+ "server.publicgate.why.gap": "没检查完：{reason}",
+ "server.publicgate.why.gps": "图片元数据里的定位",
+ "server.publicgate.why.home": "本机用户目录路径",
+ "server.publicgate.why.host": "带本机主机名的邮箱",
+ "server.publicgate.why.personal": "个人标识",
+ "server.publicgate.why.phone": "手机号或账号 id",
+ "server.publicgate.why.private_path": "私有路径（本地配置 / 状态 / 凭证）"
+}

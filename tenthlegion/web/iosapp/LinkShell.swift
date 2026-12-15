@@ -73,8 +73,28 @@ final class LinkHub {
         stop()
         LinkPairing.wipe(store: store)
         pairing = nil
+        PageCache.clear()
+        PublicGate.shared.reset()
         WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {}
         NotificationCenter.default.post(name: .linkBye, object: why)
+    }
+
+    /// Unpair from Settings: tell the Base first so it forgets this device too (App Review 5.1.1(v)), then wipe here.
+    /// An offline Base never holds the wipe more than 2 s; the owner can still remove the device there.
+    func leave(_ done: @escaping () -> Void) {
+        var finished = false
+        let finish = { [weak self] in
+            guard !finished else { return }
+            finished = true
+            self?.wipe(why: "unpaired")
+            done()
+        }
+        guard let c = client else { return finish() }
+        Task { @MainActor in
+            try? await c.send(["op": "leave"])
+            finish()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { finish() }
     }
 
     func setForeground(_ on: Bool) {
@@ -124,6 +144,13 @@ enum PageCache {
 
     static func has(_ key: String) -> Bool { FileManager.default.fileExists(atPath: dir.appendingPathComponent(key + ".body").path) }
 
+    /// Unpaired: the last copy of that Mac's page goes too.
+    static func clear() {
+        for f in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] {
+            try? FileManager.default.removeItem(at: f)
+        }
+    }
+
     static var hasIndex: Bool { FileManager.default.fileExists(atPath: dir.appendingPathComponent("index.body").path) }
 
     static func load(_ key: String) -> (status: Int, headers: [String: String], body: Data)? {
@@ -165,7 +192,7 @@ enum PageCache {
 /// "coldstart", …}`.
 final class Coldstart {
     static let shared = Coldstart()
-    let cached = PageCache.hasIndex                 // the page came from the phone's own copy on this launch
+    let cached = Front.on ? PublicGate.shared.hasHead : PageCache.hasIndex                 // the page came from the phone's own copy on this launch
     private var marks: [String: Int] = [:]
     private var sent = false
     private let prewarmed = ProcessInfo.processInfo.environment["ActivePrewarm"] == "1"
@@ -245,6 +272,8 @@ final class LinkSchemeHandler: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         let method = task.request.httpMethod ?? "GET"
         let url = task.request.url ?? URL(string: "tenthlegion://app/")!
+        if Front.on, !Front.isData(url.path) { return bundled(task, url) }
+        let held = method != "GET" && PublicGate.shared.holds       // App Store build: nothing is sent before the Mac was checked
         let cacheKey = method == "GET" ? PageCache.key(url) : nil
         if !trimmed { trimmed = true; DispatchQueue.global(qos: .utility).async { PageCache.trim() } }
         if let cacheKey, let hit = PageCache.load(cacheKey) {
@@ -257,7 +286,7 @@ final class LinkSchemeHandler: NSObject, WKURLSchemeHandler {
         let hub = LinkHub.shared
         guard hub.mux != nil else { return fail(task, NSURLErrorNotConnectedToInternet) }
         switch hub.state {
-        case .connecting, .idle, .relayDown:
+        case _ where held, .connecting, .idle, .relayDown:
             // The page now loads before the relay is up (cached files): its first API calls wait for the link, also
             // between two ingress attempts (relayDown), instead of failing into the page's 1.5 s retry.
             let key = ObjectIdentifier(task)
@@ -267,13 +296,34 @@ final class LinkSchemeHandler: NSObject, WKURLSchemeHandler {
                     if case .connecting = LinkHub.shared.state { try? await Task.sleep(nanoseconds: 100_000_000); continue }
                     if case .idle = LinkHub.shared.state { try? await Task.sleep(nanoseconds: 100_000_000); continue }
                     if case .relayDown = LinkHub.shared.state { try? await Task.sleep(nanoseconds: 100_000_000); continue }
+                    if held, PublicGate.shared.holds { try? await Task.sleep(nanoseconds: 100_000_000); continue }
                     break
                 }
                 guard let self, self.waiting.remove(key) != nil else { return }
+                if held, PublicGate.shared.holds { return self.fail(task, NSURLErrorCannotConnectToHost) }
                 self.forward(task, method: method, url: url, cacheKey: cacheKey)
             }
         default:
             forward(task, method: method, url: url, cacheKey: cacheKey)
+        }
+    }
+
+    /// App Store build: page files are the app's own (Front.swift); a path it does not ship is a 404, never asked of the Mac.
+    private func bundled(_ task: WKURLSchemeTask, _ url: URL) {
+        let answer = { (f: Front.File) in
+            let heads = ["Content-Type": f.type, "Content-Length": String(f.body.count), "Cache-Control": "no-cache"]
+            task.didReceive(HTTPURLResponse(url: url, statusCode: f.status, httpVersion: "HTTP/1.1", headerFields: heads)!)
+            task.didReceive(f.body)
+            task.didFinish()
+        }
+        guard Front.isPage(url.path) else { return answer(Front.file(url.path)) }
+        let key = ObjectIdentifier(task)
+        waiting.insert(key)
+        Task { @MainActor [weak self] in
+            let page = Front.page(await PublicGate.shared.head())
+            guard let self, self.waiting.remove(key) != nil else { return }
+            guard let page else { return self.fail(task, NSURLErrorFileDoesNotExist) }
+            answer(Front.File(status: 200, type: "text/html; charset=utf-8", body: page))
         }
     }
 

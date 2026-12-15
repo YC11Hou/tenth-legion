@@ -1,4 +1,5 @@
 """Shared bits for the benchmarks: paths, interpreters, PASS/FAIL bookkeeping, free ports. Never touches live state."""
+import importlib.util
 import os
 import socket
 import sys
@@ -13,6 +14,11 @@ LIVE_PORT = 8787
 SHIMS = str(TENTHLEGION / "tools" / "shims")
 os.environ["TENTHLEGION_NO_SETTINGS"] = "1"
 os.environ["PATH"] = os.pathsep.join([SHIMS] + [p for p in os.environ.get("PATH", os.defpath).split(os.pathsep) if p != SHIMS])
+# Nor does a test's browser window show there: Playwright finds core/screen.py's stand-ins.
+_spec = importlib.util.spec_from_file_location("tenthlegion_screen", TENTHLEGION / "core" / "screen.py")
+screen = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(screen)
+os.environ.update(screen.offscreen(os.environ))
 
 
 class Report:

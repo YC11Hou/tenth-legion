@@ -29,7 +29,6 @@ from __future__ import annotations
 
 import asyncio
 import atexit
-import html
 import json
 import logging
 import mimetypes
@@ -59,6 +58,7 @@ import pref_service   # noqa: E402
 import registry       # noqa: E402 (the project routing table)
 import tl_service     # noqa: E402
 
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import hb_report  # noqa: E402 (also puts tenthlegion/initiative on sys.path)
 from core import veil       # noqa: E402 
 from core import vault      # noqa: E402 (passwords typed here are vaulted before chat.jsonl)
@@ -67,6 +67,7 @@ from core import localtz    # noqa: E402
 from core import endpoints  # noqa: E402 (device endpoints: which device a message came from, where his phone is)
 from core import owner      # noqa: E402 (the owner's name / address for user-visible strings, config `owner`)
 from core import i18n       # noqa: E402 (interface language, config `language`: <meta jv-lang> for the page)
+from core import features   # noqa: E402 (one-tap switches of heavy features in Settings: /api/features)
 import dashboard as initiative_dashboard  # noqa: E402
 from core.config import HEARTBEAT_REPORT_FILE, read_json  # noqa: E402
 
@@ -84,8 +85,13 @@ from jobs import JobTraces  # noqa: E402
 import voice           # noqa: E402 (hold to talk: voice.dictate; the call's Whisper: voice.VoiceWorker)
 from voice import VoiceWorker  # noqa: E402
 from voicechat import siri  # noqa: E402 (Hey Siri: the Shortcut's token)
+import webindex       # noqa: E402 (index.html ready to send)
 import call as phone_call  # noqa: E402 (the phone call: /api/voice/call)
+import ai             # noqa: E402 (ai.service: who processes his messages)
+import ai_api         # noqa: E402 (which AI runs Tenth Legion: /api/ai)
+import report_api     # noqa: E402 ("Report this reply": /api/report)
 import onboard_api    # noqa: E402 (first-run setup: /setup, /api/onboard)
+import overseer_api   # noqa: E402 (the ledger panel: /api/overseer)
 from voicemeter import VoiceMeter  # noqa: E402 (the voice window's live orb: /api/voice/meter)
 from incognito import POLL_S as INCOGNITO_POLL_S, Incognito  # noqa: E402 (the incognito chat: /api/incognito)
 
@@ -93,9 +99,10 @@ log = logging.getLogger("tenthlegion.web")
 TZ = localtz.STORE   # record clock: chat.jsonl stamps, media/<date>/ folders, the Initiative ledger; human-facing times read localtz
 STATIC = HERE / "static"
 COOKIE = "jv_session"
+API_VERSION = 1                         # bumped when an older app (its bundled pages) could no longer work with this Base
 CHAT_KEEP = 400
 CONV_KEEP = 2000                        # messages one conversation log keeps (core/convs.py)
-MEDIA = Path(os.environ.get("TENTHLEGION_STATE_DIR") or TENTHLEGION / "state") / "media"   # where Discord attachments go too
+MEDIA = jvhome.state("media")   # where Discord attachments go too
 MAX_UPLOAD = 20 * 1024 * 1024
 SYNC_STEPS, BRIEF_STEPS = 6, 12     # steps per linked job in a catch-up / in a phone's history page (jobs.views_for)
 MEDIA_FILE = re.compile(r"^/api/media/([^/]+)/([^/]+)$")   # a file itself (not /info): what a signed link may open
@@ -104,6 +111,7 @@ LINK_GONE = ('<!doctype html><meta charset="utf-8"><meta name="viewport" content
              '{body}</body>').format(title=i18n.t("server.web.link_gone_title"), body=i18n.t("server.web.link_gone_body"))
 SANDBOX_CSP = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms"   # = rich.js iframe sandbox
 BURST_S = 1.5                           # idle messages this close together reach Tenth Legion as one prompt
+WEEK_LIST_SEC = 60                      # the week's Timeline note is looked up among all notes at least this often
 TAIL_SENDER = i18n.t("server.timeline_watch.sender")   # must equal core.timeline_watch.SENDER (the chat prompt keys on it)
 from exectrace import TRACE_KEEP, LIVE_KEEP, TEXT_KEEP, TEXT_LIVE  # noqa: E402,F401 (trace caps, see exectrace.py)
 DELTA_EVERY = 0.2                       # streamed thinking / reply text is pushed to pages at most this often
@@ -610,39 +618,12 @@ def gzip_off_loop(resp):
 
 
 def versioned_index() -> bytes:
-    """index.html with every /static/ URL stamped by its file's mtime, so those files can be cached forever (see guard)."""
-    def stamp(m):
-        f = STATIC / m.group(2)
-        return f'{m.group(1)}/static/{m.group(2)}?v={int(f.stat().st_mtime)}"' if f.is_file() else m.group(0)
-    page = re.sub(r'((?:href|src)=")/static/([^"?]+)(?:\?[^"]*)?"', stamp, (STATIC / "index.html").read_text(encoding="utf-8"))
-    return localized(page.replace("</head>", owner_meta() + "</head>", 1)).encode()
-
-
-def owner_meta() -> str:
-    """The owner's name / address as <meta> tags the page reads at first paint (app.js OWNER): no flicker, no API call."""
-    o = owner.get()   # only what the page shows: never profile / context
-    meta = "".join(f'<meta name="jv-owner-{k}" content="{html.escape(o[k], quote=True)}">' for k in ("name", "address"))
-    return (meta + f'<meta name="jv-lang" content="{i18n.lang()}">'
-            f'<meta name="jv-record-tz" content="{html.escape(localtz.STORE_NAME, quote=True)}">')
-
-
-def localized(page: str) -> str:
-    """index.html in the interface language: {{ui.*}} / {{lang}} filled, and the page's table (i18n/<lang>/ui.json)
- inlined ahead of js/i18n.js, so the first paint is already in that language."""
-    code = i18n.lang()
-    try:
-        ui = json.loads((STATIC / "i18n" / code / "ui.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        ui = {}
-    esc = lambda v: v.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
-    page = re.sub(r"\{\{(ui\.[\w.]+)\}\}", lambda m: esc(ui.get(m.group(1), m.group(1))), page).replace("{{lang}}", code)
-    blob = json.dumps({"lang": code, "ui": ui}, ensure_ascii=False).replace("</", "<\\/")
-    return page.replace('<script src="/static/js/i18n.js', f"<script>window.JV_I18N={blob};</script>" + '<script src="/static/js/i18n.js', 1)
+    """index.html ready to send (webindex.py); STATIC is read at call time."""
+    return webindex.index(STATIC)
 
 
 def ui_version():
-    """Newest mtime under static/: an open page that sees it change reloads itself, so a front-end fix shows without ⌘R."""
-    return int(max((f.stat().st_mtime for f in STATIC.rglob("*") if f.is_file()), default=0))
+    return webindex.ui_version(STATIC)
 
 
 class WebApp:
@@ -667,6 +648,7 @@ class WebApp:
         self.last_post = None           # (words + attachments, when, answer) of the newest message, see taken
         self.uploads = {}               # chunked upload id -> its file, see chat_chunk
         self.voice = VoiceWorker()      # the Whisper kept loaded while someone talks on a phone call, see voice_call
+        self.switches = features.Switches()      # Settings: one-tap switches of heavy features
         self.voice_channel = None       # channels.Voice when the voice channel is on (channels.build_channels), see voice_say
         self.tts = None                 # call.Tts, made by the first phone call
         self.meter = VoiceMeter()       # the Mac ear's phase and mic level, see voicemeter.py
@@ -689,6 +671,7 @@ class WebApp:
         self.bg_pool = ThreadPoolExecutor(4, thread_name_prefix="web-bg")
         self.ack_pool = ThreadPoolExecutor(2, thread_name_prefix="web-ack")
         self.stamps = {}                # week start -> (note id, stamp) open pages were last told about, see saw_note
+        self.reads = {}                 # (fn, args) -> [read running, read queued behind it], see shared
 
     # ------------------------------------------------------------ conversations (core/convs.py)
 
@@ -800,6 +783,33 @@ class WebApp:
     async def blocking(self, fn, *args):
         return await asyncio.get_running_loop().run_in_executor(None, fn, *args)
 
+    async def shared(self, fn, *args):
+        """BLOCKING for a slow read many pages ask for at once: one runs, one more waits behind it, and every caller meanwhile
+ shares that waiting one (it starts after they asked, so it never misses a write they know of). 2026-12-15: 13 equal
+ Timeline week reads queued on one note's lock, filled the default pool and set off nine starvation alerts."""
+        key = (fn, args)
+        slot = self.reads.setdefault(key, [None, None])
+        if slot[0] is None or slot[0].done():
+            slot[:] = [slot[1], None]
+        if slot[0] is None:
+            at, before = 0, None
+        else:
+            at, before = 1, slot[0]
+
+        async def read():
+            if before is not None:
+                await asyncio.wait([before])
+            return await self.blocking(fn, *args)
+
+        def over(task):
+            task.cancelled() or task.exception()      # fetched here too: every caller may have gone
+            if self.reads.get(key) is slot and all(t is None or t.done() for t in slot):
+                self.reads.pop(key)
+        if slot[at] is None:
+            slot[at] = asyncio.ensure_future(read())
+            slot[at].add_done_callback(over)
+        return await asyncio.shield(slot[at])          # one page leaving never cancels the others' read
+
     async def background(self, fn, *args):
         """BLOCKING for the watch_* pollers: their own pool, so request handlers never queue behind them."""
         return await asyncio.get_running_loop().run_in_executor(self.bg_pool, fn, *args)
@@ -892,12 +902,18 @@ class WebApp:
 
     async def about(self, request):
         """Settings "About": the commit the service runs and when it started (service.json, core/deploy.py) and the front end's
- version, so the page (and TenthLegion.app's snapshot) can read back that it runs the newest build."""
+ version, so the page (and TenthLegion.app's snapshot) can read back that it runs the newest build (12/9 readback).
+ api_version and ai_service are what a store build of the app checks (API_VERSION, ai.service)."""
         svc = read_json(self.state_root / "service.json", {}) or {}
         t = svc.get("ready_at") or svc.get("started")
         up = datetime.fromtimestamp(t, localtz.zone()) if t else None
         return web.json_response({"head": (svc.get("head") or "")[:7], "ui": ui_version(),
+                                  "api_version": API_VERSION, "ai_service": ai.service(),
                                   "up": f"{up.month}/{up.day} {up:%H:%M} {localtz.abbr(up)}" if up else ""})
+
+    async def page_data(self, request):
+        """The page head as data, for the App Store iPhone app, whose page files come from its own bundle (iosapp/Front.swift)."""
+        return web.json_response(webindex.page_head())
 
     async def auth_register_options(self, request):
         body = await request.json()
@@ -931,7 +947,7 @@ class WebApp:
         return date.fromisoformat(d) if d else localtz.now().date()
 
     async def timeline_week(self, request):
-        view = await self.blocking(tl_service.week_view, self.day_arg(request))
+        view = await self.shared(tl_service.week_view, self.day_arg(request))
         self.saw_note(view["note"]["start"], view["note"]["id"], view["note"]["stamp"])
         return web.json_response(view)
 
@@ -1031,6 +1047,16 @@ class WebApp:
         else:
             raise ValueError(f"unknown op {op!r}")
         return web.json_response({"ok": True, "item": item})
+
+    async def features_get(self, request):
+        """Settings: every feature switch and what really runs (core/features.py)."""
+        return web.json_response({"items": await self.blocking(self.switches.all)})
+
+    async def features_set(self, request):
+        key, on = request.match_info["key"], (await request.json()).get("on")
+        if key not in self.switches.features or not isinstance(on, bool):
+            return web.json_response({"ok": False, "error": f"unknown switch {key!r}"}, status=400)
+        return web.json_response({"ok": True, "item": await self.blocking(self.switches.set, key, on)})
 
     async def set_language(self, request):
         """Settings: the interface language (config.local.json `language`), every other key and the file's style kept."""
@@ -1567,6 +1593,7 @@ class WebApp:
         pcm = asyncio.Queue()
         threading.Thread(target=lambda: [c.feed(b) for b in iter(lambda: asyncio.run_coroutine_threadsafe(
             pcm.get(), loop).result(), None)], name="call-feed", daemon=True).start()
+        self.voice_channel.call_open()
         log.info("call open via=%s", request.headers.get("X-Forwarded-For", "local"))
         send({"type": "ready"})
         try:
@@ -1744,8 +1771,21 @@ class WebApp:
             self.publish({"type": "timeline", "note": nid, "stamp": stamp})
 
     def this_week(self):
-        n = tl_service.note_for(tl_service.list_notes(), localtz.now().date())
-        return (n["start"].isoformat(), n["id"], tl_service.stamp_of(n["id"])) if n else (None, None, "")
+        """(week, note id, stamp) of today's week note. Listing all notes on every 5 s poll doubled its Notes calls
+ (2026-12-14 lag), so they are listed again only when today leaves the week, the note's stamp moved (a broken note
+ is replaced under a new id while its old id still reads) or WEEK_LIST_SEC passed (a deleted note reads too)."""
+        today, (n, stamp, at) = localtz.now().date(), getattr(self, "_week_note", None) or (None, "", 0)
+        self._week_note = None              # a failed read lists again next time
+        if n and n["start"] <= today <= n["end"] and time.monotonic() - at < WEEK_LIST_SEC \
+                and tl_service.stamp_of(n["id"]) == stamp:
+            self._week_note = (n, stamp, at)
+            return n["start"].isoformat(), n["id"], stamp
+        n = tl_service.note_for(tl_service.list_notes(), today)
+        if not n:
+            return None, None, ""
+        stamp = tl_service.stamp_of(n["id"])
+        self._week_note = (n, stamp, time.monotonic())
+        return n["start"].isoformat(), n["id"], stamp
 
     async def watch_timeline(self):
         """While a page is open, poll this week's note every 5 s, so a change made outside the page (Discord,
@@ -1781,6 +1821,7 @@ class WebApp:
         r.add_get("/sw.js", self.service_worker)
         r.add_get("/api/auth/state", self.auth_state)
         r.add_get("/api/about", self.about)
+        r.add_get("/api/page", self.page_data)
         r.add_post("/api/auth/register/options", self.auth_register_options)
         r.add_post("/api/auth/register/verify", self.auth_register_verify)
         r.add_post("/api/auth/login/options", self.auth_login_options)
@@ -1794,6 +1835,8 @@ class WebApp:
         r.add_get("/api/prefs", self.prefs)
         r.add_post("/api/prefs", self.prefs_change)
         r.add_post("/api/settings/language", self.set_language)
+        r.add_get("/api/features", self.features_get)
+        r.add_post("/api/features/{key}", self.features_set)
         r.add_get("/api/projects", self.projects)
         r.add_get("/api/heartbeat", self.heartbeat)
         r.add_get("/api/initiative", self.initiative)
@@ -1841,6 +1884,9 @@ class WebApp:
         r.add_post("/api/jobs/{id}/answer", self.job_answer)
         r.add_get("/api/events", self.events)
         onboard_api.wire(r, self.blocking)
+        ai_api.wire(r, self.blocking)
+        overseer_api.wire(r, self.blocking)
+        report_api.wire(r, self.blocking, self.mirror.path.parent, self.cfg)
         r.add_static("/static/", STATIC, append_version=True)
         return app
 

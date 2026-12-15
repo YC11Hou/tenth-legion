@@ -33,18 +33,18 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]                 # tenthlegion/
 WORKSPACE = ROOT.parent
-CONFIG = Path(os.environ.get("TENTHLEGION_CONFIG") or ROOT / "config.local.json")
-REGISTRY = Path(os.environ.get("DISPATCH_REGISTRY") or ROOT / "dispatch" / "projects.local.json")
 EXAMPLE = ROOT / "config.example.json"
 VERSION = 1
 HOME = str(Path.home())
 CN_ZONES = {"Asia/Shanghai", "Asia/Chongqing", "Asia/Harbin", "Asia/Urumqi", "Asia/Kashgar"}
 
 try:
-    from . import i18n
+    from . import home as jvhome, i18n
 except ImportError:                                        # run as a script
     sys.path.insert(0, str(ROOT))
-    from core import i18n                                  # noqa: E402
+    from core import home as jvhome, i18n                  # noqa: E402
+CONFIG = jvhome.config()
+REGISTRY = Path(os.environ.get("DISPATCH_REGISTRY") or jvhome.registry())
 
 
 # ---------------------------------------------------------------- config access
@@ -504,10 +504,12 @@ TEMPLATES = ("AGENTS", "context/SOUL", "context/IDENTITY", "context/USER", "cont
 
 def seed_context(root=None) -> list:
     """Copy NAME.example.md to NAME.md for each template shipped with the checkout; an existing file is never touched."""
-    root, made = Path(root or WORKSPACE), []
+    src_root = Path(root or WORKSPACE)
+    root, made = Path(root or jvhome.root() or WORKSPACE), []
     for name in TEMPLATES:
         try:
-            with open(root / f"{name}.example.md", encoding="utf-8") as src, open(root / f"{name}.md", "x", encoding="utf-8") as dst:
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            with open(src_root / f"{name}.example.md", encoding="utf-8") as src, open(root / f"{name}.md", "x", encoding="utf-8") as dst:
                 dst.write(src.read())
             made.append(f"{name}.md")
         except OSError:

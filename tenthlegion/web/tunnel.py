@@ -121,7 +121,10 @@ class QuickTunnel:
 
 
 if __name__ == "__main__":
-    t = QuickTunnel(8787, Path(__file__).resolve().parent.parent / "state")
+    import sys
+    sys.path.append(str(Path(__file__).resolve().parents[1]))
+    from core import home as jvhome
+    t = QuickTunnel(8787, jvhome.own_state())
     t.start()
     for _ in range(30):
         if t.current():

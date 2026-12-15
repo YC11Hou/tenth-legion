@@ -51,7 +51,7 @@ import sys
 from pathlib import Path
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
-from core import i18n  # noqa: E402 interface language (core/i18n.py)
+from core import i18n, owner  # noqa: E402 interface language (core/i18n.py)
 
 RULE = (
     i18n.t("prompts.selfdo.rule_a"))
@@ -224,7 +224,7 @@ def missing_line(hits) -> str:
 
 def chat_nudge(hits) -> str:
     """The note the chat session gets instead of its reply being sent, once per turn."""
-    return ("[Runtime self-do check: your reply was NOT sent. It hands the user work you or an agent can do yourselves: "
+    return (f"[Runtime self-do check: your reply was NOT sent. It hands {owner.ref()} work you or an agent can do yourselves: "
             + " / ".join(i18n.t("prompts.selfdo.quote", h=h[:80]) for h in hits[:3]) + ". " + RULE + i18n.t("prompts.selfdo.nudge_tail")
             + (" A screenshot is never 'impossible' because the lid is closed: run `python3 tenthlegion/tools/wincap.py <App>` "
                "(one window by ScreenCaptureKit, lid closed too, never takes the front; --view / --find / --ocr read its "
@@ -235,7 +235,7 @@ def chat_nudge(hits) -> str:
 def main(argv) -> int:
     if not argv or argv[0] != "plan":
         print("usage: selfdo.py plan [--due 'YYYY-MM-DD HH:MM'] [--tz ZONE] TEXT...   exit 4 = not a row / reminder "
-              "for the user (agent paperwork, or a job event inside a travel window)")
+              f"for {owner.ref()} (agent paperwork, or a job event inside a travel window)")
         return 2
     due = tz = None
     rest = argv[1:]

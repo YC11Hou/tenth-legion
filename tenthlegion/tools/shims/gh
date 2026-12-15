@@ -1,0 +1,13 @@
+#!/bin/bash
+# `gh` for agents and what they start (core/privacy.py guarded): whatever publishes passes the privacy gate first (core/publicgate.py).
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+real=
+IFS=: read -ra dirs <<< "$PATH:/opt/homebrew/bin:/usr/local/bin"
+for d in "${dirs[@]}"; do
+  [ "$d" != "$here" ] && [ -x "$d/gh" ] && { real="$d/gh"; break; }
+done
+[ -n "$real" ] || { echo "gh: not installed" >&2; exit 127; }
+case "$1" in
+  repo|release|gist|api|issue|pr) "${TENTHLEGION_PYTHON:-/usr/bin/python3}" "$here/../../core/publicgate.py" gh "$@" || exit 1 ;;
+esac
+exec "$real" "$@"

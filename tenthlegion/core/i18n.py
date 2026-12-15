@@ -6,7 +6,7 @@ iPhone app, Mac app, backend): `ui` (page), `native` (Swift shells), `server` (c
 `onboard` (first-run setup), `prompts` (model prompts), `patterns` (regex fragments that recognize words typed
 or spoken in that language, pattern). Keys are globally unique and start with their namespace ("server.net.back").
 A key missing in the chosen language falls back to English, then to the key itself; `{name}` placeholders are
-filled from keyword arguments. The config is re-read when it changes, so a switch in settings applies at once.
+filled from keyword arguments; <NAME> is the owner's name (owner.py), <NAME_RX> its regex in `patterns`. The config is re-read when it changes, so a switch in settings applies at once.
 
  i18n.py show # language in use and the languages available
  i18n.py check # every language has the same keys as English
@@ -19,8 +19,18 @@ import sys
 import time
 from pathlib import Path
 
+try:
+    from . import owner
+except ImportError:         # run as a script
+    import owner
+
 ROOT = Path(__file__).resolve().parents[1]
-CONFIG = Path(os.environ.get("TENTHLEGION_CONFIG") or ROOT / "config.local.json")
+try:
+    from . import home as jvhome
+except ImportError:          # loaded as a top-level module
+    sys.path.append(str(ROOT))
+    from core import home as jvhome
+CONFIG = jvhome.config()
 RES = ROOT / "web" / "static" / "i18n"
 DEFAULT = "en"
 LANGS = {"en": "English", "zh-CN": "简体中文"}
@@ -54,7 +64,7 @@ def table(code: str) -> dict:
     _seen[code] = now
     d = RES / code
     files = sorted(d.glob("*.json")) if d.is_dir() else []
-    stamp = tuple((f.name, f.stat().st_mtime) for f in files)
+    stamp = (owner.ref(), owner.name()) + tuple((f.name, f.stat().st_mtime) for f in files)
     hit = _res.get(code)
     if hit and hit[0] == stamp:
         return hit[1]
@@ -64,6 +74,9 @@ def table(code: str) -> dict:
             merged.update(json.loads(f.read_text(encoding="utf-8")))
         except (OSError, ValueError):
             continue
+    for k, v in merged.items():
+        if isinstance(v, str) and "<NAME" in v:
+            merged[k] = owner.fill(v, regex=k.startswith("patterns."))
     _res[code] = (stamp, merged)
     return merged
 

@@ -30,6 +30,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import localtz  # noqa: E402 record clock (config record_timezone)
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
@@ -37,7 +38,7 @@ from core import i18n  # noqa: E402 interface language (core/i18n.py)
 
 TZ = localtz.STORE       # record clock of chat.jsonl and job files
 ROOT = Path(__file__).resolve().parents[2]
-CHAT_FILE = Path(os.environ.get("BLOCKED_CHAT_FILE") or ROOT / "tenthlegion" / "state" / "web" / "chat.jsonl")
+CHAT_FILE = Path(os.environ.get("BLOCKED_CHAT_FILE") or jvhome.own_state("web", "chat.jsonl"))
 CHAT_TAIL = 2_000_000
 LOG_KEEP = 400                        # narration sentences kept per job log
 _LOCK = threading.Lock()

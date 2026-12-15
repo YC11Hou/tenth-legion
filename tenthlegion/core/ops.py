@@ -10,12 +10,14 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import ai        # which AI each role runs on (ai/README.md)
 import dispatch  # project dispatch: finished jobs are reported back to the chat they came from
 import blocked  # dispatch/blocked.py: a channel only the user can unblock, told at once, reminded after 30 min
 import remindcheck  # dispatch/remindcheck.py: reminders Tenth Legion built, deleted once the matter no longer needs them
 from overseer import keeper as overseer  # what he handed over, kept until it is really done
 import draftcheck  # dispatch/draftcheck.py: drafts Tenth Legion wrote (Outlook) and their Gmail copies, deleted once stale
 
+from . import home as jvhome
 from . import backlog
 from . import backlog_audit
 from . import deploy
@@ -195,7 +197,7 @@ def start_net_backlog(cfg, channels, workers, heartbeat):
     """Wire the network backlog: the real ping on the CLI's own path, one handler per kind, and
  the keeper thread that settles items once the API answers and audits the raw records."""
     by_name = {c.name: c for c in channels}
-    backlog.PING = lambda: backlog.cli_ping(cfg["claude_bin"], claude_env())
+    backlog.PING = lambda: backlog.cli_ping(ai.bin("chat", cfg["claude_bin"]), claude_env())
     backlog.register("send", resend(by_name))
     backlog.register("dispatch", resume_net_job(channels, by_name))
     backlog.register("scheduled", heartbeat.catch_up)
@@ -561,7 +563,7 @@ def code_reloader(workers, channels, every=5, started=None):
     started = started or time.time()
     svc, refused = deploy.Service(started), None
     # committed listener code a refused hand-over left behind goes live later (real service only, never under tests)
-    catchup = deploy.ListenerCatchup() if deploy.STATE == deploy.TENTHLEGION / "state" else None
+    catchup = deploy.ListenerCatchup() if deploy.STATE == jvhome.own_state() else None
     idle = lambda: all(w.idle() for w in workers) and not any(c.has_pending() for c in channels)
     while True:
         time.sleep(every)

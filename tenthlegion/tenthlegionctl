@@ -13,7 +13,10 @@ PYTHON="${TENTHLEGION_PYTHON:-/Library/Developer/CommandLineTools/usr/bin/python
 GRANT_LABEL="ai.tenthlegion.grant"
 DRYRUN_LABEL="ai.tenthlegion.dryrun"
 WATCHDOG_LABEL="ai.tenthlegion.watchdog"
-LOG_DIR="$HERE/state/logs"
+# One data root (core/home.py): TENTHLEGION_HOME unset = inside this checkout.
+[ -z "${TENTHLEGION_HOME:-}" ] || { TENTHLEGION_HOME="$("$PYTHON" "$HERE/core/home.py" root)"; export TENTHLEGION_HOME; }
+DATA="${TENTHLEGION_HOME:-$HERE}"; CONF="$DATA/config.local.json"; STATE="$DATA/state"
+LOG_DIR="$STATE/logs"
 OPENCLAW_LABELS=(ai.openclaw.gateway ai.openclaw.telegram-watchdog)
 
 usage() {
@@ -35,6 +38,8 @@ usage: tenthlegionctl <command>
               network backlog (core/backlog.py, P187): what the network kept from being done (chat messages,
               failed sends, the heartbeat, dispatched jobs), the outages, and the audit over the raw records
   logs        tail the bot log
+  ai [list|connect ID|test ID|choose ID [--role chat|dispatch|judge]]
+              which AI runs Tenth Legion (ai/README.md): what this Mac has, connect one, a real test message, use it
   heartbeat   run one full heartbeat now in the foreground (does not need the service)
   dry-run     run all heartbeat steps read-only under the service identity; nothing is sent or
               written, replies + errors land in state/dryrun_last.json (debugging)
@@ -61,8 +66,13 @@ usage: tenthlegionctl <command>
   voice <siri|deps|check|run|mic|start|stop|status>
               voice chat: "Hey Siri, Tenth Legion" Shortcut for the iPhone, the wake phrase listener on this Mac (voicechat/README.md)
   ios         build the iPhone app and install it on the connected iPhone (needs Xcode + an Apple ID; web/iosapp/build.sh)
-  link <run|start|stop|status|pair|approve|deny|devices|revoke|push-test>
+  link <run|start|stop|status|pair|approve|deny|devices|revoke|push-test|deploy-relay>
               Base connector for the native apps: relay, device pairing, push (link/README.md)
+  erase-all [--dry-run] [--without-relay] [--confirm DELETE]
+              delete all Tenth Legion data of an install whose TENTHLEGION_HOME is its own folder: every paired device, this Mac's
+              entry on the relay, the background jobs, the folder; refused for data inside a source checkout (core/erase.py)
+  demo <start|stop|status|payload>
+              demo Base for App Review: invented data, prepared answers, its own folder; off unless started (demo/README.md)
   hooks       install the repo's git hooks (dev/hooks: secrets check + the benchmarks a change touches, on commit and push; full suite nightly)
   doctor      check config, channel tokens, claude binary
   prompt      print the generated system prompt
@@ -90,7 +100,8 @@ write_plist() {
     <key>HOME</key><string>$HOME</string>
     <key>PATH</key><string>$HOME/.local/bin:/opt/homebrew/bin:/opt/homebrew/opt/node/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
     <key>LANG</key><string>en_US.UTF-8</string>
-    <key>PYTHONUNBUFFERED</key><string>1</string>
+    <key>PYTHONUNBUFFERED</key><string>1</string>${TENTHLEGION_HOME:+
+    <key>TENTHLEGION_HOME</key><string>$TENTHLEGION_HOME</string>}
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
@@ -105,15 +116,15 @@ EOF
 
 doctor() {
   "$PYTHON" "$HERE/core/onboard.py" init      # a clean checkout: starting config and context files; changes nothing that exists
-  [ -f "$HERE/config.local.json" ] || { echo "❌ missing config.local.json (copy config.example.json)"; exit 1; }
+  [ -f "$CONF" ] || { echo "❌ missing config.local.json (copy config.example.json)"; exit 1; }
   echo "python: $PYTHON ($($PYTHON --version 2>&1))"
   $PYTHON -c "import zoneinfo, urllib.request" 2>/dev/null || { echo "❌ $PYTHON lacks zoneinfo (needs 3.9+)"; exit 1; }
-  local claude_bin; claude_bin=$($PYTHON -c "import json;print(json.load(open('$HERE/config.local.json')).get('claude_bin','claude'))")
+  local claude_bin; claude_bin=$($PYTHON -c "import json;print(json.load(open('$CONF')).get('claude_bin','claude'))")
   echo "claude: $claude_bin ($($claude_bin --version 2>&1 | head -1))"
   { [ -d "$HERE/vendor/discord" ] && [ -d "$HERE/vendor/webauthn" ]; } || deps
   "$PYTHON" "$HERE/tenthlegion_bot.py" --probe 2>/dev/null | sed 's/^/channel: /' || { echo "❌ channel probe failed (token?)"; exit 1; }
-  local ws; ws=$($PYTHON -c "import json,os;print(os.path.expanduser(json.load(open('$HERE/config.local.json'))['workspace']))")
-  [ -f "$ws/context/SOUL.md" ] && echo "workspace: $ws (context/SOUL.md found)" || echo "❌ workspace $ws has no context/SOUL.md"
+  local ws; ws=$($PYTHON -c "import json,os;print(os.path.expanduser(json.load(open('$CONF'))['workspace']))")
+  [ -f "${TENTHLEGION_HOME:-$ws}/context/SOUL.md" ] && echo "workspace: $ws (context/SOUL.md found)" || echo "❌ workspace $ws has no context/SOUL.md"
 }
 
 deps() {
@@ -142,7 +153,8 @@ write_job_plist() {
     <key>HOME</key><string>$HOME</string>
     <key>PATH</key><string>$HOME/.local/bin:/opt/homebrew/bin:/opt/homebrew/opt/node/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
     <key>LANG</key><string>en_US.UTF-8</string>
-    <key>PYTHONUNBUFFERED</key><string>1</string>
+    <key>PYTHONUNBUFFERED</key><string>1</string>${TENTHLEGION_HOME:+
+    <key>TENTHLEGION_HOME</key><string>$TENTHLEGION_HOME</string>}
   </dict>
   $sched
   <key>StandardOutPath</key><string>$LOG_DIR/$logfile</string>
@@ -190,7 +202,7 @@ case "$cmd" in
     fi
     launchctl print "$DOMAIN/$LABEL" | grep -E 'state|pid' | head -3
     echo "✅ Tenth Legion installed and running. Logs: $LOG_DIR/tenthlegion.log"
-    grep -q '"public_key"' "$HERE/state/web/auth.json" 2>/dev/null || "$HERE/tenthlegionctl" web-enroll   # first visit: the page needs a code
+    grep -q '"public_key"' "$STATE/web/auth.json" 2>/dev/null || "$HERE/tenthlegionctl" web-enroll   # first visit: the page needs a code
     ;;
   fda)
     rc=0; "$PYTHON" "$HERE/core/privacy.py" fda "$PYTHON" "$HERE/bin/claude" || rc=$?
@@ -220,6 +232,7 @@ case "$cmd" in
   stop)    launchctl bootout "$DOMAIN/$LABEL"; echo stopped ;;
   restart) launchctl kickstart -k "$DOMAIN/$LABEL"; echo restarted ;;
   redeploy) exec "$PYTHON" "$HERE/core/deploy.py" redeploy "$@" ;;
+  ai) exec "$PYTHON" "$HERE/ai/setup.py" "$@" ;;
   backlog) exec "$PYTHON" "$HERE/core/backlog.py" "$@" ;;
   deploy-status) exec "$PYTHON" "$HERE/core/deploy.py" status ;;
   tz)
@@ -235,7 +248,7 @@ case "$cmd" in
   status)
     if is_loaded "$LABEL"; then launchctl print "$DOMAIN/$LABEL" | grep -E '^\s*(state|pid|last exit)' ; else echo "not loaded"; fi
     for l in "${OPENCLAW_LABELS[@]}"; do is_loaded "$l" && echo "⚠️ $l is still loaded (will conflict on getUpdates)"; done
-    [ -f "$HERE/state/heartbeat_last.json" ] && { echo "last heartbeat:"; cat "$HERE/state/heartbeat_last.json"; echo; }
+    [ -f "$STATE/heartbeat_last.json" ] && { echo "last heartbeat:"; cat "$STATE/heartbeat_last.json"; echo; }
     ;;
   logs)      tail -n "${1:-50}" -f "$LOG_DIR/tenthlegion.log" ;;
   deps)      deps ;;
@@ -250,12 +263,14 @@ case "$cmd" in
   web-enroll) [ -d "$HERE/vendor/webauthn" ] || deps; "$PYTHON" "$HERE/tenthlegion_bot.py" --web-enroll 2>/dev/null | grep -v " INFO " ;;
   web-session) "$PYTHON" "$HERE/tenthlegion_bot.py" --web-session 2>/dev/null | tail -1 ;;
   funnel)
-    PORT="$("$PYTHON" -c "import json;print(json.load(open('$HERE/config.local.json')).get('web',{}).get('port',8787))")"
+    PORT="$("$PYTHON" -c "import json;print(json.load(open('$CONF')).get('web',{}).get('port',8787))")"
     "$PYTHON" "$HERE/web/funnel.py" "${1:-on}" "$PORT"
     ;;
   app)       bash "$HERE/web/macapp/build.sh" ;;
   ios)       bash "$HERE/web/iosapp/build.sh" "$@" ;;
   link)      "$PYTHON" "$HERE/link/linkctl.py" "$@" ;;
+  demo)      "$PYTHON" "$HERE/demo/democtl.py" "$@" ;;
+  erase-all) exec "$PYTHON" "$HERE/core/erase.py" "$@" ;;
   voice)     bash "$HERE/voicechat/voicectl" "$@" ;;
   hooks)
     git -C "$HERE/.." config core.hooksPath dev/hooks
@@ -263,30 +278,30 @@ case "$cmd" in
     [ -f "$HERE/../dev/tools/secrets-local.txt" ] || echo "next: copy dev/tools/secrets-local.example.txt to dev/tools/secrets-local.txt and list your identifiers"
     ;;
   dry-run)
-    rm -f "$HERE/state/dryrun_last.json"
+    rm -f "$STATE/dryrun_last.json"
     write_job_plist "$DRYRUN_LABEL" dryrun.log 0 --heartbeat-dry-run
     load_job "$DRYRUN_LABEL"
     echo "⏳ dry run started under launchd (read-only, nothing sent). Waiting up to 45 min..."
-    for _ in $(seq 1 540); do [ -f "$HERE/state/dryrun_last.json" ] && break; sleep 5; done
+    for _ in $(seq 1 540); do [ -f "$STATE/dryrun_last.json" ] && break; sleep 5; done
     unload_job "$DRYRUN_LABEL"
-    [ -f "$HERE/state/dryrun_last.json" ] && cat "$HERE/state/dryrun_last.json" || echo "❌ dry run did not finish; see $LOG_DIR/dryrun.log"
+    [ -f "$STATE/dryrun_last.json" ] && cat "$STATE/dryrun_last.json" || echo "❌ dry run did not finish; see $LOG_DIR/dryrun.log"
     ;;
   watchdog)
     sub="${1:-status}"; shift || true
     case "$sub" in
       start)
         hours="${1:-12}"; dry_every="${2:-60}"
-        until_ts=$("$PYTHON" -c "import json,datetime,zoneinfo;tz=zoneinfo.ZoneInfo(json.load(open('$HERE/config.local.json'))['timezone']);print((datetime.datetime.now(tz)+datetime.timedelta(hours=$hours)).isoformat())")
-        "$PYTHON" -c "import json;json.dump({'until':'$until_ts','dry_every_min':$dry_every},open('$HERE/state/watchdog.json','w'))"
+        until_ts=$("$PYTHON" -c "import json,datetime,zoneinfo;tz=zoneinfo.ZoneInfo(json.load(open('$CONF'))['timezone']);print((datetime.datetime.now(tz)+datetime.timedelta(hours=$hours)).isoformat())")
+        "$PYTHON" -c "import json;json.dump({'until':'$until_ts','dry_every_min':$dry_every},open('$STATE/watchdog.json','w'))"
         write_job_plist "$WATCHDOG_LABEL" watchdog.log 600 --watchdog
         load_job "$WATCHDOG_LABEL"
         echo "✅ watchdog running until $until_ts (tick every 10 min, dry run every $dry_every min). Results: state/dryrun_last.json, $LOG_DIR/tenthlegion.log"
         ;;
-      stop)   unload_job "$WATCHDOG_LABEL"; rm -f "$HERE/state/watchdog.json"; echo "watchdog stopped" ;;
+      stop)   unload_job "$WATCHDOG_LABEL"; rm -f "$STATE/watchdog.json"; echo "watchdog stopped" ;;
       status)
         is_loaded "$WATCHDOG_LABEL" && echo "watchdog: loaded" || echo "watchdog: not loaded"
-        [ -f "$HERE/state/watchdog.json" ] && cat "$HERE/state/watchdog.json" && echo
-        [ -f "$HERE/state/dryrun_last.json" ] && { echo "last dry run:"; "$PYTHON" -c "import json;d=json.load(open('$HERE/state/dryrun_last.json'));print(d['finished'], '|', d['summary'])"; }
+        [ -f "$STATE/watchdog.json" ] && cat "$STATE/watchdog.json" && echo
+        [ -f "$STATE/dryrun_last.json" ] && { echo "last dry run:"; "$PYTHON" -c "import json;d=json.load(open('$STATE/dryrun_last.json'));print(d['finished'], '|', d['summary'])"; }
         ;;
       *) usage; exit 1 ;;
     esac
@@ -301,7 +316,7 @@ case "$cmd" in
   grant)
     # Runs as a one-shot launchd job so TCC attributes the prompts to $PYTHON, not to the terminal app.
     GRANT_PLIST="$HOME/Library/LaunchAgents/$GRANT_LABEL.plist"
-    rm -f "$HERE/state/grant_last.json"
+    rm -f "$STATE/grant_last.json"
     cat > "$GRANT_PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -312,7 +327,8 @@ case "$cmd" in
   <key>EnvironmentVariables</key><dict>
     <key>HOME</key><string>$HOME</string>
     <key>PATH</key><string>$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
-    <key>LANG</key><string>en_US.UTF-8</string>
+    <key>LANG</key><string>en_US.UTF-8</string>${TENTHLEGION_HOME:+
+    <key>TENTHLEGION_HOME</key><string>$TENTHLEGION_HOME</string>}
   </dict>
   <key>RunAtLoad</key><true/>
   <key>StandardOutPath</key><string>$LOG_DIR/grant.log</string>
@@ -322,9 +338,9 @@ EOF
     is_loaded "$GRANT_LABEL" && launchctl bootout "$DOMAIN/$GRANT_LABEL" 2>/dev/null || true
     launchctl bootstrap "$DOMAIN" "$GRANT_PLIST"
     "$PYTHON" -c "import sys; sys.path.insert(0, '$HERE/core'); import i18n; print(i18n.t('server.ctl.grant_wait'))"
-    for _ in $(seq 1 180); do [ -f "$HERE/state/grant_last.json" ] && break; sleep 5; done
+    for _ in $(seq 1 180); do [ -f "$STATE/grant_last.json" ] && break; sleep 5; done
     launchctl bootout "$DOMAIN/$GRANT_LABEL" 2>/dev/null || true; rm -f "$GRANT_PLIST"
-    [ -f "$HERE/state/grant_last.json" ] && "$PYTHON" -c "import json;print('\n'.join(json.load(open('$HERE/state/grant_last.json'))['lines']))" || echo "❌ grant did not finish; see $LOG_DIR/grant.log"
+    [ -f "$STATE/grant_last.json" ] && "$PYTHON" -c "import json;print('\n'.join(json.load(open('$STATE/grant_last.json'))['lines']))" || echo "❌ grant did not finish; see $LOG_DIR/grant.log"
     ;;
   doctor)    doctor ;;
   prompt)    "$PYTHON" "$HERE/tenthlegion_bot.py" --print-prompt ;;

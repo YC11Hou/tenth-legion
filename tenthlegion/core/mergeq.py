@@ -48,8 +48,10 @@ def main_root(start=HERE.parents[1]) -> Path:
     return Path(r.stdout.strip()).parent if r.returncode == 0 and r.stdout.strip() else Path(start)
 
 
+sys.path.append(str(HERE.parent))
+from core import home as jvhome  # noqa: E402 (the data root)
 MAIN = Path(os.environ.get("TENTHLEGION_MERGEQ_REPO") or main_root())
-STATE = Path(os.environ.get("TENTHLEGION_MERGEQ_STATE") or MAIN / "tenthlegion/state/mergeq")
+STATE = Path(os.environ.get("TENTHLEGION_MERGEQ_STATE") or (jvhome.own_state("mergeq") if jvhome.root() else MAIN / "tenthlegion/state/mergeq"))
 QUEUE, ROUNDS, LOGS = STATE / "queue.json", STATE / "rounds.jsonl", STATE / "logs"
 TRUNK = os.environ.get("TENTHLEGION_MERGEQ_TRUNK") or "main"
 SELF_SEC, GATE_SEC = 60, 180          # one agent's own check, one batch's gate
@@ -277,8 +279,34 @@ def union(cur, old, new):
         return subprocess.run(["git", "merge-file", "-p", "-q", "--union", *map(str, paths)], capture_output=True).stdout
 
 
+def undone(rows=None) -> list:
+    """[{row, sha, revert}] of what a failed live check took back, oldest first; ROWS replaces the list."""
+    p = STATE / "undone.json"
+    if rows is not None:
+        p.write_text(json.dumps(rows, indent=1))
+    return json.loads(p.read_text()) if p.exists() else []
+
+
+def restore(root, row) -> str:
+    """Bring back what a rollback reverted of ROW's own commits: to git they are merged already, so merging alone
+ would leave them out without a word. A branch that reverted the revert itself is left to its merge."""
+    for e in reversed(undone()):
+        if not (ok("merge-base", "--is-ancestor", e["sha"], row["sha"], cwd=root) and ok("merge-base", "--is-ancestor", e["revert"], "HEAD", cwd=root)):
+            continue
+        if git("log", "--format=%h", "-1", f"--grep=This reverts commit {e['revert']}", "HEAD", row["sha"], cwd=root):
+            continue
+        if not ok("revert", "--no-edit", e["revert"], cwd=root):
+            git("revert", "--abort", cwd=root, check=False)
+            return f"your earlier commits were taken back by {e['revert'][:9]} and no longer apply; merge {TRUNK}, git revert {e['revert'][:9]} on your branch, settle it and hand in again"
+        git("commit", "--amend", "--no-verify", "-q", "-m", git("log", "-1", "--format=%B", cwd=root) + f"\n\nTenth Legion-Queue: {row['id']}\nTenth Legion-Job: {row['job'] or '-'}", cwd=root)
+    return ""
+
+
 def merge(root, row) -> str:
     """Merge ROW's commit into ROOT's HEAD; '' or why it cannot be."""
+    why = restore(root, row)
+    if why:
+        return why
     if ok("merge-base", "--is-ancestor", row["sha"], "HEAD", cwd=root):
         return ""
     msg = f"merge: {row['title']}\n\nTenth Legion-Queue: {row['id']}\nTenth Legion-Job: {row['job'] or '-'}"
@@ -497,7 +525,7 @@ def kept(rows) -> set:
 def overlapping(base, rows, clash) -> dict:
     """{row id: files} of the branches among ROWS that change the files in CLASH."""
     hits = {r["id"]: sorted(set(clash) & set(files_of(git("merge-base", base, r["sha"]), r["sha"]))) for r in rows}
-    return {i: fs for i, fs in hits.items() if fs}
+    return {i: fs for i, fs in hits.items() if fs} or {r["id"]: sorted(clash) for r in rows if clash}
 
 
 def publish(base, new, keep=()):
@@ -534,7 +562,8 @@ def redeploy(files) -> tuple:
         return True, ""
     dirty = set(git("diff", "--name-only", "HEAD", "--", *own).split("\n"))
     named = [f for f in own if f not in dirty] or ["tenthlegion/core/mergeq.py"]      # others' edits in a file: it loads all the same
-    r = subprocess.run([str(MAIN / "tenthlegionctl"), "redeploy", "--files", *named], cwd=MAIN, capture_output=True, text=True)
+    # an edited file is not named, so ask for the restart outright: judged by the named ones alone nothing had changed 
+    r = subprocess.run([str(MAIN / "tenthlegionctl"), "redeploy", *(["--restart"] if dirty & set(own) else []), "--files", *named], cwd=MAIN, capture_output=True, text=True)
     return r.returncode == 0, ((r.stdout + r.stderr).strip().split("\n") or [""])[-1]
 
 
@@ -560,11 +589,13 @@ def go_live(base, new, rec, rows, root, say):
         return
     say("live check failed, taking the batch back")
     git("reset", "-q", "--hard", new, cwd=root)
-    merges = git("rev-list", "--first-parent", f"{base}..{new}", cwd=root).split()
+    merges, gone = git("rev-list", "--first-parent", f"{base}..{new}", cwd=root).split(), []
     for sha in merges:
         git("revert", "--no-edit", *(["-m", "1"] if len(git("rev-list", "--parents", "-n1", sha, cwd=root).split()) > 2 else []), sha, cwd=root)
-    undone = git("rev-parse", "HEAD", cwd=root)
-    rec["rolled_back"] = publish(new, undone) == {}
+        tag = re.search(r"^Tenth Legion-Queue: (\S+)", git("log", "-1", "--format=%B", sha, cwd=root), re.M)
+        gone += [{"row": r["id"], "sha": r["sha"], "revert": git("rev-parse", "HEAD", cwd=root)} for r in rows if tag and r["id"] == tag[1]]
+    rec["rolled_back"] = publish(new, git("rev-parse", "HEAD", cwd=root), kept(rows)) == {}
+    rec["rolled_back"] and undone([*undone(), *gone][-100:])
     rec["redeploy_back"] = redeploy(files)[1]
     rec["merged"] = []
     for row in rows:

@@ -1,0 +1,243 @@
+#!/usr/bin/env python3
+"""Connecting an AI: find what this Mac has, sign in or take a key, prove it with a real message, then choose it.
+
+First-run setup (its chat and its page), the settings page (/api/ai) and the terminal all call these functions; a
+choice is written only after test got a real answer from that very setup. Keys go in and never come out.
+
+ setup.py list what can be used here, and what each one lacks
+ setup.py connect ID [--model M] [--small M] [--url U] [--runtime claude-code|builtin] (the key is read from stdin)
+ setup.py test ID one real message, read back
+ setup.py choose ID [--role chat|dispatch|judge...] all three roles when none is named
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from ai import ROLES, catalog, codex, shim, store         # noqa: E402
+from core import i18n                                     # noqa: E402
+
+TESTED = store.STATE / "tested.json"
+TEST_S = 150
+PROBE_S = 1.5
+
+
+def _fingerprint(provider: str) -> str:
+    """Changes with anything that could make an earlier test untrue."""
+    import hashlib
+    r = store.resolve(provider)
+    raw = "|".join((r.runtime, r.model, r.small_model, r.base_url, r.bin, r.key))
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def claude_signed_in(program: str) -> tuple:
+    try:
+        env = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")}
+        r = subprocess.run([program, "auth", "status"], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL, env=env)
+        d = json.loads(r.stdout[r.stdout.find("{"):] or "{}")
+        return bool(d.get("loggedIn")), str(d.get("subscriptionType") or d.get("authMethod") or "")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False, ""
+
+
+def local_models(url: str):
+    """Model names a local server offers; None when nothing answers there."""
+    try:
+        from ai.builtin import opener
+        with opener(url).open(urllib.request.Request(url + "/models"), timeout=PROBE_S) as r:
+            return [str(m["id"]) for m in json.load(r).get("data") or [] if m.get("id")][:30]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _option(pid: str, lang) -> dict:
+    spec, own = catalog.PROVIDERS[pid], (store.settings().get("providers") or {}).get(pid) or {}
+    r = store.resolve(pid)
+    signed, detail, models = bool(r.key), "", [m for m in (r.model, r.small_model) if m]
+    installed = bool(r.bin) if spec["kind"] == "cli" else True
+    if pid == "claude" and installed:
+        signed, detail = claude_signed_in(r.bin)
+    elif pid == "codex" and installed:
+        signed, detail = codex.signed_in(r.bin)
+        signed = signed or bool(r.key)
+    elif spec.get("local") and pid != "custom":
+        found = local_models(r.base_url)
+        installed = signed = found is not None
+        models = found or models
+    elif pid == "custom":
+        signed = bool(r.base_url and r.model)
+    tested = store._read(TESTED, {}).get(pid) or {}
+    return {"id": pid, "name": spec["name"], "kind": spec["kind"], "installed": installed, "signed_in": signed, "detail": detail,
+            "runtime": r.runtime, "need": i18n.t(f"ai.need.{_need(pid, spec)}", lang, name=spec["name"], install=spec.get("install", "")),
+            "lose": [i18n.t(f"ai.lose.{c}", lang) for c in catalog.lost(r.caps)], "login": spec.get("login", ""), "install": spec.get("install", ""),
+            "key_url": spec.get("key_url", ""), "accepts_key": spec["kind"] == "key" or bool(spec.get("accepts_key")),
+            "needs_url": bool(spec.get("needs_url")), "url_hint": spec.get("url_hint", ""), "needs_model": bool(spec.get("needs_model")),
+            "base_url": own.get("base_url") or spec.get("openai_url", ""), "model": r.model, "models": models,
+            "has_key": bool(r.key), "tested": tested.get("print") == _fingerprint(pid), "recommended": False}
+
+
+def _need(pid: str, spec: dict) -> str:
+    return pid if pid in ("claude", "codex", "custom") else "local" if spec.get("local") else "url_key" if spec.get("needs_url") else "key"
+
+
+def state(lang=None) -> dict:
+    """Everything a front end shows; read-only, no key in it."""
+    with ThreadPoolExecutor(8) as pool:
+        options = list(pool.map(lambda p: _option(p, lang), catalog.PROVIDERS))
+    best = next((o for o in options if o["installed"] and o["signed_in"]), options[0])      # catalog order: fullest first
+    best["recommended"] = True
+    roles = {r: {"provider": x.provider, "model": x.model} for r in ROLES for x in [store.route(r)]}
+    return {"ready": ready(options), "current": roles, "options": options,
+            "ui": {k[len("ai.ui."):]: v for k, v in i18n.table(lang or i18n.lang()).items() if k.startswith("ai.ui.")}}
+
+
+def ready(options=None) -> bool:
+    """Whether the chat role's AI looks usable now (installed, signed in or keyed); test is the real proof."""
+    try:
+        r = store.route("chat")
+        shim.check(r)
+    except store.NotReady:
+        return False
+    if options:
+        return next(o["signed_in"] for o in options if o["id"] == r.provider)
+    if r.provider == "claude":
+        return claude_signed_in(r.bin)[0]
+    return r.provider != "codex" or bool(r.key) or codex.signed_in(r.bin)[0]
+
+
+def connect(provider, key=None, base_url=None, model=None, small_model=None, runtime=None) -> dict:
+    """Save what a provider needs. Only the fields given change; an empty string clears one."""
+    spec = catalog.PROVIDERS.get(provider)
+    if not spec:
+        return {"ok": False, "error": f"unknown provider {provider}"}
+    if base_url:
+        u = urllib.request.urlparse(base_url.strip())
+        local = u.hostname in ("localhost", "127.0.0.1", "::1")
+        if u.scheme != "https" and not (u.scheme == "http" and local) or not u.hostname or u.username:
+            return {"ok": False, "error": i18n.t("ai.error.url")}
+    if key is not None and any(c.isspace() for c in key.strip()):
+        return {"ok": False, "error": i18n.t("ai.error.key")}
+    if runtime and runtime not in ("claude-code", "builtin"):
+        return {"ok": False, "error": "runtime: claude-code or builtin"}
+    ai = json.loads(json.dumps(store.settings()))
+    own = ai.setdefault("providers", {}).setdefault(provider, {})
+    given = {"base_url": base_url, "model": model, "small_model": small_model, "runtime": runtime}
+    for k, v in given.items():
+        if v is not None:
+            own[k] = v.strip()
+            if not own[k]:
+                del own[k]
+    if any(v is not None for v in given.values()):
+        store.save_settings(ai)
+    if key is not None:
+        store.set_key(provider, key)
+    return {"ok": True, "error": ""}
+
+
+def test(provider) -> dict:
+    """One real message through the same path every turn uses; passes only when the code word comes back."""
+    word, t0 = uuid.uuid4().hex[:8], time.time()
+    done = lambda ok, reply="", error="": {"ok": ok, "reply": reply, "error": store.redact(error)[:400], "seconds": round(time.time() - t0, 1)}  # noqa: E731
+    try:
+        r = store.resolve(provider)
+        shim.check(r)
+    except store.NotReady as e:
+        return done(False, error=str(e))
+    if r.runtime == "codex" and not codex.prove(r.bin, again=True):
+        return done(False, error=i18n.t("ai.error.gate"))
+    cfg = json.loads(json.dumps(store.config()))
+    ai = cfg.setdefault("ai", {})
+    ai["roles"] = {role: {"provider": provider} for role in ROLES}
+    with tempfile.TemporaryDirectory(prefix="tenthlegion-ai-") as tmp:
+        conf = Path(tmp) / "config.json"
+        store.write_private(conf, cfg)
+        env = {**os.environ, "TENTHLEGION_CONFIG": str(conf), "TENTHLEGION_STATE_DIR": str(store.STATE.parent)}
+        for k in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"):
+            env.pop(k, None)
+        cmd = [sys.executable, str(Path(shim.__file__)), "judge", "-p", f"Reply with exactly this word and nothing else: {word}",
+               "--model", "opus", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--output-format", "json"]
+        if provider == "claude":
+            cmd[cmd.index("--model") + 1] = r.model or store.config().get("model") or "opus"
+        try:
+            p = subprocess.run(cmd, cwd=tmp, env=env, capture_output=True, text=True, timeout=TEST_S, stdin=subprocess.DEVNULL)
+            d = json.loads(p.stdout.strip().splitlines()[-1])
+        except subprocess.TimeoutExpired:
+            return done(False, error=i18n.t("ai.error.timeout", s=TEST_S))
+        except (ValueError, IndexError):
+            return done(False, error=(p.stderr or p.stdout)[-300:])
+    reply = str(d.get("result") or "").strip()
+    if d.get("is_error") or word not in reply:
+        return done(False, error=reply or "no answer")
+    seen = store._read(TESTED, {})
+    seen[provider] = {"print": _fingerprint(provider), "at": time.time()}
+    store.write_private(TESTED, seen)
+    return done(True, reply)
+
+
+def choose(provider, roles=ROLES) -> dict:
+    """Use PROVIDER for ROLES. Refused until test passed with the present key, address, model and program."""
+    bad = [r for r in roles if r not in ROLES]
+    if provider not in catalog.PROVIDERS or bad:
+        return {"ok": False, "error": f"unknown {'role ' + bad[0] if bad else 'provider'}", "lose": []}
+    if (store._read(TESTED, {}).get(provider) or {}).get("print") != _fingerprint(provider):
+        return {"ok": False, "error": i18n.t("ai.error.untested"), "lose": []}
+    ai = json.loads(json.dumps(store.settings()))
+    for r in roles:
+        ai.setdefault("roles", {})[r] = {"provider": provider}
+    store.save_settings(ai)
+    return {"ok": True, "error": "", "lose": [i18n.t(f"ai.lose.{c}") for c in catalog.lost(store.resolve(provider).caps)]}
+
+
+def main(argv) -> int:
+    import argparse
+    import getpass
+    p = argparse.ArgumentParser(prog="setup.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="do")
+    sub.add_parser("list")
+    c = sub.add_parser("connect")
+    c.add_argument("id")
+    for f in ("--model", "--small", "--url", "--runtime"):
+        c.add_argument(f)
+    c.add_argument("--no-key", action="store_true")
+    sub.add_parser("test").add_argument("id")
+    u = sub.add_parser("choose")
+    u.add_argument("id")
+    u.add_argument("--role", action="append", choices=ROLES)
+    a = p.parse_args(argv)
+    if a.do == "connect":
+        spec, secret = catalog.PROVIDERS.get(a.id) or {}, None
+        if not a.no_key and (spec.get("kind") == "key" or spec.get("accepts_key")):
+            secret = (getpass.getpass("API key (hidden; empty keeps the saved one): ") if sys.stdin.isatty() else sys.stdin.read()).strip() or None
+        out = connect(a.id, secret, a.url, a.model, a.small, a.runtime)
+    elif a.do == "test":
+        out = test(a.id)
+    elif a.do == "choose":
+        out = choose(a.id, a.role or ROLES)
+    elif a.do == "list":
+        st = state()
+        for o in st["options"]:
+            used = [r for r, x in st["current"].items() if x["provider"] == o["id"]]
+            mark = "ready" if o["installed"] and o["signed_in"] else "not connected"
+            print(f"{o['id']:11} {o['name']:34} {mark:14} {o['runtime']:12} {'<- ' + ', '.join(used) if used else ''}")
+            if o["lose"]:
+                print("            - " + "; ".join(o["lose"]))
+        return 0
+    else:
+        p.print_help()
+        return 2
+    print(json.dumps(out, ensure_ascii=False))
+    return 0 if out["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

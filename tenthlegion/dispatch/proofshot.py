@@ -13,8 +13,11 @@ and the supervisor never checked them.
 4. lacking(text, root): what the relay's proofs miss: the review page before submitting, the success page, an image
  that does not exist, one kept outside the evidence store, one not registered in its INDEX.md.
  supervise.self_proof sends the job back on any.
-Mail / WeChat sends go out through their own tools with a read-back (sendguard, Sent Items), so they are told the rule
-but only page errands are machine-checked.
+5. MAIL_RULE / mail_proof(text) (the supervisor had sent an agent back for a shot of a sent mail's
+ window in the Mac Mail app, and that window came up over the user's film): a sent mail is proven by its read-back from
+ Sent Items through the mail MCP (isDraft=false, time, recipient); no proof ever needs a native app's window opened.
+WeChat sends go out through their own tool with a read-back (sendguard), so they are told the rule but only page errands
+are machine-checked.
 Python 3.9 compatible (imported by dispatch.py and supervise.py).
 """
 from __future__ import annotations
@@ -24,12 +27,13 @@ from pathlib import Path
 import sys
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
-from core import i18n  # noqa: E402 interface language (core/i18n.py)
+from core import home as jvhome  # noqa: E402 (the data root)
+from core import i18n, owner  # noqa: E402 interface language (core/i18n.py)
 
-EVIDENCE = Path(__file__).resolve().parents[1] / "state" / "evidence"
+EVIDENCE = jvhome.own_state("evidence")
 
 RULE = (
-    "Key-step screenshots for errands: when "
+    f"Key-step screenshots for errands: when "
     "the task does something on his behalf through a page, an app or an account (an application, filling in a form, "
     "a submission, a sign-up, a booking, an account operation at a bank / carrier / any site, an outward send), "
     "screenshot every key step: the entry page once open, each page after it is filled, the review page before "
@@ -38,6 +42,8 @@ RULE = (
     + str(EVIDENCE / "INDEX.md") + " (| Date | Item | Proof | Checked |, Proof = the path under evidence/), and "
     "attach them in your final message as `![name](<absolute path>)`, at least the review page before submitting and "
     "the success page. A report that says the errand went through without both is sent back.")
+
+MAIL_RULE = i18n.t("prompts.proofshot.mail_rule")    # goes over any screenshot demand, K-proof-1 / K-proof-2 included
 
 ASK = re.compile(
     i18n.pattern("patterns.proofshot.ask"), re.I)
@@ -50,6 +56,28 @@ IMAGE = re.compile(r"(?:!\[([^\]]*)\]\(<?([^)>\s]+)>?\))|((?:~|/)[^\s()<>`'\"]+\
 REVIEW = re.compile(i18n.pattern("patterns.proofshot.review"), re.I)
 SUCCESS = re.compile(i18n.pattern("patterns.proofshot.success"),
                      re.I)
+
+MAIL_SENT = re.compile(i18n.pattern("patterns.proofshot.mail_sent"), re.I)
+NOT_MAIL = re.compile(i18n.pattern("patterns.proofshot.not_mail"), re.I)
+READ_BACK = (re.compile(i18n.pattern("patterns.proofshot.sent_items"), re.I),
+             re.compile(r"isDraft[`\"']?\s*(?:[=:\uff1a]|is)\s*`?false", re.I),
+             re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+"), re.compile(r"\b\d{1,2}:\d{2}\b"))
+
+
+def mail_claim(clause) -> bool:
+    """CLAUSE says a mail went out, and nothing else (an application, a form, a payment)."""
+    return bool(MAIL_SENT.search(clause)) and not NOT_MAIL.search(clause)
+
+
+def mail_proof(text, claims=()) -> bool:
+    """TEXT proves the mail it says was sent: Sent Items read back with isDraft=false, time and recipient, and every
+ claim in it (CLAIMS, the caller's claiming clauses, plus CLAIM's own) is about that mail."""
+    body = GIT.sub(" ", text or "")
+    if not all(rx.search(body) for rx in READ_BACK):
+        return False
+    own = [c for c in re.split(r"[\uff0c,\u3002\uff01!\uff1f?\uff1b;\uff1a:\n]", QUOTED.sub(" ", IMAGE.sub(" ", body))) if CLAIM.search(c)]
+    said = own + list(claims)
+    return all(mail_claim(c) for c in said)
 
 
 def asks(text) -> bool:

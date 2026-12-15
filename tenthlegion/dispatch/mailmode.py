@@ -25,6 +25,7 @@ from pathlib import Path
 import sys
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import i18n  # noqa: E402 interface language (core/i18n.py)
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -107,7 +108,7 @@ def chat_mode(now=None, chat=None) -> tuple:
 
 
 def _job(job_id: str) -> dict:
-    state = os.environ.get("DISPATCH_STATE") or Path(os.environ.get("TENTHLEGION_STATE_DIR") or ROOT / "tenthlegion" / "state") / "dispatch"
+    state = os.environ.get("DISPATCH_STATE") or jvhome.state("dispatch")
     try:
         return json.loads((Path(state) / f"{job_id}.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):

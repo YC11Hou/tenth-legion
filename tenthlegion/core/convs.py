@@ -21,6 +21,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
+import ai
 from . import i18n, localtz
 from .config import STATE_DIR, log
 
@@ -303,7 +304,7 @@ def model_title(said, reply, claude_bin):
     from .claude import claude_env
     env = {**claude_env(), "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
     text = i18n.t("prompts.convs.excerpt", v1=(said or '')[:800], v3=(reply or '')[:600])
-    cmd = [claude_bin, "-p", TITLE_PROMPT + text, "--model", "haiku", "--tools", "", "--strict-mcp-config",
+    cmd = [ai.bin("judge", claude_bin), "-p", TITLE_PROMPT + text, "--model", "haiku", "--tools", "", "--strict-mcp-config",
            "--no-session-persistence", "--disable-slash-commands", "--output-format", "json"]
     try:
         r = subprocess.run(cmd, cwd=tempfile.gettempdir(), env=env, stdin=subprocess.DEVNULL, capture_output=True,

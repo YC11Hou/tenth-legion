@@ -20,6 +20,7 @@ from pathlib import Path
 TENTHLEGION = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(TENTHLEGION))
 from link import crypto  # noqa: E402 (also puts tenthlegion/vendor on sys.path)
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import i18n  # noqa: E402
 
 API = "https://api.appstoreconnect.apple.com"
@@ -28,11 +29,11 @@ GROUP = i18n.t("server.asc.beta_group")
 
 def load_apple() -> dict:
     try:
-        cfg = json.loads((TENTHLEGION / "config.local.json").read_text(encoding="utf-8"))
+        cfg = json.loads(jvhome.own_config().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         cfg = {}
     a = dict(cfg.get("apple") or {})
-    a.setdefault("asc_key_path", str(TENTHLEGION / "state" / "apple" / f"AuthKey_{a.get('asc_key_id', '')}.p8"))
+    a.setdefault("asc_key_path", str(jvhome.own_state("apple") / f"AuthKey_{a.get('asc_key_id', '')}.p8"))
     return a
 
 

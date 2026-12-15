@@ -24,7 +24,7 @@ from pathlib import Path
 
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))
-from core import i18n  # noqa: E402
+from core import i18n, owner  # noqa: E402
 
 log = logging.getLogger("tenthlegion.web.voice")
 WORKSPACE = Path(__file__).resolve().parents[2]
@@ -32,7 +32,7 @@ PARSER = Path(os.environ.get("TENTHLEGION_VOICE_PARSER") or WORKSPACE / "skills"
 IDLE_S = 300
 PASS_S = 30                                # one pass, the model load included
 ONCE_S = 150                               # a one-shot run of the parser (60 s clip + model load + proofreading call)
-ONCE_HINT = "the user speaking to his personal assistant Tenth Legion (a voice turn: questions, tasks, names of his projects)."
+ONCE_HINT = f"{owner.ref()} speaking to his personal assistant Tenth Legion (a voice turn: questions, tasks, names of his projects)."
 
 
 class VoiceWorker:

@@ -28,10 +28,11 @@ from pathlib import Path
 
 if str(Path(__file__).resolve().parents[2] / "tenthlegion") not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[2] / "tenthlegion"))
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import i18n  # noqa: E402 travel words in every pack, the label in the interface language
 
 WS = Path(os.environ.get("TENTHLEGION_WORKSPACE", Path(__file__).resolve().parents[2]))
-CONFIG = WS / "tenthlegion" / "config.local.json"
+CONFIG = jvhome.own_config() if jvhome.root() else WS / "tenthlegion" / "config.local.json"
 TRAVEL_RE = re.compile(i18n.pattern("patterns.timeline.travel.rx"))
 
 

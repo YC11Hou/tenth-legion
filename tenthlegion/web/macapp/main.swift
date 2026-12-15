@@ -6,6 +6,7 @@ import WebKit
 
 let info = Bundle.main.infoDictionary ?? [:]
 let tenthlegionHome = info["TenthLegionHome"] as? String ?? ""
+let tenthlegionData = info["TenthLegionData"] as? String ?? tenthlegionHome + "/tenthlegion"     // TENTHLEGION_HOME at build time (core/home.py)
 let port = info["TenthLegionPort"] as? String ?? "8787"
 let base = URL(string: "http://127.0.0.1:\(port)/")!
 
@@ -90,7 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let s = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
         s.setEventHandler { [weak self] in
             guard let web = self?.web else { return }
-            let state = tenthlegionHome + "/tenthlegion/state/macapp-snapshot"
+            let state = tenthlegionData + "/state/macapp-snapshot"
             let page = (try? String(contentsOfFile: state + ".page", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             try? FileManager.default.removeItem(atPath: state + ".page")
             // "week" switches the page; "settings.about" opens that settings section (the version readback)

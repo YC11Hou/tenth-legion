@@ -1,7 +1,7 @@
 {
  "patterns.cycle.brief_dispatch": "dispatch \\S+ \\((\\S+?) ",
  "patterns.cycle.clock": "\\d{1,2}:\\d{2}(?=\\s*(?i:start work|at work))",
- "patterns.cycle.exempt_unused": "(?i:exemption not used|exemption: available|for the user to decide|cannot be exempted)",
+ "patterns.cycle.exempt_unused": "(?i:exemption not used|exemption: available|for <NAME> to decide|cannot be exempted)",
  "patterns.cycle.round_today": "(?i:round (\\d+) today)",
  "patterns.cycle.thresh": "(?i:(\\d+)\\s*days at least\\s*(\\d+))",
  "patterns.initiative.explore.heavy": "",
@@ -160,5 +160,5 @@
  "patterns.voice.wakecheck.call": "",
  "patterns.worklog.conclusion": "Conclusion",
  "patterns.worklog.goal": "Goal",
- "patterns.worklog.lead": "the user \\d{1,2}:\\d{2} words(?: \\(the part handed to you[^)]*\\))?:\\s*|Urgent:"
+ "patterns.worklog.lead": "<NAME> \\d{1,2}:\\d{2} words(?: \\(the part handed to you[^)]*\\))?:\\s*|Urgent:"
 }

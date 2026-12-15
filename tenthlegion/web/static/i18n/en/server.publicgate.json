@@ -1,0 +1,20 @@
+{
+ "server.publicgate.notice_head": "🔒 Public privacy gate:\n",
+ "server.publicgate.refused": "{slug}: {route} refused, {hits} privacy hit(s), {gaps} part(s) not checked ({top})",
+ "server.publicgate.route.new_public": "a repository that just became public",
+ "server.publicgate.route.online": "what is already online (it got out without passing)",
+ "server.publicgate.route.push": "a push",
+ "server.publicgate.route.release": "publishing files",
+ "server.publicgate.route.sync": "the public sync",
+ "server.publicgate.route.visibility": "making it public",
+ "server.publicgate.sync_stopped": "The public version was not updated: {why}",
+ "server.publicgate.synced": "The public version is up to date: {files} file(s), {pictures} new picture(s), commit {tip} ({title})",
+ "server.publicgate.why.credential": "a credential",
+ "server.publicgate.why.gap": "not checked: {reason}",
+ "server.publicgate.why.gps": "a position in picture metadata",
+ "server.publicgate.why.home": "a home folder path",
+ "server.publicgate.why.host": "a mail address with this Mac's host name",
+ "server.publicgate.why.personal": "a personal identifier",
+ "server.publicgate.why.phone": "a phone number or account id",
+ "server.publicgate.why.private_path": "a private path (local settings, state, credentials)"
+}

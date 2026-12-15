@@ -138,7 +138,10 @@ const Mind = (() => {
   }
 
   // The header's own clock, once a second (app.js's ticker keeps the hidden turn head's).
-  setInterval(() => document.querySelectorAll("#turn [data-since]").forEach((x) => { x.textContent = secs(Date.now() / 1000 - +x.dataset.since); }), 1000);
+  setInterval(() => document.querySelectorAll("#turn [data-since]").forEach((x) => {
+    const t = secs(Date.now() / 1000 - +x.dataset.since);
+    if (x.textContent !== t) x.textContent = t;
+  }), 1000);
 
   return { answers, isAnswer, chains, html, isOpen, leave, drop, replyLane, hasJob, lanes };
 })();

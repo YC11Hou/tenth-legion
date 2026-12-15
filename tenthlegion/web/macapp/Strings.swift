@@ -9,7 +9,7 @@ enum Strings {
 
     static var lang: String {
         if let code = UserDefaults.standard.string(forKey: langKey), langs.contains(code) { return code }
-        let config = URL(fileURLWithPath: tenthlegionHome + "/tenthlegion/config.local.json")
+        let config = URL(fileURLWithPath: tenthlegionData + "/config.local.json")
         if let data = try? Data(contentsOf: config),
            let cfg = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let code = cfg["language"] as? String, langs.contains(code) { return code }

@@ -1,18 +1,29 @@
 #!/bin/bash
-# `open` for agents and tests (core/privacy.py guarded): System Settings is logged and refused, the rest goes to macOS.
+# `open` for agents and tests (core/privacy.py guarded): System Settings and browser windows are logged and refused, the rest goes to macOS.
 shopt -s nocasematch
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 real="${TENTHLEGION_REAL_OPEN:-/usr/bin/open}"
-log="${TENTHLEGION_SETTINGS_LOG:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/state/settings-opens.log}"
+log="${TENTHLEGION_SETTINGS_LOG:-$here/../../state/settings-opens.log}"
+refuse() {
+  mkdir -p "$(dirname "$log")" 2>/dev/null
+  printf '%s job=%s cwd=%s by=[%s] open %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "${DISPATCH_JOB:--}" "$PWD" \
+    "$(ps -o command= -p "$PPID" 2>/dev/null | head -1 | cut -c1-200)" "$2" >> "$log" 2>/dev/null
+  echo "open: $1" >&2
+  exit 1
+}
+page=
 for a in "$@"; do
   [ "$a" = "--args" ] && break
   case "$a" in
     x-apple.systempreferences:*|*.prefpane|*.prefpane/|com.apple.systempreferences|com.apple.systemsettings*|\
     "system settings"|"system preferences"|*"/system settings.app"*|*"/system preferences.app"*|"system settings.app"|"system preferences.app")
-      mkdir -p "$(dirname "$log")" 2>/dev/null
-      printf '%s job=%s cwd=%s by=[%s] open %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "${DISPATCH_JOB:--}" "$PWD" \
-        "$(ps -o command= -p "$PPID" 2>/dev/null | head -1 | cut -c1-200)" "$*" >> "$log" 2>/dev/null
-      echo "open: System Settings is never opened from an agent or a test; grant the permission from the command line (tenthlegionctl fda --grant, or back up TCC.db, then sudo sqlite3 / tccutil, and read it back)" >&2
-      exit 1 ;;
+      refuse "System Settings is never opened from an agent or a test; grant the permission from the command line (tenthlegionctl fda --grant, or back up TCC.db, then sudo sqlite3 / tccutil, and read it back)" "$*" ;;
+    http://*|https://*|file:*|*.html|*.htm|"google chrome"*|*"/google chrome"*.app*|"chrome auto"*|*"/chrome auto.app"*|\
+    chromium|safari|*/safari.app*|firefox|*/firefox.app*|com.google.chrome*|com.apple.safari*)
+      page="$a" ;;
   esac
 done
+if [ -n "$page" ] && ! python3 "$here/../../dispatch/browserguard.py" showing 2>/dev/null; then
+  refuse "a browser window is never opened on the user's screen from an agent or a test; load the page headless, and name it in the final message when he should see it" "$*"
+fi
 exec "$real" "$@"

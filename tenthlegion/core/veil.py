@@ -38,29 +38,30 @@ from datetime import datetime
 from pathlib import Path
 
 try:
-    from . import i18n
+    from . import home as jvhome, i18n
 except ImportError:     # run as a script or imported with tenthlegion/core on sys.path
     import i18n
+    from core import home as jvhome      # i18n put tenthlegion/ on sys.path
 
 TENTHLEGION = Path(__file__).resolve().parent.parent
 WORKSPACE = TENTHLEGION.parent
 VAULT_CLI = os.environ.get("TENTHLEGION_VAULT_CLI") or os.path.expanduser(str((json.loads(
-    (Path(__file__).resolve().parents[1] / "config.local.json").read_text(encoding="utf-8")) if (
-    Path(__file__).resolve().parents[1] / "config.local.json").exists() else {}).get("vault_cli") or ""))   # config `vault_cli`
+    jvhome.own_config().read_text(encoding="utf-8")) if jvhome.own_config().exists() else {}).get("vault_cli") or ""))   # config `vault_cli`
 VAULT_SITE = "tenthlegion-veil"
 MAGIC = b"VEIL1"
 LAT, LON = (18.0, 54.0), (73.0, 135.0)          # the region's bounding box; outside it no number is touched
 COORD_GAP = 80                                   # max characters between the two numbers of one pair
 TEXT_EXT = re.compile(r"\.(json|jsonl|log|md|txt|tty|brief|turns|html|status|out|err|csv|tsv|yaml|yml|patch|diff)"
                       r"(\.\d+)?$|\.log\.\d+$")
-SKIP_DIRS = {"ios-build", "ios-release", "DerivedData", "node_modules", ".git", "__pycache__", "veil"}
+SKIP_DIRS = {"ios-build", "ios-release", "DerivedData", "node_modules", ".git", "__pycache__", "veil",
+             "publish"}                          # the public version being made: a code in it would go out, or break its tools
 SKIP_FILES = {"endpoints.json"}                  # sealed by core/endpoints.py itself; masking would zero its fixes
 MAX_BYTES = 400_000_000
 REC_TZ = "%Y%m%d-%H%M%S"
 
 
 def state_dir() -> Path:
-    return Path(os.environ.get("TENTHLEGION_STATE_DIR") or TENTHLEGION / "state")
+    return jvhome.state()
 
 
 def home() -> Path:
@@ -391,8 +392,8 @@ def save_rules(rules, base=None):
 
 def targets(roots=None):
     """Text records under the state folder (and the generated recent-work index), skipping builds and the veil itself."""
-    roots = roots or [state_dir(), WORKSPACE / "context" / "RECENT.md", WORKSPACE / "context" / "MEMORY.md",
-                      WORKSPACE / "skills" / "worklog" / "state"]
+    roots = roots or [state_dir(), jvhome.context("RECENT.md"), jvhome.context("MEMORY.md"),
+                      jvhome.skill("worklog", "state")]
     for root in map(Path, roots):
         if root.is_file():
             yield root
@@ -400,8 +401,8 @@ def targets(roots=None):
         for dirpath, dirs, files in os.walk(root):
             dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith("ios-build") and not d.endswith(".app")]
             for f in files:
-                if f not in SKIP_FILES and TEXT_EXT.search(f):
-                    yield Path(dirpath) / f
+                if f not in SKIP_FILES and TEXT_EXT.search(f) and not os.path.islink(os.path.join(dirpath, f)):
+                    yield Path(dirpath) / f          # a link leads to a file that is no record of this folder
 
 
 def _rel(p: Path) -> str:

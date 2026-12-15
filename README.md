@@ -168,7 +168,7 @@ This is the first public release, and it is early.
   <tr><td valign="top">Install, first sign-in, setup as a conversation, opening the page</td><td valign="top">Tested from a clone in an empty folder on 16 December 2026, up to the open page</td></tr>
   <tr><td valign="top">Orders, agents, checklists, sending back, resuming, the morning report, reading mail and messages, work of its own while you are away, learning from your corrections</td><td valign="top">In daily use in the private setup this code comes from; not yet tested end to end in this build</td></tr>
   <tr><td valign="top">iPhone and Mac apps</td><td valign="top">Both built from this source on 16 December 2026; pairing with a real phone and push are not tested yet</td></tr>
-  <tr><td valign="top">Other AI providers than Claude Code</td><td valign="top">In progress, not in this release</td></tr>
+  <tr><td valign="top">Other AI providers than Claude Code (the default)</td><td valign="top">Codex signed in with ChatGPT: tested with a real account. Codex with an API key, DeepSeek and other compatible addresses, local models: protocol tests only. A provider whose safety gates do not work may only read</td></tr>
 </table>
 
 Expect rough edges, and please [open an issue](https://github.com/YC11Hou/tenth-legion/issues) when you hit one.

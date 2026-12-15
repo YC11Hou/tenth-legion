@@ -29,7 +29,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "notes-ops"))
 import note_write  # noqa: E402 the single write path for note bodies (lock + freshness + readback)
 import tl_line     # noqa: E402 document model
-from core import i18n  # noqa: E402 on sys.path via tl_line; note words written in the interface language, read in every pack's
+from core import i18n, owner  # noqa: E402 on sys.path via tl_line; note words written in the interface language, read in every pack's
 
 TZ = tl_line.localtz.zone()   # his zone when this process loaded; live reads go through tl_line.sgt_now
 FOLDER = os.environ.get("TL_FOLDER") or tl_line.localtz.setting("notes.timeline", "Timeline")   # tests: a throwaway folder
@@ -81,7 +81,7 @@ def start(doc, day_header, name, time, slot=None, log=_quiet):
         raise ActionError(f"already running since {r.segs[-1][0]}: {r.name} — close it first")
     hits = tl_line.find_rows(day, name, {"todo", "paused"})
     if len(hits) > 1:
-        raise ActionError("ambiguous: " + " | ".join(r.name for r in hits) + " — ask the user")
+        raise ActionError("ambiguous: " + " | ".join(r.name for r in hits) + f" — ask {owner.ref()}")
     if hits:
         r = hits[0]
         r.status, r.segs = "running", r.segs + [(time, None)]

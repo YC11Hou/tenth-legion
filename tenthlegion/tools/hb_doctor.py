@@ -35,11 +35,12 @@ sys.path.insert(0, str(ROOT / "tenthlegion" / "dispatch"))
 import registry  # noqa: E402
 import blocked  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import i18n, localtz  # noqa: E402 record clock (config record_timezone)
 
 REC_TZ = localtz.STORE
 DAILY = ROOT / "skills" / "daily-check"
-STATE = Path(os.environ.get("TENTHLEGION_STATE_DIR", ROOT / "tenthlegion" / "state")) / "hb_doctor.json"
+STATE = jvhome.state("hb_doctor.json")
 XHS_LOG = Path("~/Library/Logs/mcps/social/server.err.log").expanduser()
 # The mcps social-app gate (its own MCP dir, a launchd gate service) on 18060; its upstream MCP service is on 18061.
 XHS_STATUS_URL = "http://127.0.0.1:18060/api/v1/social/status"
@@ -375,7 +376,7 @@ CHECKS = [
 
 def recheck_images():
     """Images that ran out of attempts come back as soon as chat-reader can serve them, e.g. once opened in the chat app."""
-    db = DAILY / "state" / "wechat_images.sqlite"
+    db = jvhome.skill("daily-check", "state", "wechat_images.sqlite")
     if not db.exists():
         return None
     con = sqlite3.connect(db, timeout=5)

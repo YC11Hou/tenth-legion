@@ -22,7 +22,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from voicechat import focus  # noqa: E402
+import ai  # noqa: E402
+from voicechat import focus, switch  # noqa: E402
 
 PARALLEL = 3                # the current question and the next two at once (global cap: 3 concurrent model calls)
 CALL_S = 240                # one question's call is given up after this long
@@ -77,7 +78,7 @@ def ask(d, q, run=subprocess.run):
     files = files_of(d)
     dirs = sorted({str(Path(f).expanduser().resolve().parent) for f in files})
     prompt = PROMPT.format(task=d.get("task") or "exam revision", files="\n".join(files), question=q)
-    cmd = [str(CLAUDE) if CLAUDE.exists() else "claude", "-p", prompt, "--model", "opus", "--output-format", "json",
+    cmd = [ai.bin("judge", str(CLAUDE) if CLAUDE.exists() else "claude"), "-p", prompt, "--model", "opus", "--output-format", "json",
            "--allowedTools=Read,Grep,Glob", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
            "--no-session-persistence", *[a for x in dirs for a in ("--add-dir", x)]]
     t0 = time.time()
@@ -130,7 +131,7 @@ def run(ask_fn=ask, max_rounds=6):
 
 def kick(spawn=subprocess.Popen):
     """Start the worker in the background unless one is running (it re-reads the pointer after each round)."""
-    if os.environ.get("TENTHLEGION_NO_PREFETCH") or not files_of(focus.load()):
+    if os.environ.get("TENTHLEGION_NO_PREFETCH") or not switch.wanted() or not files_of(focus.load()):
         return False
     try:
         spawn([sys.executable, str(Path(__file__).resolve()), "run"], stdin=subprocess.DEVNULL,

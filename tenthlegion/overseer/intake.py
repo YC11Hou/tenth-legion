@@ -14,7 +14,10 @@ from . import ledger
 
 QUIET_S, MAX_WAIT_S = 180, 900
 LOOSE_KEEP, BATCH = 60, 30
+RETRY_S, TRIES = 1800, 4        # messages left unplaced are sorted again after this long, this many times in all
+NOISE = ("\u23f8", "\u25b6", "\u23f9", "\U0001f422")      # status lines, left out of what a model reads
 LINK_S, QUOTE = 7200, 16         # his words handed on within this time; letters in a row that make a quote
+BY_RULE = "opened by rule"
 STR, INT = {"type": "string"}, {"type": "integer"}
 SCHEMA = {"type": "object", "properties": {"matters": {"type": "array", "items": {"type": "object", "properties": {
     "item": STR, "title": STR,
@@ -93,8 +96,11 @@ def run(d, ask, now, budget):
     if not since:                                   # first start: history is seeded on purpose (cli.py seed), not guessed
         ledger.edit_meta(lambda x: x.update(seen=ledger.now_iso(now), jobs_seen=ledger.now_iso(now)))
         return
-    rows = messages(since)
-    mine = [r for r in rows if his(r)][:BATCH]
+    again = {x["msg"]: x for x in m.get("loose") or [] if x.get("n", 1) < TRIES and x.get("next", 0) <= now}
+    rows = [r for r in messages(min([since] + [ledger.now_iso(ledger.ts_of(x["at"]) - 1) for x in again.values()]))
+            if not r["text"].startswith(NOISE)]
+    mine = [r for r in rows if his(r) and (r["ts"] > since or r["id"] in again)][:BATCH]
+    rows = [r for r in rows if not mine or r["ts"] >= mine[0]["ts"]]
     known = {j for it in ledger.items() for j in it["jobs"]}
     new = chains(d, m.get("jobs_seen") or since, known)
     if not mine and not new:
@@ -105,26 +111,28 @@ def run(d, ask, now, budget):
     if now - first < MAX_WAIT_S and (now - last < QUIET_S or not answered):
         return
     opened = [it for it in ledger.items() if not it.get("closed") or now - ledger.ts_of(it["closed"]["at"]) < 86400]
+    if not budget(now, "intake"):                   # nothing is marked as seen: placed as soon as there is a call again
+        return
     ans = None
-    if budget(now):
-        try:
-            ans = ask(i18n.t("prompts.overseer.intake_system"), request(opened, rows, mine, new), SCHEMA)
-        except Exception as e:                      # noqa: BLE001
-            n = ledger.edit_meta(lambda x: x.update(intake_fail=x.get("intake_fail", 0) + 1, intake_error=type(e).__name__)
-                                 or x["intake_fail"])
-            if n < 3:
-                return
+    try:
+        ans = ask(i18n.t("prompts.overseer.intake_system"), request(opened, rows, mine, new), SCHEMA)
+    except Exception as e:                          # noqa: BLE001
+        n = ledger.edit_meta(lambda x: x.update(intake_fail=x.get("intake_fail", 0) + 1, intake_error=type(e).__name__)
+                             or x["intake_fail"])
+        if n < 3:
+            return
     placed = place(ans or {"matters": [], "ignored": []}, mine, rows, new, {it["id"] for it in opened})
     for j in new:
         if j["id"] not in placed and j.get("origin"):
             by_rule(j, mine)
     gone = set((ans or {}).get("ignored") or []) | placed
-    loose = [{"msg": r["id"], "at": r["ts"]} for r in mine if r["id"] not in gone]
+    tries = {r["id"]: (again.get(r["id"]) or {"n": 0}).get("n", 1) + 1 for r in mine}
+    loose = [{"msg": r["id"], "at": r["ts"], "n": tries[r["id"]], "next": now + RETRY_S} for r in mine if r["id"] not in gone]
 
     def mark(x):
-        x["seen"] = mine[-1]["ts"] if mine else since
+        x["seen"] = max([since] + [r["ts"] for r in mine])
         x["jobs_seen"] = new[-1]["created"] if new else x.get("jobs_seen") or since
-        x["loose"] = ((x.get("loose") or []) + loose)[-LOOSE_KEEP:]
+        x["loose"] = ([o for o in x.get("loose") or [] if o["msg"] not in tries] + loose)[-LOOSE_KEEP:]
         x["intake_fail"] = 0
     ledger.edit_meta(mark)
 
@@ -133,8 +141,10 @@ def request(opened, rows, mine, new) -> str:
     items = "\n".join(f"{it['id']} {it['title']}" + (" (closed)" if it.get("closed") else "") + "\n" + "\n".join(
         f"   {r['n']}. {r['text']}" for r in it["reqs"]) for it in opened) or "(none)"
     keep = {r["id"] for r in mine}
+    at = [i for i, r in enumerate(rows) if r["id"] in keep]
+    near = {i + k for i in at for k in range(6)}        # each message with what was said right after it
     talk = "\n".join(f"[{r['id'] if r['id'] in keep else 'reply ' + r['id']}] {r['ts'][5:16]} "
-                     + (("HIM: " + r["text"][:1500]) if r["role"] == "user" else "Tenth Legion: " + r["text"][:500]) for r in rows[-80:])
+                     + (("HIM: " + r["text"][:1500]) if r["role"] == "user" else "Tenth Legion: " + r["text"][:500]) for i, r in enumerate(rows) if i in near or len(rows) <= 80)
     jobs = "\n".join(f"{j['id']} [{j['project']}] {j['created'][5:16]}{'' if j.get('origin') else ' (timed)'} {' '.join((j.get('prompt') or '').split())[:400]}"
                      for j in new) or "(none)"
     return i18n.t("prompts.overseer.intake_request", items=items, talk=talk, jobs=jobs)
@@ -166,6 +176,9 @@ def place(ans, mine, rows, new, opened) -> set:
                 reqs.append(one)
         try:
             if x.get("item") in opened:
+                it = ledger.load(x["item"])
+                if x.get("title") and it["log"][0]["what"] == BY_RULE:      # its name was only the dispatch's first line
+                    ledger.update(it["id"], lambda r: r.update(title=ledger._clip(x["title"], 40)))
                 ledger.add_said(x["item"], said, reqs, x.get("void") or ())
                 for j in jobs:
                     ledger.add_job(x["item"], j)
@@ -182,7 +195,7 @@ def by_rule(job, mine):
     """A chain nobody sorted: its own matter, requirements from the supervisor's checklist (or its first line)."""
     crit = [c for c in (job.get("supervise") or {}).get("criteria") or [] if c][:7]
     head = next((l.strip() for l in (job.get("prompt") or "").splitlines() if l.strip()), job["id"])
-    near = [r for r in mine if 0 <= ledger.ts_of(job["created"]) - ledger.ts_of(r["ts"]) < 900][-1:]
+    near = [r for r in mine if quoted(job, [{"at": r["ts"], "words": r["text"]}])]      # only words this job was given
     ledger.new(head, [ledger.said_row(r["id"], r["ts"], r["text"]) for r in near], crit or [head], [job["id"]],
-               created=job["created"], why="opened by rule")
+               created=job["created"], why=BY_RULE)
 

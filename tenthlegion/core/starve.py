@@ -18,10 +18,16 @@ and samples three probes, each against its own line (cfg `starve`, env overrides
 Mac sleep / wake is ignored: a wall-vs-monotonic jump over `sleep_jump_s` or an oversleep over `max_oversleep_s`
 drops the sample, resets every counter and opens a `wake_grace_s` grace period.
 
-A breach opens an episode. The first episode after `cooldown_s` is alerted: in one short thread `freeze(why)` (the
-parent's emergency freeze of dispatched agents, returns [(origin, chat line)]), one chat line to every channel
+A breach opens an episode, and what is done follows its kind (`kind`), since freezing agents only gives back CPU
+(to 12-15 23:46: 11 of 12 alerts were pool threads waiting for one Apple Notes lock with 8787 answering in
+3-43 ms; 12 agents were frozen and his phone messaged for nothing a freeze could release):
+ cpu this thread itself overslept, or load1 >= `cpu_load_per_core` x cores: `freeze(why)` (the parent's
+ emergency freeze of dispatched agents, returns [(origin, chat line)]) and the alert
+ stuck the service waits on something of its own while the CPU has room: the alert, nobody is frozen
+ pool only the thread pool is behind, for less than `pool_alert_s`: recorded with its stacks, nothing sent
+An episode that turns worse is acted on again. The alert, at most one per `cooldown_s`: one chat line to every channel
 (core.heartbeat.broadcast), an iMessage to `link.notify.imessage_to` (link.notify.IMessage, its own thread), a
-WARNING `starve:...` log line. A breach inside the cooldown freezes again but says nothing. An episode ends after
+WARNING `starve:...` log line. A cpu breach inside the cooldown freezes again but says nothing. An episode ends after
 `recover_s` all green; an alerted one then sends a "service back to normal" notice with its duration. Every episode (cap 50) and the
 latest values live in state/starve.json.
 
@@ -72,8 +78,9 @@ DEFAULTS = {
     "discord_every_s": 5.0, "discord_s": 10.0, "discord_ack_s": 90.0, "discord_count": 2,
     "discord_down_s": 60.0, "discord_load_per_core": 2.0, "min_uptime_s": 120.0,
     "sleep_jump_s": 5.0, "max_oversleep_s": 120.0, "wake_grace_s": 120.0,
-    "cooldown_s": 600.0, "recover_s": 120.0, "save_every_s": 15.0, "inject_ttl_s": 120.0,
+    "cpu_load_per_core": 2.0, "pool_alert_s": 15.0, "cooldown_s": 600.0, "recover_s": 120.0, "save_every_s": 15.0, "inject_ttl_s": 120.0,
 }
+KINDS = ("pool", "stuck", "cpu")          # mildest first, see kind
 NAMES = {k: i18n.t("server.starve.name." + k) for k in ("lag", "web", "discord")}
 
 
@@ -241,7 +248,7 @@ class Starve(threading.Thread):
         self.port = int(((self.cfg.get("web") or {}).get("port")) or 8787)
         self.started = clock() if started is None else started
         self.lock = threading.RLock()
-        self.lag_marks = deque()                   # (t, breaching) samples inside lag_window_s
+        self.lag_marks = deque()                   # (t, breaching, source) samples inside lag_window_s
         self.web_bad = self.dc_bad = 0
         self.dc_down_since = None
         self.values = {}                           # probe -> last sample, for starve.json / status
@@ -339,16 +346,16 @@ class Starve(threading.Thread):
         self.values["lag_" + source] = round(lag, 3)
         if now - self.started < self.s["min_uptime_s"] and not self.inject:
             return          # start-up (imports, logins, warm lanes) lags by itself: restart alerted on 2.5 s
-        self.lag_marks.append((now, lag > self.s["lag_s"]))
+        self.lag_marks.append((now, lag > self.s["lag_s"], source))
         while self.lag_marks and now - self.lag_marks[0][0] > self.s["lag_window_s"]:
             self.lag_marks.popleft()
-        bad = sum(1 for _, b in self.lag_marks if b)
+        bad = sum(1 for _, b, _ in self.lag_marks if b)
         key = "lag"
         if bad >= self.s["lag_count"]:
             worst = max(self.values.get("lag_thread", 0), self.values.get("lag_loop", 0), self.values.get("lag_pool", 0), lag)
             self.active[key] = i18n.t("server.starve.lag", name=label(key), worst=f"{worst:.1f}", limit=f"{self.s['lag_s']:g}",
                                       window=f"{self.s['lag_window_s']:g}", bad=bad)
-        elif not any(b for _, b in self.lag_marks):
+        elif not any(b for _, b, _ in self.lag_marks):
             self.active.pop(key, None)
 
     def loop_probe(self, now):
@@ -494,6 +501,15 @@ class Starve(threading.Thread):
                 return {}
         return act
 
+    def kind(self, act, now) -> str:
+        """What the breach ACT is short of: "cpu" (a freeze gives it back), "stuck" (the service's own wait) or "pool"."""
+        late = {src for _, b, src in self.lag_marks if b} if "lag" in act else set()
+        waited = now - self.pool_sent[1] if self.pool_sent else 0.0
+        if set(act) == {"lag"} and late == {"pool"}:     # this thread and the loop run on time, so the CPU is not short
+            return "stuck" if waited >= self.s["pool_alert_s"] else "pool"
+        l1, cores = self.load()
+        return "cpu" if "thread" in late or l1 >= self.s["cpu_load_per_core"] * cores else "stuck"
+
     def judge(self, now):
         with self.lock:
             act = self.starving()
@@ -503,28 +519,41 @@ class Starve(threading.Thread):
                     self.open(now, act)
                 else:
                     self.episode["probes"] = sorted(set(self.episode["probes"]) | set(act))
+                    kind = self.kind(act, now)
+                    if KINDS.index(kind) > KINDS.index(self.episode["kind"]):
+                        self.episode.update(kind=kind, why=self.why(act))
+                        self.react(now)
                 return
             if self.episode is not None and now - (self.last_bad or now) >= self.s["recover_s"]:
                 self.close(now)
 
+    @staticmethod
+    def why(act) -> str:
+        return i18n.t("server.starve.why_sep").join(act[k] for k in sorted(act))
+
     def open(self, now, act):
         l1, cores = self.load()
-        test = bool(self.inject)
-        alert = self.last_alert is None or now - self.last_alert >= self.s["cooldown_s"]
-        why = i18n.t("server.starve.why_sep").join(act[k] for k in sorted(act))
+        test, why = bool(self.inject), self.why(act)
         self.episode = {"start": self.wall(), "start_mono": now, "probes": sorted(act), "why": why, "load1": round(l1, 1),
-                        "cores": cores, "alerted": alert, "test": test, "frozen": [], "values": dict(self.values)}
+                        "cores": cores, "kind": self.kind(act, now), "alerted": False, "test": test, "frozen": [], "values": dict(self.values)}
         st = self.stack if self.stack and now - self.stack["at"] <= self.s["lag_window_s"] + self.s["web_every_s"] else None
         if st:
             self.episode.update(where=st["where"], stack_file=self.dump(st))
-        log.warning("starve: %s; load %.0f/%d cores; %s; stuck at %s", why, l1, cores,
-                    "alert" if alert else "in cooldown, freeze only", self.episode.get("where") or "-")
-        if alert:
-            self.last_alert = now
+        self.react(now)
+
+    def react(self, now):
+        """Do what the open episode's kind calls for: cpu = freeze and alert, stuck = alert, pool = only the record."""
         ep, nofreeze = self.episode, bool(self.inject.get("nofreeze"))
-        t = threading.Thread(target=self.alert, args=(ep, alert, nofreeze), name="starve-alert", daemon=True)
-        self.threads.append(t)
-        t.start()
+        alert = ep["kind"] != "pool" and not ep["alerted"] and (self.last_alert is None
+                                                              or now - self.last_alert >= self.s["cooldown_s"])
+        log.warning("starve: %s; load %.0f/%d cores; %s, %s; stuck at %s", ep["why"], ep["load1"], ep["cores"], ep["kind"],
+                    "alert" if alert else "no alert", ep.get("where") or "-")
+        if alert:
+            ep["alerted"], self.last_alert = True, now
+        if alert or ep["kind"] == "cpu":
+            t = threading.Thread(target=self.alert, args=(ep, alert, nofreeze), name="starve-alert", daemon=True)
+            self.threads.append(t)
+            t.start()
         self.record(ep)
 
     def dump(self, st) -> str:
@@ -540,10 +569,10 @@ class Starve(threading.Thread):
             return ""
 
     def alert(self, ep, loud, nofreeze):
-        """Freeze, then one chat line + one iMessage (alerted episodes only). Runs in its own thread."""
+        """Freeze (kind cpu), then one chat line + one iMessage when LOUD. Runs in its own thread."""
         tag = i18n.t("server.starve.test_tag") if ep["test"] else ""
-        frozen = []
-        if self.freeze is not None and not nofreeze:
+        frozen, cpu = [], ep["kind"] == "cpu"
+        if self.freeze is not None and cpu and not nofreeze:
             try:
                 frozen = list(self.freeze(ep["why"]) or [])
             except Exception:
@@ -555,9 +584,9 @@ class Starve(threading.Thread):
             return
         what = i18n.t("server.starve.frozen", n=len(frozen), list=i18n.t("server.backlog.list_sep").join(
             str(o) for o, _ in frozen[:8])) if frozen else \
-            (i18n.t("server.starve.test_nofreeze") if nofreeze else i18n.t("server.starve.none_frozen"))
+            i18n.t("server.starve." + ("test_nofreeze" if nofreeze else "none_frozen" if cpu else "not_cpu"))
         stuck = i18n.t("server.starve.stuck_at", where=ep['where'], file=ep.get('stack_file')) if ep.get("where") else ""
-        text = i18n.t("server.starve.alert", tag=tag, at=hm(ep['start']), why=ep['why'], load=f"{ep['load1']:.0f}",
+        text = i18n.t("server.starve.alert" if cpu else "server.starve.alert_stuck", tag=tag, at=hm(ep['start']), why=ep['why'], load=f"{ep['load1']:.0f}",
                       cores=ep['cores'], stuck=stuck, what=what)
         to = imessage_to(self.cfg)
         if to:
@@ -607,7 +636,8 @@ class Starve(threading.Thread):
         with self.lock:
             eps = [{k: v for k, v in e.items() if k != "start_mono"} for e in self.episodes]
             data = {"at": self.wall(), "values": dict(self.values), "load1": round(l1, 1), "cores": cores,
-                    "active": dict(self.active), "in_episode": self.episode is not None, "episodes": eps}
+                    "active": dict(self.active), "in_episode": bool(self.episode) and self.episode["kind"] == "cpu",   # governor, runlock: hold agents
+                    "kind": self.episode["kind"] if self.episode else "", "episodes": eps}
         write_state(self.state_path, data)
 
 
@@ -631,7 +661,7 @@ def status(path: Path, cfg: dict):
     if not st:
         print(f"no record yet at {path}")
         return
-    print(f"record of {hm(st.get('at', 0))} ({time.time() - st.get('at', 0):.0f}s ago), in episode: {st.get('in_episode')}")
+    print(f"record of {hm(st.get('at', 0))} ({time.time() - st.get('at', 0):.0f}s ago), in episode: {st.get('kind') or '-'}")
     print("values: " + json.dumps(st.get("values", {}), ensure_ascii=False))
     if st.get("active"):
         print("breaching: " + "; ".join(st["active"].values()))

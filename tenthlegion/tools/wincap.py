@@ -26,12 +26,13 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import i18n, localtz  # noqa: E402 record clock (config record_timezone)
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "tenthlegion" / "tools" / "wincap.swift"
-BIN = ROOT / "tenthlegion" / "state" / "bin" / "wincap"
-MEDIA = ROOT / "tenthlegion" / "state" / "media"
+BIN = jvhome.own_state("bin", "wincap")
+MEDIA = jvhome.own_state("media")
 STORE = localtz.STORE      # record clock of tenthlegion/state (localtz.STORE)
 ALIASES = {"findmy": "Find My", **{a: "Find My" for a in i18n.pattern("patterns.wincap.findmy").split("|")}}
 BUNDLES = {"Find My": "com.apple.findmy"}     # display name differs from the bundle file name (FindMy.app)
@@ -75,8 +76,8 @@ def ensure_running(app: str) -> bool:
 def out_path(app: str, given: str | None) -> Path:
     if given:     # the chat guard lets this tool through on the promise that it writes only tenthlegion/state/
         path = Path(given).expanduser().resolve()
-        if not path.is_relative_to(ROOT / "tenthlegion" / "state"):
-            raise SystemExit(f"wincap: --out must lie under {ROOT / 'tenthlegion' / 'state'}")
+        if not path.is_relative_to(jvhome.own_state()):
+            raise SystemExit(f"wincap: --out must lie under {jvhome.own_state()}")
         return path
     now = datetime.now(STORE)
     slug = re.sub(r"[^\w-]+", "", app.replace(" ", "")) or "app"

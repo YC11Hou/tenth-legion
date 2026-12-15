@@ -38,14 +38,15 @@ from . import intake, ledger, planner, probes, view
 EVERY_S = float(os.environ.get("OVERSEER_EVERY_S") or 300)
 PUSH_ROUND, PLAN_ROUND = 2, 2        # agents started, next steps decided per round
 EXT_S, MAX_THAW = 600, 2
-OWN_TIGHT_S, OWN_DAY = 1800, 12
+OWN_TIGHT_S, OWN_DAY = 1800, 24
 WAIT_S = 40 * 60
 PROBE_EVERY_S = 6 * 3600
 LATE_H = 24
 SPEAK = (8, 23)
 WEB = {"channel": "web", "chat_id": "web"}      # a line with no chat of its own goes to the main conversation
 BRIEF_AT = 8.5                  # his local clock
-JUDGE_DAY = 60                  # model calls per day, intake included (about $0.03 each)
+JUDGE_DAY, INTAKE_DAY = 96, 60   # model calls a day: comparing and planning; placing his words, never short of the others
+DONE_DAY = 80                   # comparing a job that came back and the next step after it (two waited 33 min)
 ALIVE_S = 30 * 60               # no tick for this long: patrol takes its jobs back (owns)
 POKE = threading.Event()
 _round = {"plans": 0}
@@ -76,16 +77,23 @@ def enabled() -> bool:
     return os.environ.get("TENTHLEGION_OVERSEER", "1") not in ("", "0", "false", "no")
 
 
-def budget(now) -> bool:
-    """Take one model call from today's allowance."""
-    day = ledger.now_iso(now)[:10]
+def share(cap, now) -> float:
+    """How much of a day's CAP may be used by NOW: a quarter at midnight, all of it by the end of the day, so a night
+ round never leaves the day with nothing (the calls were gone and his later words stayed unplaced)."""
+    t = datetime.fromtimestamp(now, localtz.STORE)
+    return cap * (0.25 + 0.75 * (t.hour * 60 + t.minute) / 1440)
+
+
+def budget(now, kind="judge") -> bool:
+    """Take one model call from today's allowance for KIND: "judge", "intake" or "done"."""
+    day, cap = ledger.now_iso(now)[:10], share(JUDGE_DAY, now) if kind == "judge" else DONE_DAY if kind == "done" else INTAKE_DAY
 
     def go(m):
-        j = m.get("judge") or {}
+        j = m.get(kind) or {}
         if j.get("day") != day:
             j = {"day": day, "n": 0}
-        ok = j["n"] < JUDGE_DAY
-        m["judge"] = {"day": day, "n": j["n"] + ok}
+        ok = j["n"] < cap
+        m[kind] = {"day": day, "n": j["n"] + ok}
         return ok
     return ledger.edit_meta(go)
 
@@ -243,7 +251,7 @@ def settle(d, it, jobs, ask, now) -> dict:
     for j in ended:
         todo = [r for r in it["reqs"] if r["state"] in ("open", "claimed", "him") and not r.get("probe")]
         if view.job_state(d, j) in ("done", "him") and todo:
-            if not budget(now):
+            if not budget(now, "done"):
                 break
             try:
                 ans = ask(i18n.t("prompts.overseer.judge_system"), judge_request(it, j, todo), SCHEMA)
@@ -346,7 +354,7 @@ def replan(d, it, jobs, ask, now, room) -> tuple:
         return [], False                            # patrol / pending ask him about these
     if len(planner.idle(it)) >= planner.MAX_IDLE:
         return ([(origin_of(it, jobs), planner.give_up(it, now))] if speaking(now) else []), False
-    if not room or not budget(now):
+    if not room or not (budget(now) or budget(now, "done")):
         return [], False
     act(it["id"], plan_after=now + planner.GAP_S)
     _round["plans"] += 1
@@ -413,7 +421,7 @@ def own_step(d, it, now, jobs, run=None) -> bool:
         return False
     day, m = ledger.now_iso(now)[:10], ledger.meta().get("own") or {}
     n = m.get("n", 0) if m.get("day") == day else 0
-    if n >= OWN_DAY or engaged():
+    if n >= share(OWN_DAY, now) or engaged():
         return False
     snap = d.governor.snapshot()
     if d.governor.severe_why(snap) or (d.governor.judge(snap)[0] == "tight" and now - ledger.ts_of(p["at"]) < OWN_TIGHT_S) \

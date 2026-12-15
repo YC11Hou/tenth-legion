@@ -63,11 +63,12 @@ for sub in ("skills/timeline", "skills/daily-check"):
         sys.path.append(str(ROOT / sub))
 if str(ROOT / "tenthlegion") not in sys.path:
     sys.path.append(str(ROOT / "tenthlegion"))   # tenthlegion/: core.i18n
-from core import i18n  # noqa: E402 (interface language of the chat lines)
+from core import home as jvhome  # noqa: E402 (the data root)
+from core import i18n, owner  # noqa: E402 (interface language of the chat lines)
 from core import localtz  # noqa: E402 record clock (config record_timezone)
 
 TZ = localtz.STORE     # record clock of chat.jsonl / job files
-STORE = Path(os.environ.get("TENTHLEGION_REMINDERS") or ROOT / "tenthlegion" / "state" / "reminders.json")
+STORE = Path(os.environ.get("TENTHLEGION_REMINDERS") or jvhome.own_state("reminders.json"))
 SWIFT = ROOT / "skills" / "reminders-date" / "reminder_ids.swift"
 LIST = localtz.setting("reminders_list", "Tenth Legion")   # the Reminders list (config `reminders_list`)
 EVERY_S = float(os.environ.get("REMINDCHECK_EVERY_S") or 60)
@@ -348,7 +349,7 @@ def evidence(since, st, chat=None, jobs_dir=None) -> list:
     return out
 
 
-SYSTEM = ("You check whether one reminder in the user's Apple Reminders list is still needed. You get the reminder (title, "
+SYSTEM = (f"You check whether one reminder in {owner.ref()}'s Apple Reminders list is still needed. You get the reminder (title, "
           "notes, when it was made) and numbered evidence written AFTER it was made: his own chat messages (with the "
           "assistant's lines around them as context only), results of "
           "agents that worked on his matters, and status notes. Answer stale=true ONLY when an evidence item says plainly "

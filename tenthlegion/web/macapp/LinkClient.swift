@@ -32,8 +32,7 @@ enum LinkClient {
     static let path: String = {
         if let p = ProcessInfo.processInfo.environment["TENTHLEGION_LINK_SOCK"], !p.isEmpty { return p }
         if let p = Bundle.main.infoDictionary?["TenthLegionLinkSock"] as? String, !p.isEmpty { return p }
-        let home = Bundle.main.infoDictionary?["TenthLegionHome"] as? String ?? ""
-        return home + "/tenthlegion/state/link/link.sock"
+        return tenthlegionData + "/state/link/link.sock"
     }()
 
     // One request, one reply line; nil when the daemon cannot be reached. Blocking: call off the main thread.
@@ -115,8 +114,7 @@ enum LinkClient {
 // the user's local zone (tenthlegion/config.local.json `timezone`, as tenthlegion/core/localtz.py reads it), else the system one.
 enum LocalClock {
     static let zone: TimeZone = {
-        let home = Bundle.main.infoDictionary?["TenthLegionHome"] as? String ?? ""
-        if let d = FileManager.default.contents(atPath: home + "/tenthlegion/config.local.json"),
+        if let d = FileManager.default.contents(atPath: tenthlegionData + "/config.local.json"),
            let j = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
            let n = j["timezone"] as? String, let z = TimeZone(identifier: n) { return z }
         return .current

@@ -37,8 +37,6 @@
   --radius: 14px; --radius-sm: 10px;
   --gutter: 22px; --maxw: 720px;
   --chrome-l: 0px;   /* left strip a native window keeps for its own controls (TenthLegion.app traffic lights); css/native.css sets it */
-  --top-l: var(--chrome-l);   /* the header's share of that strip: none once the sidebar sits under the controls */
-  --side: 0px; --half: calc((100vw - var(--side)) / 2);   /* sidebar width on wide windows (tabbar.css), half the main area beside it */
   --sbw: 0px;   /* the page scrollbar's width (classic scrollbars, shell.js measures it): fixed bars centre on the column's axis */
   --tabh: 62px; --tabs-b: max(16px, calc(env(safe-area-inset-bottom, 0px) - 14px)); --dockh: 52px; --barw: min(560px, calc(100% - 2 * var(--gutter)));
   --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
@@ -108,7 +106,8 @@ input[type="checkbox"] { accent-color: var(--accent); }
 /* Centred in the area right of the sidebar (--side is 0 without one, which is plain margin: 0 auto). */
 .app { max-width: var(--maxw); margin: 0 max(0px, (100% - var(--side) - var(--maxw)) / 2) 0 calc(var(--side) + max(0px, (100% - var(--side) - var(--maxw)) / 2)); padding: 0 var(--gutter) calc(var(--tabs-b) + var(--tabh) + 12px + var(--dockh) + 22px); }
 .app:is([data-page="cycle"], [data-page="heartbeat"], [data-page="initiative"], [data-page="memory"]) { padding-bottom: calc(var(--tabs-b) + var(--tabh) + 22px); }
-.top { position: sticky; top: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center;
+.top { --top-l: var(--chrome-l);   /* the header's share of that strip: none once the sidebar sits under the controls */
+  --half: calc((100vw - var(--side)) / 2); position: sticky; top: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center;
   margin: 0 calc(50% - var(--half)) 6px; padding: calc(14px + env(safe-area-inset-top, 0px)) calc(var(--half) - 50%) 14px;
   background: color-mix(in srgb, var(--bg) 96%, transparent); box-shadow: inset 0 -1px 0 var(--hair); -webkit-backdrop-filter: var(--glass-fx); backdrop-filter: var(--glass-fx); }
 /*.top spans the main area, so its left padding is the brand's x: never let it start inside the window-control strip. */
@@ -172,16 +171,16 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .list-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 10px; flex-wrap: wrap; min-height: 32px; }
 
 /* timeline: rail, dots, time labels and the first title line all share one centre line (row pad 7 + card border 1 + card pad 14 + half of 22) */
-.rows { --tcol: 84px; --rail: 104px; --cy: 33px; list-style: none; margin: 0; padding: 0; position: relative; }
-.rows > li { --rl: linear-gradient(var(--hair-2), var(--hair-2)); background: var(--rl) no-repeat var(--rail) 0 / 1px 100%; }
-.rows > li:first-child { background-position: var(--rail) var(--cy); background-size: 1px calc(100% - var(--cy)); }
+.rows { --tcol: 84px; --railx: 104px; --cy: 33px; list-style: none; margin: 0; padding: 0; position: relative; }
+.rows > li { --rl: linear-gradient(var(--hair-2), var(--hair-2)); background: var(--rl) no-repeat var(--railx) 0 / 1px 100%; }
+.rows > li:first-child { background-position: var(--railx) var(--cy); background-size: 1px calc(100% - var(--cy)); }
 .rows > li:last-child { background-size: 1px var(--cy); }
 .rows > li:only-child { background: none; }
 .rows > .now-line { --cy: 13px; position: relative; height: 26px; }
-.row { position: relative; display: grid; grid-template-columns: var(--tcol) 1fr; gap: calc(2 * (var(--rail) - var(--tcol))); padding: 7px 0; }
+.row { position: relative; display: grid; grid-template-columns: var(--tcol) 1fr; gap: calc(2 * (var(--railx) - var(--tcol))); padding: 7px 0; }
 .row .t { font: 500 12px/18px var(--sans); font-variant-numeric: tabular-nums; color: var(--text-3); text-align: right; padding-top: 17px; white-space: nowrap; }
 .row.running .t, .row .t .now-t { color: var(--warm); }
-.row .dot { position: absolute; left: calc(var(--rail) - 4px); top: calc(var(--cy) - 4.5px); width: 9px; height: 9px; border-radius: 50%;
+.row .dot { position: absolute; left: calc(var(--railx) - 4px); top: calc(var(--cy) - 4.5px); width: 9px; height: 9px; border-radius: 50%;
   border: 1.5px solid var(--text-3); background: var(--bg); }
 .row.done .dot { background: var(--ink); border-color: var(--ink); }
 .row.running .dot { background: var(--warm); border-color: var(--warm); box-shadow: 0 0 0 4px var(--warm-wash); }
@@ -201,9 +200,9 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .flag.late { color: var(--bad); background: color-mix(in srgb, var(--bad) 15%, transparent); }
 .card .acts { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
 
-.now-line::after { content: ""; position: absolute; left: var(--rail); right: 0; top: 12.25px; height: 1.5px;
+.now-line::after { content: ""; position: absolute; left: var(--railx); right: 0; top: 12.25px; height: 1.5px;
   background: linear-gradient(90deg, var(--warm) 55%, color-mix(in srgb, var(--warm) 0%, transparent)); }
-.now-line::before { content: ""; position: absolute; z-index: 1; left: calc(var(--rail) - 4px); top: 8.5px; width: 9px; height: 9px; border-radius: 50%;
+.now-line::before { content: ""; position: absolute; z-index: 1; left: calc(var(--railx) - 4px); top: 8.5px; width: 9px; height: 9px; border-radius: 50%;
   background: var(--warm); box-shadow: 0 0 0 4px var(--warm-wash); }
 .now-line span { position: absolute; left: 0; width: var(--tcol); text-align: right; top: 4px;
   font: 600 12px/18px var(--sans); font-variant-numeric: tabular-nums; color: var(--warm); white-space: nowrap; }
@@ -397,7 +396,7 @@ a.btn { text-decoration: none; }
 
 @media (max-width: 420px) {
   :root { --gutter: 18px; }
-  .rows { --tcol: 74px; --rail: 88px; }
+  .rows { --tcol: 74px; --railx: 88px; }
   .row .t { font-size: 11.5px; }
   .now-line span { font-size: 11.5px; }
 }

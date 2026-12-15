@@ -5,14 +5,18 @@ service -> listener: {"type": "thinking"} | {"type": "speak", "text": str, "kind
 Python 3.9, stdlib only, so both halves (service python 3.9 and the listener's venv) import it.
 """
 import json
-import os
+import sys
 from pathlib import Path
+
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.append(str(Path(__file__).resolve().parents[1]))
+from core import home as jvhome  # noqa: E402 (the data root)
 
 SOCKET_NAME = "link.sock"
 
 
 def socket_path(state_dir=None):
-    base = Path(state_dir) if state_dir else Path(os.environ.get("TENTHLEGION_STATE_DIR") or Path(__file__).resolve().parents[1] / "state")
+    base = Path(state_dir) if state_dir else jvhome.state()
     return base / "voicechat" / SOCKET_NAME
 
 

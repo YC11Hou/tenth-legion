@@ -10,6 +10,8 @@ import threading
 import time
 from pathlib import Path
 
+import ai
+
 from . import i18n, privacy
 from .config import log
 from .stream import StreamMapper
@@ -109,6 +111,8 @@ def chat_settings(workspace):
                             sys.executable)
     import draftcheck           # drafts the chat writes are kept in the draft ledger (stale drafts piled up before)
     draftcheck.merge(hooks, sys.executable)
+    from . import publicgate    # whatever makes something public passes the one privacy gate first
+    publicgate.merge(hooks, sys.executable)
     return json.dumps({"permissions": {"deny": deny}, "hooks": hooks})
 
 
@@ -124,7 +128,7 @@ class ClaudeRunner:
         self.cfg = cfg
 
     def base_cmd(self, system_prompt=None, session_id=None, resume=False, strict_mcp=False):
-        cmd = [self.cfg["claude_bin"], "-p", "--model", self.cfg["model"], "--permission-mode", "bypassPermissions"]
+        cmd = [ai.bin("chat", self.cfg["claude_bin"]), "-p", "--model", self.cfg["model"], "--permission-mode", "bypassPermissions"]
         if system_prompt:
             cmd += ["--append-system-prompt", system_prompt]
         if session_id:
@@ -198,6 +202,7 @@ class ClaudeStream:
         self.runner, self.cwd, self.sid, self.on_result = runner, cwd, session_id, on_result
         self.on_event = on_event
         self.resume = resume
+        self.ai = ai.signature("chat")
         self.persist = persist      # False (web/incognito.py): no transcript on disk, no prompt text in the log
         self.subagent_model = runner.cfg.get("chat_subagent_model", "opus")
         self.mapper = StreamMapper(self.subagent_model)
@@ -235,6 +240,10 @@ class ClaudeStream:
 
     def busy(self):
         return self.alive() and self.turn_started is not None
+
+    def current(self):
+        """Still the AI chosen for the chat (ai/): after a switch an idle stream is replaced at the next message."""
+        return getattr(self, "ai", None) in (None, ai.signature("chat"))
 
     def send(self, text):
         line = json.dumps({"type": "user", "message": {"role": "user", "content": text}}, ensure_ascii=False)

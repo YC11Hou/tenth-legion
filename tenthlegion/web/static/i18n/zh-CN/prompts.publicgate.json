@@ -1,0 +1,16 @@
+{
+ "prompts.publicgate.api": "公开隐私闸拦下：不要手动走 GitHub API 发布。用 git push、gh release 或 gh repo edit --visibility public，它们会过闸。",
+ "prompts.publicgate.busy": "公开闸：正在第一次完整检查 {slug}，可能要几个小时。这次没有推送；等 `publicgate.py status` 里显示它通过后再推。",
+ "prompts.publicgate.create_private": "公开隐私闸拦下：先建成私有仓库并推送，运行 {me} repo OWNER/NAME 通过后，再用 gh repo edit --visibility public 转公开。",
+ "prompts.publicgate.failed": "公开隐私闸拦下：检查本身出错（{error}），没检查完按不通过处理。修好原因再试。",
+ "prompts.publicgate.file_hits": "公开隐私闸拦下：给 {slug} 的文件里有不能公开的内容：\n{list}",
+ "prompts.publicgate.files_first": "公开隐私闸拦下：这些文件发布前要先过闸。运行：{me} files {files}，输出 PASS 后再重复这条命令。",
+ "prompts.publicgate.gist_files": "公开隐私闸拦下：gist 要从磁盘上的文件创建，才能检查；先把内容写成文件再指名。",
+ "prompts.publicgate.hook_off": "公开隐私闸拦下：agent 不能改 hook.publicgate 配置，它由 {me} install 管理。",
+ "prompts.publicgate.no_verify": "公开隐私闸拦下：这次推送到公开仓库 {slug} 跳过了 git 钩子。去掉 --no-verify 和 git 配置覆盖再推，或先对本地目录运行 {me} repo，输出 PASS 后再重复。",
+ "prompts.publicgate.push": "公开隐私闸：推送到公开仓库 {slug} 被拒，命中 {hits} 处、没检查完 {gaps} 处。把下面这些从文件和待推的提交里去掉，不要绕过这道闸：",
+ "prompts.publicgate.repo_first": "公开隐私闸拦下：{slug} 要给公众看到的全部内容得先过闸。后台运行：{me} repo {slug}，输出 PASS 后再重复这条命令。",
+ "prompts.publicgate.repo_hits": "公开隐私闸拦下：{slug} 里有不能公开的内容：\n{list}",
+ "prompts.publicgate.unreadable": "公开隐私闸拦下：这条发布命令解析不了，请写成一条普通命令。",
+ "prompts.publicgate.words": "公开隐私闸拦下：给 {slug} 的文字里有不能公开的内容：\n{list}"
+}

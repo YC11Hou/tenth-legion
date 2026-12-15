@@ -78,6 +78,7 @@ class Pool:
     def __init__(self, claude_bin, env_fn=lambda: dict(os.environ), popen=subprocess.Popen, size=POOL, log=lambda *_: None):
         self.claude_bin, self.env_fn, self.popen, self.size, self.log = claude_bin, env_fn, popen, size, log
         self.ready, self.lock, self.priming = [], threading.Lock(), 0
+        self.shut = False                       # the wake phrase is off: nothing is kept primed until keep is called again
 
     def raw(self):
         """A new process, not primed (its first request pays the start-up)."""
@@ -100,6 +101,8 @@ class Pool:
     def fill(self):
         while True:
             with self.lock:
+                if self.shut:
+                    return
                 fresh = [(p, t) for p, t in self.ready if p.poll() is None and time.time() - t < MAX_AGE_S]
                 for p, t in self.ready:
                     if (p, t) not in fresh:
@@ -111,7 +114,11 @@ class Pool:
             try:
                 p = self.start()
                 with self.lock:
-                    self.ready.append((p, time.time()))
+                    late = self.shut            # turned off while this one was priming
+                    if not late:
+                        self.ready.append((p, time.time()))
+                if late:
+                    p.kill()
             except (OSError, ValueError) as e:
                 self.log(f"voice talker: priming failed: {e}")
                 time.sleep(5)
@@ -120,7 +127,15 @@ class Pool:
                     self.priming -= 1
 
     def keep(self):
+        self.shut = False
         threading.Thread(target=self.fill, daemon=True).start()
+
+    def close(self):
+        """End every primed process and prime no more (the wake phrase turned off)."""
+        with self.lock:
+            self.shut, gone, self.ready = True, self.ready, []
+        for p, _ in gone:
+            p.kill()
 
     def take(self):
         with self.lock:
@@ -130,7 +145,8 @@ class Pool:
                     break
             else:
                 p = None
-        self.keep()
+        if not self.shut:
+            self.keep()
         return p
 
 

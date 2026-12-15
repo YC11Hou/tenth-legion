@@ -42,10 +42,11 @@ import time
 from pathlib import Path
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import i18n  # noqa: E402 interface language (core/i18n.py)
 
 HERE = Path(__file__).resolve().parent
-LOG = HERE.parent / "state" / "waitguard.log"
+LOG = jvhome.own_state("waitguard.log")
 LIMIT_S = 120
 LIMIT_MS = LIMIT_S * 1000
 # The rule every dispatched agent gets in its system prompt (dispatch.SYSTEM_NOTE); the hook enforces it.

@@ -456,6 +456,38 @@ async function testRevocation() {
   await host.close();
 }
 
+async function testErase() {
+  const h = await newKey(), a = await newKey(), b = await newKey(), other = await newKey();
+  const host = await hostConn(h), far = await hostConn(other);
+  const ca = await makeCert(h, a), cb = await makeCert(h, b);
+  const da = await devConn(h, a, ca);
+  host.send({ t: "push", tokens: [{ dev: a.id, token: "ab".repeat(32), env: "sandbox" }] });
+  host.send({ t: "revoked", list: await signedDoc(h.priv, { v: 1, host: h.id, ver: 5, ids: [b.id], iat: 1 }) });
+  await host.close();
+  da.send({ t: "msg", d: "left in the mailbox" });
+  await da.next("queued");
+  const back = await hostConn(h);
+  const pair = new Client(`/v1/pair/${h.id}`);
+  await pair.ws.readyState === 1 || (await new Promise((r) => pair.ws.addEventListener("open", r)));
+  da.send({ t: "erase" });
+  await sleep(200);
+  check("a device cannot erase the room", (await status(h.id)).online === true && da.code === null);
+  back.send({ t: "erase" });
+  check("erase answered and socket closed", (await back.next("erased")).t === "erased" && (await back.closeCode()) === 1000);
+  check("erase closes its devices 4403", (await da.closeCode()) === 4403);
+  check("erase ends a waiting pairing", (await pair.next("pair_no")).why === "host_offline");
+  const st = await status(h.id);
+  check("erased room reads as never seen", st.online === false && st.since === 0, st);
+  const late = new Client(`/v1/device/${h.id}`);
+  check("device of an erased room 4404", (await late.closeCode()) === 4404);
+  check("other room untouched", (await status(other.id)).online === true && far.code === null);
+  const again = await hostConn(h);
+  check("same Mac may start over, mailbox empty", again.ready.mail === 0 && again.ready.devices.length === 0, again.ready);
+  const db = await devConn(h, b, cb);
+  check("old revocation list is gone", db.ready?.dev === b.id);
+  for (const c of [db, again, far]) await c.close();
+}
+
 async function testPairing() {
   const h = await newKey(), dev = await newKey();
   const host = await hostConn(h);
@@ -608,12 +640,17 @@ async function testQuotaDaily() {
   check("trial: other room unaffected", (await statusCode(a.id)) === 200);
   const other = await hostConn(a);
   check("trial: other room host connects", other.ready && other.code === null);
-  await other.close();
+  other.send({ t: "erase" });
+  check("trial: erase works on a limited relay", (await other.next("erased")).t === "erased" && (await statusCode(a.id)) === 200);
+  const spent = await hostConn(a);
+  for (let i = 0; i < QUOTA_DAILY; i++) await statusCode(a.id);
+  check("trial: erasing does not buy a fresh day", (await statusCode(a.id)) === 429);
+  await spent.close();
 }
 
 // ------------------------------------------------------------ main
 
-const scenarios = [testVectors, testUnknownHost, testHostAuth, testDevicesAndMessages, testMailbox, testHeartbeat, testRevocation, testPairing, testPush, testQuotaOff];
+const scenarios = [testVectors, testUnknownHost, testHostAuth, testDevicesAndMessages, testMailbox, testHeartbeat, testRevocation, testErase, testPairing, testPush, testQuotaOff];
 const trialScenarios = [testQuotaNewHosts, testQuotaDaily];
 let code = 0;
 async function runAll(list) {

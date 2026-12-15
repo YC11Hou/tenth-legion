@@ -34,6 +34,7 @@ sys.path[:0] = [str(TENTHLEGION), str(TENTHLEGION / "web")]
 from voicechat import activity, convo, duplex, endpoint, handover, macaudio, protocol  # noqa: E402
 from voicechat.wake import FRAME, RATE  # noqa: E402
 from voicechat import meter  # noqa: E402
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import i18n  # noqa: E402 spoken lines in the interface language; recognizers take every pack
 
 # Whisper's stock phrases for silence or noise; a transcript made only of these is nothing heard.
@@ -51,7 +52,7 @@ DEFAULTS = {"threshold": 0.5, "patience": 2, "tts_voice": "Tingting", "tts_rate"
 
 def load_settings():
     try:
-        cfg = json.loads((TENTHLEGION / "config.local.json").read_text(encoding="utf-8")).get("voice") or {}
+        cfg = json.loads(jvhome.own_config().read_text(encoding="utf-8")).get("voice") or {}
     except (OSError, ValueError):
         cfg = {}
     return {**DEFAULTS, **{k: v for k, v in cfg.items() if k in DEFAULTS}}

@@ -40,6 +40,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import localtz  # noqa: E402 record clock (config record_timezone)
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
@@ -61,7 +62,7 @@ LANES = {"": i18n.t("server.sendguard.main_lane"), "voice": i18n.t("server.sendg
 
 
 def state_path() -> Path:
-    base = os.environ.get("DISPATCH_STATE") or Path(os.environ.get("TENTHLEGION_STATE_DIR") or ROOT / "tenthlegion" / "state") / "dispatch"
+    base = os.environ.get("DISPATCH_STATE") or jvhome.state("dispatch")
     return Path(base) / "sendlog.json"
 
 
@@ -76,7 +77,7 @@ def lane_of(payload: dict) -> str:
         return i18n.t("server.sendguard.job_lane", job=job)
     sid = str(payload.get("session_id") or "")
     try:
-        sessions = json.loads((Path(os.environ.get("TENTHLEGION_STATE_DIR") or ROOT / "tenthlegion" / "state") / "sessions.json").read_text())
+        sessions = json.loads(jvhome.state("sessions.json").read_text())
         for key, s in sessions.items():
             if s.get("id") == sid:
                 lane = key.split("#", 1)[1] if "#" in key else ""

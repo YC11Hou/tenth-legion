@@ -7,7 +7,7 @@
 
 | Question | Where |
 |---|---|
-| (example) Moving home: set dates, buy tickets, pack | `~/<errands dir>/<moving project>/` (current trip at top level, moved to `archive/` when done) |
+| (Example) Moving home: set the date, buy plane tickets, pack | `~/<affairs directory>/<moving project>/` (the current trip is at the top level; when done, move it into `archive/`) |
 | (example) Travel itinerary | `~/<errands dir>/<travel project>/<YYYY-MM-DD_destination>/` |
 | (example) Bank statements | `~/<bills dir>/Statements/` |
 

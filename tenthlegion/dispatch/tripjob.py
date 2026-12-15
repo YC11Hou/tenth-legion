@@ -37,7 +37,7 @@ import tl_travel  # noqa: E402
 from core import localtz  # noqa: E402 the user's local zone (the one setting), as blocked.py imports it
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
-from core import i18n  # noqa: E402 interface language (core/i18n.py)
+from core import i18n, owner  # noqa: E402 interface language (core/i18n.py)
 
 JOB_RE = re.compile(i18n.pattern("patterns.tripjob.job"), re.I)
 ASK_RE = re.compile(i18n.pattern("patterns.tripjob.ask"))
@@ -159,7 +159,7 @@ def note(ref=None) -> str:
 
 def nudge(hits) -> str:
     return ("[Runtime trip check: your reply was NOT sent. It puts a job event inside the travel window to "
-            "the user as a decision: " + " / ".join(i18n.t("server.tripjob.quote", h=h[:80]) for h in hits[:3]) + ". " + RULE + " Write the reply "
+            f"{owner.ref()} as a decision: " + " / ".join(i18n.t("server.tripjob.quote", h=h[:80]) for h in hits[:3]) + ". " + RULE + " Write the reply "
             "again without that question: state what was done (moved to after the trip / this session let pass, no permanent give-up) in one line.]")
 
 

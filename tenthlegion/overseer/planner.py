@@ -24,7 +24,7 @@ from . import intake, ledger, view
 
 KEEP, MAX_IDLE, PLAIN_MAX = 12, 4, 2
 GAP_S = 600
-TALK_S, TALK_N, NOISE = 6 * 3600, 14, ("⏸", "▶", "⏹", "🐢")      # the chat read before planning; status lines
+TALK_S, TALK_N = 6 * 3600, 14      # the chat read before planning
 OWN_LOST_S = 3600               # an own step not back after this (the service restarted under it) counts as ended
 STOPPED_S = 3600                # a job ended on purpose: whoever ended it gets this long to say what comes instead
 RANK = {"open": 0, "him": 0, "claimed": 1, "met": 2, "void": 2}
@@ -112,7 +112,7 @@ def due(d, it, jobs, judged, now) -> bool:
 
 def talk(now) -> str:
     """The end of the conversation, status lines left out: what Tenth Legion already told or asked him, and started."""
-    rows = [r for r in intake.messages(ledger.now_iso(now - TALK_S)) if not r["text"].startswith(NOISE)]
+    rows = [r for r in intake.messages(ledger.now_iso(now - TALK_S)) if not r["text"].startswith(intake.NOISE)]
     return "\n".join(f"- {r['ts'][11:16]} {'he' if r['role'] == 'user' else 'Tenth Legion'}: {ledger._clip(r['text'], 700)}" for r in rows[-TALK_N:])
 
 
@@ -135,8 +135,9 @@ def request(d, it, jobs, facts, now=None) -> str:
 
 
 def outward(d, text) -> bool:
-    """Whether TEXT sends or gives up something for good; a clause that forbids a thing is no plan to do it."""
-    parts = re.split(i18n.pattern("patterns.overseer.clause"), text or "")
+    """Whether TEXT sends or gives up something for good; a clause that forbids a thing, or words quoted
+ from him, is no plan to do it."""
+    parts = re.split(i18n.pattern("patterns.overseer.clause"), d.outward.QUOTED.sub("", text or ""))
     return bool(d.outward.gated("\n".join(c for c in parts if not re.match(i18n.pattern("patterns.overseer.forbids"), c.strip()))))
 
 

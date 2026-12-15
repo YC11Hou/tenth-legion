@@ -26,15 +26,16 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tenthlegion"))
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import localtz  # noqa: E402 record clock (config record_timezone)
 from core import i18n  # noqa: E402 the index's words in the interface language
 
 HERE = Path(__file__).resolve().parent
 WS = HERE.parents[1].resolve()
-JOBS = WS / "tenthlegion" / "state" / "dispatch"
-STATE = HERE / "state"
+JOBS = jvhome.own_state("dispatch")
+STATE = jvhome.skill("worklog", "state")
 CACHE, MANUAL = STATE / "jobs.json", STATE / "manual.jsonl"
-RECENT = WS / "context" / "RECENT.md"
+RECENT = jvhome.context("RECENT.md")
 REC_TZ = localtz.STORE
 WINDOW_DAYS = 100
 INDEX_VERSION = 2      # bump when _load_job's fields change, so the cache is rebuilt

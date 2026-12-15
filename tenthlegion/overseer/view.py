@@ -17,7 +17,7 @@ FULL_MAX, DELTA_MAX = 2400, 800       # characters handed to a session
 FULL_EVERY_S = 3 * 3600
 WAIT_EXT = "ext"
 BRIEF_MAX = 6
-ORDER = ("him", "broken", "frozen", "idle", "verify", "doing", "paused", "wait", "done")
+ORDER = ("him", "broken", "frozen", "idle", "verify", "check", "doing", "paused", "wait", "done")
 
 
 def leaf(d, job_id, limit=30):
@@ -89,8 +89,10 @@ def leaves(d, it) -> list:
 def status(d, it, table=None, jobs=None) -> str:
     if it.get("closed"):
         return "done"
-    states = {job_state(d, j, table) for j in (leaves(d, it) if jobs is None else jobs)}
+    jobs = leaves(d, it) if jobs is None else jobs
+    states, ids = {job_state(d, j, table) for j in jobs}, {j["id"] for j in jobs}
     reqs = {r["state"] for r in it["reqs"]}
+    judged = ((ledger.meta().get("acts") or {}).get(it["id"]) or {}).get("judged") or []
     if WAIT_EXT in states:
         return "frozen"
     if "live" in states:
@@ -102,12 +104,17 @@ def status(d, it, table=None, jobs=None) -> str:
     if "broken" in states:
         return "broken"
     plan = (it.get("plans") or [{}])[-1]
-    if plan.get("action") == "own" and plan.get("began") and not plan.get("ran"):
-        return "doing"                              # Tenth Legion itself is on it
-    if "him" in reqs or ("him" in states and "open" in reqs) or (plan.get("action") in ("him", "told") and (it.get("next") or {}).get("who") == "him"):
+    if plan.get("action") == "own" and not plan.get("ran"):
+        return "doing" if plan.get("began") else "paused"      # Tenth Legion itself is on it, or will be in its turn
+    who = (it.get("next") or {}).get("who")         # an agent that ended on him waits for him unless Tenth Legion took the step over
+    if "him" in reqs or ("him" in states and "open" in reqs and who != "tenthlegion") or (plan.get("action") in ("him", "told") and who == "him"):
         return "him"
     if ((it.get("next") or {}).get("until") or "") > ledger.now_iso():
         return "wait"                               # planned: nothing can be done before that time
+    if any(job_state(d, j, table) == "done" and j["id"] not in judged for j in jobs):
+        return "check"                              # just came back: the keeper compares it with his words next
+    if "open" in reqs and any(p.get("status") in ("open", "resumed") and {p["job"], *(p.get("from_jobs") or [])} & ids for p in d.pending.items(d.STATE, None)):
+        return "wait"                               # a held step of its job comes back by itself (dispatch/pending.py)
     return "idle" if "open" in reqs else "verify" if "claimed" in reqs else "done"
 
 
@@ -124,7 +131,7 @@ def row(d, it, table=None) -> dict:
             "met": sum(r["state"] in ledger.SETTLED for r in it["reqs"]), "total": len(it["reqs"]),
             "left": left[0] if left and not it.get("closed") else "", "more": max(0, len(left) - 1),
             "him": next((r["text"] for r in it["reqs"] if r["state"] == "him"), "") if not it.get("closed") else "",
-            "next": nxt.get("what") or "", "who": nxt.get("who") or "", "due": it.get("due"),
+            "next": nxt.get("what") or "", "who": nxt.get("who") or "", "due": it.get("due"), "asks": len(it["said"]),
             "created": it["created"], "updated": it["updated"], "closed": it.get("closed"),
             "jobs": [{"id": j["id"], "project": j["project"], "seq": j.get("seq")} for j in jobs
                      if j["status"] in d.LIVE]}
@@ -138,7 +145,7 @@ def index(d, table=None, write=True) -> dict:
             rows.append(row(d, it, table))
         except Exception as e:                      # noqa: BLE001 (one odd record never hides the rest)
             rows.append({"id": it["id"], "title": it["title"], "status": "idle", "met": 0, "total": len(it["reqs"]), "him": "",
-                         "left": f"{type(e).__name__}: {e}"[:80], "more": 0, "next": "", "who": "", "due": None,
+                         "left": f"{type(e).__name__}: {e}"[:80], "more": 0, "next": "", "who": "", "due": None, "asks": 0,
                          "created": it["created"], "updated": it["updated"], "closed": it.get("closed"), "jobs": []})
     rows.sort(key=lambda r: (ORDER.index(r["status"]), r["created"]))
     idx = {"v": ledger.VERSION, "at": ledger.now_iso(), "rows": rows, "loose": len(ledger.meta().get("loose") or [])}
@@ -170,7 +177,7 @@ def line(r) -> str:
 
 def head(rows) -> str:
     n = lambda *st: sum(r["status"] in st for r in rows)            # noqa: E731
-    return i18n.t("server.overseer.head", open=len(rows) - n("done"), doing=n("doing", "paused", "wait"),
+    return i18n.t("server.overseer.head", open=len(rows) - n("done"), doing=n("check", "doing", "paused", "wait"),
                   stuck=n("broken", "frozen", "idle"), verify=n("verify"), him=n("him"))
 
 
@@ -220,7 +227,9 @@ def brief(idx, since) -> str:
     rows = idx["rows"]
     step = lambda r: i18n.t("server.overseer.brief_step", what=ledger._clip(r["next"] or r["left"], 30)) if r["next"] or r["left"] else ""   # noqa: E731
     of = lambda *st: [r for r in rows if r["status"] in st]          # noqa: E731
-    body = [part("done", [r for r in of("done") if r["closed"] and r["closed"]["at"] >= since]), part("doing", of("doing", "paused", "wait")),
+    far = lambda r: i18n.t("server.overseer.brief_far", met=r["met"], total=r["total"], left=ledger._clip(r["left"], 24)) if r["left"] else ""   # noqa: E731
+    doing = sorted(of("check", "doing", "paused", "wait"), key=lambda r: -r.get("asks", 0))      # what he speaks of most comes first
+    body = [part("done", [r for r in of("done") if r["closed"] and r["closed"]["at"] >= since]), part("doing", doing, far),
             part("stuck", of("broken", "frozen", "idle"), step), part("verify", of("verify")), part("him", of("him") + [r for r in rows if r.get("him") and r["status"] != "him"],
                                             lambda r: step(r) if r["who"] == "him" else step(dict(r, next=r.get("him"))))]
     body = [b for b in body if b]

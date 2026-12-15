@@ -29,7 +29,10 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-LOG = HERE.parent / "state" / "procguard.log"
+if str(HERE.parent) not in sys.path:
+    sys.path.append(str(HERE.parent))
+from core import home as jvhome  # noqa: E402 (the data root)
+LOG = jvhome.own_state("procguard.log")
 KILLERS = re.compile(r"(?<![\w.-])(pkill|killall|kill)(?![\w.-])")
 MAX_FOREIGN = 5
 PKILL_VALUE_OPTS = {"-F", "-G", "-P", "-U", "-g", "-t", "-u", "-d"}
@@ -37,6 +40,10 @@ PKILL_SCOPE_OPTS = {"-G", "-U", "-g", "-t", "-u", "-P", "-F"}
 KILLALL_VALUE_OPTS = {"-c", "-u", "-t"}
 APP_MARKS = (".app/Contents/", "/Applications/")
 SERVICE_MARKS = ("tenthlegion_bot.py", "dispatch/dispatch.py", "mcp-proxy", "TenthLegion.app")
+# macOS runs every framework Python from inside Python.app, and Xcode keeps git and its Python inside Xcode.app, so a
+# script an agent left behind read as one of the user's apps: most "protected" denials of 2026-12-09..15. Tools, not apps.
+TOOL = re.compile(r"^\S*/Python[\w.]*\.framework/\S*/Python\.app/Contents/MacOS/Python(?=\s|$)"
+                  r"|^/Applications/Xcode[\w.-]*\.app/Contents/Developer/(usr/|Library/Frameworks/)")
 
 
 def segments(command):
@@ -120,6 +127,16 @@ def kill_problem(args):
     return f"`kill {bad[0]}` signals every process of this user (or this whole process group)" if bad else None
 
 
+def sent(cmd, args) -> str:
+    """The signal name of a kill / pkill / killall call ("TERM" when none is given), without SIG."""
+    for i, w in enumerate(args):
+        if is_signal(w):
+            return re.sub(r"^-(SIG)?", "", w)
+        if w in ("-s", "-n") and cmd == "kill" and i + 1 < len(args):
+            return re.sub(r"^SIG", "", args[i + 1])
+    return "TERM"
+
+
 def unresolved(words):
     return any("$" in w or "`" in w for w in words)
 
@@ -136,7 +153,7 @@ def ps_table():
 
 def is_claude(cmd):
     argv0 = cmd.split(" ", 1)[0]
-    return os.path.basename(argv0) == "claude" or "@anthropic-ai/claude-code" in cmd or "/claude-code/" in cmd
+    return os.path.basename(argv0) == "claude" or "@anthropic-ai/claude-code" in cmd or "/claude-code/" in cmd or "/ai/shim.py " in cmd
 
 
 def owner_tree(table):
@@ -168,14 +185,29 @@ def dry_run(pgrep_args, table):
     return [int(x) for x in r.stdout.split() if x.isdigit() and int(x) in table]
 
 
-def judge(pids, table):
-    """None, or why killing PIDS would hit what this agent does not own."""
+def launchd_pids() -> set:
+    """Main processes of launchd jobs (the Tenth Legion services, his menu-bar tools): not an agent's, whatever runs them."""
+    out = subprocess.run(["launchctl", "list"], capture_output=True, text=True, timeout=10).stdout
+    return {int(l.split()[0]) for l in out.splitlines() if l[:1].isdigit()}
+
+
+def protected(pid, cmd, jobs) -> bool:
+    marks = SERVICE_MARKS if TOOL.match(cmd) else APP_MARKS + SERVICE_MARKS
+    return pid in jobs or any(m in cmd for m in marks) or is_claude(cmd)
+
+
+def judge(pids, table, signals=("TERM",)):
+    """None, or why sending SIGNALS to PIDS would hit what this agent does not own."""
+    if set(signals) <= {"0"}:               # an existence check signals nobody
+        return None
     me, transient = owner_tree(table)
     mine = descendants(table, me) if me else set()
     uid = os.getuid()
     foreign = [p for p in pids if p not in transient and p not in mine and table[p][1] == uid]
-    hits = [(p, table[p][2]) for p in foreign
-            if any(m in table[p][2] for m in APP_MARKS + SERVICE_MARKS) or is_claude(table[p][2])]
+    jobs = launchd_pids() if foreign else set()
+    hits = [(p, table[p][2]) for p in foreign if protected(p, table[p][2], jobs)]
+    if set(signals) <= {"0", "USR1"}:       # TenthLegion.app answers USR1 with a picture of its page (README 4.2.9)
+        hits = [h for h in hits if "TenthLegion.app/Contents/MacOS/" not in h[1]]
     if not hits and len(foreign) <= MAX_FOREIGN:
         return None
     shown = hits or [(p, table[p][2]) for p in foreign]
@@ -207,9 +239,19 @@ def settings_verdict(command):
         return None
 
 
+def browser_verdict(command):
+    """No browser window on his screen from an agent."""
+    try:
+        sys.path.insert(0, str(HERE))
+        import browserguard
+        return browserguard.verdict(command)
+    except Exception:                           # noqa: BLE001 (fail open)
+        return None
+
+
 def verdict(command):
     """None to allow, or the reason a Bash command is denied."""
-    other = phone_verdict(command) or settings_verdict(command)
+    other = phone_verdict(command) or settings_verdict(command) or browser_verdict(command)
     if other:
         return other
     if not KILLERS.search(command):
@@ -221,9 +263,11 @@ def verdict(command):
     if not any(w and os.path.basename(w[0]) in ("pkill", "killall", "kill") or (w and w[0] == "xargs" and "kill" in w)
                for w in parts):
         return None
-    table, problem, checks, feeds, fed = None, None, [], [], False
+    table, problem, checks, feeds, fed, signals = None, None, [], [], False, set()
     for words in parts:
         cmd, args = os.path.basename(words[0]), words[1:]
+        if cmd in ("pkill", "killall", "kill"):
+            signals.add(sent(cmd, args))
         if cmd == "pkill":
             opts, pats, problem = parse_pkill(args)
             if not problem and not unresolved(args):
@@ -235,6 +279,7 @@ def verdict(command):
             problem = kill_problem(args)
             fed = fed or unresolved(args) or len(args) == 0
         elif cmd == "xargs" and "kill" in words:
+            signals.add(sent("kill", words[words.index("kill") + 1:]))
             fed = True
         elif cmd == "pgrep" and not unresolved(args):
             feeds.append([a for a in args if a not in ("-l", "-L", "-a", "-q")])
@@ -244,7 +289,7 @@ def verdict(command):
     if not problem and checks:
         table = ps_table()
         for c in checks:
-            problem = judge(dry_run(c, table), table)
+            problem = judge(dry_run(c, table), table, signals)
             if problem:
                 break
     if not problem:
@@ -266,11 +311,23 @@ def log_denial(command, reason):
         pass
 
 
+def release_verdict(command):
+    """A dispatched agent never mints the release of a public post or touches its key."""
+    if "elease" not in command:
+        return None
+    try:
+        sys.path.insert(0, str(HERE))
+        import release
+        return release.verdict(command)
+    except Exception:                           # noqa: BLE001 (fail open: release.py itself still refuses)
+        return None
+
+
 def main():
     try:
         event = json.load(sys.stdin)
         command = str((event.get("tool_input") or {}).get("command") or "") if event.get("tool_name") == "Bash" else ""
-        reason = verdict(command) if command else None
+        reason = (release_verdict(command) or verdict(command)) if command else None
     except Exception as e:                      # noqa: BLE001 (fail open: never wedge an agent)
         print(f"tenthlegion procguard error (allowing): {e!r}", file=sys.stderr)
         return 0

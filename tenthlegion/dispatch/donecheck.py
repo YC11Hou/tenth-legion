@@ -36,12 +36,13 @@ import matters  # noqa: E402
 import proofshot  # noqa: E402
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
+from core import home as jvhome  # noqa: E402 (the data root)
 from core import i18n  # noqa: E402 interface language (core/i18n.py)
 
 ROOT = Path(__file__).resolve().parents[2]
 OCR_SRC = ROOT / "tenthlegion" / "tools" / "ocr.swift"
-OCR_BIN = ROOT / "tenthlegion" / "state" / "bin" / "ocr"
-CACHE = ROOT / "tenthlegion" / "state" / "donecheck" / "ocr-cache.json"
+OCR_BIN = jvhome.own_state("bin", "ocr")
+CACHE = jvhome.own_state("donecheck", "ocr-cache.json")
 SPARSE_LINES = 3            # a full page this empty is a half-loaded page, unless its one sentence names the action
 FULL_PAGE_PX = 1_000_000
 
@@ -172,13 +173,17 @@ def cited(label, shot) -> bool:
     return bool(proofshot.SUCCESS.search(label) or shot["state"] in ("done", "sparse"))
 
 
-def verify(text, about="", record=True, readers=None, by="", items=()) -> dict:
+def verify(text, about="", record=True, readers=None, by="", items=(), mail=True) -> dict:
     """{"ok", "problems", "shots", "matters", "claims"}. ABOUT is the request / record the claim answers (used to
  tell an errand and to find the matter). RECORD ticks matter items that this text proves. ITEMS: the item keys the
- caller's record is about (a blocked record / held step on one item checks that item, not the whole matter)."""
+ caller's record is about (a blocked record / held step on one item checks that item, not the whole matter).
+ A sent mail needs no screenshot: its read-back proves it (proofshot.mail_proof), unless MAIL is False (the caller
+ saw that the mail MCP was never called)."""
     some, alls = claim_sentences(text)
     res = {"ok": True, "problems": [], "shots": [], "matters": [], "claims": (alls + some)[:6]}
     if not (some or alls):
+        return res
+    if mail and not items and proofshot.mail_proof(text, claimed_clauses(some + alls)):
         return res
     shots = []
     for label, p in proofshot.proofs(text):

@@ -17,7 +17,7 @@ import threading
 import time
 
 from core.claude import GUARD, ClaudeRunner, ClaudeStream, clean_reply
-from core import i18n, localtz
+from core import i18n, owner, localtz
 from core.config import log
 from core.prompts import PromptBuilder
 
@@ -27,7 +27,7 @@ IDLE_S = 600               # a room nobody polled for this long is closed (tab g
 POLL_S = 25                # long-poll wait before answering "nothing new"
 NOTE = (
     "## Incognito chat\n"
-    "This conversation is an incognito chat the user opened on the web page: nothing of it may be kept. Do not write, "
+    f"This conversation is an incognito chat {owner.ref()} opened on the web page: nothing of it may be kept. Do not write, "
     "edit or create any file, Apple Note (Timeline, Cycle, Gym, Events), reminder, memory, preference or log; do not "
     "dispatch work to projects or start background jobs; do not send messages or e-mails. Reading files, notes and "
     "the web to answer is fine. If he asks for something that would leave a trace, say it cannot be done in incognito "

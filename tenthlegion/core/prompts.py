@@ -9,10 +9,12 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 try:
-    from . import i18n, localtz
+    from . import home as jvhome, i18n, localtz, owner
 except ImportError:     # imported standalone, tenthlegion/core on sys.path (tests/7-dispatch registry_cases)
     import i18n
     import localtz
+    import owner
+    from core import home as jvhome      # i18n put tenthlegion/ on sys.path
 import dispatch  # project dispatch: tasks that belong to a project go to that project's agent
 
 # Workspace-relative, in OpenClaw's injection order; AGENTS.md is the root rule file, the rest is the context/ directory.
@@ -42,7 +44,7 @@ class PromptBuilder:
         return f"Current time: {now.strftime('%A, %B %d, %Y - %I:%M %p')} ({self.tz}, {localtz.abbr(now)}) / {utc.strftime('%Y-%m-%d %H:%M')} UTC"
 
     def _file_block(self, name):
-        p = self.ws / name
+        p = jvhome.user(name, self.ws)
         if not p.exists():
             return ""
         return f"## {p}\n{p.read_text(encoding='utf-8', errors='replace').rstrip()}\n\n"
@@ -73,8 +75,8 @@ class PromptBuilder:
         except ImportError:
             import lessons
         return (
-            "## Learning from the user's corrections\n"
-            "Whenever the user corrects you (a wrong fact, a wrong record, a judgement or assumption he rejects, a signal "
+            f"## Learning from {owner.ref()}'s corrections\n"
+            f"Whenever {owner.ref()} corrects you (a wrong fact, a wrong record, a judgement or assumption he rejects, a signal "
             "you missed), in the same turn and without being asked: fix the thing itself, then record the lesson in "
             "context/LESSONS.md (loaded above) following that file's own rules: what went wrong, why, and the rule "
             "that prevents it from now on. Strategy that belongs to a domain playbook (e.g. salary negotiation) goes "
@@ -119,11 +121,11 @@ class PromptBuilder:
         return (
             "## Project dispatch (do not do project work yourself)\n"
             + ("Messages are routed before they reach you: the runtime's intent router (tenthlegion/core/router.py) dispatches "
-               "project work itself, tells the user where it went, and tells you only in a bracketed [Runtime router …] "
+               f"project work itself, tells {owner.ref()} where it went, and tells you only in a bracketed [Runtime router …] "
                "note; never redo or re-dispatch that part. He reroutes with the notice's buttons or `/reroute <id> "
                "<project|tenthlegion>`. What reaches you should be Tenth Legion duties; if a project request still slips through, "
                "dispatch it as below.\n" if routed else
-               "Every message reaches you whole, typed or spoken (its `input` field), with no router before you (the user "
+               f"Every message reaches you whole, typed or spoken (its `input` field), with no router before you ({owner.ref()} "
                "): you understand the intent yourself and dispatch the project parts yourself as below, "
                "the same way for typed and spoken messages; Tenth Legion duties you handle yourself.\n") +
             i18n.t("prompts.prompts.dispatch_duties", lang_word=lang_word(), root=root) + dispatch.URGENT_RULE + i18n.t("prompts.prompts.dispatch_urgent") + table + "\n\n")
@@ -155,7 +157,7 @@ class PromptBuilder:
     def _thinking_block():
         return (
             "## Think before every reply\n"
-            "the user reads your thinking live on the web page as the turn's trace. Think first on every turn, "
+            f"{owner.ref()} reads your thinking live on the web page as the turn's trace. Think first on every turn, "
             "including a one-line answer or a follow-up to a running task: a few sentences on what he asked and what "
             "you will do. Never answer a turn without thinking.\n\n")
 
@@ -175,12 +177,12 @@ class PromptBuilder:
         notes = {"Discord": "Discord renders standard markdown (bold, italic, code, fences, headings, lists) "
                             "but not tables; messages over 2000 chars are split.",
                  "Telegram": "Telegram renders a small markdown subset (bold, italic, code, links).",
-                 "Web": "The Tenth Legion web page renders standard markdown including tables. the user often sends several "
+                 "Web": f"The Tenth Legion web page renders standard markdown including tables. {owner.ref()} often sends several "
                         "messages in a row there, so keep each reply to a few short lines; a task panel pinned under "
                         "the chat already lists every dispatched job with its status, so do not restate job lists.",
                  "Voice": i18n.t("prompts.prompts.voice_note", lang_word=lang_word())}
         md_note = " ".join(notes[c] for c in channel.split(" / ") if c in notes) + " Keep replies compact."
-        md_note += (" Write every web address so the user can tap it: a bare URL (`https://...`) or a markdown link "
+        md_note += (f" Write every web address so {owner.ref()} can tap it: a bare URL (`https://...`) or a markdown link "
                     "`[text](https://...)`, with a space or line break after a bare URL; never wrap it in angle "
                     "brackets `<...>`, backticks or a code block, which leave it as dead text on some channels.")
         if " / " in channel:
@@ -188,7 +190,7 @@ class PromptBuilder:
                         "message came from and your reply goes back there.")
         head = (
             "You are Tenth Legion, a personal assistant operating inside the Tenth Legion runtime (a standalone "
-            f"{channel} bot that runs you through Claude Code). You are talking to the user over {channel}.\n"
+            f"{channel} bot that runs you through Claude Code). You are talking to {owner.ref()} over {channel}.\n"
             "## Messaging\n"
             f"- Your final reply text is sent verbatim to the {channel} chat. Do not narrate routine tool calls.\n"
             "- If nothing should be sent, reply exactly NO_REPLY.\n"
@@ -199,6 +201,9 @@ class PromptBuilder:
             "## Workspace\n"
             f"Your working directory is: {self.ws}\n"
             "Treat this directory as the single global workspace for file operations unless explicitly instructed otherwise.\n"
+            + (f"The user's data lives in {jvhome.root()}, not in the working directory: there are AGENTS.md, context/, "
+               "state/ (named tenthlegion/state/ in the docs), config.local.json and the skills' own state; read and write them there.\n"
+               if jvhome.root() else "") +
             "## Current Date & Time\n"
             f"Time zone: {self.tz}. Always run `TZ={self.tz} date` for human-facing times; never the bare system clock.\n"
             f"{localtz.note()}\n\n"

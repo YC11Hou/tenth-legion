@@ -42,7 +42,7 @@ import sys
 from pathlib import Path
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
-from core import i18n  # noqa: E402 interface language (core/i18n.py)
+from core import i18n, owner  # noqa: E402 interface language (core/i18n.py)
 
 try:
     import mailmode  # noqa: E402 
@@ -137,7 +137,7 @@ def _answered_rx() -> str:
 def authorized(prompt) -> bool:
     """Whether a job's request carries the user's own explicit instruction this turn (the "the user's words this turn" line, or the user's
  yes to the Tenth Legion question on the line after it, rule 7)."""
-    said = " ".join(re.findall(r"the user (?:" + i18n.pattern("patterns.outward.said_label") + r")[:\uff1a] ?(.*)", str(prompt or "")))
+    said = " ".join(re.findall(owner.rx() + r" (?:" + i18n.pattern("patterns.outward.said_label") + r")[:\uff1a] ?(.*)", str(prompt or "")))
     asked = " ".join(re.findall(_answered_rx(), str(prompt or "")))
     return bool(explicit(said, i18n.t("prompts.outward.asked_q", asked=asked) if asked else ""))
 

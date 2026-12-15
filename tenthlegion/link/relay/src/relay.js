@@ -389,6 +389,8 @@ export class Relay extends DurableObject {
         return this.onRevoked(f.list);
       case "push":
         return this.onTokens(ws, f.tokens);
+      case "erase":
+        return this.erase(ws);
       case "pair_ok":
       case "pair_no": {
         if (typeof f.sid !== "string") return this.shut(ws, 4400, "bad pair answer");
@@ -403,6 +405,25 @@ export class Relay extends DurableObject {
       default:
         return;
     }
+  }
+
+  // The Mac deleted its data: forget the room as if it had never connected (today's request count of a limited relay stays).
+  async erase(ws) {
+    for (const d of this.live("device")) this.quiet(d, 4403, "revoked");
+    for (const p of this.live("pair")) {
+      this.send(p, { t: "pair_no", why: "host_offline" });
+      this.quiet(p, 1000, "host offline");
+    }
+    if (this.quota.cap) {
+      this.sql.exec("DROP TABLE IF EXISTS kv");
+      this.sql.exec("DROP TABLE IF EXISTS mail");
+    } else {
+      await this.ctx.storage.deleteAll();
+    }
+    this.tables = false;
+    await this.ctx.storage.deleteAlarm();
+    this.send(ws, { t: "erased" });
+    this.quiet(ws, 1000, "erased");
   }
 
   async onRevoked(list) {

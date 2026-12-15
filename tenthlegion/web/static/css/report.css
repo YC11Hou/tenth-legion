@@ -1,0 +1,19 @@
+/* "Report this reply" (js/report.js): the flag after the time, quieter than copy; the dialog is the.cv-dlg card of convs.css. */
+.act-report { display: inline-grid; place-items: center; width: 32px; height: 32px; margin: 0 0 0 2px; padding: 0; border: 0; border-radius: 10px; background: none;
+  color: var(--text-3); opacity: .55; cursor: pointer; transition: background .12s, color .12s, opacity .15s; -webkit-tap-highlight-color: transparent; }
+.act-report:hover { background: var(--track); color: var(--text); opacity: 1; }
+.act-report:active { transform: scale(.9); }
+.act-report svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+@media (hover: hover) and (pointer: fine) { .msg:not(:hover) .act-report:not(:focus-visible) { opacity: 0; } }
+/* on the keyboard, not under it */
+.rp { padding-bottom: calc(24px + var(--kb-lift, 0px)); }
+.rp .cv-dlg { max-height: 100%; overflow-y: auto; }
+.rp-why { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; }
+.rp-why label { position: relative; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.rp-why input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.rp-why span { display: grid; place-items: center; min-height: 44px; padding: 6px 10px; border-radius: 10px; background: var(--track); font: 500 14px/1.3 var(--sans); color: var(--text-2); text-align: center; }
+.rp-why input:checked + span { background: var(--text); color: var(--bg); }
+.rp-why input:focus-visible + span { outline: 2px solid color-mix(in srgb, var(--text) 45%, transparent); outline-offset: 2px; }
+.rp textarea.cv-in { height: auto; margin-top: 10px; padding: 10px 12px; line-height: 1.45; resize: none; }
+.rp a.cv-btn { display: grid; place-items: center; text-decoration: none; }
+.rp.cv-on-phone .cv-btns:is(:has(a), :not(:has([type=submit]))) { grid-template-columns: 1fr; }

@@ -16,9 +16,10 @@ import sys
 from pathlib import Path
 
 try:
-    from . import i18n
+    from . import home as jvhome, i18n
 except ImportError:     # imported standalone (prompts.py fallback, `lessons.py check`)
     import i18n
+    from core import home as jvhome      # i18n put tenthlegion/ on sys.path
 
 LESSONS_FILE = "context/LESSONS.md"
 ARCHIVE_FILE = "context/LESSONS.archive.md"   # originals of merged entries (not loaded into prompts)
@@ -37,7 +38,7 @@ def is_correction(text):
 
 def stamp(workspace):
     """(mtime, size) of LESSONS.md, None when absent: compared before and after a turn."""
-    p = Path(workspace) / LESSONS_FILE
+    p = jvhome.user(LESSONS_FILE, workspace)
     try:
         st = p.stat()
         return st.st_mtime_ns, st.st_size
@@ -62,7 +63,7 @@ NUDGE = (i18n.t("prompts.lessons.nudge"))
 def single_entries(workspace) -> list:
     """The L numbers of the single (not yet merged) entries standing in LESSONS.md."""
     try:
-        return [int(n) for n in ENTRY.findall((Path(workspace) / LESSONS_FILE).read_text(encoding="utf-8"))]
+        return [int(n) for n in ENTRY.findall((jvhome.user(LESSONS_FILE, workspace)).read_text(encoding="utf-8"))]
     except OSError:
         return []
 
