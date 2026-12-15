@@ -1,0 +1,39 @@
+{
+ "note": "Scalars are SHA-256 of the tag. Seals use the fixed eph/nonce; signatures are verify-only.",
+ "host": {
+  "d": "R0CuY0ewFywBJU_1W65a_1GZ9ERuf21kPUAYWz9HUUU",
+  "pub": "BJTKikBVEn7T_SwODdeALVNWEgGzMxILOgq2z3pDgdNJMWih1H7JRArE8C_I6ZCrTERJU0xfwZCM3xm93jJRmgQ",
+  "id": "hgo2s667o4yzamaj"
+ },
+ "dev_sign": {
+  "d": "dLrMQb0TSdSxz6sJI7yKIP2XxlFsAPTpTS4LfEcgKhY",
+  "pub": "BKRPESWQK_pcISpUhcpBswTvR-tH0TtcRkl6mf0fqCd5Jw7OLKuwIDh67p3Oe78HWFetNjnfrLWwviVqsRbhxPw",
+  "id": "co4fzxwgghbn5yhx"
+ },
+ "dev_agree": {
+  "d": "yIUOzR-XUiaUeou64-Q9yh0dtz8WZQwIxbArkAf0nZA",
+  "pub": "BDxRlHv_yFi0hQAmgv_23ASBS2xfnUwmapzZjNfROBjMbQQh7iho6klDzr5GuJTBCD0xQqH7RPcqm8XidzHz1NE"
+ },
+ "eph": {
+  "d": "ntK8NV91IOsYp9yE0j8B7KGgwKJhPijLTLeIVwBjp_o",
+  "pub": "BBFyTKbQyCAxzE04XwBRf_dQ4ECCCtu_KEHmIq-yuZ5ujHqI3EQx8aazIFrN1wNLGEpMa9fEDFgKVwuhpltUXPA"
+ },
+ "nonce": "eDd7UldXtJRCf4kB",
+ "token": "PEaenWxYddN6Q_NT1PiOYQ",
+ "plaintext": "{\"op\":\"req\",\"id\":1,\"method\":\"GET\",\"path\":\"/api/chat\"}",
+ "seal_host_to_device": "AQQRckym0MggMcxNOF8AUX_3UOBAggrbvyhB5iKvsrmebox6iNxEMfGmsyBazdcDSxhKTGvXxAxYClcLoaZbVFzweDd7UldXtJRCf4kB9ojivoHTX3v-MOi65AkodyJbR3R8vTgdqSVKT6f05WaCo4SRw9xLwm_-KTgIMWyYLnSh7IhchkD149uKHDd-GsOtsRzy",
+ "seal_device_to_host": "AQQRckym0MggMcxNOF8AUX_3UOBAggrbvyhB5iKvsrmebox6iNxEMfGmsyBazdcDSxhKTGvXxAxYClcLoaZbVFzweDd7UldXtJRCf4kBwWEmyyu9l7uw_wSaJJnTQOvG5d6vojKFcuZuiIUBieZg5wbUWJfBzxKAmJVoxmOxb4nyaUFPWRh5BB2rNDC6NmPiwlTR",
+ "cert": {
+  "c": "eyJkZXYiOiJjbzRmenh3Z2doYm41eWh4IiwiaG9zdCI6ImhnbzJzNjY3bzR5emFtYWoiLCJpYXQiOjE3NjUxNzAwMDAsImtwdWIiOiJCRHhSbEh2X3lGaTBoUUFtZ3ZfMjNBU0JTMnhmblV3bWFwelpqTmZST0JqTWJRUWg3aWhvNmtsRHpyNUd1SlRCQ0QweFFxSDdSUGNxbThYaWR6SHoxTkUiLCJtb2RlbCI6ImlQaG9uZTE3LDEiLCJuYW1lIjoiaVBob25lIiwicm9sZSI6Im93bmVyIiwic3B1YiI6IkJLUlBFU1dRS19wY0lTcFVoY3BCc3dUdlItdEgwVHRjUmtsNm1mMGZxQ2Q1Snc3T0xLdXdJRGg2N3AzT2U3OEhXRmV0TmpuZnJMV3d2aVZxc1JiaHhQdyIsInYiOjF9",
+  "s": "Me-YjOrElOrDLItPQWHPodbcpZYF7s9V8a-ZiSL4apv7YdEraNNSxl4c0ePDo7x2gnq0vNB4Waw1A-Pya1IMKw"
+ },
+ "challenge": {
+  "msg": "tenthlegion-relay-v1|device|hgo2s667o4yzamaj|bm9uY2U",
+  "sig": "fSCMvsya6Lg4BORm5mYawVcVGQGepIVkb_H56MuLhIm0q1xY1PP_V6UP09H53fPCdTvIw_MtdHI-zj1jIzZ3Ow"
+ },
+ "pair": {
+  "proof": "gcypAcK4PRZ7W-pAZE-G0-a5hd47XnHbr7xBBuUbOX8",
+  "code": "8897",
+  "url": "tenthlegion-pair://v1?r=wss%3A%2F%2Frelay.example.workers.dev&h=hgo2s667o4yzamaj&k=BJTKikBVEn7T_SwODdeALVNWEgGzMxILOgq2z3pDgdNJMWih1H7JRArE8C_I6ZCrTERJU0xfwZCM3xm93jJRmgQ&t=PEaenWxYddN6Q_NT1PiOYQ&e=1765170300"
+ }
+}

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#1e1d1d" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f9f8f7" media="(prefers-color-scheme: light)">
+<title>Set up Tenth Legion</title>
+<link rel="icon" href="/static/icons/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/css/app.css">
+<link rel="stylesheet" href="/static/css/setup.css">
+</head>
+<body class="su">
+<header class="su-top">
+  <div class="su-in">
+    <span class="seal" aria-hidden="true">T</span>
+    <h1 id="su-title"></h1>
+    <a id="su-all" href="/setup/all" hidden></a>
+    <button id="su-later" type="button" hidden></button>
+  </div>
+  <div class="su-bar" id="su-bar" role="progressbar" aria-valuemin="0"><i></i></div>
+</header>
+<main id="su-scroll"><div class="su-in">
+  <div id="su-log" class="su-log" role="log" aria-live="polite"></div>
+  <div id="su-wait" class="su-wait" hidden><i></i><i></i><i></i></div>
+  <form id="su-key" class="su-key" autocomplete="off" hidden></form>
+  <div id="su-chips" class="su-chips"></div>
+  <div id="su-help" class="su-help"></div>
+</div></main>
+<footer class="su-dock"><button id="su-down" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button><div class="su-in">
+  <p id="su-note" class="su-note" role="status" hidden></p>
+  <form id="su-form" autocomplete="off" hidden>
+    <textarea id="su-say" rows="1" enterkeyhint="send"></textarea>
+    <input id="su-secret" type="password" autocomplete="off" hidden>
+    <button id="su-send" type="submit" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+  </form>
+</div></footer>
+<script src="/static/js/setup.js"></script>
+</body>
+</html>

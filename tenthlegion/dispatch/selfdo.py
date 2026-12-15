@@ -1,0 +1,264 @@
+"""Do it yourself: the one rule for what may be handed to the user, shared by every layer that could leak it.
+
+Three results in a row handed the user work an agent could do: jobhunt held a step "wait for the user to log in to a job portal",
+RESEARCH asked the user to log in to two social / business-lookup sites, and a RESEARCH dossier wrote "these sites cannot be scraped by Claude, the user must verify manually",
+which Tenth Legion relayed as "you can check it yourself". Nothing checked for it: the dispatch note itself listed "a login, a
+verification code" as his, the supervisor accepted it as need_user, pending / patrol asked him, the chat passed it on.
+The rule since: logins, codes, lookups and verification are always the agent's; only what the law
+requires of him personally goes to him: face verification, a payment, signing.
+
+1. RULE: the wording every prompt carries (dispatch SYSTEM_NOTE, supervisor verdict, patrol judge, chat prompt).
+2. handoffs(text): the sentences of a reply / report that hand such work to him (quoted text is ignored, a sentence
+ that names a personal step is not one). The supervisor sends the job back on a hit; the chat holds the reply once.
+3. agent_can(step): a leftover step "for him" that an agent can do (a login, a code, a lookup): pending keeps it the
+ agent's and brings it back into the session, patrol pushes it, nothing asks him.
+4. personal(step): a step only he can do by law (face verification, payment, signing): pending has its project's
+ agent open the entry first (QR screenshot / link, in the chat), then a Tenth Legion duty schedules it in his Timeline
+ with that entry (and a reminder when it has a deadline) instead of only telling him.
+5. agent_paperwork(text): a job-application follow-up form (authorization / info-collection form, supplementary
+ materials) the agent fills; timeline-plan's write gate (tl_ledger.py) and add_reminder.swift refuse it as a row /
+ reminder for the user (a job-application authorization form). CLI: `selfdo.py plan TEXT...` exits 4 on a hit;
+ the same CLI also refuses a job event inside a travel window.
+6. A login the agent tried that only his own phone / face can pass (scan a QR with his app, approve on his phone,
+ re-link a device: blocked.needs_him, and the agent's `BLOCKED:` line) is not a handoff: blocked.py tells him at
+ once and keeps an important-matters reminder.
+7. A missing macOS permission is the agent's too where this Mac allows it. PERMS (part of
+   RULE) says that with SIP off and password-less sudo the agent backs up TCC.db and grants it itself, and that this
+ screencapture error on a closed lid (AppleClamshellState) is no permission problem, and a native app's window is
+ still captured by tools/wincap.py; handoffs also catches
+ "no ... permission" and "you need to enable it in Settings" (perm_claims), agent_can takes such a step back from the user.
+8. Testing and acceptance are the agent's too. TESTS (part of RULE) says the
+ agent verifies end to end itself (simulator through the real relay, a test device identity on this Mac, its own
+ client) and reads real-device evidence only passively from the user's everyday use; handoffs catches "please tap /
+ "open it and see if it works / try it / test it for me" (test_asks), agent_can takes "wait for the user to tap / try once" back from the user
+ (test_wait), so pending never holds it, patrol and "needs your answer" never put it to the user, the supervisor sends it back.
+9. A closed lid is no reason to say a screenshot cannot be taken (
+ the chat session claimed a screenshot was impossible with the lid closed without trying a window capture). handoffs catches "cannot screenshot /
+ cannot screenshot / lid closed" (capture_claim) unless the sentence names what was tried and its result; the nudge
+ points at tenthlegion/tools/wincap.py (one window by ScreenCaptureKit, works with the lid closed).
+10. The native app's push is never his step: while a native phone app is paired, a sentence asking him to open
+ Safari / add the page to the home screen / allow Web Push (link/pushroute.py wrong_ask) is a handoff in a reply and
+ `plan` refuses it as a reminder (exit 4); that app's push is APNs, an agent's continuation once the developer
+ account opens.
+Python 3.9 compatible (imported by the Tenth Legion service and by dispatch.py).
+"""
+from __future__ import annotations
+
+import re
+
+import blocked
+import sys
+from pathlib import Path
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
+from core import i18n  # noqa: E402 interface language (core/i18n.py)
+
+RULE = (
+    i18n.t("prompts.selfdo.rule_a"))
+PERMS = (
+    i18n.t("prompts.selfdo.rule_b"))
+TESTS = (
+    i18n.t("prompts.selfdo.rule_c"))
+RULE += PERMS + TESTS
+
+# What only he can do by law; a sentence or step naming one of these is never a handoff.
+PERSONAL = re.compile(i18n.pattern("patterns.selfdo.personal"),
+                      re.I)
+# Work an agent does itself: logins, codes, lookups, verification.
+VERB = (("(?:" + i18n.pattern("patterns.selfdo.verb") + ")"))
+WHO = ("(?:" + i18n.pattern("patterns.selfdo.who") + ")")
+ASK = ("(?:" + i18n.pattern("patterns.selfdo.ask") + ")")
+SELF = ("(?:" + i18n.pattern("patterns.selfdo.self") + ")")
+GAP = r"[^\uff0c,\u3002\uff01!\uff1f?\uff1b;\n]{0,10}?"
+def _rx(key):
+    """A pack pattern with its {NAME} pieces filled from this module's fragments."""
+    out = i18n.pattern(key)
+    for name in re.findall(r"\{([A-Z_]+)\}", out):
+        out = out.replace("{" + name + "}", globals()[name])
+    return out
+
+
+HANDOFF = re.compile(
+    _rx("patterns.selfdo.handoff") + "|"
+    r"\b(please (log|sign) ?in|you (can|could|may|might|should|need to|will need to|have to) (\w+ ){0,2}?"
+    r"(log ?in|sign ?in|check|verify|look (it )?up|search|register)|manual(ly)? (verif|check)|"
+    r"(the )?user (must|needs? to|should) (verify|check|log ?in|sign ?in))", re.I)
+NEGATED = re.compile(i18n.pattern("patterns.selfdo.negated"))
+QUOTED = re.compile(r"\u300c[^\u300d]*\u300d|\u300e[^\u300f]*\u300f|\u201c[^\u201d]*\u201d|\"[^\"\n]*\"|`[^`\n]*`")
+SENTENCE = re.compile(r"[^\u3002\uff01!\uff1f?\uff1b;\n]+")
+STEP_VERB = re.compile(VERB, re.I)
+MAX_HITS = 5
+# A claimed missing macOS permission or a "turn it on in Settings" ask (rule 7): the agent grants it itself.
+PRIV = (("(?:" + i18n.pattern("patterns.selfdo.priv") + ")"))
+CLAUSE = r"[^\uff0c,\u3002\uff01!\uff1f?\uff1b;\n]"
+PERM_CLAIM = re.compile(
+    _rx("patterns.selfdo.perm_claim") + "|"
+    r"\b(no|missing|lacks?|without|not granted)\b[^.;\n]{0,30}?\b(screen ?recording|screen capture|accessibility|"
+    r"full disk access|automation|camera|microphone)\b[^.;\n]{0,15}?permission|"
+    r"\b(enable|grant|turn on|allow)\b[^.;\n]{0,40}?\bin System (Settings|Preferences)\b", re.I)
+PRIV_WORD = re.compile(PRIV + i18n.pattern("patterns.selfdo.priv_word"), re.I)
+# Already fixed, ruled out, or the clamshell diagnosis: the sentence reports, it does not hand anything over.
+PERM_DONE = re.compile(i18n.pattern("patterns.selfdo.perm_done"), re.I)
+PERM_STEP = re.compile(PRIV + i18n.pattern("patterns.selfdo.perm_step"), re.I)
+
+# Asking the user to test / accept (rule 8): a tap, an open, a try, an install, or "does it work" put to the user.
+WHO_ANY = ("(?:" + i18n.pattern("patterns.selfdo.who_any") + ")")
+TEST_VERB = (("(?:" + i18n.pattern("patterns.selfdo.test_verb") + ")"))
+TEST_QUESTION = ("(?:" + i18n.pattern("patterns.selfdo.test_question") + ")")
+TEST_ASK = re.compile(
+    _rx("patterns.selfdo.test_ask") + "|"
+    r"\b(please|can you|could you|would you)\b[^.;\n]{0,30}?\b(try|test|tap|click|open|launch|install|reinstall|"
+    r"reload|refresh)\b|\blet (me|us) know (if|whether) it (works|opens|loads)", re.I)
+# Passive evidence from his own next use, or a sentence that reports / restates the rule: not an ask.
+TEST_NOT = re.compile(i18n.pattern("patterns.selfdo.test_not"))
+# A held step waiting for him to try it once.
+TEST_WAIT = re.compile(TEST_ASK.pattern + "|" + _rx("patterns.selfdo.test_wait"), re.I)
+
+# Follow-up paperwork after an application: the agent's, not his.
+PAPERWORK = re.compile(i18n.pattern("patterns.selfdo.paperwork"),
+                       re.I)
+PAPERWORK_WEAK = re.compile(i18n.pattern("patterns.selfdo.paperwork_weak"))
+RECRUIT = re.compile(i18n.pattern("patterns.selfdo.recruit"), re.I)
+# His own steps are never paperwork, even beside a form word.
+HIS_STEP = re.compile(i18n.pattern("patterns.selfdo.his_step"))
+# Steps on the user's own identity (e.g. an e-business-license face check + screenshot): only the user can, even inside a background check.
+HIS_OWN = re.compile(i18n.pattern("patterns.selfdo.his_own"), re.I)
+
+
+# Saying a screenshot cannot be taken (rule 9): only after naming what was tried, never because the lid is closed.
+CAPTURE_CLAIM = re.compile(i18n.pattern("patterns.selfdo.capture_claim"), re.I)
+CAPTURE_OK = re.compile(i18n.pattern("patterns.selfdo.capture_ok"), re.I)
+
+
+def capture_claim(s) -> bool:
+    """Sentence S says a screenshot cannot be taken without naming what was tried (rule 9)."""
+    return bool(CAPTURE_CLAIM.search(s)) and not CAPTURE_OK.search(s)
+
+
+def _sentences(text):
+    return [s.strip() for s in SENTENCE.findall(QUOTED.sub("", str(text or ""))) if s.strip()]
+
+
+def perm_claim(s) -> bool:
+    """Sentence S claims a missing macOS permission or asks him to turn one on in Settings (rule 7)."""
+    if PERM_DONE.search(s) or not PRIV_WORD.search(s):
+        return False
+    return any(not NEGATED.search(s[:m.start()]) for m in PERM_CLAIM.finditer(s))
+
+
+def perm_claims(text) -> list:
+    """The sentences of TEXT that hand him a macOS permission (at most MAX_HITS)."""
+    return [s[:160] for s in _sentences(text) if perm_claim(s)][:MAX_HITS]
+
+
+def test_ask(s) -> bool:
+    """Sentence S asks the user to test or accept something himself (rule 8)."""
+    return not TEST_NOT.search(s) and any(not NEGATED.search(s[:m.start()]) for m in TEST_ASK.finditer(s))
+
+
+def test_asks(text) -> list:
+    """The sentences of TEXT that ask him to tap / open / try something to see if it works (at most MAX_HITS)."""
+    return [s[:160] for s in _sentences(text) if not PERSONAL.search(s) and test_ask(s)][:MAX_HITS]
+
+
+def test_wait(x) -> bool:
+    """A step (its text, what it waits on, its question) that waits for him to try or test it (rule 8)."""
+    text = f"{_step_text(x)} {(x or {}).get('question') or ''}"
+    if PERSONAL.search(text) or TEST_NOT.search(f"{(x or {}).get('blocked_on') or ''}"):
+        return False
+    return any(not NEGATED.search(text[:m.start()]) for m in TEST_WAIT.finditer(text))
+
+
+def handoffs(text) -> list:
+    """The sentences of TEXT that hand the user work an agent could do itself (at most MAX_HITS)."""
+    out = []
+    for s in _sentences(blocked.LINE.sub("", str(text or ""))):
+        if PERSONAL.search(s) or blocked.needs_him(s):
+            continue
+        if any(not NEGATED.search(s[:m.start()]) for m in HANDOFF.finditer(s)) or perm_claim(s) or test_ask(s) \
+                or capture_claim(s) or blocked.pushroute.wrong_ask(s):
+            out.append(s[:160])
+        if len(out) >= MAX_HITS:
+            break
+    return out
+
+
+def _step_text(x) -> str:
+    return f"{(x or {}).get('step') or ''} {(x or {}).get('blocked_on') or ''}"
+
+
+def personal(x) -> bool:
+    """A step only the user can do by law (face verification, payment, signing), not a question for him."""
+    return bool(PERSONAL.search(_step_text(x))) and not (x.get("question") or x.get("options"))
+
+
+def agent_can(x) -> bool:
+    """A step marked as his that an agent does itself: a login, a code, a lookup, a check of facts, a test (rule 8)."""
+    if test_wait(x):
+        return True
+    text = _step_text(x)
+    return bool(STEP_VERB.search(text) or PERM_STEP.search(text)) and not PERSONAL.search(text) and not x.get("options")
+
+
+def agent_paperwork(text) -> bool:
+    """A job-application follow-up form an agent fills itself (authorization / info-collection form, supplementary
+ materials): never a row in the user's Timeline or a reminder for the user; the user's own steps (tests, interviews, checking
+ agent-filled forms, signing, paying, face / real-name checks and screenshots of his own) are not."""
+    t = str(text or "")
+    # Signing an online consent is a click on the form, not a contract he signs.
+    if PERSONAL.search(re.sub(i18n.pattern("patterns.selfdo.sign_auth"), "", t)) or HIS_STEP.search(t) or HIS_OWN.search(t):
+        return False
+    return bool(PAPERWORK.search(t) or (PAPERWORK_WEAK.search(t) and RECRUIT.search(t)))
+
+
+def missing_line(hits) -> str:
+    """The supervisor's 'still missing' item for a result that handed such work to him."""
+    perm = (i18n.t("prompts.selfdo.perm_line")) if any(perm_claim(h) for h in hits) else ""
+    test = (i18n.t("prompts.selfdo.test_line")) \
+        if any(test_ask(h) or test_wait({"step": h}) for h in hits) else ""
+    push = (i18n.t("prompts.selfdo.sep") + blocked.pushroute.WHY + i18n.t("prompts.selfdo.push_tail")) \
+        if any(blocked.pushroute.wrong_ask(h) for h in hits) else ""
+    shot = (i18n.t("prompts.selfdo.shot_line")) if any(capture_claim(h) for h in hits) else ""
+    return (i18n.t("prompts.selfdo.missing_head") + i18n.t("prompts.selfdo.sep").join(i18n.t("prompts.selfdo.quote", h=h[:60]) for h in hits[:3]) + i18n.t("prompts.selfdo.missing_tail") + perm + test + push + shot)
+
+
+def chat_nudge(hits) -> str:
+    """The note the chat session gets instead of its reply being sent, once per turn."""
+    return ("[Runtime self-do check: your reply was NOT sent. It hands the user work you or an agent can do yourselves: "
+            + " / ".join(i18n.t("prompts.selfdo.quote", h=h[:80]) for h in hits[:3]) + ". " + RULE + i18n.t("prompts.selfdo.nudge_tail")
+            + (" A screenshot is never 'impossible' because the lid is closed: run `python3 tenthlegion/tools/wincap.py <App>` "
+               "(one window by ScreenCaptureKit, lid closed too, never takes the front; --view / --find / --ocr read its "
+               "text) or your browser instance, and show the picture." if any(capture_claim(h) for h in hits) else "")
+            + "]")
+
+
+def main(argv) -> int:
+    if not argv or argv[0] != "plan":
+        print("usage: selfdo.py plan [--due 'YYYY-MM-DD HH:MM'] [--tz ZONE] TEXT...   exit 4 = not a row / reminder "
+              "for the user (agent paperwork, or a job event inside a travel window)")
+        return 2
+    due = tz = None
+    rest = argv[1:]
+    while len(rest) >= 2 and rest[0] in ("--due", "--tz"):
+        due, tz = (rest[1], tz) if rest[0] == "--due" else (due, rest[1])
+        rest = rest[2:]
+    text = " ".join(rest)
+    if agent_paperwork(text):
+        print(f"AGENT {text[:80]}: application follow-up paperwork is the agent's; hand it to jobhunt or drop it")
+        return 4
+    why = blocked.pushroute.wrong_ask(text)
+    if why:
+        print(f"NATIVE {text[:80]}: {why} (selfdo rule 10)")
+        return 4
+    import tripjob      #: the reminder gate add_reminder.swift and a project's reminder_add.swift already call
+    w = tripjob.refuse(text, due, tz)
+    if w:
+        print(f"TRIP {tripjob.label(w)}: {text[:80]}: interview / test inside the travel window, no reminder and no "
+              f"question for him; move it to after he is back, else let this session pass without replying; not a permanent give-up")
+        return 4
+    return 0
+
+
+if __name__ == "__main__":
+    import sys
+    sys.exit(main(sys.argv[1:]))

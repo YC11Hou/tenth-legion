@@ -1,0 +1,1754 @@
+// Tenth Legion web page: one view layer over /api (Timeline, Cycle, memory, chat). No build step, no framework.
+"use strict";
+
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const hm = (t) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
+const fmt = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+// Collapse the doubled blank of adjacent full-width punctuation (closing bracket, full stop, comma, opening bracket) by halving the first glyph; input must be escaped HTML.
+const cjk = (h) => String(h).replace(/([\u300D\u300F\uFF09\u3011\u300B\u3009\uFF0C\u3001\u3002\uFF1B\uFF1A\uFF01\uFF1F])(?=[\u300C\u300E\uFF08\u3010\u300A\u3008\u300D\u300F\uFF09\u3011\u300B\u3009\uFF0C\u3001\u3002\uFF1B\uFF1A\uFF01\uFF1F])/g, '<span class="pk">$1</span>');
+// Resolve a CSS colour token (they are light-dark pairs) to a concrete rgb string for SVG attributes.
+const col = (v) => {
+  const p = col.probe || (col.probe = document.body.appendChild(Object.assign(document.createElement("i"), { hidden: true })));
+  p.style.color = `var(${v})`;
+  return getComputedStyle(p).color;
+};
+const WD = [t("ui.app.wdSun"), t("ui.app.wdMon"), t("ui.app.wdTue"), t("ui.app.wdWed"), t("ui.app.wdThu"), t("ui.app.wdFri"), t("ui.app.wdSat")];
+
+const CHAT_FIRST = 20, CHAT_ALL = { timeout: 120000, tries: 2 };   // newest messages at once, the rest in the background
+const SEND_TIMEOUT = 15000, SEND_TRIES = 4, SSE_STALE = 45000;
+const DOOR_CHUNK = 256 * 1024, DOOR_TIMEOUT = 20000, DOOR_REFRESH = 600000;
+const CHUNK = 64 * 1024, CHUNK_TIMEOUT = 45000, CHUNK_TRIES = 8, SHRINK_OVER = 300 * 1024, SHRINK_SIDE = 2000, SHRINK_Q = .8;
+const S = { page: "today", acting: false, week: null, weekDate: null, day: null, chatSeen: 0, chat: [], jobs: {}, prefs: null, cycle: null };
+
+// App-like fixed scale: iOS ignores user-scalable=no, so cancel pinch gestures here (ctrl+wheel = trackpad pinch).
+["gesturestart", "gesturechange", "gestureend"].forEach((t) => document.addEventListener(t, (e) => e.preventDefault(), { passive: false }));
+document.addEventListener("touchmove", (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+document.addEventListener("wheel", (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+
+// ---------------------------------------------------------------- api
+
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+// One request with a deadline over headers and body: on a lossy path a stalled connection must fail, not hang for minutes.
+async function attempt(path, opt, timeout) {
+  const c = new AbortController(), t = timeout && setTimeout(() => c.abort(), timeout);
+  try {
+    const r = await fetch(path, { credentials: "same-origin", ...opt, signal: c.signal });
+    if (r.status >= 502 && r.status <= 504) throw new Error(`HTTP ${r.status}`);   // the relay lost the Mac for a moment
+    return { r, data: await r.json().catch((e) => { if (c.signal.aborted) throw e; return {}; }) };
+  } finally { clearTimeout(t); }
+}
+
+// Reads retry by themselves; a POST only when its caller says it is safe to repeat (chat: the server drops repeats by cid).
+async function api(path, body, { timeout = body === undefined ? 30000 : 0, tries = body === undefined ? 3 : 1, onRetry } = {}) {
+  const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" } };
+  for (let n = 1; ; n++) {
+    if (body !== undefined) opt.body = JSON.stringify(body.cid ? { ...body, try: n } : body);
+    let got;
+    try { got = await attempt(path, opt, timeout); }
+    catch (e) {
+      if (n >= tries) throw new Error(t("ui.app.netUnstable"));
+      if (onRetry) onRetry(n);
+      await sleep(1000 * n);
+      continue;
+    }
+    if (got.r.status === 401) { showLogin(); throw new Error(t("ui.app.signInFirst")); }
+    if (!got.r.ok) throw new Error(got.data.error || `HTTP ${got.r.status}`);
+    return got.data;
+  }
+}
+
+function toast(text, err = false, ms = 3200) {
+  const t = $("#toast");
+  t.textContent = text; t.className = "toast" + (err ? " err" : ""); t.hidden = false;
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => (t.hidden = true), ms);
+}
+
+// The owner's name and how Tenth Legion addresses him (config `owner`, served as <meta> by server.py owner_meta); empty = neutral.
+const OWNER = Object.fromEntries(["name", "address"].map((k) => [k, document.querySelector(`meta[name="jv-owner-${k}"]`)?.content || ""]));
+const hail = (who, tail) => (who ? t("ui.app.hail", { who, tail }) : tail);
+
+// the user's local zone (the week view's `tz`, from tenthlegion/core/localtz.py); the device's own zone until the week has loaded.
+// His wall clock: the week view's zone, else the last one it gave (kept on the device), else the device's own zone; never a
+// fixed record-clock zone.
+const zoneOk = (z) => { try { return !!z && !!new Intl.DateTimeFormat("en", { timeZone: z }); } catch { return false; } };
+const localTz = () => [S.week && S.week.tz, (() => { try { return localStorage.getItem("jv.tz"); } catch { return null; } })(),
+  Intl.DateTimeFormat().resolvedOptions().timeZone].find(zoneOk) || "UTC";
+const sgtNow = () => {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: localTz(), year: "numeric", month: "2-digit",
+    day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(new Date()).map((x) => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, h: +p.hour, m: +p.minute, s: +p.second, hms: `${p.hour}:${p.minute}:${p.second}` };
+};
+// A chat stamp (naive, on the record clock: js/clock.js, localtz.STORE) as HH:MM on his wall clock.
+const wallHm = (ts) => {
+  const t = Clock.parse(ts);
+  return isNaN(t) ? ts.slice(11, 16) : new Intl.DateTimeFormat("en-GB", { timeZone: localTz(), hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(t);
+};
+
+// ---------------------------------------------------------------- auth (passkeys)
+
+const b64u = { enc: (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""),
+  dec: (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), (c) => c.charCodeAt(0)) };
+
+function credJSON(c) {
+  const r = c.response, out = { id: c.id, rawId: b64u.enc(c.rawId), type: c.type, clientExtensionResults: c.getClientExtensionResults(),
+    authenticatorAttachment: c.authenticatorAttachment || undefined, response: { clientDataJSON: b64u.enc(r.clientDataJSON) } };
+  if (r.attestationObject) { out.response.attestationObject = b64u.enc(r.attestationObject); out.response.transports = r.getTransports ? r.getTransports() : []; }
+  if (r.authenticatorData) { out.response.authenticatorData = b64u.enc(r.authenticatorData); out.response.signature = b64u.enc(r.signature);
+    out.response.userHandle = r.userHandle ? b64u.enc(r.userHandle) : undefined; }
+  return out;
+}
+
+async function login() {
+  try {
+    const { nonce, options: o } = await api("/api/auth/login/options", {});
+    o.challenge = b64u.dec(o.challenge);
+    (o.allowCredentials || []).forEach((c) => (c.id = b64u.dec(c.id)));
+    const cred = await navigator.credentials.get({ publicKey: o });
+    if ((await api("/api/auth/login/verify", { nonce, credential: credJSON(cred) })).setup) return location.assign("/setup");
+    start();
+  } catch (e) { $("#login-msg").textContent = t("ui.app.loginFailed", { msg: e.message }); }
+}
+
+async function enroll() {
+  try {
+    const code = $("#enroll-code").value.trim(), label = $("#enroll-label").value.trim() || (/iPhone/.test(navigator.userAgent) ? "iPhone" : "Mac");
+    const { nonce, options: o } = await api("/api/auth/register/options", { code });
+    o.challenge = b64u.dec(o.challenge); o.user.id = b64u.dec(o.user.id);
+    (o.excludeCredentials || []).forEach((c) => (c.id = b64u.dec(c.id)));
+    const cred = await navigator.credentials.create({ publicKey: o });
+    const done = await api("/api/auth/register/verify", { nonce, credential: credJSON(cred), label });
+    if (done.setup) return location.assign("/setup");   // a fresh install goes on to first-run setup
+    toast(OWNER.name ? t("ui.app.enrolled", { name: OWNER.name }) : t("ui.app.enrolledBare"));
+    start();
+  } catch (e) { $("#login-msg").textContent = t("ui.app.enrollFailed", { msg: e.message }); }
+}
+
+function showLogin() { $("#app").hidden = true; $("#login").hidden = false; }
+
+// ---------------------------------------------------------------- navigation
+
+function go(page) {
+  S.page = page;
+  $("#app").dataset.page = page;
+  TabBar.select(page);
+  $$(".page").forEach((p) => (p.hidden = p.id !== "page-" + page));
+  $("#dock").hidden = !["today", "chat", "week"].includes(page);
+  // the phone's composer also holds the dictation mic: its work-page hint stays on one line there
+  const narrow = typeof Phone !== "undefined" && Phone.isPhone();
+  $("#say").placeholder = page === "chat" ? Voice.hint() || t("ui.app.sayChat") : narrow ? t("ui.app.sayNarrow") : t("ui.app.sayWide");
+  if (page === "chat") { $("#chat-badge").hidden = true; renderChat(); scrollChat(); }
+  else renderJump();
+  if (page === "cycle") loadCycle();
+  if (page === "heartbeat") Heartbeat.load();
+  if (page === "initiative") Initiative.load();
+  if (page === "memory") loadPrefs();
+  if (page === "week") renderWeek();
+  if (page === "today") {
+    if (S.week && !todayView()) loadWeek(S.day || undefined).then(renderToday).catch((e) => toast(e.message, true));
+    else renderToday();
+  }
+  history.replaceState(null, "", "#" + page);
+}
+
+// ---------------------------------------------------------------- timeline data
+
+async function loadWeek(date) {
+  if (!S.week && !S.weekErr) { $("#rows").innerHTML = `<li class="empty loading">${t("ui.app.loadingTimeline")}</li>`; $("#week").innerHTML = `<p class="empty loading">${t("ui.app.loadingTimeline")}</p>`; }
+  try { S.week = await api("/api/timeline/week" + (date ? `?date=${date}` : "")); }
+  catch (e) { S.weekErr = e.message || t("ui.app.loadFailed"); weekRetry(); renderWeekErr(); throw e; }
+  S.weekErr = null;
+  S.weekDate = date || null;
+  try { if (zoneOk(S.week.tz)) localStorage.setItem("jv.tz", S.week.tz); } catch { /* private storage */ }
+  return S.week;
+}
+
+// A week that failed to load is said on Today and Week (never an empty page with a bare clock) and fetched again by itself.
+function renderWeekErr() {
+  if (S.week || !S.weekErr) return;
+  const card = loadErr(t("ui.app.timelineErr"), S.weekErr, "week", t("ui.app.retryEvery15"));
+  $("#rows").innerHTML = card;
+  $("#week").innerHTML = card;
+}
+function weekRetry() {
+  clearTimeout(weekRetry.t);
+  weekRetry.t = setTimeout(() => { if (!S.week) loadWeek(S.weekDate || undefined).then(renderAll).catch(() => {}); }, 15000);
+}
+// One error card for every page whose data failed to load (Today / Week / Cycle / Heartbeat / Initiative / Memory), with a retry button.
+const loadErr = (title, msg, page, note = "") => `<div class="load-err" role="alert"><b>${esc(title)}</b><span>${esc(msg || t("ui.app.loadFailed"))}</span>${note ? `<span>${esc(note)}</span>` : ""}
+    <button type="button" class="btn ghost" data-retry="${page}">${t("ui.app.retry")}</button></div>`;
+const RETRY = { week: () => loadWeek(S.weekDate || undefined).then(renderAll).catch(() => {}), cycle: () => loadCycle(), prefs: () => loadPrefs(),
+  heartbeat: () => Heartbeat.load(), initiative: () => Initiative.load() };
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-retry]"); if (b && RETRY[b.dataset.retry]) RETRY[b.dataset.retry](); });
+
+// A Notes day header "Tue (12/8)" shown as "Tue 12/8": no half-width brackets in the Chinese UI.
+const dayHd = (h) => String(h || "").replace(/\s*\((\d+\/\d+)\)/, " $1");
+const todayView = () => S.week && S.week.days.find((d) => d.date === (S.day || sgtNow().date));
+
+// One Timeline write in flight at a time: a second tap while the first is still writing is dropped, not queued.
+async function act(action, args, date) {
+  if (S.acting) return;
+  S.acting = true;
+  try {
+    const r = await api("/api/timeline/action", { action, date: date || S.day || sgtNow().date, args });
+    S.week = r.week;
+    toast(confirmText(action, args, r.lines));
+    renderAll();
+  } catch (e) { toast(e.message, true, 5000); }
+  finally { S.acting = false; }
+}
+
+function confirmText(action, a, lines) {
+  const n = a.name ? window.t("ui.app.quoted", { name: a.name.replace(/\uFF08.*$/, "") }) : window.t("ui.app.currentTask");
+  const t = a.time || "";
+  return { start: window.t("ui.app.cStart", { n, time: t }), done: window.t("ui.app.cDone", { n, time: t }),
+    pause: window.t("ui.app.cPause", { n, time: t }), drop: window.t("ui.app.cDrop", { n }),
+    move: window.t("ui.app.cMove", { n, slot: a.slot }), add: window.t("ui.app.cAdd", { n }),
+    log: window.t("ui.app.cLog", { n, begin: a.begin, end: a.end }) }[action] || (lines || []).join(window.t("ui.app.listSep")) || window.t("ui.app.cOk");
+}
+
+// ---------------------------------------------------------------- today
+
+function statusLine(d, now) {
+  const run = d.running[0], left = d.remaining, next = d.next;
+  const time = fmt(now.h * 60 + now.m);
+  const parts = [OWNER.name ? t("ui.app.slGreet", { name: esc(OWNER.name), time }) : t("ui.app.slTime", { time })];
+  if (!d.today) return t("ui.app.slPastDay", { day: dayHd(d.header), done: d.counts.done, hours: Math.round(d.worked_minutes / 6) / 10 });
+  if (run) parts.push(t("ui.app.slRunning", { task: cjk(esc(run.base)), m: run.elapsed }));
+  else parts.push(t("ui.app.slIdle"));
+  if (left) parts.push(next ? t("ui.app.slLeftNext", { left, slot: next.slot.slice(0, 5), task: cjk(esc(next.base)) }) : t("ui.app.slLeft", { left }));
+  else parts.push(t("ui.app.slAllDone"));
+  return cjk(parts.join(""));
+}
+
+function rowTimes(r) {
+  if (r.status === "todo") return r.slot ? r.slot.replace("-", "–") : "—";
+  return r.segs.map(([a, b]) => `${a}–${b || '<span class="now-t">now</span>'}`).join("<br>") || (r.done_at ? `–${r.done_at}` : "—");
+}
+
+// Display order follows what actually happened: started rows by their first real start, todo rows by plan.
+function rowKey(r) {
+  const t = r.segs.length ? r.segs[0][0] : r.slot ? r.slot.slice(0, 5) : r.done_at;
+  return t ? hm(t) : 9999;
+}
+
+function flagHtml(f) {
+  if (!f || f === "✕") return "";
+  const cls = { [t("ui.pat.flagOnTime")]: "ok", [t("ui.pat.flagGrace")]: "grace", [t("ui.pat.flagLate")]: "late" }[f] || "";
+  return `<span class="flag ${cls}">${esc(f)}</span>`;
+}
+
+function rowHtml(r, overdue) {
+  const acts = {
+    todo: `<button class="btn primary small" data-a="start">${t("ui.app.start")}</button><button class="btn small" data-a="done">${t("ui.app.done")}</button><button class="btn ghost small icon" data-a="more" aria-label="${t("ui.app.more")}">⋯</button>`,
+    running: `<button class="btn primary small" data-a="done">${t("ui.app.done")}</button><button class="btn amber small" data-a="pause">${t("ui.app.pause")}</button><button class="btn ghost small icon" data-a="more" aria-label="${t("ui.app.more")}">⋯</button>`,
+    paused: `<button class="btn primary small" data-a="start">${t("ui.app.resume")}</button>`,
+    done: "",
+  }[r.status];
+  const dash = (x) => x.replace("-", "–");
+  const meta = [r.plan ? t("ui.app.metaPlan", { slot: dash(r.plan) }) : "", r.slot && r.status !== "todo" ? t("ui.app.metaSlot", { slot: dash(r.slot) }) : "", r.minutes ? t("ui.app.metaActual", { m: r.minutes }) : "",
+    r.status === "running" && r.elapsed != null ? t("ui.app.metaElapsed", { m: r.elapsed }) : ""].filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join("");
+  const due = overdue ? `<span class="flag due">${t("ui.app.slotPassed")}</span>` : "";
+  const notes = (r.name.match(/[\uFF08(][^\uFF08\uFF09()]*[\uFF09)]/g) || []).map((x) => x.slice(1, -1).replace(/^[✅⏸️\s]+/u, "").trim()).filter(Boolean);
+  return `<li class="row ${r.status}${overdue ? " overdue" : ""}" data-idx="${r.idx}"><div class="t">${rowTimes(r)}</div><span class="dot"></span>
+    <div class="card"><div class="name">${cjk(esc(r.base || r.name))}</div>${notes.length ? `<div class="notes">${notes.map((x) => cjk(esc(x.replace(/(\d:\d\d)-(\d)/g, "$1–$2")))).join("<br>")}</div>` : ""}<div class="meta">${meta}${flagHtml(r.flag)}${due}</div>${acts ? `<div class="acts">${acts}</div>` : ""}</div></li>`;
+}
+
+function renderToday() {
+  if (!S.week) return;
+  const now = sgtNow(), d = todayView();
+  $("#btn-back-today").hidden = !S.day || S.day === now.date;
+  if (!d) { $("#rows").innerHTML = `<p class="empty">${t("ui.app.dayNotInWeek")}</p>`; return; }
+  $("#day-title").textContent = d.today ? t("ui.app.todayPlan") : dayHd(d.header);
+  $("#broadcast").innerHTML = statusLine(d, now);
+  const c = d.counts;
+  $("#counters").innerHTML = `<span class="chip">${t("ui.app.chipLeft")} <b>${d.remaining}</b></span><span class="chip${c.running ? " run" : ""}">${t("ui.app.chipRunning")} <b>${c.running}</b></span>
+    <span class="chip">${t("ui.app.chipDone")} <b>${c.done}</b></span><span class="chip">${t("ui.app.chipPaused")} <b>${c.paused}</b></span><span class="chip">${t("ui.app.chipTracked")} <b>${(d.worked_minutes / 60).toFixed(1)}h</b></span>`;
+  const rows = [...d.rows].sort((a, b) => rowKey(a) - rowKey(b));
+  const nowMin = now.h * 60 + now.m;
+  let html = "", placed = !d.today;
+  for (const r of rows) {
+    if (!placed && rowKey(r) > nowMin) { html += `<li class="now-line"><span>${t("ui.app.nowAt", { time: fmt(nowMin) })}</span></li>`; placed = true; }
+    html += rowHtml(r, d.today && r.status === "todo" && r.slot && hm(r.slot.slice(6)) <= nowMin);
+  }
+  if (!placed) html += `<li class="now-line"><span>${t("ui.app.nowAt", { time: fmt(nowMin) })}</span></li>`;
+  $("#rows").innerHTML = rows.length ? html : `<p class="empty">${t("ui.app.noTasksToday")}</p>`;
+  $("#day-notes").innerHTML = (d.summary ? `<div class="card"><b>${t("ui.app.summary")}</b>${esc(d.summary)}</div>` : "") +
+    (d.review ? `<div class="card"><b>${t("ui.app.review")}</b>${esc(d.review)}</div>` : "");
+  drawDial(d, now);
+  tickClock();
+}
+
+function arcPath(cx, cy, r, a0, a1) {
+  const p = (a) => [cx + r * Math.sin(a), cy - r * Math.cos(a)];
+  const [x0, y0] = p(a0), [x1, y1] = p(a1);
+  return `M${x0.toFixed(2)},${y0.toFixed(2)} A${r},${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${x1.toFixed(2)},${y1.toFixed(2)}`;
+}
+
+function drawDial(d, now) {
+  // A 300° gauge open at the bottom: thin inner lane = plan, thick outer track = actual work (amber while running), hour ticks outside.
+  const svg = $("#dial"), cx = 180, cy = 180, R = 122, RP = 104, nowMin = now.h * 60 + now.m;
+  const times = d.rows.flatMap((r) => [...(r.slot ? [hm(r.slot.slice(0, 5)), hm(r.slot.slice(6))] : []), ...r.segs.flatMap(([a, b]) => [hm(a), b ? hm(b) : nowMin])]);
+  const lo = Math.min(8 * 60, ...times.map((t) => Math.floor(t / 60) * 60)), hi0 = Math.max(20 * 60, ...times.map((t) => Math.ceil(t / 60) * 60));
+  const hi = hi0 + ((hi0 - lo) % 120);   // even hour count, so labels land on both ends and the midpoint sits at 12 o'clock
+  const span = hi - lo, gap = Math.PI / 3;
+  const ang = (m) => -Math.PI + gap / 2 + ((Math.min(Math.max(m, lo), hi) - lo) / span) * (2 * Math.PI - gap);
+  const pt = (a, r) => [(cx + r * Math.sin(a)).toFixed(1), (cy - r * Math.cos(a)).toFixed(1)];
+  const minArc = 0.035;   // radians: very short stretches stay visible as a clean mark instead of a sliver
+  const arc = (a0, a1, r, color, width, opacity = 1, cap = "butt", cls = "") => {
+    let x0 = ang(a0), x1 = ang(a1);
+    if (x1 - x0 < minArc) { const m = (x0 + x1) / 2; x0 = m - minArc / 2; x1 = m + minArc / 2; }
+    return `<path class="${cls}" d="${arcPath(cx, cy, r, x0, x1)}" stroke="${color}" stroke-opacity="${opacity}" stroke-width="${width}" fill="none" stroke-linecap="${cap}"/>`;
+  };
+  let g = arc(lo, hi, R, col("--track"), 14) + arc(lo, hi, RP, col("--track"), 4, 1, "round");
+  for (let m = lo; m <= hi; m += 60) {
+    const a = ang(m), major = (m - lo) % 120 === 0, [x0, y0] = pt(a, R + 10), [x1, y1] = pt(a, R + (major ? 15 : 13));
+    g += `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="${col("--text-3")}" stroke-opacity="${major ? 0.95 : 0.65}" stroke-width="1.5" stroke-linecap="round"/>`;
+    if (major) {
+      const [tx, ty] = pt(a, R + 31);
+      g += `<text x="${tx}" y="${(+ty + 4.2).toFixed(1)}" text-anchor="middle" font-family="-apple-system, SF Pro Text, sans-serif" font-size="12.5" font-weight="500" fill="${col("--text-2")}" style="font-variant-numeric: tabular-nums">${String(m / 60).padStart(2, "0")}</text>`;
+    }
+  }
+  for (const r of d.rows) if (r.slot) g += arc(hm(r.slot.slice(0, 5)), hm(r.slot.slice(6)), RP, col("--plan"), 4, 1, "round");
+  for (const r of d.rows) for (const [a, b] of r.segs) {
+    const run = r.status === "running" && !b;
+    g += arc(hm(a), b ? hm(b) : nowMin, R, run ? col("--warm") : r.status === "paused" ? col("--idle") : col("--ink"), 14, run ? 1 : 0.92, "butt", run ? "arc-run" : "");
+  }
+  if (d.today) {
+    const a = ang(nowMin), [x1, y1] = pt(a, R);
+    g += `<circle cx="${x1}" cy="${y1}" r="9" fill="${col("--warm")}" fill-opacity=".22"/><circle cx="${x1}" cy="${y1}" r="5" fill="${col("--warm")}" stroke="${col("--surface")}" stroke-width="2"/>`;
+  }
+  svg.innerHTML = g;
+  const run = d.running[0];
+  $("#center-task").textContent = run ? run.base : d.today ? (d.next ? t("ui.app.centerNext", { task: d.next.base }) : t("ui.app.centerIdle")) : dayHd(d.header);
+  $("#center-sub").classList.toggle("idle", !run);
+  $("#center-sub").textContent = run ? t("ui.app.centerRunning", { m: run.elapsed }) : d.next && d.today ? d.next.slot.replace("-", "–") : "";
+}
+
+function tickClock() {
+  const n = sgtNow();
+  $("#clock").innerHTML = `${n.hms.slice(0, 5)}<span class="sec">:${n.hms.slice(6)}</span>`;
+  $("#top-date").innerHTML = `<span class="mono">${mdy(n.date)}</span> ${WD[new Date(n.date + "T12:00:00").getDay()]}`;
+}
+
+// ---------------------------------------------------------------- sheets (time edit, reslot, add)
+
+function sheet(html, bind) {
+  $("#sheet-body").innerHTML = html;
+  $("#sheet").hidden = false;
+  bind && bind($("#sheet-body"));
+}
+const closeSheet = () => { $("#sheet").hidden = true; Jobs.closed(); };
+const closeLightbox = () => Lightbox.close();
+
+function moreSheet(r) {
+  const now = sgtNow(), t = fmt(now.h * 60 + now.m);
+  if (r.status === "todo") {
+    const [a, b] = r.slot ? [r.slot.slice(0, 5), r.slot.slice(6)] : [t, fmt(Math.min(now.h * 60 + now.m + 30, 1439))];
+    sheet(`<h3>${esc(r.name)}</h3><p class="muted small">${window.t("ui.app.moreTodoHint")}</p>
+      <div class="two"><input type="time" id="s-a" value="${a}"><input type="time" id="s-b" value="${b}"></div>
+      <button class="btn primary wide" id="s-move">${window.t("ui.app.moveHere")}</button>
+      <div class="two"><input type="time" id="s-st" value="${t}"><button class="btn" id="s-start">${window.t("ui.app.startAt")}</button></div>
+      <button class="btn danger wide" id="s-drop">${window.t("ui.app.deleteTodo")}</button><button class="btn ghost wide" id="s-x">${window.t("ui.app.cancel")}</button>`, (el) => {
+      $("#s-move", el).onclick = () => { closeSheet(); act("move", { name: r.name, slot: `${$("#s-a").value}-${$("#s-b").value}` }); };
+      $("#s-start", el).onclick = () => { closeSheet(); act("start", { name: r.name, time: $("#s-st").value }); };
+      $("#s-drop", el).onclick = () => { closeSheet(); act("drop", { name: r.name }); };
+      $("#s-x", el).onclick = closeSheet;
+    });
+  } else if (r.status === "running") {
+    sheet(`<h3>${esc(r.base)}</h3><p class="muted small">${window.t("ui.app.runHint")}</p>
+      <input id="s-note" placeholder="${window.t("ui.app.notePh")}"><input type="time" id="s-t" value="${t}">
+      <div class="two"><button class="btn primary" id="s-done">${window.t("ui.app.done")}</button><button class="btn amber" id="s-pause">${window.t("ui.app.pause")}</button></div>
+      <button class="btn ghost wide" id="s-x">${window.t("ui.app.cancel")}</button>`, (el) => {
+      const go = (action) => { closeSheet(); act(action, { name: r.name, time: $("#s-t").value, note: $("#s-note").value.trim() || undefined }); };
+      $("#s-done", el).onclick = () => go("done"); $("#s-pause", el).onclick = () => go("pause"); $("#s-x", el).onclick = closeSheet;
+    });
+  }
+}
+
+function addSheet() {
+  sheet(`<h3>${t("ui.app.addTodo")}</h3><input id="s-name" placeholder="${t("ui.app.taskName")}"><p class="muted small">${t("ui.app.slotOptional")}</p>
+    <div class="two"><input type="time" id="s-a"><input type="time" id="s-b"></div>
+    <button class="btn primary wide" id="s-ok">${S.day && S.day !== sgtNow().date ? t("ui.app.addToDay") : t("ui.app.addToToday")}</button><button class="btn ghost wide" id="s-x">${t("ui.app.cancel")}</button>`, (el) => {
+    $("#s-ok", el).onclick = () => {
+      const name = $("#s-name").value.trim(), a = $("#s-a").value, b = $("#s-b").value;
+      if (!name) return;
+      closeSheet(); act("add", { name, slot: a && b ? `${a}-${b}` : undefined });
+    };
+    $("#s-x", el).onclick = closeSheet;
+    $("#s-name").focus();
+  });
+}
+
+// ---------------------------------------------------------------- week
+
+function renderWeek() {
+  if (!S.week) return;
+  const w = S.week, now = sgtNow();
+  $("#wk-title").textContent = t("ui.app.weekTitle", { n: w.note.week, from: mdy(w.note.start), to: mdy(w.note.end) });
+  const lo = 8 * 60, span = 12 * 60;
+  $("#week").innerHTML = w.days.map((d) => {
+    const bars = d.rows.flatMap((r) => r.segs.map(([a, b]) => {
+      const x0 = (hm(a) - lo) / span * 100, x1 = ((b ? hm(b) : now.h * 60 + now.m) - lo) / span * 100;
+      const c = r.status === "running" ? "var(--warm)" : r.status === "paused" ? "var(--idle)" : "var(--accent)";
+      return `<i style="left:${Math.max(0, x0)}%;width:${Math.max(1.6, x1 - x0)}%;background:${c}"></i>`;
+    })).join("");
+    const rows = [...d.rows].sort((a, b) => rowKey(a) - rowKey(b)).slice(0, 8).map((r) =>
+      `<div class="r-${r.status === "running" ? "run" : r.status}"><i class="g"></i><span class="tm">${r.status === "todo" ? (r.slot ? r.slot.slice(0, 5) : "") : r.segs.length ? r.segs[0][0] : r.done_at || ""}</span><span>${cjk(esc(r.base))}</span></div>`).join("");
+    const cnt = [[d.counts.done, t("ui.app.wkDone")], [d.counts.running, t("ui.app.wkRunning")], [d.counts.todo, t("ui.app.wkTodo")]].filter(([n]) => n).map(([n, l]) => `<b>${n}</b> ${l}`).join(" · ");
+    return `<div class="card wday ${d.today ? "today" : ""}" data-date="${d.date}"><div class="wh"><b>${dayHd(d.header)}${d.today ? `<em>${t("ui.app.today")}</em>` : ""}</b>
+      <span class="cnt">${cnt || t("ui.app.nothingPlanned")}</span></div>${bars ? `<div class="bar">${bars}</div><div class="bar-ax"><span style="left:0">08</span><span style="left:33.333%">12</span><span style="left:66.667%">16</span><span style="left:100%">20</span></div>` : '<div style="height:10px"></div>'}
+      <div class="wrows">${rows || `<span class="muted small">${t("ui.app.empty")}</span>`}${d.rows.length > 8 ? `<span class="more small">${t("ui.app.moreRows", { n: d.rows.length - 8 })}</span>` : ""}</div>
+      ${d.summary ? `<div class="sum">${t("ui.app.summary")}${cjk(esc(d.summary))}</div>` : ""}</div>`;
+  }).join("");
+}
+
+async function shiftWeek(delta) {
+  const base = new Date((S.week ? S.week.note.start : sgtNow().date) + "T12:00:00");
+  base.setDate(base.getDate() + delta * 7);
+  const iso = `${base.getFullYear()}-${String(base.getMonth() + 1).padStart(2, "0")}-${String(base.getDate()).padStart(2, "0")}`;   // local, not UTC (a day early in zones ahead of UTC)
+  try { await loadWeek(iso); renderWeek(); } catch (e) { toast(e.message, true); }
+}
+
+// ---------------------------------------------------------------- cycle
+
+async function loadCycle() {
+  if (!S.cycle) $("#cycle").innerHTML = `<p class="empty loading">${t("ui.app.loadingCycle")}</p>`;
+  try { S.cycle = await api("/api/cycle"); renderCycle(); } catch (e) { if (S.cycle) toast(e.message, true); else $("#cycle").innerHTML = loadErr(t("ui.app.cycleErr"), e.message, "cycle"); }
+}
+
+const WDL = { Mon: t("ui.app.wdMon"), Tue: t("ui.app.wdTue"), Wed: t("ui.app.wdWed"), Thu: t("ui.app.wdThu"), Fri: t("ui.app.wdFri"), Sat: t("ui.app.wdSat"), Sun: t("ui.app.wdSun") };
+const mdy = (iso) => `${+iso.slice(5, 7)}/${+iso.slice(8, 10)}`;
+const range = (c) => `${mdy(c.start)}–${mdy(c.end)} · ${c.label.split("-").map((x) => WDL[x] || x).join(t("ui.app.rangeTo"))}`;
+
+function renderCycle() {
+  const v = S.cycle, c = v.current;
+  const ex = v.exemption.state === "available" ? `<span class="badge ok">${t("ui.app.exemptFree")}</span>` : `<span class="badge used">${t("ui.app.exemptUsed")}</span>`;
+  if (!c) { $("#cycle").innerHTML = `<p class="empty">${t("ui.app.noCycle")}</p>${ex}`; return; }
+  const days = [];
+  for (let d = new Date(c.start + "T12:00:00"); d <= new Date(c.end + "T12:00:00"); d.setDate(d.getDate() + 1)) {
+    // local date parts: toISOString is UTC, a day early east of UTC+12
+    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    days.push(`<span class="${iso === v.today ? "today" : iso < v.today ? "past" : ""}">${mdy(iso)} ${WD[d.getDay()]}</span>`);
+  }
+  const goals = c.progress.map((p) => {
+    const ratio = p.early_need ? Math.min(1, p.early / p.early_need) : Math.min(1, (p.hit || 0) / Math.max(1, p.days));
+    const set = (c.settlement || []).find((s) => s.goal === p.goal);
+    return `<div class="card goal"><h3>${cjk(esc(p.goal))}</h3>${p.detail ? `<div class="small muted" style="margin-top:2px">${cjk(esc(p.detail))}</div>` : ""}
+      ${p.early_need !== undefined
+        ? `<div class="mrow"><span>${p.early_by ? t("ui.app.startBy", { time: esc(p.early_by) }) : t("ui.app.startWork")}</span><div class="meter"><i style="width:${Math.round(Math.min(1, p.early / (p.early_need || 1)) * 100)}%"></i></div><b>${p.early}/${p.early_need || "–"}</b></div>
+           <div class="mrow"><span>${t("ui.app.exercise")}</span><div class="meter"><i style="width:${Math.round(p.gym / Math.max(1, p.of) * 100)}%"></i></div><b>${p.gym}/${p.of}</b></div>`
+        : `<div class="mrow"><span>${t("ui.app.daysMet")}</span><div class="meter"><i style="width:${Math.round(ratio * 100)}%"></i></div><b>${p.hit}/${p.days}</b></div>`}
+      <div class="gsum">${cjk(esc(p.summary))}</div>
+      ${set ? `<div class="gset"><span class="mk ${set.mark === "✅" ? "pass" : "fail"}"></span>${cjk(esc(set.text))}</div>` : ""}</div>`;
+  }).join("");
+  const ev = c.evidence.map((e) => `<details class="ev"><summary>${dayHd(e.header)}<span class="sub"> · ${t("ui.app.firstStart", { time: e.first_start || "—" })} · Gym ${e.gym === null ? t("ui.app.unreadable") : esc(e.gym || t("ui.app.noRecord"))}</span></summary>
+    <div>${e.done.map((n) => "● " + esc(n)).join("<br>") || t("ui.app.noDoneRecord")}</div></details>`).join("");
+  const hist = v.history.filter((h) => h.goals.length || h.conclusion).map((h) => `<div class="card"><div class="wh"><b>Cycle ${h.no}</b><span class="small muted">${range(h)}</span></div>
+    <div class="concl ${new RegExp(`❌|${t("ui.pat.cycleFail")}`).test(h.conclusion || "") ? "fail-text" : ""}">${cjk(esc((h.conclusion || (h.settled ? t("ui.app.settled") : t("ui.app.unsettled"))).replace(/^[✅❌]\s*/, "")))}</div>
+    ${(h.settlement || []).length ? `<div class="goals">${h.settlement.map((s) => `<span class="nb"><span class="mk ${s.mark === "✅" ? "pass" : "fail"}"></span>${esc(s.goal)}</span>`).join("")}</div>` : ""}</div>`).join("");
+  $("#cycle").innerHTML = `<div class="cyc-head"><div><div class="cyc-no">Cycle ${c.no}</div><div class="small muted" style="margin-top:2px">${range(c)}</div></div>${ex}</div>
+    <div class="daydots">${days.join("")}</div>
+    <p class="small muted cyc-note">${c.settled ? t("ui.app.settledThis", { c: cjk(esc(c.conclusion || "")) }) : t("ui.app.adjustUntil", { until: c.adjust_until })}</p>
+    ${goals}<h2 class="section-title">${t("ui.app.evidence")}</h2>${ev ? `<div class="evlist">${ev}</div>` : `<p class="muted small">${t("ui.app.noRecords")}</p>`}
+    <h2 class="section-title">${t("ui.app.history")}</h2><div class="hist">${hist}</div>`;
+}
+
+// ---------------------------------------------------------------- memory
+
+async function loadPrefs() {
+  if (!S.prefs) $("#mem").innerHTML = `<p class="empty loading">${t("ui.app.loadingMemory")}</p>`;
+  try { S.prefs = await api("/api/prefs"); renderPrefs(); }
+  catch (e) { if (S.prefs) toast(e.message, true); else $("#mem").innerHTML = loadErr(t("ui.app.memoryErr"), e.message, "prefs"); }
+}
+
+function renderPrefs() {
+  const p = S.prefs, all = $("#mem-all").checked;
+  if (!$("#pref-cat").options.length) {
+    $("#pref-cat").innerHTML = Object.entries(p.categories).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
+    $("#pref-scopes").innerHTML = p.scopes.map((s) => `<label><input type="checkbox" value="${s}">${s}</label>`).join("");
+  }
+  const items = p.items.filter((x) => all || x.status === "active");
+  $("#mem-count").textContent = `${typeof Phone !== "undefined" && Phone.isPhone() ? "" : "· "}${t("ui.app.activeCount", { n: p.items.filter((x) => x.status === "active").length })}`;
+  $("#mem").innerHTML = Object.entries(p.categories).map(([k, title]) => {
+    const list = items.filter((x) => x.category === k).sort((a, b) => b.date.localeCompare(a.date));
+    if (!list.length) return "";
+    return `<div class="mem-cat">${esc(title.replace(/^\S+\s/, ""))}</div>` + list.map((x) => `<div class="card pref ${x.status !== "active" ? "off" : ""}" data-id="${x.id}" style="margin-bottom:10px">
+      <div class="rule">${cjk(esc(x.rule))}</div>
+      <div class="meta"><span class="pid">${x.id}</span><span class="nb">${x.date}</span><span class="tag">${esc(x.source)}</span>${x.scopes.map((t) => `<span class="tag">${esc(t)}</span>`).join("")}${x.status !== "active" ? `<span class="nb">${x.status === "superseded" ? t("ui.app.supersededBy", { id: x.superseded_by }) : t("ui.app.retired")}</span>` : ""}</div>
+      ${x.status === "active" ? `<div class="acts"><button class="btn ghost small" data-p="edit">${t("ui.app.rewrite")}</button><button class="btn ghost danger small" data-p="retire">${t("ui.app.retire")}</button></div>` : ""}</div>`).join("");
+  }).join("");
+}
+
+async function prefOp(body, msg) {
+  try { await api("/api/prefs", body); toast(msg); await loadPrefs(); } catch (e) { toast(e.message, true); }
+}
+
+// ---------------------------------------------------------------- chat
+
+// Every block (heading.md-h, list.md-l, table, code) is cut out on its own, so a paragraph never wraps a list or ends in a
+// stray <br>: the reply is a flat run of sibling blocks with one spacing rhythm and a selection that reads as one.
+function md(src) {
+  const blocks = [];
+  const own = (html) => `\n\n${html}\n\n`;
+  let s = String(src || "").replace(/```(\w*)\n([\s\S]*?)```/g, (_, l, code) => own(`\u0000${blocks.push(l === "diff" ? Diff.fence(code) : codeBlock(l, code)) - 1}\u0000`));
+  s = esc(s);
+  s = s.replace(/^((?:\|.*\|\s*\n?)+)/gm, (tbl) => {
+    const rows = tbl.trim().split("\n").filter((r) => !/^\|\s*:?-+/.test(r));
+    return own("<table>" + rows.map((r, i) => "<tr>" + r.trim().replace(/^\||\|$/g, "").split("|").map((c) => `<${i ? "td" : "th"}>${c.trim()}</${i ? "td" : "th"}>`).join("") + "</tr>").join("") + "</table>");
+  });
+  s = s.replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<i>$2</i>")
+    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+    .replace(/(?:^&gt; ?.*(?:\n|$))+/gm, (m) => own(`<blockquote>${m.trim().split("\n").map((l) => l.replace(/^&gt; ?/, "")).join("<br>")}</blockquote>`))
+    .replace(/^#{1,3} (.*)$/gm, (_, t) => own(`<p class="md-h"><b>${t}</b></p>`))
+    .replace(/^<b>((?:(?!<\/?b>).)+)<\/b>([\uFF1A:]?)[ \t]*$/gm, (line, t, colon, at, all) => (all.trim() === line.trim() ? line : own(`<p class="md-h"><b>${t}${colon}</b></p>`)))
+    .replace(/(?:^[-•] .*(?:\n|$)(?:\n(?=[-•] ))?)+/gm, (m) => own('<ul class="md-l">' + m.trim().split(/\n+/).map((l) => `<li>${l.replace(/^[-•] /, "")}</li>`).join("") + "</ul>"))
+    .replace(/(?:^\d+\. .*(?:\n|$)(?:\n(?=\d+\. ))?)+/gm, (m) => own(`<ol class="md-l"${+m.match(/^\d+/)[0] > 1 ? ` start="${+m.match(/^\d+/)[0]}" style="--md-s:${+m.match(/^\d+/)[0] - 1}"` : ""}>` + m.trim().split(/\n+/).map((l) => `<li>${l.replace(/^\d+\. /, "")}</li>`).join("") + "</ol>"));
+  s = autolink(s);
+  s = s.split(/\n{2,}/).map((p) => p.replace(/^\n+|\n+$/g, "")).filter((p) => p.trim())
+    .map((p) => (/^(<(ul|ol|table|pre|blockquote|p class="md-h")|\u0000\d+\u0000$)/.test(p) ? p : `<p>${p.replace(/\n/g, "<br>")}</p>`)).join("");
+  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[i]);
+}
+
+// Bare URLs and <url> autolinks (already escaped to &lt;url&gt;) outside <a> / <code> become clickable links;
+// a URL stops at whitespace or non-ASCII, and trailing punctuation / quotes are left outside the link.
+function autolink(html) {
+  const url = /&lt;(https?:\/\/[!-~]+?)&gt;|https?:\/\/[!-;=?-~]+/g;
+  const tail = /(?:[.,;:!?)\]}'*]|&gt;|&quot;|&#39;)+$/;
+  let skip = 0;
+  return html.split(/(<[^>]+>)/).map((part) => {
+    if (part.startsWith("<")) { if (/^<(a|code)[\s>]/i.test(part)) skip++; else if (/^<\/(a|code)>/i.test(part)) skip--; return part; }
+    if (skip) return part;
+    return part.replace(url, (all, inner) => {
+      const href = inner || all.replace(tail, "");
+      const rest = inner ? "" : all.slice(href.length);
+      return `<a href="${href}" target="_blank" rel="noopener noreferrer">${href}</a>${rest}`;
+    });
+  }).join("");
+}
+
+const MAX_FILE = 20 * 1024 * 1024, MAX_ATTS = 10;
+Object.assign(S, { atts: [], turn: null, jobs: {}, openTraces: new Set(), sseOpened: false, stick: true, touching: false, chatTop: 0, unseen: 0 });
+const dur = (s) => { s = Math.max(0, Math.round(s)); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m${String(s % 60).padStart(2, "0")}s`; };
+const NEAR_BOTTOM = 80;
+const nearBottom = () => document.body.scrollHeight - document.body.scrollTop - document.body.clientHeight < NEAR_BOTTOM;
+const newTurn = (t = {}) => ({ started: Date.now() / 1000, now: Date.now() / 1000, n: 0, steps: [], ...t, skew: (t.now || Date.now() / 1000) - Date.now() / 1000 });
+
+function attsHtml(atts) {
+  if (!atts || !atts.length) return "";
+  return `<div class="atts">${atts.map((a) => a.kind === "Image" && a.url
+    ? `<img src="${esc(a.url)}" alt="${esc(a.name)}" loading="lazy">`
+    : `<span class="file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6v18h12V7zM14 3v4h4"/></svg>${esc(a.name)}</span>`).join("")}</div>`;
+}
+
+// The answer as ChatGPT / Grok stream it: each lane's answer (mind.js) is drawn under the reasoning box as the reply
+// itself and revealed a few characters per frame (the server sends 0.2 s batches), so it flows in instead of jumping.
+// `shown` maps an answer step to how much of it is on screen; the reply that ends the turn waits until it is all out.
+const Typer = { shown: new Map(), frame: 0, waits: [] };
+const typed = (st) => (Typer.shown.has(st.id) ? Math.min(Typer.shown.get(st.id), st.text.length) : st.text.length);
+// Several lanes answering at once: each slot names its lane. Held text (not final yet) is faded with its reason.
+const answerHtml = (a, many) => `<div class="answer${a.st.state === "run" && !a.held ? " run" : ""}${a.held ? " held" : ""}" data-sid="${esc(a.st.id)}" data-lane="${esc(a.lane)}"${many ? ` data-label="${esc(Mind.chains(S.turn).find((c) => c.lane === a.lane).label)}"` : ""}${a.note ? ` data-note="${esc(a.note)}"` : ""}>${md(a.st.text.slice(0, a.held ? a.st.text.length : typed(a.st)))}</div>`;
+
+function typeOn() {
+  const live = S.turn ? Mind.answers(S.turn).filter((a) => !a.held && Typer.shown.has(a.st.id) && Typer.shown.get(a.st.id) < a.st.text.length) : [];
+  if (!live.length || document.hidden) {
+    Typer.frame = 0;
+    live.forEach((a) => Typer.shown.set(a.st.id, a.st.text.length));
+    for (const [id, n] of Typer.shown) if (n === Infinity) Typer.shown.delete(id);   // flushed: shown in full from now on
+    const w = Typer.waits.splice(0);
+    if (w.length) live.forEach((a) => paintAnswer(a.st));
+    w.forEach((f) => f());
+    return;
+  }
+  live.forEach((a) => {
+    const n = Typer.shown.get(a.st.id), left = a.st.text.length - n;
+    Typer.shown.set(a.st.id, n + Math.max(1, Math.ceil(left / 14)));   // a 0.2 s batch drains in about 14 frames; a backlog catches up faster
+    paintAnswer(a.st);
+  });
+  Typer.frame = requestAnimationFrame(typeOn);
+}
+
+// Everything out at once and the waiting reply let through.
+function typeFlush() {
+  if (!Typer.waits.length) return;
+  if (Typer.frame) cancelAnimationFrame(Typer.frame);
+  for (const id of Typer.shown.keys()) Typer.shown.set(id, Infinity);
+  typeOn();
+}
+
+function paintAnswer(st) {
+  const el = S.page === "chat" && $(`#turn .answer[data-sid="${CSS.escape(st.id)}"]`);
+  if (!el || el.classList.contains("held")) return renderTurn();
+  el.innerHTML = md(st.text.slice(0, typed(st)));
+  followChat();
+}
+
+// FROM: how much of it was already on screen before this piece (a card restored by a reload shows all it has at once).
+function typeAnswer(st, from = 0) {
+  if (!st) return;
+  if (!Typer.shown.has(st.id)) Typer.shown.set(st.id, Math.min(from, st.text.length));
+  if (!Typer.frame) Typer.frame = requestAnimationFrame(typeOn);
+}
+
+// Following, the card shows the latest steps only; a reader scrolled up gets every step, so none rolls away under him.
+function turnHtml() {
+  const t = S.turn;
+  if (!t) return "";
+  const ans = Mind.answers(t);
+  const top = t.steps.filter((s) => !s.parent), run = [...top].reverse().find((s) => s.state === "run");
+  const cur = t.pending ? window.t("ui.app.turnSent") : t.ending ? window.t("ui.app.turnEnding") : t.recheck && Object.keys(t.recheck).length && !run ? window.t("ui.app.turnRecheck") : !run ? window.t("ui.app.turnWorking")
+    : run.kind === "think" ? window.t("ui.app.turnThinking") : run.kind === "text" ? window.t("ui.app.turnReplying") : ((v) => (v.arg ? `${v.label}(${v.arg})` : v.label))(Trace.cc(run));
+  return `<div id="turn" class="msg tenthlegion turn" data-t0="${t.started - t.skew}"><div class="turn-head"><span class="pulse"></span>${Trace.chip(t.actor || "Tenth Legion", "tenthlegion")}<span class="cur">${esc(cur).replace(/\//g, "/<wbr>")}</span>
+    <span class="el">${t.n ? window.t("ui.app.turnCalls", { n: t.n }) : ""}<span class="mono" data-el>${dur(Date.now() / 1000 + t.skew - t.started)}</span></span></div>
+    ${Mind.html(t, { stick: S.stick })}${ans.map((a) => answerHtml(a, ans.length > 1)).join("")}</div>`;
+}
+
+// Redraw the live card at most 8 times a second (streamed pieces, a dispatched job's steps in one of its tabs).
+let turnFrame = 0;
+const soonTurn = () => { if (!turnFrame) turnFrame = setTimeout(() => { turnFrame = 0; renderTurn(); }, 120); };
+
+// A fenced block as ChatGPT sets it: a head with the language and a copy key over the code.
+function codeBlock(lang, code) {
+  const icon = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"/></svg>';
+  return `<div class="codeblk"><div class="code-hd"><span>${esc(lang || t("ui.app.code"))}</span><button type="button" class="code-cp" aria-label="${t("ui.app.copyCode")}">${icon}<span>${t("ui.app.copy")}</span></button></div><pre><code>${esc(code)}</code></pre></div>`;
+}
+async function copyCode(btn) {
+  const code = btn.closest(".codeblk")?.querySelector("code")?.textContent;
+  if (code == null) return;
+  try { await navigator.clipboard.writeText(code); } catch { return toast(t("ui.app.copyFailed"), true); }
+  btn.classList.add("done");
+  btn.lastElementChild.textContent = t("ui.app.copied");
+  toast(t("ui.app.copied"), false, 1400);   // the same feedback as copying a reply
+  setTimeout(() => { btn.classList.remove("done"); btn.lastElementChild.textContent = t("ui.app.copy"); }, 1400);
+}
+document.addEventListener("click", (e) => { const cc = e.target.closest?.(".code-cp"); if (cc) copyCode(cc); });   // replies, job sheets, voice log
+
+// Copy a reply's text, as the ChatGPT / Grok message actions do (the icon turns into a tick for a moment).
+const COPY_BTN = `<button type="button" class="act-copy" aria-label="${t("ui.app.copy")}" title="${t("ui.app.copy")}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"/></svg></button>`;
+async function copyReply(btn) {
+  const m = S.chat.find((x) => x.id === btn.closest("[data-mid]")?.dataset.mid);
+  if (!m) return;
+  try { await navigator.clipboard.writeText(m.text); } catch { return toast(t("ui.app.copyFailed"), true); }
+  if (typeof Phone !== "undefined") Phone.buzz("light");
+  btn.classList.add("done");
+  toast(t("ui.app.copied"), false, 1400);   // ChatGPT: the tick plus a "Message copied" notice under the header
+  setTimeout(() => btn.classList.remove("done"), 1400);
+}
+
+// The reasoning box opened or closed by a tap slides open (one short animation, not on every streamed redraw).
+function unfoldSoon() {
+  const r = document.documentElement;
+  r.classList.add("mind-anim");
+  clearTimeout(unfoldSoon.t);
+  unfoldSoon.t = setTimeout(() => r.classList.remove("mind-anim"), 320);
+}
+
+// A message spoken or answered in a voice turn (the wake phrase on the phone, the Mac listener) carries this mark.
+const VTAG = `<span class="vtag">${t("ui.app.voiceTag")}</span>`;
+
+// A one-line status notice (longrun milestones "🛰 [project] background task…", governor pause / resume "⏸ / ▶️ this Mac…") is no answer: ChatGPT keeps such lines out of
+// the conversation, so it shows as one small centred grey line without the emoji and the bracketed project tag.
+const NOTICE = new RegExp(String.raw`^(?:\p{Extended_Pictographic}\uFE0F?\s*\[[^\]\n]{1,40}\]\s*(?:${t("ui.pat.noticeBg")})|[\u23F8\u25B6]\uFE0F?\s.*(?:${t("ui.pat.noticeGov")}))`, "u");
+const isNotice = (m) => !m.trace && !m.job && !(m.atts || []).length && !m.rich && typeof m.text === "string" && m.text.length < 400 && !m.text.includes("\n") && NOTICE.test(m.text);
+const noticeText = (t) => t.replace(/^[\u23F8\u25B6]\uFE0F?\s*/u, "").replace(/^\p{Extended_Pictographic}\uFE0F?\s*\[([^\]]+)\]\s*/u, "$1 · ");
+
+function msgHtml(m) {
+  if (m.role === "user") {
+    // a message still in the outbox (outbox.js): spinner, or a red "!" to tap, on the left of the bubble
+    const ob = !m.ob ? "" : m.ob === "err" ? `<button type="button" class="ob-st err" data-ob="${esc(m.cid)}" aria-label="${t("ui.app.obRetryAria")}" title="${esc(t("ui.app.obRetryTitle", { err: m.obErr || t("ui.app.obNotSent") }))}">!</button>`
+      : `<span class="ob-st spin" role="img" aria-label="${t("ui.app.sending")}"></span>`;
+    return `<div class="msg user${m.inserted ? " inserted" : ""}${m.ob ? " ob-" + m.ob : ""}" data-mid="${esc(m.id)}">${ob}${attsHtml(m.atts)}${m.text ? `<div class="tx">${esc(m.text).replace(/\n/g, "<br>")}</div>` : ""}
+      <span class="ts">${m.voice ? VTAG : ""}${m.inserted ? `<span class="ins">${t("ui.app.inserted")}</span>` : ""}${wallHm(m.ts)}</span></div>`;
+  }
+  if (isNotice(m)) return `<div class="msg tenthlegion notice" data-mid="${esc(m.id)}"><span class="nt">${esc(noticeText(m.text))}</span><span class="ts">${wallHm(m.ts)}</span></div>`;
+  return `<div class="msg tenthlegion${m.job ? " report" : ""}" data-mid="${esc(m.id)}">${Trace.disclosure(m, S.openTraces.has(m.id))}${Rich.html(m, (t) => Jobs.linkify(md(t), m))}${Reroute.html(m)}${Trace.pins(m)}<span class="ts">${m.text ? COPY_BTN : ""}${m.voice ? VTAG : ""}${wallHm(m.ts)}</span></div>`;
+}
+
+// The line a reader is on, as a chain of keyed blocks from the message down to the deepest step that crosses the top
+// edge (message → step → nested step / job). Keys survive any redraw, so the same line is found again afterwards.
+const ANCHOR_KEYS = "[data-mid], #turn, [data-sid], [data-job]";
+const keyOf = (k) => (k.id === "turn" ? "#turn" : k.dataset.mid != null ? `[data-mid="${CSS.escape(k.dataset.mid)}"]`
+  : k.dataset.sid != null ? `[data-sid="${CSS.escape(k.dataset.sid)}"]` : `[data-job="${CSS.escape(k.dataset.job)}"]`);
+// A block inside a reasoning box (.tbox) is never an anchor: the box scrolls inside itself; the same key outside it is.
+const outBox = (scope, key) => [...scope.querySelectorAll(key)].find((k) => !k.closest(".tbox")) || null;
+function anchorAt(box, line) {
+  const chain = [];
+  let scope = [...box.children];
+  if (!scope.some((k) => k.matches(ANCHOR_KEYS))) scope = [...box.querySelectorAll(ANCHOR_KEYS)];   // a sheet: keyed blocks sit deeper
+  for (;;) {
+    const hit = scope.find((k) => k.matches(ANCHOR_KEYS) && k.getBoundingClientRect().bottom > line);
+    if (!hit) break;
+    chain.push({ key: keyOf(hit), y: hit.getBoundingClientRect().top });
+    scope = [...hit.querySelectorAll(ANCHOR_KEYS)].filter((k) => !k.closest(".tbox"));   // a reasoning box scrolls inside itself: its block is the anchor
+  }
+  return chain;
+}
+
+// Puts the deepest anchor still on the page back where it was; a block that moved is found by its key anywhere in the
+// box, the live turn that became a reply is that reply; failing all that to the distance from the bottom (or, with keepTop, the offset).
+function holdPlace(scroller, box, line, keepTop = false) {
+  const chain = anchorAt(box, line), left = scroller.scrollHeight - scroller.scrollTop;
+  return () => {
+    let el = null, y = 0, scope = box;
+    for (const a of chain) {
+      const k = outBox(scope, a.key) || outBox(box, a.key) || (a.key === "#turn" ? box.querySelector(".msg.tenthlegion:last-child") : null);
+      if (!k || !k.getClientRects().length) continue;
+      el = k; y = a.y; scope = k;
+    }
+    const by = el ? el.getBoundingClientRect().top - y : keepTop ? 0 : scroller.scrollHeight - left - scroller.scrollTop, was = scroller.scrollTop;
+    if (by) scroller.scrollTop += by;
+    return by - (scroller.scrollTop - was);   // what the page was too short to move: the reader was clamped by that much
+  };
+}
+
+// A reader above the bottom keeps the line they are on while what is around it changes (Safari has no scroll anchoring).
+function keepPlace(paint) {
+  if (S.stick || S.page !== "chat") return paint();
+  const back = chatHold();
+  paint();
+  layOut(laidOut.takeRecords(), false);   // laid out before the hold measures, not a frame later under the reader
+  holdChat(back);
+}
+
+const chatHold = () => holdPlace(document.body, $("#chat"), $(".top").getBoundingClientRect().bottom);
+
+// Puts the reader back; a page that got shorter under him (a long card turned into its reply, a narration folded) would
+// clamp the offset to its new end, so a spacer under the chat makes up the shortfall (only while he reads higher up: it is
+// given back as soon as it is out of sight, so a reader at the bottom never sees it). Then the line is re-taken, for the
+// next change that comes without a redraw (a late image, a block's first layout) — see the ResizeObserver in wireChat.
+function holdChat(back) {
+  const body = document.body, short = back();
+  if (short > 1) { padChat(short); body.scrollTop += short; } else padChat();
+  S.chatTop = body.scrollTop;
+  retake();
+}
+
+// The reader's line and the offset it was taken at: a hold is only replayed while the offset is still that one (or clamped below it).
+const retake = () => { S.held = chatHold(); S.heldAt = document.body.scrollTop; };
+
+// The spacer only grows by a shortfall; whatever of it is out of sight below the screen is given back at once.
+function padChat(add = 0) {
+  const body = document.body, was = S.pad || 0;
+  const pad = add > 0 ? was + add : Math.max(0, was - Math.max(0, body.scrollHeight - body.scrollTop - body.clientHeight));
+  if (pad === was) return;
+  S.pad = pad;
+  $("#chat").style.paddingBottom = pad ? `calc(var(--compose-x, 0px) + ${pad}px)` : "";
+}
+
+// A block minus what the 1 s ticker rewrites anyway (job elapsed text, start jitter), so ticking never replaces blocks.
+const chatKey = (h) => h.replace(/(data-(?:jel|t0)=")(-?[\d.]+)/g, (_, a, v) => a + Math.round(+v)).replace(/(data-jel="[^"]*">)[^<]*/g, "$1");
+const sameBlock = (x, y) => x === y || chatKey(x) === chatKey(y);
+
+// One block per message; only the blocks that changed are replaced. Unchanged ones keep their DOM, so nothing reparses,
+// no image reloads and the page height never collapses under a reader.
+function paintChat(parts) {
+  const box = $("#chat"), old = S.chatParts;
+  S.chatParts = parts;
+  if (!old || old.length !== box.children.length) { box.innerHTML = parts.join(""); return; }
+  const max = Math.min(old.length, parts.length);
+  let a = 0, z = 0;
+  while (a < max && sameBlock(old[a], parts[a])) a++;
+  while (z < max - a && sameBlock(old[old.length - 1 - z], parts[parts.length - 1 - z])) z++;
+  if (a === old.length && a === parts.length) return;
+  if (old.length === parts.length) {   // same count: swap only the blocks that differ, never the unchanged ones between them
+    const kids = [...box.children], diff = [];
+    for (let i = a; i < parts.length - z; i++) if (!sameBlock(old[i], parts[i])) diff.push(i);
+    const hs = diff.map((i) => kids[i].offsetHeight);   // all reads first: one layout, not one per swapped block
+    diff.forEach((i, n) => {
+      kids[i].insertAdjacentHTML("afterend", parts[i]);
+      const fresh = kids[i].nextElementSibling;
+      kids[i].remove();
+      sized(fresh, hs[n]);
+    });
+    if (box.children.length !== parts.length) box.innerHTML = parts.join("");
+    return;
+  }
+  if (mergeChat(box, old, parts, a, z)) return;
+  const kids = [...box.children], after = kids[old.length - z], html = parts.slice(a, parts.length - z).join("");
+  const gone = kids.slice(a, old.length - z), hs = gone.map((k) => k.offsetHeight);
+  gone.forEach((k) => k.remove());
+  if (after) after.insertAdjacentHTML("beforebegin", html); else box.insertAdjacentHTML("beforeend", html);
+  if (box.children.length !== parts.length) { box.innerHTML = parts.join(""); return; }
+  [...box.children].slice(a, parts.length - z).forEach((k, i) => sized(k, hs[i]));
+}
+
+// A different count (a message or the live card came or went): the blocks between the unchanged ends are matched by message
+// key, so only the changed, new or gone ones are touched. Before, every block after the first changed one (a job pill moved
+// on in place) was rebuilt and repainted on screen whenever a turn started. False: not keyed.
+const blockKey = (h) => { const m = /^\s*<div\b[^>]*?\s(?:id="(turn)"|data-mid="([^"]*)")/.exec(h); return m ? m[1] || m[2] : null; };
+function mergeChat(box, old, parts, a, z) {
+  const kids = [...box.children], tail = kids[old.length - z] || null;
+  const mid = kids.slice(a, old.length - z), was = old.slice(a, old.length - z), want = parts.slice(a, parts.length - z);
+  const keys = was.map(blockKey), wk = want.map(blockKey);
+  if ([...keys, ...wk].some((k) => !k) || new Set(keys).size !== keys.length || new Set(wk).size !== wk.length) return false;
+  const at = new Map(keys.map((k, i) => [k, i])), hs = mid.map((k) => k.offsetHeight), kept = new Set(), fresh = new Map();
+  const nodes = want.map((h, n) => {
+    const i = at.get(wk[n]);
+    if (i !== undefined && sameBlock(was[i], h)) { kept.add(i); return mid[i]; }
+    const t = document.createElement("template");
+    t.innerHTML = h;
+    const el = t.content.firstElementChild;
+    if (el && i !== undefined) fresh.set(el, hs[i]);
+    return t.content.childElementCount === 1 ? el : null;
+  });
+  if (nodes.some((n) => !n)) return false;
+  mid.forEach((k, i) => kept.has(i) || k.remove());
+  let ref = tail;
+  for (let n = nodes.length - 1; n >= 0; n--) { if (!nodes[n].isConnected || nodes[n].nextElementSibling !== ref) box.insertBefore(nodes[n], ref); ref = nodes[n]; }
+  fresh.forEach((h, el) => sized(el, h));
+  if (box.children.length !== parts.length) box.innerHTML = parts.join("");
+  return true;
+}
+
+// A new block is laid out at content-visibility's 96 px placeholder until the next frame; it starts at the height of
+// the block it replaced instead, so the page neither shrinks under the reader nor clamps the offset.
+function sized(el, h) {
+  if (h) el.style.containIntrinsicSize = `auto ${h}px`;
+}
+
+// content-visibility skips an off-screen block at 96 px; one never laid out (just inserted, prerendered on a hidden page,
+// history loaded above) or changed while skipped took its real height only once scrolled into reach, above the reader,
+// throwing the text under his finger by hundreds of px. Every inserted or changed block is laid
+// out once, so contain-intrinsic-size: auto remembers its real height for whenever it is skipped again.
+function layOut(records, held = true) {
+  const box = $("#chat"), blocks = new Set(), added = new Set();
+  for (const r of records) {
+    if (r.target === box) r.addedNodes.forEach((n) => n.nodeType === 1 && added.add(n));
+    else if (isClock(r.target)) continue;   // a ticking clock's text never moves a block: forcing every off-screen block once a second spun WebContent at 100 %
+    else { const el = r.target.nodeType === 1 ? r.target : r.target.parentElement, k = el && el.closest("#chat > *"); if (k) blocks.add(k); }
+  }
+  // A block already on screen that changed inside is drawn and sized by the browser itself: forcing it switched its rendering
+  // back and forth, and the 1 s ticker (a job pill's elapsed time) did so twice a second, the whole reply flickering (the user
+  //). A block just inserted is always forced: it can sit on screen only until the reader's line is put back.
+  added.forEach((el) => blocks.delete(el));
+  added.forEach(force);
+  // A changed block off screen (a running agent's card far up, a step every second or two) is laid out with the others
+  // changed in the same few seconds, not once per step: each forcing relays the whole chat twice (
+  // 14 agents: 20 % → 8 % CPU). Only a redraw under a reader scrolled up (keepPlace, held = false) lays it out at once.
+  const off = [...blocks].filter((el) => !onScreen(el));
+  if (!held) return off.forEach(force);
+  off.forEach((el) => changedOff.add(el));
+  if (changedOff.size && !changedOff.t) changedOff.t = setTimeout(flushOff, 3000);
+}
+const changedOff = new Set();
+function flushOff() {
+  clearTimeout(changedOff.t); changedOff.t = 0;
+  const els = [...changedOff].filter((el) => !onScreen(el));
+  changedOff.clear();
+  els.forEach(force);
+}
+// The reader starting to move (finger, wheel, keys, scrollbar) gets every pending block at its real height first.
+["touchstart", "wheel", "keydown", "pointerdown"].forEach((t) => document.addEventListener(t, () => changedOff.size && flushOff(), { capture: true, passive: true }));
+function force(el) {
+  if (!el.isConnected) return;
+  el.style.contentVisibility = "visible";
+  el.dataset.lay = (+el.dataset.lay || 0) + 1;
+  unskip.unobserve(el);
+  unskip.observe(el);
+}
+const onScreen = (el) => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; };
+// The chat's live clocks (wireChat's 1 s ticker, mind.js's header clock): their text is all the ticker writes.
+const CLOCKS = "[data-jel], [data-run], [data-el], [data-since]";
+const isClock = (n) => { const el = n.nodeType === 1 ? n : n.parentElement; return !!(el && el.matches(CLOCKS)); };
+// A clock inside a block content-visibility skips is not drawn: it is set when the block comes into view, not every second.
+const drawn = (x) => !x.checkVisibility || x.checkVisibility({ contentVisibilityAuto: true });
+function tickClocks(root, now, put) {
+  root.querySelectorAll("[data-jel]").forEach((x) => drawn(x) && put(x, dur(now - +x.dataset.jel)));
+  // a running step's timer counts from its trace's start (Tenth Legion's turn or the job it belongs to)
+  root.querySelectorAll("[data-run]").forEach((x) => {
+    const box = x.closest("[data-t0]");
+    if (!box || !drawn(x)) return;
+    const t = now - +box.dataset.t0 - +x.dataset.run;
+    put(x, t >= 2 ? dur(t) : "");
+  });
+}
+// Once a forced block has a real size it may be skipped again: a frame later, unless it was forced anew meanwhile.
+const unskip = new ResizeObserver((es) => es.forEach(({ target: el, contentRect: r }) => {
+  if (!r.height) return;   // still on a hidden page: stays forced until it is laid out
+  unskip.unobserve(el);
+  const n = el.dataset.lay;
+  requestAnimationFrame(() => { if (el.dataset.lay === n) { el.style.contentVisibility = ""; delete el.dataset.lay; } });
+}));
+const laidOut = new MutationObserver(layOut);
+
+function renderChat() {
+  const parts = S.chat.filter(VoiceLog.inMain).concat(Outbox.items()).map(msgHtml), turn = turnHtml();   // voice turns live in their own window (voicelog.js)
+  // Before the first answer lands (no cached list, e.g. iOS reclaimed the app) the chat is loading, not empty.
+  if (!parts.length && !S.turn && !S.chatReady) parts.push(`<div class="chat-loading" role="status" aria-live="polite">${t("ui.app.loadingChat")}</div>`);
+  if (!parts.length && !S.turn) parts.push(`<div class="chat-hello"><span class="hello-mark" aria-hidden="true">T</span><h2>${OWNER.address ? t("ui.app.helloTo", { who: esc(OWNER.address) }) : t("ui.app.hello")}</h2><p class="empty">${Convs.id === "home" ? t("ui.app.helloHome") : t("ui.app.helloNew")}</p></div>`);
+  if (turn) parts.push(turn);
+  keepPlace(() => { paintChat(parts); Trace.settle($("#chat")); });
+  ChatCache.save();   // the next cold start paints this at once (chatcache.js)
+}
+
+function renderTurn() {
+  if (S.page !== "chat") return;
+  const el = $("#turn");
+  if (el && S.turn && S.chatParts) keepPlace(() => {   // the card's own element stays: swapping a child of #chat restyles its siblings, every message
+    const t = document.createElement("template");
+    t.innerHTML = S.chatParts[S.chatParts.length - 1] = turnHtml();
+    const fresh = t.content.firstElementChild;
+    el.dataset.t0 = fresh.dataset.t0;
+    el.replaceChildren(...fresh.childNodes);
+    Trace.settle(el);
+  });
+  else renderChat();
+  followChat();
+}
+
+// Opening or closing anything is reading, not a request to follow: following stops for that tap and comes back only if
+// the page still ends on screen afterwards, so a card opened at the bottom is not chased down to its end.
+function readerToggles() {
+  if (S.page !== "chat") return;
+  retake();
+  S.stick = false;
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    S.chatTop = document.body.scrollTop;
+    if (nearBottom()) { S.stick = true; S.unseen = 0; }
+    renderJump();
+  }));
+}
+
+const scrollChat = (smooth = false) => {
+  S.stick = true;
+  S.unseen = 0;
+  renderJump();
+  S.held = null;
+  if (S.pad) { S.pad = 0; $("#chat").style.paddingBottom = ""; }
+  document.body.scrollTo({ top: document.body.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+  if (!smooth) S.chatTop = document.body.scrollTop;   // its own jump is not the reader scrolling down (stale chatTop re-armed a pull)
+};
+
+// New content is followed only by a reader already at the bottom, never under a finger on the screen.
+function followChat() {
+  if (S.page === "chat" && S.stick && !S.touching) scrollChat();
+  else renderJump();
+}
+
+function renderJump() {
+  const b = $("#to-bottom");
+  b.hidden = S.page !== "chat" || S.stick;
+  b.querySelector("span").textContent = S.unseen ? t(S.unseen === 1 ? "ui.app.unseenOne" : "ui.app.unseenN", { n: S.unseen }) : t("ui.app.toBottom");
+  b.classList.toggle("has-new", !!S.unseen);
+}
+
+// Leaving the bottom counts the moment the reader pulls, before any redraw can put them back. Otherwise only the offset's
+// direction counts: a page that grew (a late image) or got shorter also reads as "not at the bottom" or moves the offset.
+function wireChatScroll() {
+  const body = document.body;
+  body.addEventListener("scroll", () => {
+    if (S.page !== "chat") return;
+    padChat();
+    const top = body.scrollTop, near = nearBottom();
+    if (top < S.chatTop && !near) S.stick = false;
+    else if (top > S.chatTop && near) { S.stick = true; S.unseen = 0; }
+    if (top !== S.chatTop) retake();   // only the reader's own moves re-take the line: a layout change seen here first is the ResizeObserver's to undo
+    S.chatTop = top;
+    renderJump();
+  }, { passive: true });
+  // a thinking box that can still scroll up takes the move itself (overscroll contained): that is not leaving the bottom
+  const inBox = (e) => { const b = e.target.closest(".think-box, .tbox"); return !!b && b.scrollTop > 0 && b.scrollHeight > b.clientHeight; };
+  body.addEventListener("wheel", (e) => { if (S.page === "chat" && e.deltaY < 0 && e.target.closest("#page-chat") && !inBox(e)) { S.stick = false; renderJump(); } }, { passive: true });
+  const page = $("#page-chat");
+  let y = 0;
+  page.addEventListener("touchstart", (e) => { S.touching = true; y = e.touches[0].clientY; }, { passive: true });
+  page.addEventListener("touchmove", (e) => {
+    const now = e.touches[0].clientY;
+    if (now > y && !inBox(e)) { S.stick = false; renderJump(); }
+    y = now;
+  }, { passive: true });
+  const up = () => { S.touching = false; if (S.stick) followChat(); };
+  page.addEventListener("touchend", up, { passive: true });
+  page.addEventListener("touchcancel", up, { passive: true });
+  $("#to-bottom").onclick = () => scrollChat(true);
+}
+
+// Build the chat while the page is idle, so the tap on Chat only has to show it.
+function prerenderChat() {
+  (window.requestIdleCallback || setTimeout)(() => { if (S.page !== "chat") renderChat(); });
+}
+
+// LIMIT asks for just the newest messages; items outside the answer (older history, a reply that arrived meanwhile) are kept.
+async function loadChat(limit, opt) {
+  const conv = Convs.id;   // the conversation on screen (convs.js); an answer for one switched away from is dropped
+  let r;
+  try { r = await api(`/api/chat?conv=${encodeURIComponent(conv)}` + (limit ? `&limit=${limit}` : ""), undefined, opt); }
+  catch (e) { if (conv !== "home" && new RegExp(window.t("ui.pat.noConv")).test(e.message || "")) { Convs.open("home"); return; } throw e; }
+  if (conv !== Convs.id || (r.conv && r.conv !== conv)) return;
+  ChatCache.fresh();   // the cached list painted at start goes whole; this answer takes its place
+  const got = new Set(r.items.map((m) => m.id)), first = r.items[0], last = r.items[r.items.length - 1];
+  const older = limit && first ? S.chat.filter((m) => !got.has(m.id) && m.ts <= first.ts) : [];
+  const newer = last ? S.chat.filter((m) => !got.has(m.id) && m.ts >= last.ts && !older.includes(m)) : [];
+  S.chat = older.concat(r.items, newer);
+  S.chatReady = true;   // an answer is in: an empty list now really is an empty chat
+  S.synced = chatConv();   // catchUp may now ask for what came after its newest message
+  Outbox.seen(r.items);   // sent before a reload whose answer was lost: the history has them
+  const jobs = Object.fromEntries(Object.entries(r.jobs || {}).map(([id, j]) => [id, Trace.norm(j)]));
+  S.jobs = limit ? { ...S.jobs, ...jobs } : { ...jobs, ...S.jobs };
+  for (const [id, j] of Object.entries(jobs)) if (ChatCache.old(S.jobs[id])) S.jobs[id] = j;   // a stored view never outlives an answer
+  if (opt !== CHAT_ALL) {   // the background history load can be a minute old on arrival: it must not undo live state
+    S.turn = r.turn ? newTurn(r.turn) : r.pending ? newTurn({ pending: true }) : null;
+    Typer.shown.clear();   // the restored card shows all it has; the reveal picks up from there
+    Jobs.setRows(r.panel);
+  }
+  if (S.page === "chat") renderChat();
+  else prerenderChat();
+  VoiceLog.refresh();
+}
+
+function onChatItem(item) {
+  // the answer still being revealed in the live card finishes first, then the reply takes its place without a jump
+  if (item.role !== "user" && Typer.frame && !document.hidden && !S.chat.some((m) => m.id === item.id)) {
+    if (!Typer.waits.length) setTimeout(typeFlush, 1500);   // a page frozen meanwhile (hidden tab, occluded app) gets it anyway
+    Typer.waits.push(() => onChatItem(item));
+    return;
+  }
+  const at = S.chat.findIndex((m) => m.id === item.id), fresh = at < 0;
+  if (item.cid) Outbox.seen([item]);
+  if (fresh) S.chat.push(item);
+  else S.chat[at] = item;   // the same reply again: its background subagents reported more steps (server.py _fold_bg)
+  // A reply that ends the live card keeps the card's reasoning box where the reader had scrolled it (it never folds, 12/8).
+  if (fresh && item.role !== "user" && item.trace && !item.job && S.turn) Trace.adopt("turn", item.id);
+  VoiceLog.onItem(item, fresh);
+  const shown = VoiceLog.inMain(item);
+  if (fresh && item.role !== "user") {
+    // the reply takes its own lane's text out of the card (mind.js); other lanes still answering keep theirs on screen
+    const t = S.turn, lane = Mind.replyLane(t, item);
+    if (lane) Mind.drop(t, lane);
+    if (t && !item.notice && (t.pending || (t.ending && !(lane && t.steps.length)))) S.turn = null;   // a notice (server.py chat_outage) is no answer
+    if (S.page !== "chat" && shown) { $("#chat-badge").hidden = false; toast(window.t("ui.app.replyToast", { text: item.text.slice(0, 120) }), false, 6000); }
+    refreshWeek();   // a reply often means Tenth Legion just wrote the Timeline
+  }
+  if (S.page === "chat") {
+    if (fresh && !S.stick && shown) S.unseen++;
+    renderChat();
+    followChat();
+  } else prerenderChat();
+}
+
+// Text once on screen never vanishes from under the reader: a reply check that holds an answer for a rewrite ("recheck")
+// keeps it, faded, until the new one replaces it in place; a lane that ends while others go on ("lane_end") keeps its
+// text until its reply lands; a turn ending with nothing sent marks its text so for a moment.
+function onTurn(ev) {
+  if (ev.op === "start") { S.turn = newTurn(ev.turn); Typer.shown.clear(); S.mindOpen = null; S.mindTab = null; }
+  else if (ev.op === "recheck") {
+    if (!S.turn) return;
+    S.turn.recheck = { ...S.turn.recheck, [ev.lane || "main"]: true };
+  } else if (ev.op === "lane_end") {
+    const t = S.turn;
+    if (!t) return;
+    Mind.leave(t, ev.lane, ev.has_reply);
+    t.n = ev.n ?? t.n;
+    const wait = ev.has_reply ? 8000 : Mind.answers(t).some((a) => a.lane === ev.lane) ? 2500 : 0;   // a reply that never lands
+    setTimeout(() => { if (S.turn === t && t.left && t.left[ev.lane]) { Mind.drop(t, ev.lane); renderTurn(); } }, wait);
+  } else if (ev.op === "end") {
+    const t = S.turn;
+    if (t && !ev.has_reply && Mind.answers(t).length) {
+      Mind.leave(t, null, false);
+      t.ending = true;
+      setTimeout(() => { if (S.turn === t) { S.turn = null; renderTurn(); } }, 2500);
+    } else if (!ev.has_reply || !t) S.turn = null;
+    else {
+      Mind.leave(t, null, true);
+      t.ending = true;
+      setTimeout(() => { if (S.turn === t && !Typer.waits.length) { S.turn = null; renderTurn(); } }, 8000);   // a reply waiting on the reveal ends it
+    }
+  } else if (ev.op === "delta") {
+    const st = S.turn && S.turn.steps.find((s) => s.id === ev.id);
+    if (!st || st.state !== "run") return;
+    const from = (st.text || "").length;
+    st.text = (st.text || "") + ev.text;
+    if (Mind.isAnswer(S.turn, st)) return typeAnswer(st, from);
+    // Streamed text arrives every few ms: draw it once per frame, not once per piece (phone scroll jank,).
+    soonTurn();
+    return;
+  } else if (ev.op === "step") {
+    if (!S.turn || S.turn.pending) { S.turn = newTurn(); Typer.shown.clear(); }
+    const i = S.turn.steps.findIndex((s) => s.id === ev.step.id), was = i >= 0 && S.turn.steps[i].text;
+    if (was && ev.step.kind === "text" && was.length > (ev.step.text || "").length && was.startsWith(ev.step.text || "")) ev.step.text = was;   // the server keeps 4000 characters, the page all it streamed
+    if (i >= 0) S.turn.steps[i] = ev.step; else S.turn.steps.push(ev.step);
+    S.turn.n = ev.n ?? S.turn.n;
+    if (Mind.isAnswer(S.turn, ev.step)) typeAnswer(ev.step, was ? was.length : 0);
+  }
+  if (turnFrame) { clearTimeout(turnFrame); turnFrame = 0; }
+  renderTurn();
+}
+
+// A dispatched job changed: redraw just its blocks, or the whole chat when it appears or starts / stops running.
+function onJob(ev) {
+  const inPlace = Trace.apply(ev), id = ev.id || ev.job.id;
+  Jobs.onJob(ev);
+  if (S.page !== "chat") return;
+  // Steps of every running agent within 2 s (a start / status change: 250 ms) are drawn in one pass: each redraw measures the whole chat, and 16 agents'
+  // steps one by one kept WebContent at 30-60 %. A job not drawable in place redraws the chat once.
+  jobDraw.set(id, (jobDraw.has(id) ? jobDraw.get(id) : true) && inPlace);
+  if (!inPlace && jobDraw.t && jobDraw.slow) { clearTimeout(jobDraw.t); jobDraw.t = 0; }
+  if (!jobDraw.t) { jobDraw.slow = inPlace; jobDraw.t = setTimeout(drawJobs, inPlace ? 2000 : 250); }
+}
+const jobDraw = new Map();
+function drawJobs() {
+  jobDraw.t = 0;
+  const q = [...jobDraw];
+  jobDraw.clear();
+  if (S.page !== "chat" || !q.length) return;
+  if (q.every(([, inPlace]) => inPlace)) keepPlace(() => Trace.redraw(q.map(([id]) => id))); else renderChat();
+  if (q.some(([id]) => Mind.hasJob(S.turn, id))) soonTurn();   // its tab in the live card's reasoning box
+  followChat();
+}
+
+// The task panel changed (a job appeared, changed status or ended): redraw it, and the chat so mentions link to it.
+// Only what Jobs.linkify reads (which jobs exist, their project / number / start) can change the chat: a status or
+// elapsed-time change every 2 s no longer rebuilds 120 messages under a reader.
+let panelKey = "";
+function onPanel(items) {
+  Jobs.setRows(items);
+  if (S.page !== "chat") return;
+  const key = Jobs.rows.map((r) => [r.id, r.project, r.seq, Math.round(r.started || 0)].join(":")).join("|");
+  if (key === panelKey) return;
+  panelKey = key;
+  renderChat();
+  followChat();
+}
+
+// ---------------------------------------------------------------- composer (attachments, autosize)
+
+// Composer growth + task panel: the chat keeps clear of everything the dock holds, also when only the panel changed.
+const composeX = () => document.documentElement.style.setProperty("--compose-x", Math.max(0, $("#dock").offsetHeight - 52) + "px");
+
+function fitSay() {
+  const t = $("#say");
+  t.style.height = "auto";
+  t.style.height = Math.min(t.scrollHeight, 168) + "px";
+  composeX();
+  Voice.sync();
+  sendKey();
+}
+
+// Every write to the box goes through here: typing and tray changes reach fitSay by their events, code calls setSay.
+function setSay(text) {
+  $("#say").value = text;
+  fitSay();
+}
+
+// The right key is always send: lit once there is something to send (text, files, words being dictated), grey and inert otherwise.
+const sendable = () => !!($("#say").value.trim() || S.atts.length || Voice.saying());
+function sendKey() {
+  const ready = sendable();
+  $("#dock .composer").classList.toggle("has-text", ready);
+  $("#dock .send").setAttribute("aria-disabled", String(!ready));
+}
+
+function renderTray() {
+  const tray = $("#att-tray");
+  tray.hidden = !S.atts.length;
+  tray.innerHTML = S.atts.map((a) => `<div class="att ${a.state}" data-k="${a.key}">${a.url ? `<img src="${a.url}" alt="">` : `<span class="fn">${esc(a.name)}</span>`}
+    ${a.state === "up" ? `<span class="pct">${a.pct || 0}%</span>` : ""}<button type="button" class="rm" aria-label="${esc(t("ui.app.removeAtt", { name: a.name }))}">×</button></div>`).join("");
+  fitSay();
+}
+
+// The phone's way in carries about 9 KB/s (tenthlegion/README.md 4.2.7): big images go down to a size that fits it, with the Mac's own page left alone.
+async function shrink(f, a) {
+  if (!shrink.force && /^(127\.|localhost)/.test(location.hostname)) return f;
+  if (!/^image\/(?!gif|svg)/.test(f.type || "") || f.size <= SHRINK_OVER) return f;
+  try {
+    const img = await createImageBitmap(f), k = Math.min(1, SHRINK_SIDE / Math.max(img.width, img.height));
+    const c = Object.assign(document.createElement("canvas"), { width: Math.round(img.width * k), height: Math.round(img.height * k) });
+    const g = c.getContext("2d");
+    g.fillStyle = "#fff";
+    g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(img, 0, 0, c.width, c.height);
+    img.close();
+    const b = await new Promise((ok) => c.toBlob(ok, "image/jpeg", SHRINK_Q));
+    if (!b || b.size >= f.size) return f;
+    a.name = a.name.replace(/\.[^.]*$/, "") + ".jpg";
+    return b;
+  } catch (e) { return f; }
+}
+
+// The page came in through the Funnel relay (server: funnel.route) and the upload tunnel is down: say once that it crawls.
+const ROUTE_NOTE = t("ui.app.routeNote");
+
+// Over the Funnel relay, pieces go through the Mac's free upload tunnel when it has one (server: tunnel.py, README 4.2.14).
+async function sideDoor() {
+  if (S.via !== "funnel") return null;
+  if (sideDoor.at && Date.now() - sideDoor.at < DOOR_REFRESH) return sideDoor.got;
+  sideDoor.at = Date.now();
+  try { const d = await api("/api/chat/upload/route"); sideDoor.got = d.base ? d : null; } catch (e) { sideDoor.got = null; }
+  return sideDoor.got;
+}
+
+// Sends the file piece by piece: a lost connection costs one piece, and the tray shows how far it got.
+async function upload(a, b) {
+  const id = a.key.replace(/[^0-9a-z]/g, "") + Date.now().toString(36);
+  let door = await sideDoor(), doorMiss = 0;
+  if (!door && S.via === "funnel" && !S.routeNoted) { S.routeNoted = true; toast(ROUTE_NOTE, false, 7000); }
+  for (let at = 0, miss = 0; ;) {
+    const end = Math.min(at + (door ? DOOR_CHUNK : CHUNK), b.size), last = end >= b.size;
+    const q = new URLSearchParams({ id, at, name: a.name, last: last ? "1" : "0" });
+    // An ArrayBuffer, not a Blob: WebKit hands a Blob body to the iPhone app's tenthlegion:// handler as empty.
+    const opt = { method: "POST", body: await b.slice(at, end).arrayBuffer() };
+    if (door) { q.set("t", door.token); opt.credentials = "omit"; }
+    let got;
+    try { got = await attempt((door ? door.base : "") + "/api/chat/upload/chunk?" + q, opt, door ? DOOR_TIMEOUT : CHUNK_TIMEOUT); }
+    catch (e) {
+      if (door) { if (++doorMiss >= 2) { door = null; sideDoor.at = 0; } continue; }   // the tunnel failed: same piece over Funnel
+      if (++miss >= CHUNK_TRIES) throw new Error(t("ui.app.netUnstable"));
+      await sleep(Math.min(1500 * miss, 8000));
+      continue;
+    }
+    if (door && got.r.status === 403) { door = null; sideDoor.at = 0; continue; }   // a new tunnel or token since: ask again later
+    if (got.r.status === 401) { showLogin(); throw new Error(t("ui.app.signInFirst")); }
+    if (got.r.status === 409) { at = got.data.size; continue; }
+    if (!got.r.ok) throw new Error(got.data.error || `HTTP ${got.r.status}`);
+    if (last) return got.data.files[0];
+    at = end;
+    miss = doorMiss = 0;
+    const pct = $(`.att[data-k="${a.key}"] .pct`);
+    if (pct) pct.textContent = (a.pct = Math.round(at * 100 / b.size)) + "%";
+  }
+}
+
+// Voice keyboards that commit through the clipboard (WeType) restore the last screenshot after each paste: a pasted file already sent is not attached again.
+const SENT_PASTES = "tenthlegion.sentPastes", SENT_PASTES_KEPT = 30;
+let sentPastes = [];
+try { sentPastes = JSON.parse(localStorage.getItem(SENT_PASTES)) || []; } catch (e) { /* private window: memory only */ }
+
+async function fileKey(f) {
+  try { return [...new Uint8Array(await crypto.subtle.digest("SHA-256", await f.arrayBuffer()))].map((x) => x.toString(16).padStart(2, "0")).join(""); }
+  catch (e) { return `${f.type}:${f.size}`; }
+}
+
+function rememberPastes(atts) {
+  const keys = atts.map((a) => a.paste).filter(Boolean);
+  if (!keys.length) return;
+  sentPastes = sentPastes.filter((k) => !keys.includes(k)).concat(keys).slice(-SENT_PASTES_KEPT);
+  try { localStorage.setItem(SENT_PASTES, JSON.stringify(sentPastes)); } catch (e) { /* kept in memory */ }
+}
+
+function addFiles(files, pasteKeys = []) {
+  for (const [i, f] of files.entries()) {
+    if (S.atts.length >= MAX_ATTS) { toast(t("ui.app.maxAtts", { n: MAX_ATTS }), true); break; }
+    if (f.size > MAX_FILE) { toast(t("ui.app.tooBig", { name: f.name || t("ui.app.file") }), true); continue; }
+    const img = (f.type || "").startsWith("image/");
+    const a = { key: Math.random().toString(36).slice(2), name: f.name || (img ? "image.png" : "file"), state: "up", url: img ? URL.createObjectURL(f) : "", paste: pasteKeys[i] || "" };
+    a.file = f;   // kept by the outbox (IndexedDB) while the message waits, so a reload can upload it again
+    a.up = shrink(f, a).then((b) => upload(a, b));
+    a.done = a.up.then((d) => { a.id = d.id; a.state = "ok"; })
+      .catch((e) => { a.state = "err"; toast(t("ui.app.uploadFailed", { msg: e.message }), true, 5000); }).finally(renderTray);
+    S.atts.push(a);
+  }
+  renderTray();
+}
+
+// Images pasted or dropped on Today / Week are meant for Tenth Legion: switch to the chat and attach them there.
+function attachHere(files, pasteKeys) {
+  if (!files.length) return;
+  if (S.page !== "chat") go("chat");
+  addFiles(files, pasteKeys);
+  $("#say").focus();
+}
+
+function dropAtt(key) {
+  const a = S.atts.find((x) => x.key === key);
+  if (a && a.url) URL.revokeObjectURL(a.url);
+  S.atts = S.atts.filter((x) => x.key !== key);
+  renderTray();
+}
+
+// A chat message goes into the outbox (outbox.js) and shows at once; the button and the box are free for the next one.
+function submitDock(e) {
+  e.preventDefault();
+  if (sendable() && !Voice.thenSend(sendBox)) sendBox();
+}
+
+function sendBox() {
+  const text = $("#say").value.trim(), slash = S.page !== "chat" && text.startsWith("/");   // commands always go to the chat
+  const chat = S.page === "chat" || slash, atts = chat ? S.atts.slice() : [];
+  if (!text && !atts.length) return;
+  Voice.taken(text);
+  if (!chat) return sayTimeline(text);
+  S.atts = [];
+  setSay("");
+  renderTray();
+  rememberPastes(atts);
+  if (slash) go("chat");
+  Outbox.add(text, atts);
+  scrollChat();   // sending is the one moment the page goes to the bottom on its own
+}
+
+// The server has a queued message: as the old direct send did, the placeholder card and dictation clean-up.
+function landed(r, text) {
+  // iOS dictation can put the words back after the box was cleared; once delivered they must not look unsent.
+  if ($("#say").value.trim() === text) setSay("");
+  if (!S.turn && !text.startsWith("/") && !r.dup) {
+    const t = S.turn = newTurn({ pending: true });
+    setTimeout(() => { if (S.turn === t) { S.turn = null; renderTurn(); } }, 20000);   // nothing started: drop the placeholder
+  }
+  if (r.item) onChatItem(r.item);
+  else renderChat();
+}
+
+// Typed on Today / Week: a Timeline instruction with its own answer; the same words in flight are not posted twice.
+async function sayTimeline(text) {
+  if (S.saying === text) return;
+  S.saying = text;
+  setSay("");
+  // The same text sent again after a failure keeps its id: if the first try did land, it is not delivered twice.
+  const cid = S.unsent && S.unsent.text === text ? S.unsent.cid : Math.random().toString(36).slice(2) + Date.now().toString(36);
+  const retry = { timeout: SEND_TIMEOUT, tries: SEND_TRIES, onRetry: (n) => toast(t("ui.app.resending", { n: n + 1 })) };
+  try {
+    const r = await api("/api/timeline/say", { text, cid, date: S.day || sgtNow().date }, retry);
+    S.unsent = null;
+    if ($("#say").value.trim() === text) setSay("");
+    if (r.dup) refreshWeek();
+    else if (r.via === "direct") { S.week = r.week; toast(confirmText(r.action, r.args, r.lines)); renderAll(); }
+    else toast(t("ui.app.handedOver"));
+  } catch (err) {
+    toast(err.message, true, 5000);
+    // Phone-only failures (e.g. a stack overflow) are invisible on the Mac: send the stack to the server log.
+    if (!(new RegExp(t("ui.pat.netError")).test(err.message || "") || err.message === t("ui.app.netUnstable"))) fetch("/api/client/metrics", { method: "POST", headers: { "Content-Type": "application/json" },   // i18n: data match on the error text
+      body: JSON.stringify({ send_error: String(err.message), stack: String(err.stack || "").slice(0, 600), chat: S.chat.length, page: S.page, turn: !!S.turn }) }).catch(() => {});
+    S.unsent = { text, cid };
+    if (!$("#say").value.trim()) setSay(text);
+  } finally { S.saying = null; }
+}
+
+function wireChat() {
+  if (typeof ResizeObserver === "function") new ResizeObserver(composeX).observe($("#dock"));   // the agent panel opening / closing 
+  const say = $("#say");
+  $("#dock").onsubmit = submitDock;
+  say.addEventListener("input", fitSay);
+  say.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); $("#dock").requestSubmit(); }
+  });
+  // Screenshots copied with ctrl-shift-cmd-4 are clipboard images, not files: read them from items, anywhere on the page.
+  document.addEventListener("paste", async (e) => {
+    const cd = e.clipboardData;
+    const files = cd ? [...cd.items].filter((i) => i.kind === "file").map((i) => i.getAsFile()).filter(Boolean) : [];
+    if (!files.length || !$("#sheet").hidden || $("#app").hidden) return;
+    if (!cd.getData("text/plain")) e.preventDefault();
+    const keys = await Promise.all(files.map(fileKey)), fresh = files.map((f, i) => [f, keys[i]]).filter(([, k]) => !sentPastes.includes(k));
+    if (fresh.length < files.length) toast(t("ui.app.pasteDup"), false, 5000);
+    attachHere(fresh.map(([f]) => f), fresh.map(([, k]) => k));
+  });
+  $("#btn-attach").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("#file-pick").click(); } };
+  $("#file-pick").onchange = (e) => { addFiles([...e.target.files]); e.target.value = ""; };
+  $("#att-tray").onclick = (e) => { const b = e.target.closest(".rm"); if (b) dropAtt(b.parentElement.dataset.k); };
+  const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+  document.addEventListener("dragover", (e) => { if (!hasFiles(e)) return; e.preventDefault(); $("#drop-veil").hidden = false; });
+  document.addEventListener("dragleave", (e) => { if (!e.relatedTarget) $("#drop-veil").hidden = true; });
+  document.addEventListener("drop", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    $("#drop-veil").hidden = true;
+    attachHere([...e.dataTransfer.files]);
+  });
+  $("#chat").addEventListener("toggle", (e) => {
+    const d = e.target.closest && e.target.closest("details.trace");
+    if (d) d.open ? S.openTraces.add(d.dataset.id) : S.openTraces.delete(d.dataset.id);
+  }, true);
+  $("#chat").addEventListener("click", (e) => {
+    const ob = e.target.closest(".ob-st.err");
+    if (ob) { Outbox.retry(ob.dataset.ob); return; }
+    const tab = e.target.closest("#turn .mtab");
+    if (tab) { readerToggles(); S.mindTab = tab.dataset.chain; S.mindOpen = true; renderTurn(); return; }
+    const st = e.target.closest(".trace .st.think, .trace .st.text, #turn .st.think, #turn .st.text");
+    if (st) { if (Trace.foldable(st, e.target)) { readerToggles(); Trace.toggle(st); } return; }
+    const cp = e.target.closest(".act-copy");
+    if (cp) { copyReply(cp); return; }
+    if (e.target.closest("summary")) { readerToggles(); unfoldSoon(); }
+    const img = e.target.closest(".atts img, .rich-img img, .rich-zoom");
+    if (img) Lightbox.openFrom(img);
+  });
+  Lightbox.init();
+  setInterval(() => {
+    if (S.page !== "chat") return;
+    const now = Date.now() / 1000, el = S.turn && $("#turn [data-el]");
+    // Written only when the text changes: each write is a #chat mutation laidOut reacts to (2026-12-14 lag).
+    const put = (x, t) => { if (x.textContent !== t) x.textContent = t; };
+    if (el) put(el, dur(now + S.turn.skew - S.turn.started));
+    tickClocks($("#chat"), now, put);
+  }, 1000);
+  // A block scrolled into reach shows its clocks right away, not up to a second later.
+  document.addEventListener("contentvisibilityautostatechange", (e) => {
+    if (!e.skipped && e.target.parentElement === $("#chat")) tickClocks(e.target, Date.now() / 1000, (x, t) => { if (x.textContent !== t) x.textContent = t; });
+  }, true);
+  new ResizeObserver(fitSay).observe($("#dock"));
+  laidOut.observe($("#chat"), { childList: true, subtree: true, characterData: true });
+  wireChatScroll();
+  // Late images, a block's first layout, a reply laid out smaller than its card: a follower follows, a reader keeps his line
+  // (WebKit does not anchor the body scroller, measured 11/25).
+  new ResizeObserver(() => {
+    if (S.page !== "chat" || S.touching) return;
+    if (S.stick) scrollChat();
+    else if (S.held) {
+      const b = document.body, at = b.scrollTop - S.heldAt;
+      if (Math.abs(at) < 1 || (at < 0 && b.scrollHeight - b.scrollTop - b.clientHeight < 1)) holdChat(S.held); else retake();
+    }
+  }).observe($("#chat"));
+  Voice.wire();
+  Call.wire();
+  Incognito.wire();
+  VoiceLog.wire();
+}
+
+// ---------------------------------------------------------------- live updates
+
+// A silently dead stream never fires onerror, so replies would stop arriving: the server pings every 20 s, a gap means reconnect.
+// Back from the background (iOS suspends the app and drops its sockets) the stream is reopened at once and the chat caught up.
+function watchEvents() {
+  const stale = () => { if (!document.hidden && S.es && Date.now() - S.sseAt > SSE_STALE) connectEvents(); };
+  setInterval(stale, 5000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { S.hiddenAt = Date.now(); return; }
+    if (S.hiddenAt && Date.now() - S.hiddenAt > SSE_SLEPT) connectEvents(); else stale();
+    catchUp();
+  });
+  addEventListener("pageshow", () => catchUp());
+  addEventListener("online", () => catchUp());
+  setInterval(() => {   // the stream is only a fast path: without it the chat is still polled, quickly while a reply is due
+    if (document.hidden || sseLive()) return;
+    const due = S.turn || (S.chat.length && S.chat[S.chat.length - 1].role === "user");
+    if (Date.now() - (S.syncAt || 0) >= (due ? SYNC_DUE : SYNC_IDLE)) catchUp();
+  }, 500);
+}
+
+const SSE_SLEPT = 3000, SSE_LIVE = 25000, SYNC_DUE = 2500, SYNC_IDLE = 10000, SYNC_WAIT = 6000;
+const sseLive = () => !!S.es && S.es.readyState === 1 && Date.now() - S.sseAt < SSE_LIVE;
+const chatConv = () => (typeof Convs !== "undefined" ? Convs.id : "home");   // the conversation on screen (convs.js)
+
+// Catch-up by sequence: the server's log decides what is in the
+// chat; GET /api/chat?after=<newest id here> returns only what came after it (a few hundred bytes), so whatever the event
+// stream missed while the app slept, the network switched or the stream was down lands within one round trip. One call at a
+// time; a request made meanwhile runs once more after it. A log that no longer holds that id answers a fresh page instead.
+function catchUp() {
+  if (S.syncing && Date.now() - S.syncAt < SYNC_DUE) { S.syncAgain = true; return S.syncing; }   // one stuck on a socket the phone's sleep killed is not waited for
+  const conv = chatConv(), last = S.synced === conv && [...S.chat].reverse().find((m) => m.id);
+  if (!last) return Promise.resolve();
+  S.syncAt = Date.now();
+  const run = S.syncing = (async () => {
+    const r = await api(`/api/chat?conv=${encodeURIComponent(conv)}&after=${encodeURIComponent(last.id)}`, undefined, { timeout: SYNC_WAIT, tries: 1 });
+    if (conv !== chatConv() || (r.conv && r.conv !== conv)) return;
+    if (!r.after) return loadChat(CHAT_FIRST);
+    for (const [id, j] of Object.entries(r.jobs || {})) S.jobs[id] = Trace.norm(j);
+    r.items.forEach(onChatItem);
+    if (r.more) loadChat(0, CHAT_ALL).catch(() => {});
+    if (!sseLive()) {   // no live stream to tell the turn's start / end: the answer's view of it stands
+      if (!r.turn && !r.pending && S.turn && !S.turn.ending) S.turn = null;
+      else if (r.turn && !S.turn) S.turn = newTurn(r.turn);
+      renderTurn();
+    }
+  })().catch(() => { S.syncAt = Date.now() - SYNC_IDLE; }).finally(() => {   // failed (socket being swapped): again on the next tick
+    if (S.syncing !== run) return;
+    S.syncing = null;
+    if (S.syncAgain) { S.syncAgain = false; catchUp(); }
+  });
+  return S.syncing;
+}
+
+function connectEvents() {
+  if (S.es) S.es.close(); else watchEvents();
+  const es = S.es = new EventSource("/api/events");
+  S.sseAt = Date.now();
+  $("#live").classList.remove("on");
+  es.onopen = () => {
+    S.sseAt = Date.now();
+    Reach.fine();
+    $("#live").classList.add("on");
+    if (S.sseOpened) { catchUp(); refreshWeek(); }   // reconnected: what the chat and Timeline missed meanwhile
+    S.sseOpened = true;
+  };
+  es.onerror = () => { $("#live").classList.remove("on"); Reach.trouble(); if (Date.now() - (S.syncAt || 0) > SYNC_DUE) catchUp(); };
+  es.onmessage = async (e) => {
+    S.sseAt = Date.now();
+    Reach.fine();
+    const ev = JSON.parse(e.data);
+    // Another conversation's message or live card: only its row in Recents changes (unread dot), never this chat (convs.js).
+    if ((ev.type === "chat" || ev.type === "turn") && (ev.conv || "home") !== Convs.id) {
+      if (ev.type === "chat" && ev.item && ev.item.role !== "user") Convs.mark(ev.conv || "home");
+      return;
+    }
+    if (ev.type === "convs") Convs.refresh();
+    else if (ev.type === "chat") onChatItem(ev.item);
+    else if (ev.type === "turn") onTurn(ev);
+    else if (ev.type === "job") onJob(ev);
+    else if (ev.type === "jobs") onPanel(ev.items);
+    else if (ev.type === "timeline") refreshWeek();
+    else if (ev.type === "heartbeat") Heartbeat.onNew();
+    else if (ev.type === "ui") onUi(ev.v);
+  };
+}
+
+// The server's front-end files changed since this page loaded: reload only when it cannot move anything he is looking at
+// (nothing open or half-typed, no input for UI_IDLE, another page at its top with nothing unfolded there), checked again
+// every few seconds. Opened traces come back after the reload. A chat scrolled up reloads too (the user a reader
+// who never went back to the bottom never got the new page) unless a step is unfolded in it; placeBack then puts the
+// message he was on back at the same height.
+const UI_IDLE = 20000;
+function onUi(v) {
+  if (!S.ui) S.ui = v;
+  if (v === S.ui || S.uiTimer) return;
+  S.uiTimer = setInterval(reloadIfIdle, 3000);
+  reloadIfIdle();
+}
+
+function reloadIfIdle() {
+  const page = $("#page-" + S.page), still = Date.now() - (S.inputAt || 0) > UI_IDLE;
+  const atEnd = S.stick && nearBottom();
+  const placed = S.page === "chat" ? atEnd || !$("#chat .st.full") : document.body.scrollTop < 8 && !(page && page.querySelector("details[open]"));
+  if (!still || !placed || !$("#sheet").hidden || !$("#lightbox").hidden || Rich.viewing() || $("#say").value.trim() || Voice.active() || Incognito.active() || VoiceLog.active()) return;
+  try {
+    sessionStorage.setItem("jv-open-traces", JSON.stringify([...S.openTraces]));
+    const line = $(".top").getBoundingClientRect().bottom;
+    const on = S.page === "chat" && !atEnd && [...$$("#chat > [data-mid]")].find((m) => m.getBoundingClientRect().bottom > line);
+    if (on) sessionStorage.setItem("jv-chat-place", JSON.stringify({ mid: on.dataset.mid, y: on.getBoundingClientRect().top }));
+  } catch { /* private storage: reload anyway */ }
+  clearInterval(S.uiTimer);   // once: no tick may run again on a page being torn down (its globals go first)
+  location.reload();
+}
+
+// After such a reload: the message he was reading back at the height it had, following off. False while it is not loaded.
+function placeBack(at) {
+  const el = at && $(`#chat > [data-mid="${CSS.escape(at.mid)}"]`);
+  if (!el) return false;
+  S.stick = false;
+  el.style.contentVisibility = "visible";   // its real height, not the 96 px placeholder it has while off screen
+  document.body.scrollTop += el.getBoundingClientRect().top - at.y;
+  S.chatTop = document.body.scrollTop;
+  retake();
+  renderJump();
+  return true;
+}
+
+function restoreOpenTraces() {
+  try {
+    (JSON.parse(sessionStorage.getItem("jv-open-traces") || "[]") || []).forEach((id) => S.openTraces.add(id));
+    sessionStorage.removeItem("jv-open-traces");
+  } catch { /* private storage */ }
+}
+
+async function refreshWeek() {
+  try { await loadWeek(S.weekDate); renderAll(); } catch (e) { /* offline moment; next event retries */ }
+}
+
+function renderAll() {
+  if (S.page === "today") renderToday();
+  if (S.page === "week") renderWeek();
+}
+
+// ---------------------------------------------------------------- wiring
+
+function wire() {
+  $("#btn-login").onclick = login;
+  $("#btn-enroll").onclick = enroll;
+  TabBar.init(go);
+  $("#btn-add").onclick = addSheet;
+  $("#btn-back-today").onclick = async () => { S.day = null; await loadWeek(); renderToday(); };
+  $("#sheet").onclick = (e) => { if (e.target.id === "sheet") closeSheet(); };
+  $("#sheet-x").onclick = closeSheet;
+  // Esc closes the topmost overlay: the image viewer, then a sheet.
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    if (!$("#lightbox").hidden) closeLightbox();
+    else if (!$("#sheet").hidden) closeSheet();
+  });
+  $("#rows").onclick = (e) => {
+    const b = e.target.closest("button[data-a]"), li = e.target.closest(".row");
+    if (!b || !li) return;
+    const r = todayView().rows.find((x) => x.idx === +li.dataset.idx);
+    if (b.dataset.a === "more") return moreSheet(r);
+    act(b.dataset.a, { name: r.name });
+  };
+  $("#week").onclick = async (e) => {
+    const c = e.target.closest(".wday");
+    if (!c) return;
+    S.day = c.dataset.date === sgtNow().date ? null : c.dataset.date; go("today");
+  };
+  $("#wk-prev").onclick = () => shiftWeek(-1);
+  $("#wk-next").onclick = () => shiftWeek(1);
+  $("#mem-all").onchange = renderPrefs;
+  $("#pref-add").onclick = () => {
+    const rule = $("#pref-rule").value.trim();
+    if (!rule) return;
+    const scopes = $$("#pref-scopes input:checked").map((i) => i.value);
+    prefOp({ op: "add", category: $("#pref-cat").value, rule, scopes }, t("ui.app.remembered")).then(() => ($("#pref-rule").value = ""));
+  };
+  $("#mem").onclick = (e) => {
+    const b = e.target.closest("button[data-p]"), card = e.target.closest(".pref");
+    if (!b || !card) return;
+    const x = S.prefs.items.find((i) => i.id === card.dataset.id);
+    if (b.dataset.p === "retire") {
+      sheet(`<h3>${t("ui.app.retireQ", { id: x.id })}</h3><p>${esc(x.rule)}</p><input id="s-r" placeholder="${t("ui.app.reasonPh")}"><div class="two"><button class="btn danger" id="s-ok">${t("ui.app.retire")}</button><button class="btn ghost" id="s-x">${t("ui.app.cancel")}</button></div>`, (el) => {
+        $("#s-ok", el).onclick = () => { closeSheet(); prefOp({ op: "retire", id: x.id, reason: $("#s-r").value }, t("ui.app.retiredId", { id: x.id })); };
+        $("#s-x", el).onclick = closeSheet;
+      });
+    } else {
+      sheet(`<h3>${t("ui.app.rewriteId", { id: x.id })}</h3><textarea id="s-rule" rows="4">${esc(x.rule)}</textarea><div class="two"><button class="btn primary" id="s-ok">${t("ui.app.save")}</button><button class="btn ghost" id="s-x">${t("ui.app.cancel")}</button></div>`, (el) => {
+        $("#s-ok", el).onclick = () => { closeSheet(); prefOp({ op: "edit", id: x.id, rule: $("#s-rule").value.trim() }, t("ui.app.updatedId", { id: x.id })); };
+        $("#s-x", el).onclick = closeSheet;
+      });
+    }
+  };
+  wireChat();
+  Jobs.wire();
+  let shownDate = sgtNow().date;
+  setInterval(() => {
+    tickClock();
+    const now = sgtNow();
+    // Local midnight: drop a pinned day and refetch, so a page left open overnight lands on the new today.
+    if (now.date !== shownDate) { shownDate = now.date; S.day = S.weekDate = null; refreshWeek(); return; }
+    if (S.page === "today" && now.s === 0) renderToday();   // minute boundary: needle, elapsed, now-line
+  }, 1000);
+}
+
+// The first history load is retried until it lands: a lost answer (roaming link, relay hop, service restart) must never
+// leave the chat empty for good; only a login page stops it.
+// With the device's store painted (chatcache.js) it only asks for what came after the store's newest message, appended in
+// place, never a whole replace.
+async function firstLoad() {
+  const t0 = performance.now(), stored = S.synced === chatConv() && S.chat.some((m) => m.id);
+  for (let n = 1; ; n++) {
+    try {
+      const got = stored ? await syncFromStore() : null;
+      if (got === null) await loadChat(CHAT_FIRST);
+      return openMetric("cold", stored ? (got === null ? "store-reset" : "store") : "server", t0, got || 0);
+    } catch (e) { if (!$("#login").hidden) throw e; await sleep(Math.min(1000 * n, 5000)); }
+  }
+}
+
+// One catch-up from the store's newest message; the number of messages it added, or null when the server no longer holds
+// that message (the caller loads the newest page then).
+async function syncFromStore() {
+  const conv = chatConv(), last = [...S.chat].reverse().find((m) => m.id);
+  const r = await api(`/api/chat?conv=${encodeURIComponent(conv)}&after=${encodeURIComponent(last.id)}`, undefined, { timeout: SYNC_WAIT, tries: 1 });
+  if (conv !== chatConv() || (r.conv && r.conv !== conv)) return 0;
+  if (!r.after) return null;
+  for (const [id, j] of Object.entries(r.jobs || {})) S.jobs[id] = Trace.norm(j);
+  api("/api/jobs").then((p) => Jobs.setRows(p.items)).catch(() => {});   // the after= answer carries no panel
+  const before = S.chat.length;
+  r.items.forEach(onChatItem);
+  S.turn = r.turn ? newTurn(r.turn) : r.pending ? newTurn({ pending: true }) : null;
+  ChatCache.fresh();
+  renderTurn();
+  if (S.page === "chat") renderChat(); else prerenderChat();
+  return S.chat.length - before;
+}
+
+// Open / foreground -> newest message on screen, in ms, one line in tenthlegion.log per open (real-device proof, read passively).
+function openMetric(kind, via, t0, added) {
+  const body = { kind: "chat-open", dev: /iPhone/.test(navigator.userAgent) ? "iPhone" : "Mac", open: kind, via, ms: Math.round(performance.now() - t0), added, n: S.chat.length,
+    shown: kind === "cold" ? (S.shownAt ? Math.round(S.shownAt) : null) : 0 };   // the stored chat is already up when returning
+  fetch("/api/client/metrics", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => {});
+}
+function watchForeground() {
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) return;
+    const t0 = performance.now(), before = S.chat.length;
+    setTimeout(() => Promise.resolve(S.syncing).then(() => openMetric("foreground", "sync", t0, S.chat.length - before)), 0);
+  });
+}
+
+async function start() {
+  $("#login").hidden = true; $("#app").hidden = false;
+  restoreOpenTraces();
+  for (const t of ["pointerdown", "keydown", "wheel", "touchstart"]) addEventListener(t, () => (S.inputAt = Date.now()), { passive: true, capture: true });
+  // Messages queued while offline or before a reload go out first, in order (outbox.js).
+  // A queued bubble is stamped on the record clock (js/clock.js), as the server stamps chat.jsonl.
+  // The Mac out of reach (its own network down): a banner says so on this device; back, the queue goes at once (reach.js).
+  Reach.init({ queued: () => Outbox.size, waiting: () => Outbox.waiting(), post: (p, b) => api(p, b),
+    back: () => { Outbox.nudge(); connectEvents(); } });
+  Outbox.init({ attempt, upload, login: showLogin, landed, now: () => Clock.now(),
+    // a send with no answer: the Mac may already have it (its answer was lost), the catch-up shows that and clears the "!"
+    netFail: () => { Reach.trouble(); catchUp(); }, netOk: Reach.fine,
+    paint: () => { Reach.paint(); if (S.page !== "chat") return prerenderChat(); renderChat(); followChat(); } });
+  Convs.init({ switched: switchConv, jump: jumpToMessage, buzz: (k) => typeof Phone !== "undefined" && Phone.buzz(k) });
+  Convs.refresh().catch(() => {});
+  // Nothing waits for anything: the input box works while the week and the history are still on their way over a slow path.
+  ChatCache.restore();
+  connectEvents();
+  go((location.hash || "").slice(1) || Phone.home());   // the phone form opens on the chat, as ChatGPT / Grok do
+  let back = null;
+  try { back = JSON.parse(sessionStorage.getItem("jv-chat-place") || "null"); sessionStorage.removeItem("jv-chat-place"); } catch { /* private storage */ }
+  watchForeground();
+  firstLoad().then(() => {
+    if (S.page !== "chat") back = null;
+    else if (placeBack(back)) back = null;
+    else if (!back) scrollChat();
+    return loadChat(0, CHAT_ALL);
+  }).then(() => { if (back && S.page === "chat" && !placeBack(back)) scrollChat(); }).catch(() => {});
+  try {
+    await loadWeek();
+    renderAll();
+  } catch (e) { if ($("#login").hidden) toast(e.message, true); }
+}
+
+// Another conversation opened (convs.js): its cached list shows at once, then its history; nothing of the last one stays.
+function switchConv() {
+  ChatCache.drop();
+  S.chat = []; S.turn = null; S.unseen = 0; S.stick = true;
+  Typer.shown.clear(); Typer.waits = [];
+  ChatCache.restore();
+  if (S.page !== "chat") go("chat"); else { renderChat(); scrollChat(); }
+  S.convLoad = loadChat(CHAT_FIRST).then(() => { scrollChat(); return loadChat(0, CHAT_ALL); }).catch((e) => toast(e.message, true));
+  return S.convLoad;
+}
+
+// A search hit (convs.js): the chat opens on that message once its history is in.
+async function jumpToMessage(conv, id) {
+  if (conv !== Convs.id) return;
+  if (S.page !== "chat") go("chat");
+  await (S.convLoad || Promise.resolve());
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const el = document.querySelector(`#chat [data-mid="${CSS.escape(id)}"]`);
+    if (!el) return toast(t("ui.app.msgNotLoaded"), true);
+    S.stick = false;
+    el.scrollIntoView({ block: "center" });
+    el.classList.add("m-flash");
+    setTimeout(() => el.classList.remove("m-flash"), 1600);
+  }));
+}
+
+// The ResizeObserver loop notice is a benign browser report (layout settled a frame later), not a fault worth a toast.
+window.addEventListener("error", (e) => { if (!/ResizeObserver loop/.test(e.message || "")) toast(t("ui.app.pageError", { msg: e.message }), true, 8000); });
+window.addEventListener("unhandledrejection", (e) => toast(t("ui.app.pageError", { msg: e.reason && e.reason.message || e.reason }), true, 8000));
+
+// A page that dies while wiring has no event stream left to reload it (a deploy caught half written,):
+// it tries again by itself, a few times, instead of staying blank until the app is killed.
+function bootFailed(e) {
+  toast(t("ui.app.bootRetry"), true, 5000);
+  let n = 0;
+  try { n = +sessionStorage.getItem("jv-boot-retry") || 0; sessionStorage.setItem("jv-boot-retry", n + 1); } catch { /* private storage: still retry */ }
+  if (n < 10) setTimeout(() => location.reload(), 3000);
+  throw e;
+}
+
+(async function boot() {
+  // Opening the page while the Mac is out of reach shows the cached offline page (sw.js); TenthLegion.app is on the Mac itself.
+  // Not under automation: it would carry the page's calls past the page tests' simulated cuts (they register it themselves).
+  if ("serviceWorker" in navigator && !navigator.webdriver && document.documentElement.dataset.native !== "mac") navigator.serviceWorker.register("/sw.js?lang=" + encodeURIComponent(I18N.lang)).catch(() => {});
+  if (/[?&]back=/.test(location.search)) history.replaceState(null, "", "/" + location.hash);   // the offline page's way back in
+  try { wire(); } catch (e) { bootFailed(e); }
+  try { sessionStorage.removeItem("jv-boot-retry"); } catch { /* private storage */ }
+  tickClock();
+  // the chat this device last saw shows at once, before the auth check crosses the relay (chatcache.js); no session hides it again
+  if (((location.hash || "").slice(1) || Phone.home()) === "chat" && ChatCache.restore()) { $("#login").hidden = true; $("#app").hidden = false; go("chat"); }
+  let st = null;
+  // A service restart is not a logout: only a real answer may show the login page. No answer keeps asking, however long the
+  // restart takes.
+  for (let n = 1; !st; n++) {
+    st = await fetch("/api/auth/state", { credentials: "same-origin", cache: "no-store" }).then((r) => r.json()).catch(() => null);
+    if (!st) await sleep(Math.min(1500 * n, 5000));
+  }
+  S.via = st.via || "";
+  Reach.zone(st);
+  if (st.authed) return start();
+  // A passkey needs a host name: a fresh install opened by IP moves to localhost before its first registration.
+  if (!st.enrolled && location.hostname === "127.0.0.1") return location.replace(location.href.replace("127.0.0.1", "localhost"));
+  showLogin();
+  if (!st.enrolled) { $("#btn-login").hidden = true; $("#login-msg").textContent = t("ui.app.firstVisit"); }
+  $("#login-route").hidden = S.via !== "funnel";
+  $("#enroll").open = !st.enrolled || st.enroll_open;
+  if (!window.PublicKeyCredential) $("#login-msg").textContent = t("ui.app.noPasskey");
+})();

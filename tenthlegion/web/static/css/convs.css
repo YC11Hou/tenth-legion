@@ -1,0 +1,226 @@
+/* Conversations (js/convs.js): the Recent list in the phone drawer (.cv-phone, rows like.md-item) and the desktop sidebar
+ (.cv-desk, rows like ChatGPT's chat list), the "view all" panel, row menus and dialogs. Every selector is under cv-. */
+.cv-list { --cv-hover: var(--side-hover, var(--track)); --cv-on: var(--side-on, var(--track)); display: block; min-width: 0; }
+.cv-ic { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.cv-ic.cv-fill { fill: currentColor; stroke: none; }
+
+/* ---- rows (shared) ---- */
+.cv-group { display: grid; gap: 1px; }
+.cv-item { position: relative; display: flex; align-items: center; min-width: 0; border-radius: 10px; }
+.cv-row { -webkit-appearance: none; appearance: none; display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; width: 100%; margin: 0;
+  border: 0; border-radius: inherit; background: none; color: var(--text); font-family: var(--sans); text-align: left; cursor: pointer;
+  -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; transition: background .12s, transform .12s; }
+.cv-row:focus-visible, .cv-all:focus-visible, .cv-hit:focus-visible, .cv-more:focus-visible { outline: 2px solid var(--accent-line); outline-offset: -2px; }
+.cv-t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cv-t mark, .cv-snip mark { padding: 0 1px; border-radius: 3px; background: color-mix(in srgb, var(--accent) 22%, transparent); color: inherit; font-weight: 600; }
+.cv-tag { flex: none; padding: 0 6px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--hair-2); font: 500 11px/18px var(--sans); color: var(--text-3); letter-spacing: .02em; }
+.cv-time { flex: none; font: 400 12.5px/1 var(--sans); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.cv-dot, .cv-busy { flex: none; width: 7px; height: 7px; margin: 0 4px; border-radius: 50%; }
+.cv-dot { background: var(--accent); }
+/* busy: a smaller warm dot with a soft expanding halo, so it never reads as the solid unread dot */
+.cv-busy { position: relative; width: 6px; height: 6px; margin: 0 4.5px; background: var(--warm); }
+.cv-busy::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 1.5px solid var(--warm); animation: cv-halo 1.6s ease-out infinite; }
+@keyframes cv-halo { 0% { opacity: .7; transform: scale(.45); } 100% { opacity: 0; transform: scale(1.25); } }
+.cv-all { -webkit-appearance: none; appearance: none; display: flex; align-items: center; gap: 2px; width: 100%; border: 0; background: none; font-family: var(--sans);
+  color: var(--text-2); text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background .12s, color .12s; }
+.cv-all .cv-ic { width: 15px; height: 15px; stroke-width: 2; opacity: .8; }
+
+/* ---- phone drawer: 46 px rows on the drawer grid (text at the item's 10 px inset), 16 px titles ---- */
+.cv-phone .cv-label { margin: 22px 10px 6px; font: 500 13px/18px var(--sans); color: var(--text-3); }
+.cv-phone .cv-row { min-height: 44px; padding: 0 10px; border-radius: 12px; font: 400 16px/1.3 var(--sans); }
+.cv-phone .cv-item { border-radius: 12px; }
+.cv-phone .cv-row:active { background: var(--track); transform: scale(.985); }
+.cv-phone .cv-item.on .cv-row { background: var(--track); font-weight: 500; }
+.cv-phone .cv-all { min-height: 44px; margin-top: 1px; padding: 0 10px; border-radius: 12px; font: 400 15px/1 var(--sans); color: var(--text-3); }
+.cv-phone .cv-all:active { background: var(--track); }
+
+/* ---- desktop sidebar: 34 px rows, 14 px titles, ⋯ on hover / focus like ChatGPT ---- */
+.cv-desk .cv-label { padding: 16px 10px 6px; font: 500 12.5px/16px var(--sans); color: var(--text-3); }
+.cv-desk .cv-row { height: 34px; padding: 0 10px; font: 400 14px/1 var(--sans); }
+.cv-desk .cv-row .cv-t { line-height: 20px; }
+.cv-desk .cv-item:hover .cv-row, .cv-desk .cv-item.menu-open .cv-row { background: var(--cv-hover); }
+.cv-desk .cv-item.on .cv-row { background: var(--cv-on); }
+.cv-more { position: absolute; top: 50%; right: 4px; display: grid; place-items: center; width: 28px; height: 28px; margin-top: -14px; padding: 0; border: 0; border-radius: 8px;
+  background: none; color: var(--text-2); cursor: pointer; opacity: 0; pointer-events: none; transition: opacity .1s, background .12s; }
+.cv-more .cv-ic { width: 18px; height: 18px; }
+.cv-more:hover, .cv-more[aria-expanded="true"] { background: var(--track); color: var(--text); }
+.cv-item:is(:hover, :focus-within, .menu-open) > .cv-more { opacity: 1; pointer-events: auto; }
+.cv-desk .cv-item:is(:hover, :focus-within, .menu-open) .cv-row { padding-right: 36px; }
+.cv-desk .cv-item:is(:hover, :focus-within, .menu-open) .cv-row :is(.cv-dot, .cv-busy, .cv-tag) { display: none; }
+.cv-desk .cv-all { height: 32px; margin-top: 2px; padding: 0 10px; border-radius: 10px; font: 400 13px/1 var(--sans); color: var(--text-3); }
+.cv-desk .cv-all:hover { background: var(--cv-hover); color: var(--text-2); }
+:root[data-side="closed"] .cv-list.cv-desk { display: none; }
+@media (hover: none) { .cv-desk .cv-more { opacity: 1; pointer-events: auto; } .cv-desk .cv-row { padding-right: 36px; } }
+
+/* ---- overlays ---- */
+.cv-scrim { position: fixed; inset: 0; z-index: 1000; background: var(--scrim); animation: cv-fade .16s ease-out; font-family: var(--sans); color: var(--text);
+  -webkit-tap-highlight-color: transparent; }
+.cv-scrim.cv-out { animation: cv-fade-out .16s ease-in forwards; }
+@keyframes cv-fade { from { opacity: 0; } }
+@keyframes cv-fade-out { to { opacity: 0; } }
+
+/* popover (desktop row menu) */
+.cv-pop { position: fixed; z-index: 1040; min-width: 176px; padding: 5px; border-radius: 14px; background: var(--surface); font-family: var(--sans);
+  box-shadow: 0 0 0 .5px var(--hair-2), 0 12px 32px -8px rgba(0, 0, 0, .3), 0 2px 6px rgba(0, 0, 0, .06); animation: cv-pop .12s ease-out; transform-origin: top left; }
+@keyframes cv-pop { from { opacity: 0; transform: scale(.96); } }
+.cv-mi { display: flex; align-items: center; gap: 10px; width: 100%; height: 36px; padding: 0 10px; border: 0; border-radius: 9px; background: none;
+  font: 400 14px/1 var(--sans); color: var(--text); text-align: left; cursor: pointer; outline: 0; }
+.cv-mi .cv-ic { color: var(--text-2); }
+.cv-mi:is(:hover, :focus-visible) { background: var(--track); }
+.cv-mi.bad, .cv-mi.bad .cv-ic { color: var(--bad); }
+.cv-mi.bad:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--bad) 10%, transparent); }
+
+/* phone action sheet (iOS): grouped actions, separate Cancel */
+.cv-sheet-scrim { z-index: 1030; }
+.cv-acts { position: absolute; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); display: grid; gap: 8px; max-width: 480px; margin: 0 auto;
+  animation: cv-up .28s cubic-bezier(.2, .9, .25, 1); }
+.cv-sheet-scrim.cv-out .cv-acts { animation: cv-down .16s ease-in forwards; }
+.cv-ag { overflow: hidden; border-radius: 14px; background: var(--glass-solid); box-shadow: 0 0 0 .5px var(--hair); }
+.cv-ah { padding: 13px 16px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center; font: 400 13px/18px var(--sans); color: var(--text-3); }
+.cv-act { display: block; width: 100%; height: 56px; padding: 0 16px; border: 0; background: none; box-shadow: inset 0 .5px 0 var(--hair-2); font: 400 18px/1 var(--sans);
+  color: var(--text); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.cv-act:active { background: var(--track); }
+.cv-act.bad { color: var(--bad); }
+.cv-act.cv-cancel { box-shadow: none; font-weight: 600; }
+@keyframes cv-up { from { transform: translateY(calc(100% + 16px)); } }
+@keyframes cv-down { to { transform: translateY(calc(100% + 16px)); } }
+
+/* dialog (rename / confirm): Grok / ChatGPT style card, 16 px corners */
+.cv-center { z-index: 1020; display: flex; align-items: center; justify-content: center; padding: 24px; }
+.cv-dlg { width: min(420px, 100%); padding: 22px 22px 18px; border-radius: 16px; background: var(--surface);
+  box-shadow: 0 0 0 .5px var(--hair-2), 0 24px 60px -18px rgba(0, 0, 0, .38); animation: cv-pop-c .16s ease-out; }
+.cv-center.cv-out .cv-dlg { animation: cv-fade-out .14s ease-in forwards; }
+@keyframes cv-pop-c { from { opacity: 0; transform: translateY(4px) scale(.98); } }
+.cv-dt { margin: 0; font: 600 17px/1.35 var(--sans); color: var(--text); letter-spacing: 0; }
+.cv-db { margin: 8px 0 0; font: 400 14px/1.6 var(--sans); color: var(--text-2); overflow-wrap: anywhere; }
+.cv-in { display: block; width: 100%; height: 42px; margin: 16px 0 0; padding: 0 12px; border: 1px solid var(--hair-2); border-radius: 10px; background: var(--bg-raise);
+  font: 400 15px/1 var(--sans); color: var(--text); outline: 0; box-shadow: none; -webkit-appearance: none; appearance: none; transition: border-color .12s, box-shadow .12s; }
+.cv-in:focus { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-wash); }
+.cv-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
+.cv-btn { -webkit-appearance: none; appearance: none; height: 36px; min-width: 72px; padding: 0 16px; border: 0; border-radius: 10px; background: var(--track);
+  font: 500 14px/1 var(--sans); color: var(--text); cursor: pointer; transition: filter .12s, opacity .12s, transform .08s; }
+.cv-btn:hover { filter: brightness(.96); }
+.cv-btn:active { transform: scale(.97); }
+.cv-btn:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 2px; }
+.cv-btn.primary { background: var(--text); color: var(--bg); }
+.cv-btn.danger { background: var(--bad); color: light-dark(#fff, #1a1a1a); }
+.cv-btn:disabled { opacity: .4; cursor: default; filter: none; transform: none; }
+.cv-on-phone .cv-dlg { width: min(340px, 100%); padding: 20px 18px 16px; text-align: center; }
+.cv-on-phone .cv-db { font-size: 14.5px; }
+.cv-on-phone .cv-in { font-size: 16px; text-align: left; }
+.cv-on-phone .cv-btns { display: grid; grid-template-columns: 1fr 1fr; margin-top: 20px; }
+.cv-on-phone .cv-btn { height: 44px; border-radius: 12px; font-size: 16px; }
+
+/* ---- View all panel ---- */
+.cv-pscrim { z-index: 1010; }
+.cv-panel { display: flex; flex-direction: column; min-height: 0; background: var(--surface); }
+.cv-ph { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.cv-ph h2 { margin: 0; font: 600 17px/1.3 var(--sans); color: var(--text); letter-spacing: 0; }
+.cv-x { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--text-2); cursor: pointer; }
+.cv-x:hover { background: var(--track); color: var(--text); }
+.cv-x .cv-ic { width: 19px; height: 19px; stroke-width: 2; }
+.cv-search { flex: none; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 6px 0 12px; border-radius: 12px; background: var(--track); color: var(--text-3); cursor: text; }
+.cv-search input { -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; box-shadow: none !important;
+  font: 400 15px/1 var(--sans); color: var(--text); }
+.cv-search input::placeholder { color: var(--text-3); }
+.cv-search input::-webkit-search-cancel-button { display: none; }
+.cv-clear { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-3); cursor: pointer; }
+.cv-clear .cv-ic { width: 15px; height: 15px; stroke-width: 2.2; }
+.cv-seg { flex: none; display: grid; grid-template-columns: 1fr 1fr; padding: 2px; border-radius: 10px; background: var(--track); }
+.cv-seg button { height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: none; font: 500 13.5px/1 var(--sans); color: var(--text-2); cursor: pointer; transition: background .15s, color .15s; }
+.cv-seg button[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px var(--shadow-1), 0 0 0 .5px var(--hair-2); }
+.cv-pbody { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.cv-glabel { display: flex; align-items: baseline; gap: 8px; padding: 14px 10px 6px; font: 500 12.5px/16px var(--sans); color: var(--text-3); }
+.cv-glabel:first-child { padding-top: 6px; }
+.cv-n::before { content: "·"; margin-right: 8px; }
+.cv-pbody .cv-row { min-height: 40px; padding: 0 10px; font: 400 14.5px/1.3 var(--sans); }
+.cv-pbody .cv-row .cv-time { margin-left: 8px; }
+.cv-pbody .cv-item:hover .cv-row { background: var(--track); }
+.cv-pbody .cv-item.on .cv-row { background: var(--track); font-weight: 500; }
+.cv-pbody .cv-item:is(:hover, :focus-within, .menu-open) .cv-row:has(+ .cv-more) .cv-time { visibility: hidden; }
+.cv-iacts { flex: none; display: flex; gap: 6px; margin-left: 6px; }
+.cv-ibtn { height: 28px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--track); font: 500 12.5px/1 var(--sans); color: var(--text); cursor: pointer; white-space: nowrap; }
+.cv-ibtn:hover { filter: brightness(.95); }
+.cv-ibtn.bad { color: var(--bad); background: color-mix(in srgb, var(--bad) 9%, transparent); }
+.cv-arch .cv-row { padding-right: 4px; }
+.cv-arch .cv-t { color: var(--text-2); }
+.cv-hit { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 10px; border: 0; border-radius: 12px; background: none; text-align: left; font-family: var(--sans);
+  cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.cv-hit:hover, .cv-hit:active { background: var(--track); }
+.cv-hl { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cv-hl b { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 500 14px/1.3 var(--sans); color: var(--text); }
+.cv-hl small { flex: none; margin-left: auto; font: 400 12px/1 var(--sans); color: var(--text-3); }
+.cv-snip { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font: 400 14px/1.5 var(--sans); color: var(--text-2); overflow-wrap: anywhere; }
+.cv-hint { margin: 0; padding: 28px 12px; text-align: center; font: 400 14px/1.5 var(--sans); color: var(--text-3); }
+.cv-empty { display: grid; gap: 6px; justify-items: center; padding: 48px 24px; text-align: center; }
+.cv-empty b { font: 500 15px/1.4 var(--sans); color: var(--text); }
+.cv-empty span { max-width: 300px; font: 400 13.5px/1.55 var(--sans); color: var(--text-3); }
+
+/* desktop: centred modal, 560 wide, at most 70vh */
+.cv-pdesk { display: flex; align-items: flex-start; justify-content: center; padding: max(10vh, calc(50vh - 35vh)) 24px 24px; }
+.cv-pdesk .cv-panel { width: min(560px, 100%); height: min(70vh, 640px); border-radius: 16px; overflow: hidden;
+  box-shadow: 0 0 0 .5px var(--hair-2), 0 24px 60px -18px rgba(0, 0, 0, .38); animation: cv-pop-c .16s ease-out; }
+.cv-pdesk.cv-out .cv-panel { animation: cv-fade-out .14s ease-in forwards; }
+.cv-pdesk .cv-ph { height: 56px; padding: 0 10px 0 20px; }
+.cv-pdesk .cv-search { margin: 0 16px; }
+.cv-pdesk .cv-seg { margin: 12px 16px 4px; }
+.cv-pdesk .cv-pbody { padding: 6px 8px 10px; }
+.cv-pdesk .cv-more { right: 6px; }
+
+/* phone: full-screen sheet sliding up */
+.cv-pphone { background: transparent; animation: none; }
+.cv-pphone .cv-panel { position: absolute; inset: 0; padding: env(safe-area-inset-top, 0px) 0 0; background: var(--bg-raise); animation: cv-up .32s cubic-bezier(.2, .9, .25, 1); }
+.cv-pphone.cv-out { animation: none; }
+.cv-pphone.cv-out .cv-panel { animation: cv-down .2s ease-in forwards; }
+.cv-pphone .cv-ph { height: 52px; padding: 0 8px 0 22px; }
+.cv-pphone .cv-search { height: 40px; margin: 2px 16px 0; }
+.cv-pphone .cv-search input { font-size: 16px; }
+.cv-pphone .cv-seg { margin: 12px 16px 4px; }
+.cv-pphone .cv-seg button { height: 32px; font-size: 14px; }
+.cv-pphone .cv-pbody { padding: 6px 12px calc(16px + env(safe-area-inset-bottom, 0px)); }
+.cv-pphone .cv-glabel { padding-left: 10px; font-size: 13px; }
+.cv-pphone .cv-pbody .cv-row { min-height: 46px; font-size: 16px; }
+.cv-pphone .cv-pbody .cv-row:active { background: var(--track); }
+.cv-pphone .cv-hit { padding: 11px 10px; }
+.cv-pphone .cv-hl b { font-size: 15px; }
+.cv-pphone .cv-snip { font-size: 15px; }
+
+/* ---- optional new-chat button (Convs.mountNew) ---- */
+.cv-new { -webkit-appearance: none; appearance: none; display: flex; align-items: center; gap: 10px; border: 0; font-family: var(--sans); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.cv-new-phone { justify-content: center; gap: 6px; width: 100%; height: 46px; border-radius: 23px; background: var(--text); color: var(--bg); font: 500 16px/1 var(--sans); transition: transform .12s; }
+.cv-new-phone:active { transform: scale(.98); }
+.cv-new-phone .cv-ic { width: 19px; height: 19px; stroke-width: 2.1; }
+.cv-new-desk { width: 100%; height: 36px; padding: 0 10px; border-radius: 10px; background: none; color: var(--text); font: 500 14px/1 var(--sans); transition: background .12s; }
+.cv-new-desk:hover { background: var(--side-hover, var(--track)); }
+.cv-new-desk .cv-ic { width: 20px; height: 20px; stroke-width: 1.75; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cv-scrim, .cv-scrim *, .cv-pop, .cv-busy::after { animation: none !important; }
+  .cv-busy::after { opacity: .45; transform: none; }
+  .cv-row, .cv-all, .cv-new { transition: none; }
+}
+
+/* ---- where the list sits: desktop sidebar under the pages, its footer pinned (ChatGPT); ⌘K dialog groups (js/desk.js) ---- */
+@media (min-width: 768px) {
+  :root:not([data-native="ios"]) .tabs .dk-recent { flex: none; margin-top: 14px; }
+  :root:not([data-native="ios"]) .tabs .dk-foot { position: sticky; bottom: -16px; margin-bottom: -16px; padding-bottom: 16px; z-index: 1;
+    background: linear-gradient(var(--side-bg), var(--side-bg)), var(--bg); }   /* opaque: rows scroll under it unseen */
+  /* a long recents list scrolls the sidebar: its head (mark + fold, under TenthLegion.app's traffic lights) stays put, as in ChatGPT */
+  :root:not([data-native="ios"]) .tabs .side-head { position: sticky; top: 0; z-index: 2; background: var(--bg); box-shadow: -10px 0 0 var(--bg), 10px 0 0 var(--bg); }
+  .dk-sec { margin: 10px 12px 4px; font: 500 12px/18px var(--sans); color: var(--text-3); }
+  .dk-sec:first-child { margin-top: 2px; }
+  .dk-hit.dk-conv { flex-direction: row; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; }
+  .dk-hit.dk-conv svg { flex: none; width: 18px; height: 18px; fill: none; stroke: var(--text-3); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+  .dk-hit.dk-conv span { -webkit-line-clamp: 1; }
+}
+/* the sidebar is nav.tabs, whose generic `.tabs button` (tabbar.css: a stacked, centred tab with a sliding mask) must not reach the rows */
+.tabs .cv-list button { flex-direction: row; justify-content: flex-start; height: auto; gap: 8px; border-radius: 8px; -webkit-mask-image: none; mask-image: none;
+  letter-spacing: 0; text-align: left; }
+.tabs .cv-list .cv-row { height: 34px; color: var(--text); }
+.tabs .cv-list .cv-more { position: absolute; justify-content: center; height: 28px; }
+.tabs .cv-list .cv-all { height: 32px; gap: 2px; color: var(--text-3); }
+.tabs .cv-list .cv-t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* phone drawer: recents between the work pages and the agents, on the drawer's own grid */
+.md-recent { margin-top: 18px; }
+.md-recent:empty { display: none; }

@@ -1,0 +1,4 @@
+{
+ "patterns.overseer.waiting": "(排队|跑道|排到|等).{0,24}(测试|基准|跑完|轮到|第 ?\\d+ ?位)|waiting (for|on)\\b.{0,60}(test|benchmark|lane|commit|hook|run|suite)|\\b(queued?|in line)\\b|^\\s*(still )?waiting\\W*$",
+ "patterns.overseer.asks": "做没做|做完|做好|搞定|搞完|弄完|弄好|进度|进展|怎么样了|什么情况|到哪|好了没|好了吗|完成没|完成了|还在|卡住|挂着|没做|忘了|\\b(status|progress|done|finished)\\b"
+}

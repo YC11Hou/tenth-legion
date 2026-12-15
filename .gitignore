@@ -1,0 +1,18 @@
+# Local configuration, state and private data never belong in the repository
+*.local.*
+.env
+.env.*
+tenthlegion/state/
+tenthlegion/vendor/
+tenthlegion/bin/
+skills/*/state/
+tests/private/
+AGENTS.md
+context/*.md
+!context/*.example.md
+!context/README.md
+reference/
+.venv/
+__pycache__/
+*.pyc
+.DS_Store

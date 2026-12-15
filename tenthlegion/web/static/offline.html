@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Tenth Legion</title>
+<!-- Shown when the page itself cannot load because Tenth Legion's Mac is out of reach (README 4.2.16): served by the service
+ worker (static/sw.js) to the web page / home-screen app, and bundled into the iPhone app (iosapp/build.sh), which
+ loads it with the site's origin so both read the same device storage as the real page (js/reach.js, js/outbox.js). -->
+<style>
+  :root { --bg: light-dark(#f7f7f5, #1a1a1a); --text: light-dark(#1f1f1d, #ececea); --text2: light-dark(#6b6b66, #a3a39e);
+    --bad: light-dark(#b42318, #f28b82); --hair: light-dark(#e4e4df, #333331); --acc: light-dark(#c15f3c, #e08a6d); }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); font: 15px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+    padding: calc(16px + env(safe-area-inset-top, 0px)) 18px calc(20px + env(safe-area-inset-bottom, 0px)); }
+  .brand { font: 600 13px -apple-system, sans-serif; letter-spacing: .14em; margin-bottom: 14px; }
+  .mac-off { display: grid; gap: 2px; padding: 10px 14px; border-radius: 12px; background: color-mix(in srgb, var(--bad) 13%, var(--bg));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bad) 35%, transparent); }
+  .mo-head { color: var(--bad); font-weight: 650; }
+  .mo-head::before { content: ""; display: inline-block; width: 8px; height: 8px; margin: 0 7px 1px 0; border-radius: 50%; background: var(--bad); vertical-align: middle; }
+  .mo-sub { color: var(--text2); font-size: 12px; }
+  ol { list-style: none; padding: 0; margin: 16px 0; display: grid; gap: 8px; }
+  li { justify-self: end; max-width: 85%; padding: 8px 12px; border-radius: 14px; background: color-mix(in srgb, var(--text) 8%, var(--bg)); white-space: pre-wrap; }
+  li small { display: block; color: var(--text2); font-size: 11px; text-align: right; }
+  form { display: flex; gap: 8px; margin-top: 8px; }
+  textarea { flex: 1; min-height: 44px; resize: vertical; border: 1px solid var(--hair); border-radius: 12px; padding: 10px; font: inherit; background: transparent; color: var(--text); }
+  button { border: 0; border-radius: 12px; padding: 0 16px; background: var(--acc); color: #fff; font: 600 15px -apple-system, sans-serif; }
+</style>
+</head>
+<body>
+<div class="brand">TENTH LEGION</div>
+<div id="mac-off" class="mac-off" role="status" aria-live="polite"><b class="mo-head"></b><span class="mo-body"></span><small class="mo-sub"></small></div>
+<ol id="queued"></ol>
+<form id="dock"><textarea id="say" rows="1" ></textarea><button type="submit"></button></form>
+<script>
+(() => {
+  const RK = "tenthlegion.reach", OK = "tenthlegion.outbox";
+  // Strings: the table the real page cached on this device (js/i18n.js), else this built-in copy (dev/tools/i18n_extract.py offline).
+  const TABLE = /* i18n:offline */ {"en": {"ui.offline.attachment": "[Attachment]", "ui.offline.devPhone": "your phone", "ui.offline.devThis": "this device", "ui.offline.headMac": "Tenth Legion's Mac is offline (since {since})", "ui.offline.headPhone": "No network on {dev} (since {since})", "ui.offline.placeholder": "Write it now, it's sent once the Mac is back", "ui.offline.queue": "Queue", "ui.offline.queued": "Queued · {at}", "ui.offline.seen": " · last connected {at}", "ui.offline.sub": "Offline for {min} min · retrying every {sec} s · Tenth Legion opens once connected", "ui.offline.tailMac": ", and Tenth Legion will reply once the Mac is back.", "ui.offline.tailPhone": ", sent once you're back online, and Tenth Legion will reply then.", "ui.offline.title": "Tenth Legion · Mac offline", "ui.offline.waitMany": "Your {n} messages are queued on {dev}", "ui.offline.waitNew": "Messages you write now queue on {dev}", "ui.offline.waitOne": "Your {n} message is queued on {dev}"}, "zh-CN": {"ui.offline.attachment": "[附件]", "ui.offline.devPhone": "手机", "ui.offline.devThis": "这台设备", "ui.offline.headMac": "Tenth Legion 的 Mac 离线（自 {since} 起）", "ui.offline.headPhone": "{dev}没有网络（自 {since} 起）", "ui.offline.placeholder": "先写下来，Mac 恢复后自动发出", "ui.offline.queue": "排队", "ui.offline.queued": "排队中 · {at}", "ui.offline.seen": "；上次连上 {at}", "ui.offline.sub": "已 {min} 分钟，每 {sec} 秒自动重连，连上后自动打开 Tenth Legion", "ui.offline.tailMac": "，Mac 一恢复就补答。", "ui.offline.tailPhone": "，联网后自动发出，Tenth Legion 再补答。", "ui.offline.title": "Tenth Legion · Mac 离线", "ui.offline.waitMany": "你的 {n} 条消息已在{dev}上排队", "ui.offline.waitNew": "现在写的消息会先在{dev}上排队", "ui.offline.waitOne": "你的 {n} 条消息已在{dev}上排队"}} /* end */;
+  const read = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const lang = TABLE[read("jv-lang")] ? read("jv-lang") : "en";
+  let cached = {};
+  try { const c = JSON.parse(read("jv-i18n-ui")); if (c && c.lang === lang && c.ui) cached = c.ui; } catch (e) { /* no copy yet */ }
+  const T = (k, v) => {
+    const s = cached[k] != null ? cached[k] : TABLE[lang][k] != null ? TABLE[lang][k] : TABLE.en[k] != null ? TABLE.en[k] : k;
+    return v ? s.replace(/\{(\w+)\}/g, (m, n) => (n in v ? String(v[n]) : m)) : s;
+  };
+  document.documentElement.lang = lang;
+  document.title = T("ui.offline.title");
+  document.getElementById("say").placeholder = T("ui.offline.placeholder");
+  document.querySelector("#dock button").textContent = T("ui.offline.queue");
+  let EVERY = 5000;
+  const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
+  const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private storage */ } };
+  const phone = window.tenthlegionShell === "ios" || /iPhone|iPad|Android/i.test(navigator.userAgent), dev = phone ? T("ui.offline.devPhone") : T("ui.offline.devThis");
+  const st = load(RK, {});
+  // The page could not load: out of reach since now, or since the last contact if that was moments ago (as js/reach.js).
+  if (!st.down) { const now = Date.now(); st.down = true; st.since = st.seen && now - st.seen < 45000 ? st.seen : now; st.kind = navigator.onLine === false ? "phone" : "mac"; }
+  store(RK, st);
+  // Any answer from the open internet means this device is online and the Mac is the one missing (as js/reach.js).
+  if (navigator.onLine !== false) fetch("https://captive.apple.com/hotspot-detect.html", { mode: "no-cors", credentials: "omit", cache: "no-store" })
+    .then(() => "mac", () => "phone").then((k) => { st.kind = k; store(RK, st); paint(); });
+
+  // His zone as the page last heard it from the Mac; never reached on this device -> the device's own zone (he carries it).
+  function label(tz) {
+    for (const loc of ["en-US", "en-NZ", "en-GB", "en-AU", "en-SG", "en-IN"]) {
+      try { const n = new Intl.DateTimeFormat(loc, { timeZone: tz, timeZoneName: "short" }).formatToParts(Date.now()).find((x) => x.type === "timeZoneName");
+        if (n && !/^(GMT|UTC)/.test(n.value)) return n.value; } catch (e) { /* unknown zone */ }
+    }
+    return tz;
+  }
+  // A queued entry is stamped on the record clock the real page last saw (js/clock.js), else this device's zone.
+  function recordNow() {
+    let z = read("jv-record-tz");
+    try { new Intl.DateTimeFormat("en", { timeZone: z }); } catch (e) { z = null; }
+    const p = {};
+    for (const x of new Intl.DateTimeFormat("en-US", { timeZone: z || undefined, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit",
+      minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(Date.now())) p[x.type] = x.value;
+    return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}`;
+  }
+  function hm(ms) {
+    const tz = st.tz || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", abbr = st.abbr || label(tz);
+    try { return new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false }).format(ms) + " " + abbr; }
+    catch (e) { return new Date(ms).toTimeString().slice(0, 5); }
+  }
+
+  function paint() {
+    const q = load(OK, []), b = document.getElementById("mac-off");
+    const head = st.kind === "phone" ? T("ui.offline.headPhone", { dev, since: hm(st.since) }) : T("ui.offline.headMac", { since: hm(st.since) });
+    const wait = q.length ? T(q.length === 1 ? "ui.offline.waitOne" : "ui.offline.waitMany", { n: q.length, dev }) : T("ui.offline.waitNew", { dev });
+    b.querySelector(".mo-head").textContent = head;
+    b.querySelector(".mo-body").textContent = wait + (st.kind === "phone" ? T("ui.offline.tailPhone") : T("ui.offline.tailMac"));
+    b.querySelector(".mo-sub").textContent = T("ui.offline.sub", { min: Math.max(1, Math.round((Date.now() - st.since) / 60000)), sec: EVERY / 1000 }) +
+      (st.seen && st.since - st.seen > 120000 ? T("ui.offline.seen", { at: hm(st.seen) }) : "");
+    document.getElementById("queued").innerHTML = "";
+    for (const e of q) {
+      const li = document.createElement("li");
+      li.textContent = e.text || T("ui.offline.attachment");
+      const s = document.createElement("small");
+      s.textContent = T("ui.offline.queued", { at: hm(e.t || Date.now()) });
+      li.appendChild(s);
+      document.getElementById("queued").appendChild(li);
+    }
+  }
+
+  // Same entry shape as js/outbox.js add: the real page sends it in order once it loads, with this cid.
+  document.getElementById("dock").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const box = document.getElementById("say"), text = box.value.trim();
+    if (!text) return;
+    const q = load(OK, []);
+    q.push({ cid: Math.random().toString(36).slice(2) + Date.now().toString(36), text, at: recordNow(),
+      t: Date.now(), added: Date.now(), atts: [], dead: false, err: "", tries: 0 });
+    store(OK, q);
+    box.value = "";
+    paint();
+  });
+
+  // The Mac answers itself (JSON from the service, not a relay page): open the real page, which sends the queue and reports.
+  let busy = false;
+  async function probe() {
+    if (busy) return;
+    busy = true;
+    const c = new AbortController(), t = setTimeout(() => c.abort(), 6000);
+    try {
+      const r = await fetch("/api/auth/state", { cache: "no-store", credentials: "same-origin", signal: c.signal });
+      if (r.ok && /json/.test(r.headers.get("content-type") || "")) { location.replace("/?back=" + Date.now().toString(36) + "#chat"); return; }   // a new URL: a bare hash change would not load
+    } catch (e) { /* still out of reach */ } finally { clearTimeout(t); busy = false; }
+    paint();
+  }
+  paint();
+  let timer = setInterval(probe, EVERY);
+  const every = (ms) => { EVERY = ms; clearInterval(timer); timer = setInterval(probe, ms); paint(); };   // page tests shorten it
+  addEventListener("online", probe);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) probe(); });
+  window.OfflinePage = { probe, paint, every };
+})();
+</script>
+</body>
+</html>

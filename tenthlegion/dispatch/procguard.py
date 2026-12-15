@@ -1,0 +1,275 @@
+#!/usr/bin/env python3
+"""PreToolUse hook: no agent kills processes it does not own by a broad match.
+
+Once an agent ran `pkill -f "cat" -P $$` to stop one stuck `cat`. macOS (BSD) pkill stops reading options
+at the first pattern, so `-P` and the pid became two more patterns, and "cat" matched every command line holding
+"Applications" / "location" /...: the chat app, Chrome, VS Code, Outlook, the proxy app, Terminal, TenthLegion.app, the chat
+session and two other agents all got SIGTERM at once.
+
+Installed for every dispatched job (inbox.hook_settings) and, through guard.py, for the chat stream, heartbeat and
+duty runs. For each Bash call that uses pkill / killall / kill / pgrep-into-kill it:
+ 1. denies an option placed after the first pkill pattern (the BSD trap above),
+ 2. denies user-wide kills (pkill -u / -U with no pattern, killall -u with no name, kill -1, kill 0),
+ 3. dry-runs the match with pgrep (same arguments) and denies when it would hit a process the agent does not own:
+ a GUI app, any Claude Code process,
+ Tenth Legion's service / workers / MCP hub, or more than MAX_FOREIGN processes outside the agent's own tree.
+It also runs phoneguard.py: no launching / killing the Tenth Legion app on the user's iPhone, no install over it while he
+is using it. Killing by exact pid (`kill 12345`) stays allowed: that is the way out the denial names. Any internal error allows
+the call (never wedge an agent). Every denial is appended to tenthlegion/state/procguard.log. Python 3.9 compatible.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+LOG = HERE.parent / "state" / "procguard.log"
+KILLERS = re.compile(r"(?<![\w.-])(pkill|killall|kill)(?![\w.-])")
+MAX_FOREIGN = 5
+PKILL_VALUE_OPTS = {"-F", "-G", "-P", "-U", "-g", "-t", "-u", "-d"}
+PKILL_SCOPE_OPTS = {"-G", "-U", "-g", "-t", "-u", "-P", "-F"}
+KILLALL_VALUE_OPTS = {"-c", "-u", "-t"}
+APP_MARKS = (".app/Contents/", "/Applications/")
+SERVICE_MARKS = ("tenthlegion_bot.py", "dispatch/dispatch.py", "mcp-proxy", "TenthLegion.app")
+
+
+def segments(command):
+    """Simple commands of a shell line as word lists, split at operators outside quotes (incl. $ and pipes)."""
+    lex = shlex.shlex(command, posix=True, punctuation_chars="();<>|&\n")
+    lex.whitespace, lex.whitespace_split = " \t\r", True
+    out, cur = [], []
+    for tok in lex:
+        if tok in ("&&", "||", ";", "|", "&", "\n", "(", ")", ";;", "|&"):
+            out, cur = out + [cur] * bool(cur), []
+        elif not cur and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tok):
+            continue
+        else:
+            cur.append(tok)
+    return out + [cur] * bool(cur)
+
+
+def is_signal(word):
+    return bool(re.fullmatch(r"-(?:\d+|(?:SIG)?[A-Z][A-Z0-9]+)", word))
+
+
+def parse_pkill(args):
+    """(pgrep argv tail, patterns, problem): BSD option order, signal dropped, -I (pkill only) dropped."""
+    opts, pats, i = [], [], 0
+    while i < len(args):
+        w = args[i]
+        if pats:
+            if w.startswith("-") and w != "-":
+                return opts, pats, (f"`{w}` comes after the pattern `{pats[0]}`: macOS pkill stops reading options at "
+                                    f"the first pattern, so `{w}` is matched as one more pattern, not applied")
+            pats.append(w)
+        elif w == "--":
+            pats += args[i + 1:]
+            break
+        elif w in PKILL_VALUE_OPTS and i + 1 < len(args):
+            opts += [w, args[i + 1]]
+            i += 1
+        elif is_signal(w) or w == "-I":
+            pass
+        elif w.startswith("-") and len(w) > 1:
+            opts.append(w)
+        else:
+            pats.append(w)
+        i += 1
+    if not pats and not any(o in PKILL_SCOPE_OPTS for o in opts):
+        return opts, pats, None
+    if not pats and any(o in ("-u", "-U", "-G", "-g") for o in opts):
+        return opts, pats, "a user-wide pkill (no pattern) signals every process of that user"
+    return opts, pats, None
+
+
+def parse_killall(args):
+    """(pgrep argv lists to dry-run, problem)."""
+    names, regex, scope, i = [], False, False, 0
+    while i < len(args):
+        w = args[i]
+        if w in KILLALL_VALUE_OPTS and i + 1 < len(args):
+            scope = scope or w in ("-u", "-t")
+            if w == "-c":
+                names.append(args[i + 1])
+            i += 1
+        elif w == "-m":
+            regex = True
+        elif w.startswith("-") and len(w) > 1:
+            pass
+        else:
+            names.append(w)
+        i += 1
+    if not names and scope:
+        return [], "killall with -u / -t and no name signals every process of that user / terminal"
+    return [([] if regex else ["-x"]) + [n] for n in names], None
+
+
+def kill_problem(args):
+    """kill -1 / kill 0 target everything the user owns / the caller's whole process group."""
+    rest = args[1:] if args and (is_signal(args[0]) or args[0] in ("-s", "-n")) else args
+    if args and args[0] in ("-s", "-n"):
+        rest = args[2:]
+    rest = [a for a in rest if a != "--"]
+    bad = [a for a in rest if a in ("-1", "0")]
+    return f"`kill {bad[0]}` signals every process of this user (or this whole process group)" if bad else None
+
+
+def unresolved(words):
+    return any("$" in w or "`" in w for w in words)
+
+
+def ps_table():
+    out = subprocess.run(["ps", "-axo", "pid=,ppid=,uid=,command="], capture_output=True, text=True, timeout=10).stdout
+    table = {}
+    for line in out.splitlines():
+        parts = line.split(None, 3)
+        if len(parts) >= 3 and parts[0].isdigit():
+            table[int(parts[0])] = (int(parts[1]), int(parts[2]), parts[3] if len(parts) > 3 else "")
+    return table
+
+
+def is_claude(cmd):
+    argv0 = cmd.split(" ", 1)[0]
+    return os.path.basename(argv0) == "claude" or "@anthropic-ai/claude-code" in cmd or "/claude-code/" in cmd
+
+
+def owner_tree(table):
+    """(the agent's claude pid or None, pids of this hook and its shell that will be gone when the command runs)."""
+    transient, pid = set(), os.getpid()
+    while pid in table and pid > 1:
+        if is_claude(table[pid][2]):
+            return pid, transient
+        transient.add(pid)
+        pid = table[pid][0]
+    return None, transient
+
+
+def descendants(table, root):
+    kids, out, todo = {}, set(), [root]
+    for p, (pp, _, _) in table.items():
+        kids.setdefault(pp, []).append(p)
+    while todo:
+        for k in kids.get(todo.pop(), []):
+            if k not in out:
+                out.add(k)
+                todo.append(k)
+    return out
+
+
+def dry_run(pgrep_args, table):
+    """Pids pgrep would match with these exact arguments (so BSD parsing quirks are reproduced, not guessed)."""
+    r = subprocess.run(["pgrep"] + pgrep_args, capture_output=True, text=True, timeout=10)
+    return [int(x) for x in r.stdout.split() if x.isdigit() and int(x) in table]
+
+
+def judge(pids, table):
+    """None, or why killing PIDS would hit what this agent does not own."""
+    me, transient = owner_tree(table)
+    mine = descendants(table, me) if me else set()
+    uid = os.getuid()
+    foreign = [p for p in pids if p not in transient and p not in mine and table[p][1] == uid]
+    hits = [(p, table[p][2]) for p in foreign
+            if any(m in table[p][2] for m in APP_MARKS + SERVICE_MARKS) or is_claude(table[p][2])]
+    if not hits and len(foreign) <= MAX_FOREIGN:
+        return None
+    shown = hits or [(p, table[p][2]) for p in foreign]
+    sample = "; ".join(f"{p} {c[:70]}" for p, c in shown[:6])
+    what = (f"{len(hits)} protected process(es) (apps / Claude Code sessions / Tenth Legion service)" if hits
+            else f"{len(foreign)} processes outside your own process tree")
+    return f"it would signal {what}, e.g. {sample}"
+
+
+def phone_verdict(command):
+    """The app on the user's iPhone is his too: no agent kills or replaces it under his hands (phoneguard.py)."""
+    if "devicectl" not in command and "build.sh" not in command and "tenthlegionctl" not in command and "autoupdate" not in command:
+        return None
+    try:
+        sys.path.insert(0, str(HERE))
+        import phoneguard
+        return phoneguard.verdict(command)
+    except Exception:                           # noqa: BLE001 (fail open)
+        return None
+
+
+def verdict(command):
+    """None to allow, or the reason a Bash command is denied."""
+    phone = phone_verdict(command)
+    if phone:
+        return phone
+    if not KILLERS.search(command):
+        return None
+    try:
+        parts = segments(command)
+    except ValueError:
+        return None
+    if not any(w and os.path.basename(w[0]) in ("pkill", "killall", "kill") or (w and w[0] == "xargs" and "kill" in w)
+               for w in parts):
+        return None
+    table, problem, checks, feeds, fed = None, None, [], [], False
+    for words in parts:
+        cmd, args = os.path.basename(words[0]), words[1:]
+        if cmd == "pkill":
+            opts, pats, problem = parse_pkill(args)
+            if not problem and not unresolved(args):
+                checks.append(opts + pats)
+        elif cmd == "killall":
+            lists, problem = parse_killall(args)
+            checks += [] if unresolved(args) else lists
+        elif cmd == "kill":
+            problem = kill_problem(args)
+            fed = fed or unresolved(args) or len(args) == 0
+        elif cmd == "xargs" and "kill" in words:
+            fed = True
+        elif cmd == "pgrep" and not unresolved(args):
+            feeds.append([a for a in args if a not in ("-l", "-L", "-a", "-q")])
+        if problem:
+            break
+    checks += feeds if fed else []      # pgrep output piped / substituted into kill: same breadth as pkill
+    if not problem and checks:
+        table = ps_table()
+        for c in checks:
+            problem = judge(dry_run(c, table), table)
+            if problem:
+                break
+    if not problem:
+        return None
+    return (f"Blocked by Tenth Legion procguard: {problem}. Once a broad `pkill -f` from one agent closed all of "
+            f"the user's apps and three other Claude sessions. Kill only what you started: by exact pid (`kill <pid>`, "
+            f"from your own `$!` or a pid file), or with a pkill -f pattern unique to your process (full script path "
+            f"plus arguments), options before the pattern. Check first with `pgrep -lf '<pattern>'`.")
+
+
+def log_denial(command, reason):
+    log = Path(os.environ.get("TENTHLEGION_PROCGUARD_LOG") or LOG)
+    try:
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with log.open("a") as f:
+            f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S"), "cwd": os.getcwd(), "job": os.environ.get(
+                "DISPATCH_JOB", ""), "command": command[:500], "reason": reason[:400]}, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
+def main():
+    try:
+        event = json.load(sys.stdin)
+        command = str((event.get("tool_input") or {}).get("command") or "") if event.get("tool_name") == "Bash" else ""
+        reason = verdict(command) if command else None
+    except Exception as e:                      # noqa: BLE001 (fail open: never wedge an agent)
+        print(f"tenthlegion procguard error (allowing): {e!r}", file=sys.stderr)
+        return 0
+    if reason:
+        log_denial(command, reason)
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                                 "permissionDecisionReason": reason}}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

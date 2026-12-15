@@ -1,0 +1,224 @@
+#!/usr/bin/env python3
+"""PreToolUse hook: no dispatched agent sits idle on one long foreground Bash call.
+
+That evening several agents spent 7-12 minutes on a single foreground call (a whole test suite, an `until` poll with
+a 600 s timeout) and did nothing else meanwhile, which looked slow and unprofessional. The harness moves a foreground
+call to the background only after its timeout (120 s by default), so the long stalls are the calls that raise it.
+
+Installed for every dispatched job (inbox.hook_settings, PreToolUse on Bash, subagents' calls too). A foreground
+call is denied, with the way out in the reason (rerun with run_in_background: true, keep working, you are notified on
+exit), when:
+ 1. its timeout is above LIMIT_MS (120 s),
+ 2. it is a wait loop: `until` / `while` around a `sleep` (unbounded by nature), a `for` loop whose sleeps add up
+ to more than LIMIT_S, or a bare `sleep` longer than LIMIT_S,
+ 3. it runs this repo's whole benchmark suite (`tests/run.py all`): denied in the background too, since the
+ changed code's benchmarks are chosen by tests/affected.py,
+ 4. it follows a file (`tail -f` / `-F`, also inside `sh -c "…"`): denied in the background too, since tail -f
+ never exits and a wrapper's alarm / timeout kills only the wrapper (once 24 orphaned tails from
+ `perl -e 'alarm 110' sh -c "tail -f X | grep -m1 RC="` polls, one every 2 min, while the user's Mac was swapping).
+ 6. it starts simulator / xcodebuild / XCUITest work (xcodebuild, simctl boot / install / launch / io, the
+ Simulator app, sim_shots.py, 33-native, iosapp/build.sh, a worktree's `tests/run.py … 33`) outside
+ heavylock.py (`run --` or this job's `hold` lease): denied in the background too, so one agent at a time
+ uses them on this Mac.
+ 7. it runs one benchmark's own entry directly (`python3 tests/4-ui/run.py`, also a worktree's): denied in the
+ background too, since only tests/run.py takes the Mac's one test run lane (runlock.py; a
+ worktree's 4-ui ran beside the lane's run); `python3 tests/run.py --skip-fresh 4` runs the same benchmark.
+ 8. it rewrites a file with `open(P, "w").write(… open(P).read …)`: the "w" open truncates P before it is read,
+ so any failure leaves it empty.
+Quoted strings and heredoc bodies are ignored (a commit message saying "until" is not a loop). Calls already in the
+background pass. Any internal error allows the call (never wedge an agent). Every denial is appended to
+tenthlegion/state/waitguard.log. Python 3.9 compatible.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
+from core import i18n  # noqa: E402 interface language (core/i18n.py)
+
+HERE = Path(__file__).resolve().parent
+LOG = HERE.parent / "state" / "waitguard.log"
+LIMIT_S = 120
+LIMIT_MS = LIMIT_S * 1000
+# The rule every dispatched agent gets in its system prompt (dispatch.SYSTEM_NOTE); the hook enforces it.
+RULE = (
+    "Long commands: never sit idle on one foreground command. Any command expected to take more than about "
+    "2 minutes (a whole test suite, an `until` / `while` poll, a `sleep` loop, a long build, render or download) runs "
+    "with run_in_background: true; keep working on the rest of the task meanwhile and read its output when the "
+    "completion notice arrives (do not poll it). Never raise a foreground Bash timeout above 120000 ms. Tests: run "
+    "only the tests your change touches, chosen by the project's own selector when it has one rather than by hand (in "
+    "tenthlegion-workspace `python3 tests/affected.py --why <changed files>`, then `python3 tests/run.py --skip-fresh <those numbers>`), "
+    "never the whole suite unless the selector names it. A Tenth Legion hook denies foreground calls that break this.")
+
+SEP = r"(?:^|[;&|\n(`]|\$\(|\bdo\b|\bthen\b|\belse\b)\s*"
+LOOP = re.compile(SEP + r"(?:until|while)\s.*?\bdo\b(.*?)\bdone\b", re.S)
+FOR = re.compile(SEP + r"for\s+\w+\s+in\s+(.*?)\s*;?\s*do\b(.*?)\bdone\b", re.S)
+SLEEP = re.compile(SEP + r"sleep\s+([0-9.]+)([smhd]?)\b")
+FULL_SUITE = re.compile(r"tests/run\.py\s+(?:(?:-j\s+\d+|--skip-fresh)\s+)*(all|free)\b")
+HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?\n\s*\2\b", re.S)
+QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
+TAIL_FOLLOW = re.compile(SEP + r"tail\s+(?:[^;&|\n]*\s)?(?:-[a-zA-Z0-9]*[fF][a-zA-Z0-9]*|--follow\S*)(?:\s|$)")
+SHELL_C = re.compile(r"\b(?:sh|bash|zsh)\s+-c\s+('[^']*'|\"(?:\\.|[^\"\\])*\")")
+UNIT = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
+
+
+def code(command) -> str:
+    """COMMAND with heredoc bodies and quoted strings blanked, so only shell syntax is matched."""
+    return QUOTED.sub("''", HEREDOC.sub("<<EOF", command))
+
+
+def sleeps(text) -> float:
+    return sum(float(n) * UNIT[u] for n, u in SLEEP.findall(text))
+
+
+def loop_items(words) -> int:
+    """How many times a `for` list runs, or 0 when it cannot be told ($(seq …), globs, variables)."""
+    m = re.fullmatch(r"\{(\d+)\.\.(\d+)\}", words.strip())
+    if m:
+        return abs(int(m.group(2)) - int(m.group(1))) + 1
+    m = re.fullmatch(r"\$\(\s*seq\s+(?:(\d+)\s+)?(\d+)\s*\)", words.strip())
+    if m:
+        return int(m.group(2)) - int(m.group(1) or 1) + 1
+    if re.search(r"[$*?`]", words):
+        return 0
+    return len(words.split())
+
+
+SEGMENT = re.compile(r"[;&|\n(`]|\$\(|\b(?:do|then|else)\b")
+PREFIX = re.compile(r"^(?:\w+=\S*\s+|(?:time|env|exec|sudo|nohup|caffeinate(?:\s+-\w+)*|nice(?:\s+-n)?\s+-?\d+)\s+"
+                    r"|perl\s+-e\s+''\s+)*")
+RUNNER = re.compile(r"^(?:\S*/)?(?:python3?(?:\.\d+)?|bash|sh|zsh)(?:\s+-[\w-]+)*\s+")
+HEAVY_RUN = re.compile(r"^(?:\S*/)?(?:xcodebuild\b(?!\s+-(?:version|showsdks|list|showBuildSettings|showdestinations|help)\b)"
+                       r"|xcrun\s+simctl\s+(?:boot|install|launch|spawn|io|openurl|ui|push|privacy|addmedia)\b"
+                       r"|open\s+(?:-\w+\s+)*-a\s+Simulator\b|\S*Simulator\.app/\S*"
+                       r"|\S*sim_shots\.py\b|\S*33-native/run\.py\b|\S*iosapp/build\.sh\b)")
+WORKTREE_33 = re.compile(r"^\S*tests/run\.py(?:\s+(?:-j\s+\d+|--skip-fresh|\d+))*\s+33\b")
+
+
+TRUNC_READ = re.compile(r"""open\(\s*([\w.\[\]"']+)\s*,\s*["']w["'][^)]*\)\.write\([^\n]*?open\(\s*\1\s*[,)]""")
+BENCH_ENTRY = re.compile(r"\bpython[\d.]*\s+(?:-\S+\s+)*\S*\btests/(\d+)-[\w.-]+/run\.py\b")
+
+
+def heavy_unlocked(command) -> str | None:
+    """Why COMMAND runs simulator / xcodebuild work (as a command, not a word in an argument) outside the Mac-wide
+ heavy lock (heavylock.py), or None."""
+    if "heavylock.py" in command:
+        return None
+    texts = [code(command)] + [q[1:-1].replace('\\"', '"') for q in SHELL_C.findall(HEREDOC.sub("<<EOF", command))]
+    in_tree = "worktrees/" in command or "/.claude/worktrees/" in os.getcwd()
+    hit = None
+    for seg in (x.strip() for t in texts for x in SEGMENT.split(t)):
+        seg = PREFIX.sub("", seg)
+        seg = RUNNER.sub("", seg, count=1)
+        m = HEAVY_RUN.match(seg) or (WORKTREE_33.match(seg) if in_tree else None) \
+            or (re.match(r"^\S*build\.sh\b", seg) if "iosapp" in command else None)   # worktree run.py may predate the lock
+        if m:
+            hit = m.group(0)
+            break
+    if not hit:
+        return None
+    try:
+        sys.path.insert(0, str(HERE))
+        import heavylock
+        if heavylock.mine():
+            return None                      # this job holds a lease
+    except Exception:                        # noqa: BLE001 (no lock module -> still ask for the wrapper)
+        pass
+    return f"`{hit.strip()}` starts simulator / xcodebuild work outside the Mac-wide heavy lock"
+
+
+def follows(command) -> bool:
+    """True when COMMAND runs `tail -f` / `-F`, at top level or inside a `sh -c "…"` script."""
+    if TAIL_FOLLOW.search(code(command)):
+        return True
+    return any(follows(q[1:-1].replace('\\"', '"')) for q in SHELL_C.findall(HEREDOC.sub("<<EOF", command)))
+
+
+def verdict(tool_input) -> str | None:
+    """The denial reason for this Bash call, or None to let it run."""
+    command = str(tool_input.get("command") or "")
+    text = code(command)
+    if follows(command):
+        return ("Blocked by Tenth Legion waitguard: `tail -f` never exits, and an alarm / timeout around it kills only "
+                "the wrapper, so the tail is left running as an orphan. To wait for "
+                "a command, start it with run_in_background: true and read its output when the completion notice "
+                "arrives; to look at a log, use `tail -n 50 FILE` (or grep it) and check again later.")
+    if FULL_SUITE.search(text):
+        return ("Blocked by Tenth Legion waitguard: do not run the whole benchmark suite. Run exactly the benchmarks "
+                "your change touches, none missed and none unrelated: `python3 tests/affected.py --why <changed files>` "
+                "(or --staged), then `python3 tests/run.py --skip-fresh <the numbers it printed>` with "
+                "run_in_background: true. If it prints every benchmark, pass them all by number. The full suite runs "
+                "nightly in the service.")
+    if TRUNC_READ.search(command):
+        return ("Blocked by Tenth Legion waitguard: `open(P, 'w').write(... open(P).read() ...)` empties P before reading "
+                "it, so any error leaves the file at 0 bytes. Read first into a "
+                "variable, write to P + '.tmp', then os.replace(P + '.tmp', P).")
+    entry = BENCH_ENTRY.search(text)
+    if entry and not heavy_unlocked(command):        # a simulator benchmark gets the heavy-lock rule (6) below
+        return (f"Blocked by Tenth Legion test lane: this runs benchmark {entry.group(1)}'s own entry outside tests/run.py, "
+                "beside the Mac's one test run. "
+                f"Run it as `python3 tests/run.py --skip-fresh {entry.group(1)}` (a worktree's tests/run.py too) with "
+                "run_in_background: true: it queues for the lane (runlock.py) and runs it the same way.")
+    unlocked = heavy_unlocked(command)
+    if unlocked:
+        return (i18n.t("prompts.waitguard.heavy", unlocked=unlocked, v2=HERE / 'heavylock.py'))
+    if tool_input.get("run_in_background"):
+        return None
+    why = None
+    try:
+        timeout = float(tool_input.get("timeout") or 0)
+    except (TypeError, ValueError):
+        timeout = 0
+    if timeout > LIMIT_MS:
+        why = f"its timeout is {int(timeout / 1000)} s (over {LIMIT_S} s in the foreground)"
+    elif any(SLEEP.search(body) for body in LOOP.findall(text)):
+        why = "it is an until / while loop around sleep (a wait of unknown length)"
+    else:
+        for words, body in FOR.findall(text):
+            total = loop_items(words) * sleeps(body)
+            if total > LIMIT_S:
+                why = f"its for loop sleeps about {int(total)} s in total"
+                break
+        if not why and sleeps(text) > LIMIT_S and not FOR.search(text):
+            why = f"it sleeps {int(sleeps(text))} s"
+    if not why:
+        return None
+    return (f"Blocked by Tenth Legion waitguard: this Bash call would hold the agent in the foreground — {why}. Rerun "
+            f"the same command with run_in_background: true (timeout not needed), then keep working on the other parts "
+            f"of the task; you are notified when it exits, so do not poll it. Foreground calls stay under {LIMIT_S} s "
+            f"(e.g. a check of at most 2 rounds 10 s apart).")
+
+
+def log_denial(command, reason):
+    log = Path(os.environ.get("TENTHLEGION_WAITGUARD_LOG") or LOG)
+    try:
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with log.open("a") as f:
+            f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S"), "cwd": os.getcwd(), "job": os.environ.get(
+                "DISPATCH_JOB", ""), "command": command[:500], "reason": reason[:200]}, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
+def main():
+    try:
+        event = json.load(sys.stdin)
+        tool_input = (event.get("tool_input") or {}) if event.get("tool_name") == "Bash" else {}
+        reason = verdict(tool_input) if tool_input.get("command") else None
+    except Exception as e:                      # noqa: BLE001 (fail open: never wedge an agent)
+        print(f"tenthlegion waitguard error (allowing): {e!r}", file=sys.stderr)
+        return 0
+    if reason:
+        log_denial(str(tool_input.get("command")), reason)
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                                 "permissionDecisionReason": reason}}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

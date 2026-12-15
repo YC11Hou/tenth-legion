@@ -1,0 +1,62 @@
+/* ---- tab bar (liquid glass) ---- */
+/* Liquid Glass for the two bottom bars (tab bar + composer capsule) and the tab bar's draggable lens pill; driven by tabbar.js.
+ The rim is two offset inset highlights (top-left catch light, bottom-right bounce) so no pseudo-element is needed on either bar. */
+:root {
+  --lg-tint: light-dark(rgba(255, 255, 255, .72), rgba(38, 38, 38, .68));
+  --lg-sheen: light-dark(rgba(255, 255, 255, .3), rgba(255, 255, 255, .02));
+  --lg-edge: light-dark(rgba(0, 0, 0, .09), rgba(255, 255, 255, .1));
+  --lg-hi: light-dark(rgba(255, 255, 255, .8), rgba(255, 255, 255, .1));
+  --lg-hi-2: light-dark(rgba(255, 255, 255, .4), rgba(255, 255, 255, .04));
+  --lg-glow: light-dark(rgba(255, 255, 255, .2), rgba(255, 255, 255, 0));
+  --lg-drop: light-dark(rgba(0, 0, 0, .08), rgba(0, 0, 0, .4));
+  --lg-drop-near: light-dark(rgba(0, 0, 0, .04), rgba(0, 0, 0, .24));
+  --lg-pill: light-dark(rgba(0, 0, 0, .085), rgba(255, 255, 255, .12));
+  --lg-pill-up: light-dark(rgba(255, 255, 255, .16), rgba(255, 255, 255, .06));
+  --lg-fx: blur(26px) saturate(1.9);
+  --lg-rim: inset 1px 1.5px 0 -.5px var(--lg-hi), inset -1px -1px 0 -.5px var(--lg-hi-2), inset 0 0 0 .5px var(--lg-edge), inset 0 0 16px -4px var(--lg-glow);
+  --lg-shadow: var(--lg-rim), 0 0 0 .5px var(--lg-edge), 0 2px 6px var(--lg-drop-near), 0 14px 34px -6px var(--lg-drop);
+  --lg-bg: linear-gradient(180deg, var(--lg-sheen), transparent 46%), var(--lg-tint);
+  --pill-x: 0px; --pill-y: 4px;
+}
+
+.tabs, .dock .composer { background: var(--lg-bg); box-shadow: var(--lg-shadow); -webkit-backdrop-filter: var(--lg-fx); backdrop-filter: var(--lg-fx); }
+.dock .composer:focus-within { box-shadow: var(--lg-shadow), 0 0 0 3px var(--accent-wash); }
+
+.tabs { position: fixed; z-index: 7; left: 50%; transform: translateX(-50%); bottom: var(--tabs-b); width: var(--barw); height: var(--tabh);
+  display: grid; grid-template-columns: repeat(7, 1fr); padding: 0 calc(var(--pill-y) - var(--pill-x)); border-radius: calc(var(--tabh) / 2);
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; --lift: 0; }
+.tabs button, .tab-ghost { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 100%;
+  font: 500 10.5px/1 var(--sans); letter-spacing: .01em; }
+.tabs button { appearance: none; border: 0; background: none; color: var(--text-2); padding: 0; cursor: pointer; border-radius: calc(var(--tabh) / 2 - var(--pill-y)); }
+/* The lens copy paints the tint while the pill is held, so the old selection goes back to plain at once. */
+.tabs:not(.dragging) button.on { color: var(--accent-strong); font-weight: 600; }
+.tabs button { -webkit-mask-image: linear-gradient(90deg, #000 var(--ha, 0), transparent var(--ha, 0) var(--hb, 0), #000 var(--hb, 0));
+  mask-image: linear-gradient(90deg, #000 var(--ha, 0), transparent var(--ha, 0) var(--hb, 0), #000 var(--hb, 0)); }
+.tabs button:focus { outline: none; }
+/* Focus sits on the selected tab (roving tabindex), which the pill covers, so the ring is drawn on the pill. */
+.tabs:has(button:focus-visible) .tab-pill { outline: 2px solid var(--accent-line); outline-offset: 2px; }
+.tabs svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tabs em { position: absolute; z-index: 3; top: 9px; left: calc(50% + 10px); width: 7px; height: 7px; border-radius: 50%; background: var(--warm);
+  box-shadow: 0 0 0 1.5px var(--lg-tint); }
+
+/* The pill: a tinted glass chip at rest; pressed (--lift 0..1) it clears, grows and casts a shadow like a lens held above the bar. */
+.tab-pill { position: absolute; z-index: 2; left: 0; top: var(--pill-y); width: var(--pill-w, 0); height: calc(var(--tabh) - 2 * var(--pill-y));
+  border-radius: calc(var(--tabh) / 2 - var(--pill-y)); overflow: hidden; pointer-events: none; transform-origin: 50% 50%; will-change: transform;
+  background: color-mix(in srgb, var(--lg-pill) calc((1 - var(--lift)) * 100%), var(--lg-pill-up));
+  -webkit-backdrop-filter: blur(6px) saturate(1.6) brightness(1.04); backdrop-filter: blur(6px) saturate(1.6) brightness(1.04);
+  box-shadow: inset 1px 1.5px 0 -.5px var(--lg-hi), inset -1px -1px 0 -.5px var(--lg-hi-2), inset 0 0 0 .5px var(--lg-edge),
+    inset 0 0 calc(4px + 10px * var(--lift)) calc(-2px + 1px * var(--lift)) var(--lg-glow),
+    0 calc(8px * var(--lift)) calc(22px * var(--lift)) calc(-4px * var(--lift)) var(--lg-drop); }
+.tab-lens { position: absolute; left: 0; top: 0; display: grid; grid-template-columns: repeat(7, 1fr); pointer-events: none;
+  padding: 0 calc(var(--pill-y) - var(--pill-x)); color: var(--accent-strong); will-change: transform; }
+
+@media (prefers-reduced-motion: reduce) { .tab-pill, .tab-lens { will-change: auto; } }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .tabs, .dock .composer { background: var(--glass-solid); }
+}
+/* Seven tabs on a phone: a slot is narrower than the bar is tall, so a full capsule pill turns into a circle and its
+ curve cuts the longest label (Cycle) where the text sits; a smaller radius and label keep it whole in the lens. */
+@media (max-width: 430px) { .tabs button, .tab-ghost { font-size: 9.5px; letter-spacing: 0; } .tab-pill { border-radius: 18px; } }
+@media (max-width: 350px) { .tabs button, .tab-ghost { font-size: 8.5px; } }
+
+/* Wide windows (>= 768 px) turn this bar into the desktop sidebar: css/shell.css. */

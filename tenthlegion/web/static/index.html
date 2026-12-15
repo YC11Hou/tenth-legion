@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1a1a1a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f7f7f5" media="(prefers-color-scheme: light)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Tenth Legion">
+<title>Tenth Legion</title>
+<script>
+// A stylesheet or script that failed to load is never fetched again (its stamped URL is cached for good once it loads), so a
+// page that reloaded while the service restarted stayed half-styled. Wait until the server
+// answers, then load the page again; at most 3 times in a row, reset by a clean load. Inline: a file can fail the same way.
+(() => {
+  const KEY = "jv-heal", bad = [];
+  let n = 0;
+  try { n = +sessionStorage.getItem(KEY) || 0; } catch { /* private storage: no count */ }
+  window.TenthLegionHeal = { bad, tries: n };
+  addEventListener("error", (e) => {
+    const t = e.target, css = t instanceof HTMLLinkElement && t.rel === "stylesheet", js = t instanceof HTMLScriptElement && t.src;
+    if (!css && !js) return;
+    bad.push(t.href || t.src);
+    if (bad.length > 1 || n >= 3) return;
+    const again = () => fetch("/api/auth/state", { cache: "no-store" }).then((r) => {
+      if (!r.ok) throw r.status;
+      try { sessionStorage.setItem(KEY, n + 1); } catch { /* reload anyway */ }
+      location.reload();
+    }).catch(() => setTimeout(again, 1500));
+    setTimeout(again, 400);
+  }, true);
+  addEventListener("load", () => { if (!bad.length) try { sessionStorage.removeItem(KEY); } catch { /* nothing kept */ } });
+})();
+</script>
+<link rel="manifest" href="/static/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/icons/icon-180.png?v=3">
+<link rel="icon" href="/static/icons/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/css/app.css">
+<link rel="stylesheet" href="/static/css/tabbar.css">
+<link rel="stylesheet" href="/static/css/commands.css">
+<link rel="stylesheet" href="/static/css/trace.css">
+<link rel="stylesheet" href="/static/css/mind.css">
+<link rel="stylesheet" href="/static/css/diff.css">
+<link rel="stylesheet" href="/static/css/jobs.css">
+<link rel="stylesheet" href="/static/css/reroute.css">
+<link rel="stylesheet" href="/static/css/routes.css">
+<link rel="stylesheet" href="/static/css/heartbeat.css">
+<link rel="stylesheet" href="/static/css/initiative.css">
+<link rel="stylesheet" href="/static/css/rich.css">
+<link rel="stylesheet" href="/static/vendor/xterm/xterm.css">
+<link rel="stylesheet" href="/static/css/term.css">
+<link rel="stylesheet" href="/static/css/voice.css">
+<link rel="stylesheet" href="/static/css/call.css">
+<link rel="stylesheet" href="/static/css/incognito.css">
+<link rel="stylesheet" href="/static/css/voicelog.css">
+<link rel="stylesheet" href="/static/css/native.css">
+<link rel="stylesheet" href="/static/css/shell.css">
+<link rel="stylesheet" href="/static/css/phone.css">
+<link rel="stylesheet" href="/static/css/convs.css">
+<link rel="stylesheet" href="/static/css/push.css">
+<link rel="stylesheet" href="/static/css/design.css">
+<script src="/static/js/i18n.js"></script>
+<script src="/static/js/clock.js"></script>
+<script src="/static/js/shell.js"></script>
+<script src="/static/js/phone.js"></script>
+</head>
+<body>
+<div id="login" class="login" hidden>
+  <div class="login-core">
+    <div class="seal big">T</div>
+    <h1>Tenth Legion</h1>
+    <p class="muted" id="login-msg">{{ui.index.loginVerify}}</p>
+    <p class="muted small route-note" id="login-route" hidden>{{ui.index.loginRelay}}</p>
+    <button id="btn-login" class="btn primary wide">{{ui.index.loginPasskey}}</button>
+    <details id="enroll" class="enroll">
+      <summary>{{ui.index.enrollDevice}}</summary>
+      <p class="muted small">{{ui.index.enrollHowA}}<code>./tenthlegionctl web-enroll</code>{{ui.index.enrollHowB}}</p>
+      <input id="enroll-code" inputmode="numeric" maxlength="6" placeholder="{{ui.index.enrollCode}}" autocomplete="one-time-code">
+      <input id="enroll-label" placeholder="{{ui.index.enrollLabel}}" maxlength="40">
+      <button id="btn-enroll" class="btn wide">{{ui.index.enrollPasskey}}</button>
+    </details>
+  </div>
+</div>
+
+<div id="app" class="app" data-page="today" hidden>
+  <header class="top">
+    <button type="button" class="side-toggle" id="side-open" aria-label="{{ui.index.sideOpen}}" title="{{ui.index.sideOpenKey}}" aria-controls="side-nav"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 3v18"/></svg></button>
+    <div class="brand"><span class="seal">T</span><span>TENTH LEGION</span></div>
+    <div class="top-right"><button type="button" id="rail-open" class="rail-open" aria-label="{{ui.index.railOpen}}" title="{{ui.index.railOpen}}"></button><button type="button" id="btn-incognito" class="inc-btn" aria-label="{{ui.index.incognitoLabel}}" title="{{ui.index.incognito}}" hidden></button><button type="button" id="btn-voicelog" class="vl-btn" aria-label="{{ui.index.voicelogLabel}}" title="{{ui.index.voicelog}}" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10v3M6 6v11M10 3v18M14 8v7M18 5v13M22 10v3"/></svg></button><span id="live" class="live" title="{{ui.index.live}}"></span><span id="top-date"></span></div>
+  </header>
+  <div id="mac-off" class="mac-off" role="status" aria-live="polite" hidden><b class="mo-head"></b><span class="mo-body"></span><small class="mo-sub"></small></div>
+
+  <main>
+    <section id="page-today" class="page">
+      <p id="broadcast" class="broadcast"></p>
+      <div class="hud"><div class="dial-wrap"><svg id="dial" viewBox="0 0 360 360" role="img" aria-label="{{ui.index.dial}}"></svg>
+        <div class="dial-center">
+          <div id="clock" class="clock">--:--</div>
+          <div id="center-task" class="center-task"></div>
+          <div id="center-sub" class="center-sub mono"></div>
+        </div>
+      </div>
+      <div class="dial-legend"><span><i class="lg-plan"></i>{{ui.index.legendPlan}}</span><span><i class="lg-act"></i>{{ui.index.legendActual}}</span><span><i class="lg-now"></i>{{ui.index.legendNow}}</span></div>
+      <div id="counters" class="counters"></div></div>
+      <div class="agenda"><div class="list-head"><h2 id="day-title">{{ui.index.dayTitle}}</h2><div class="row-gap"><button class="btn ghost small" id="btn-back-today" hidden>{{ui.index.backToday}}</button><button class="btn ghost small" id="btn-add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>{{ui.index.todo}}</button></div></div>
+      <ol id="rows" class="rows"></ol>
+      <div id="day-notes" class="day-notes"></div></div>
+    </section>
+
+    <section id="page-week" class="page" hidden>
+      <div class="week-head"><button class="btn ghost small icon" id="wk-prev" aria-label="{{ui.index.prevWeek}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button><h2 id="wk-title"></h2><button class="btn ghost small icon" id="wk-next" aria-label="{{ui.index.nextWeek}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button></div>
+      <div id="week" class="week"></div>
+    </section>
+
+    <section id="page-cycle" class="page" hidden><div id="cycle"></div></section>
+
+    <section id="page-heartbeat" class="page" hidden><div id="hb"></div></section>
+
+    <section id="page-initiative" class="page" hidden><div id="ini"></div></section>
+
+    <section id="page-memory" class="page" hidden>
+      <div class="list-head"><h2>{{ui.index.memory}}<span id="mem-count" class="muted small"></span></h2>
+        <label class="toggle small"><input type="checkbox" id="mem-all">{{ui.index.memAll}}</label></div>
+      <details class="panel add-pref"><summary><svg viewBox="0 0 24 24" aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>{{ui.index.prefAdd}}</summary>
+        <select id="pref-cat"></select>
+        <textarea id="pref-rule" rows="3" placeholder="{{ui.index.prefRule}}"></textarea>
+        <div id="pref-scopes" class="chips"></div>
+        <button class="btn primary" id="pref-add">{{ui.index.prefSave}}</button>
+      </details>
+      <div id="mem"></div>
+      <details id="routes" class="panel routes"><summary>{{ui.index.routes}}<span id="routes-count" class="muted small"></span></summary><div id="routes-body"></div></details>
+      <details id="voice-install" class="panel routes voice-install"><summary>{{ui.index.voiceInstall}}</summary>
+        <p class="muted small">{{ui.index.voiceInstallHow}}</p>
+        <a class="btn primary" href="/api/voice/shortcut" download="TenthLegion.shortcut">{{ui.index.voiceInstallBtn}}</a>
+      </details>
+    </section>
+
+    <section id="page-chat" class="page chat-page" hidden>
+      <div id="chat" class="chat"></div>
+      <button type="button" id="to-bottom" class="to-bottom" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg><span>{{ui.index.toBottom}}</span></button>
+      <div id="drop-veil" class="drop-veil" hidden><span>{{ui.index.dropVeil}}</span></div>
+      <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="{{ui.index.lightbox}}" tabindex="-1" hidden><img class="lb-img" alt="">
+        <header class="lb-bar lb-ctl"><span class="lb-n" aria-live="polite"></span>
+          <button type="button" class="lb-btn lb-save" aria-label="{{ui.index.lbSaveLabel}}" title="{{ui.index.lbSave}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14"/></svg></button>
+          <button type="button" class="lb-btn lb-x" id="lb-x" aria-label="{{ui.index.close}}" title="{{ui.index.close}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
+        <button type="button" class="lb-nav lb-prev lb-ctl" aria-label="{{ui.index.lbPrev}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+        <button type="button" class="lb-nav lb-next lb-ctl" aria-label="{{ui.index.lbNext}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+        <footer class="lb-foot lb-ctl"><div class="lb-cap"></div><div class="lb-thumbs"></div></footer></div>
+    </section>
+  </main>
+
+  <form id="dock" class="dock" autocomplete="off"><div id="jobs-dock" class="jobs-dock" hidden></div><div class="composer">
+    <div id="att-tray" class="att-tray" hidden></div>
+    <div class="compose-row">
+      <label for="file-pick" id="btn-attach" class="attach" role="button" tabindex="0" aria-label="{{ui.index.attach}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></label>
+      <textarea id="say" rows="1" enterkeyhint="send" placeholder="{{ui.index.sayPlaceholder}}"></textarea>
+      <button type="button" id="btn-voice" class="voice-btn" aria-label="{{ui.index.voiceBtn}}" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></svg></button>
+      <button class="send" aria-label="{{ui.index.send}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button>
+    </div>
+    <input type="file" id="file-pick" class="pick" aria-hidden="true" tabindex="-1" multiple accept="image/*,application/pdf,text/*,.md,.csv,.json,.zip,.doc,.docx,.xls,.xlsx,.ppt,.pptx">
+  </div></form>
+
+  <nav class="tabs" id="side-nav">
+    <div class="side-head"><div class="side-brand" aria-hidden="true"><span class="seal">T</span></div><button type="button" class="side-toggle" id="side-close" aria-label="{{ui.index.sideClose}}" title="{{ui.index.sideCloseKey}}" aria-controls="side-nav"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 3v18"/></svg></button></div>
+    <button data-page="today" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg><span>{{ui.index.navToday}}</span></button>
+    <button data-page="week"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M8 2v4M16 2v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01"/></svg><span>{{ui.index.navWeek}}</span></button>
+    <button data-page="cycle"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg><span>Cycle</span></button>
+    <button data-page="heartbeat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/><path d="M3.22 12H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"/></svg><span>{{ui.index.navHeartbeat}}</span></button>
+    <button data-page="initiative"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.14-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14a.5.5 0 0 1 .96 0l1.58 6.14a2 2 0 0 0 1.44 1.44l6.14 1.58a.5.5 0 0 1 0 .96l-6.14 1.58a2 2 0 0 0-1.44 1.44l-1.58 6.14a.5.5 0 0 1-.96 0Z"/><path d="M20 3v4M22 5h-4"/></svg><span>{{ui.index.navInitiative}}</span></button>
+    <button data-page="memory"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3Z"/></svg><span>{{ui.index.navMemory}}</span></button>
+    <button data-page="chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="M8 12h.01M12 12h.01M16 12h.01"/></svg><span>{{ui.index.navChat}}</span><em id="chat-badge" hidden></em></button>
+  </nav>
+</div>
+
+<div id="sheet" class="sheet" hidden><div class="sheet-card"><button type="button" class="ov-x" id="sheet-x" aria-label="{{ui.index.close}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button><div class="sheet-body" id="sheet-body"></div></div></div>
+<div id="toast" class="toast" hidden></div>
+<script src="/static/js/tabbar.js"></script>
+<script src="/static/js/commands.js"></script>
+<script src="/static/js/trace.js"></script>
+<script src="/static/js/mind.js"></script>
+<script src="/static/js/diff.js"></script>
+<script src="/static/vendor/xterm/xterm.js"></script>
+<script src="/static/vendor/xterm/addon-unicode11.js"></script>
+<script src="/static/js/term.js"></script>
+<script src="/static/js/jobs.js"></script>
+<script src="/static/js/reroute.js"></script>
+<script src="/static/js/routes.js"></script>
+<script src="/static/js/heartbeat.js"></script>
+<script src="/static/js/initiative.js"></script>
+<script src="/static/js/rich.js"></script>
+<script src="/static/js/lightbox.js"></script>
+<script src="/static/js/voice.js"></script>
+<script src="/static/js/call.js"></script>
+<script src="/static/js/incognito.js"></script>
+<script src="/static/js/voicelog.js"></script>
+<script src="/static/js/reach.js"></script>
+<script src="/static/js/convs.js"></script>
+<script src="/static/js/outbox.js"></script>
+<script src="/static/js/chatcache.js"></script>
+<script src="/static/js/app.js"></script>
+<script src="/static/js/desk.js"></script>
+<script src="/static/js/native.js"></script>
+<script src="/static/js/device.js"></script>
+<script src="/static/js/presence.js"></script>
+<script src="/static/js/push.js"></script>
+</body>
+</html>

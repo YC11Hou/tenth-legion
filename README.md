@@ -1,0 +1,189 @@
+<p><img src="docs/screenshots/cover.png" alt="Tenth Legion. You give the order. The legion gets it done. On iPhone, Mac, the web, voice, Discord and Telegram; beside it the chat on a Mac and on a phone, with two agents at work." width="100%"></p>
+
+<p>Tenth Legion is a team of AI agents that lives on your Mac. Say what you need in one message, and the lead agent splits up the work and puts several agents on it at once. It follows through: every result is checked and sent back if it falls short, urgent messages reach you without asking, and a correction made once is kept for good.</p>
+
+<p><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/team-dark.svg">
+  <img src="docs/team-light.svg" alt="You give one order from iPhone, Mac, the web, voice, Discord or Telegram. The commander also keeps watch on mail, messages and MCP sources. It sends three agents out at the same time, each in its own project folder, judges each against a checklist, sends one back to fix what is missing, and reports to you." width="100%">
+</picture></p>
+
+<table>
+  <tr>
+    <td width="33.33%" valign="top"><b>It commands.</b><br>One message in, finished work out.</td>
+    <td width="33.33%" valign="top"><b>It takes the initiative.</b><br>Watches every source, works while you rest.</td>
+    <td width="33.33%" valign="top"><b>It learns how you work.</b><br>Every correction becomes a standing order.</td>
+  </tr>
+</table>
+
+<p><a href="#5-install">Install</a> · <a href="#4-how-it-is-built">How it is built</a> · <a href="#9-license">License</a></p>
+
+<p><i>Early release. What has been tested and what has not is under <a href="#6-status">Status</a>.</i></p>
+
+## 1. It commands
+
+<p><img src="docs/demo.gif" alt="One order becomes two jobs; one agent is sent back because the total was not checked, then both report" width="100%"></p>
+
+*The real page in one take, on demo data. The agents' work is scripted to fit half a minute.*
+
+You talk to the commander and to no one else. It runs both ends of the work.
+
+**Hand-off.** Describe what you want, as roughly as you like. The commander works out which project it belongs to and puts an agent to work in that folder. You never look for the folder or write a prompt. Every agent receives the same five-part brief:
+
+<table>
+  <tr><th width="200" align="left">Part</th><th width="800" align="left">What it carries</th></tr>
+  <tr><td valign="top">Request</td><td valign="top">What you asked for, in your own words</td></tr>
+  <tr><td valign="top">Background</td><td valign="top">What led to it, taken from the conversation</td></tr>
+  <tr><td valign="top">Problem</td><td valign="top">What is wrong or missing right now</td></tr>
+  <tr><td valign="top">Goal</td><td valign="top">What has to be true when the work is done</td></tr>
+  <tr><td valign="top">Rules</td><td valign="top">The standing rules every agent works under</td></tr>
+</table>
+
+<p><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/chat-dark.png">
+  <img src="docs/screenshots/chat-light.png" alt="One message becomes two jobs in two projects; the panel on the right shows every agent, its checklist and what waits for you" width="100%">
+</picture></p>
+
+**Oversight.** The commander keeps a live record of every agent and checks each result against a checklist written before the start. It judges on evidence: files, command output, screenshots. What falls short goes back with the gaps named, and a job that was cut off is picked up again. That is what keeps long work on course.
+
+<p><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/job-dark.png">
+  <img src="docs/screenshots/job-light.png" alt="An agent at work: its acceptance checklist, what it is doing now and its reasoning" width="100%">
+</picture></p>
+
+Memory, swap and load decide how many agents run at once, so the Mac stays yours to use. Sending, cancelling, declining and force-pushing stop at a gate that checks you gave the order.
+
+<p><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/approval-dark.png">
+  <img src="docs/screenshots/approval-light.png" alt="An agent stopped at a force push, with Deny and Allow" width="100%">
+</picture></p>
+
+<a id="watch"></a>
+
+## 2. It takes the initiative
+
+**It stays informed.** New mail, SMS and iMessages are read within about a minute. Every hour outside quiet hours, a full round goes through mail, messages and reminders. Connect more through MCP, list them in `skills/daily-check/SKILL.md`, and they join the same round. You get the conclusion, the deadline in your own time zone, and the next step, without asking.
+
+<p><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/day-dark.png">
+  <img src="docs/screenshots/day-light.png" alt="A day in one chat: a morning report, an urgent mail, and a finished task, each opened by the commander" width="100%">
+</picture></p>
+
+**It finds work worth doing.** When you are away and the Mac has room to spare, it uses what it has learned to choose something valuable to you, works on it, and puts the result in your morning report. This work stays in one sealed folder: it sends nothing and spends nothing.
+
+What a day can look like:
+
+<table>
+  <tr><th width="110" align="left">When</th><th width="890" align="left">What happens</th></tr>
+  <tr><td valign="top"><b>07:30</b></td><td valign="top">The morning report is waiting: mail and messages worth your time, what is due, and what the agents did overnight.</td></tr>
+  <tr><td valign="top"><b>09:12</b></td><td valign="top">A mail lands that cannot wait. You get what it wants, by when, and the next step. Give the order and the reply is written.</td></tr>
+  <tr><td valign="top"><b>12:40</b></td><td valign="top">You give one order from your phone with two unrelated jobs in it. Two agents start at once, each in the project it belongs to.</td></tr>
+  <tr><td valign="top"><b>14:05</b></td><td valign="top">One agent comes back with the job half right. The commander sends it back with what is missing, and reports when it holds up.</td></tr>
+  <tr><td valign="top"><b>16:30</b></td><td valign="top">A step needs your face, your payment or your signature. That is when the commander comes to you, with everything before that step already done.</td></tr>
+  <tr><td valign="top"><b>02:00</b></td><td valign="top">You are asleep and the Mac is idle. The commander picks something worth doing, has an agent work on it in its own folder, and puts the result in the morning report.</td></tr>
+</table>
+
+## 3. It learns how you work
+
+It grows in two ways: memory and self-evolution.
+
+- **Memory** is what it knows: your preferences, the facts that matter, past work and its conclusions. Every conversation, device and agent shares it.
+- **Self-evolution** is how it works: it improves its own workflows, checks and code, and a code change that does not start is rolled back.
+
+**Every correction you make becomes a lesson.** It recognizes the correction by itself, writes down what went wrong, why, and what to do from now on, then decides where the lesson goes: something to remember goes into memory, something to do differently goes to self-evolution. You should not have to say it twice.
+
+<p><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/memory-dark.png">
+  <img src="docs/screenshots/memory-light.png" alt="Standing rules learned from corrections, each with its date and where it applies" width="100%">
+</picture></p>
+
+You can read, edit or switch off every entry. Agents work inside the projects you already have, with your own apps and MCP servers. Orders can come from the web, the iPhone app, the Mac app, Discord, Telegram or voice, and all of them share one memory.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/phone-dark.png">
+    <img src="docs/screenshots/phone-light.png" alt="The same conversation on a phone" width="32%">
+  </picture>
+</p>
+
+## 4. How it is built
+
+<p><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/architecture-dark.svg">
+  <img src="docs/architecture-light.svg" alt="Architecture: messages from any surface reach a router on your Mac; its own duties go to the chat session, project work goes through dispatch into a supervised loop of checklist, agent and verdict" width="100%">
+</picture></p>
+
+The chat and every agent are [Claude Code](https://docs.claude.com/en/docs/claude-code) sessions. Everything that makes them a command (routing, checking, gates, scheduling, memory) and the apps are in this repository.
+
+<table>
+  <tr><th width="560" align="left">Part</th><th width="440" align="left">Where</th></tr>
+  <tr><td valign="top">Service, chat, router, heartbeat, setup</td><td valign="top"><code>tenthlegion/core/</code></td></tr>
+  <tr><td valign="top">Dispatch, checking, gates, scheduling of agents</td><td valign="top"><code>tenthlegion/dispatch/</code></td></tr>
+  <tr><td valign="top">Web page, iPhone app, Mac app</td><td valign="top"><code>tenthlegion/web/</code></td></tr>
+  <tr><td valign="top">Encrypted link between phone and Mac</td><td valign="top"><code>tenthlegion/link/</code></td></tr>
+  <tr><td valign="top">Work of its own while you are away</td><td valign="top"><code>tenthlegion/initiative/</code></td></tr>
+  <tr><td valign="top">Voice</td><td valign="top"><code>tenthlegion/voicechat/</code></td></tr>
+  <tr><td valign="top">Time log, goals, preferences, reminders</td><td valign="top"><code>skills/</code></td></tr>
+</table>
+
+## 5. Install
+
+You need macOS 14 or later, Claude Code installed and signed in, and Apple's Command Line Tools (`xcode-select --install`), whose Python runs the service. A clone inside Desktop or Documents also needs Full Disk Access: `./tenthlegionctl fda` opens the right pane. Xcode is needed only to build the apps, and a Cloudflare account only for the phone relay.
+
+```sh
+git clone https://github.com/YC11Hou/tenth-legion.git
+cd tenth-legion
+./tenthlegionctl deps        # Python packages for the service
+./tenthlegionctl install     # starts the service and prints a one-time code
+```
+
+Then open <http://localhost:8787>, enter the code and register a passkey (`./tenthlegionctl web-enroll` prints a new code). The commander takes it from there and sets itself up with you, in conversation.
+
+<p><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/setup-dark.png">
+  <img src="docs/screenshots/setup-light.png" alt="First-run setup as a conversation: Tenth Legion proposes a folder and asks whether to create it there" width="100%">
+</picture></p>
+
+It looks before it asks, says why it wants to know, and takes "skip" for an answer. Language comes first (English or Simplified Chinese, for the whole interface). Folders are proposed one by one and created only after you agree. macOS permissions are explained, opened and read back. Prefer a form? **All settings** shows every question on one page, and `./tenthlegionctl setup` does the same in a terminal.
+
+## 6. Status
+
+This is the first public release, and it is early.
+
+<table>
+  <tr><th width="420" align="left"></th><th width="580" align="left">State</th></tr>
+  <tr><td valign="top">Install, first sign-in, setup as a conversation, opening the page</td><td valign="top">Tested on a clean folder with this build</td></tr>
+  <tr><td valign="top">Orders, agents, checklists, sending back, resuming, the morning report, reading mail and messages, work of its own while you are away, learning from your corrections</td><td valign="top">In daily use in the private setup this code comes from; not yet tested end to end in this build</td></tr>
+  <tr><td valign="top">iPhone and Mac apps</td><td valign="top">They build from this source; pairing and push are not tested in this build</td></tr>
+  <tr><td valign="top">Other AI providers than Claude Code</td><td valign="top">In progress, not in this release</td></tr>
+</table>
+
+Expect rough edges, and please [open an issue](https://github.com/YC11Hou/tenth-legion/issues) when you hit one.
+
+## 7. How Tenth Legion differs
+
+Other products put several agents on a job too. This is how Tenth Legion does it, next to what two of them document, as of 2026-12.
+
+<table>
+  <tr><th width="150" align="left"></th><th width="290" align="left">Tenth Legion</th><th width="280" align="left">OpenClaw</th><th width="280" align="left">OpenAI dots</th></tr>
+  <tr><td valign="top">Who checks the work</td><td valign="top">The commander, against a checklist written before the start; what falls short is sent back</td><td valign="top"><a href="https://docs.openclaw.ai/tools/subagents/announce">The parent agent reviews the result and continues unfinished work</a></td><td valign="top">Not documented as a checklist</td></tr>
+  <tr><td valign="top">How many run at once</td><td valign="top">Follows the Mac's free memory and load</td><td valign="top"><a href="https://docs.openclaw.ai/tools/subagents/operations">A set limit per session, 8 by default</a></td><td valign="top"><a href="https://learn.chatgpt.com/docs/dots">Background agents work in parallel</a>; limit not documented</td></tr>
+  <tr><td valign="top">After a crash</td><td valign="top">The job is continued in its own session, a limited number of times</td><td valign="top"><a href="https://docs.openclaw.ai/tools/subagents/operations">A running child is not resumed after a crash</a></td><td valign="top">Not documented</td></tr>
+  <tr><td valign="top">Where it runs</td><td valign="top">Your Mac</td><td valign="top"><a href="https://docs.openclaw.ai">Your own host</a></td><td valign="top"><a href="https://openai.com/index/introducing-dots/">Its own cloud computer; yours can be connected</a></td></tr>
+  <tr><td valign="top">What you can change</td><td valign="top">Every rule, memory and line of code</td><td valign="top"><a href="https://docs.openclaw.ai/concepts/memory">Memory files you can edit</a></td><td valign="top"><a href="https://help.openai.com/en/articles/20001529">Custom rules; single memories cannot be viewed or edited</a></td></tr>
+</table>
+
+## 8. Your data
+
+1. The repository holds code and `*.example.*` templates only. Your settings, chats, memory and preferences are written to git-ignored files on your Mac.
+2. Conversations go to the AI account you connect. The relay passes ciphertext; Discord and Telegram, if you turn them on, see what passes through them.
+3. If you work on the code, `./tenthlegionctl hooks` turns on a check that refuses commits with secrets or any identifier you list in `dev/tools/secrets-local.txt`.
+
+Developing on it: see [CONTRIBUTING.md](CONTRIBUTING.md). Security reports: see [SECURITY.md](SECURITY.md).
+
+## 9. License
+
+Copyright (c) 2026 Yuchen Hou. All rights not expressly granted are reserved.
+
+Tenth Legion is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE): free for personal, research, educational and other noncommercial use. Commercial use needs a separate license from the copyright holder; ask through [github.com/YC11Hou](https://github.com/YC11Hou). Third-party components keep their own licenses, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+*Screenshots show the real interface with invented demo data.*

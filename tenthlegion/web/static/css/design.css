@@ -1,0 +1,135 @@
+/* ---- design-spec layer (tenthlegion/web/DESIGN.md 2–3), shared by all four forms; loaded after the form files ----
+ Grok / ChatGPT keep the conversation neutral: his bubble a warm grey, the send a solid text-colour disc (a quiet grey one
+ while the box is empty), the composer focus a darker ring, the thought box a white card; clay stays for the brand mark,
+ selection and "now". */
+:root { --j-bubble: var(--bubble); }
+:root body .chat > .msg.user > .tx { padding: 10px 16px; border-radius: 22px; line-height: 26px; white-space: pre-wrap; overflow-wrap: anywhere; }   /* ChatGPT: 10 x 16, 26 px lines, his spaces and indents kept */
+:root body #dock .composer:focus-within { box-shadow: 0 0 0 1px light-dark(rgba(0, 0, 0, .2), rgba(255, 255, 255, .22)), 0 2px 6px var(--shadow-1),
+  0 12px 30px -12px light-dark(rgba(0, 0, 0, .16), rgba(0, 0, 0, .55)); }
+:root body #dock .composer .send { background: var(--text); color: var(--bg); transition: background .15s, transform .1s; }
+:root body #dock .composer .send svg { stroke: var(--bg); }
+:root body #dock .composer:not(.has-text) .send { background: var(--track); transform: none; cursor: default; }   /* nothing to send: grey, inert (app.js sendKey) */
+:root body #dock .composer:not(.has-text) .send svg { stroke: var(--text-3); }
+:root body .chat :is(.turn .mind, .trace.mind) :is(.steps.tbox, .mind-empty) { border-radius: 16px; background: var(--surface); }
+/* appearance chosen in settings (desk.js; shell.js applies it before the first paint): every colour is light-dark, so this is all */
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+/* loading line on any page before its data arrives: a small neutral spinner before the words */
+:root body .empty.loading { display: flex; align-items: center; justify-content: center; gap: 10px; }
+:root body .empty.loading::before { content: ""; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--track); border-top-color: var(--text-3);
+  animation: spin .8s linear infinite; }
+@media (prefers-reduced-motion: reduce) { :root body .empty.loading::before { animation: none; } }
+/* clay stays for brand / selection / unread / now: hovers and field focus are neutral, as on the composer (DESIGN.md 2.2) */
+:root body .btn:hover { border-color: color-mix(in srgb, var(--text) 24%, transparent); }
+:root body :is(input, textarea, select):focus { border-color: color-mix(in srgb, var(--text) 30%, transparent); box-shadow: 0 0 0 3px var(--track); }
+:root body .msg .rc-link:hover { border-color: color-mix(in srgb, var(--text) 24%, transparent); background: var(--track); }
+:root body .fv-open { background: var(--text); color: var(--bg); }
+/* one keyboard focus ring everywhere (buttons, links, summaries), not the browser's blue default; mouse clicks show none */
+:root body :is(button, a, summary, [tabindex]):focus-visible { outline: 2px solid color-mix(in srgb, var(--text) 45%, transparent); outline-offset: 2px; }
+/* reply blocks as ChatGPT sets them: code in a card with a hairline ring, quotes with a grey bar, links in the text colour
+ with an underline (clay is not a link colour here), and the back-to-bottom arrow neutral */
+:root body .msg pre { padding: 12px 16px; border-radius: 12px; background: var(--surface-2); box-shadow: inset 0 0 0 .5px var(--hair-2);
+  font: 13.5px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; }
+:root body .msg blockquote { margin: 0 0 12px; padding: 2px 0 2px 14px; border-left: 3px solid var(--hair-2); color: var(--text-2); }
+:root body .msg.tenthlegion a:not(.rc-link):not(.rich-file) { color: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--text) 35%, transparent);
+  text-underline-offset: 3px; text-decoration-thickness: 1px; }
+:root body .msg.tenthlegion a:not(.rc-link):not(.rich-file):hover { text-decoration-color: currentColor; }
+:root body .to-bottom svg { stroke: var(--text-2); }
+/* fenced code: one card with a head (language left, copy right) over the code, as ChatGPT (app.js codeBlock; all four forms) */
+:root body .msg .codeblk { margin: 8px 0 12px; border-radius: 12px; overflow: hidden; background: var(--surface-2); box-shadow: inset 0 0 0 .5px var(--hair-2); }
+:root body .msg .codeblk pre { margin: 0; padding: 2px 16px 12px; border-radius: 0; background: none; box-shadow: none; }
+:root body .code-hd { display: flex; align-items: center; justify-content: space-between; height: 34px; padding: 0 6px 0 16px; font: 500 12px/1 var(--sans); color: var(--text-3); }
+:root body .code-cp { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border: 0; border-radius: 8px; background: none; font: 500 12px/1 var(--sans); color: var(--text-3); cursor: pointer; }
+:root body .code-cp:hover, :root body .code-cp.done { background: var(--track); color: var(--text); }
+:root body .code-cp svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+/* a file waiting in the composer: one row card (doc glyph + name on one line) as ChatGPT / Grok show it, never a 58 px tile with the name
+ broken mid-word; pictures keep their square thumbnails */
+:root body .att:not(:has(img)) { display: flex; align-items: center; gap: 10px; width: auto; max-width: 240px; padding: 0 32px 0 11px; }
+:root body .att:not(:has(img))::before { content: ""; flex: none; width: 36px; height: 36px; border-radius: 9px; background: var(--track)
+  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888683' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z'/%3E%3Cpath d='M14 3v5h5'/%3E%3C/svg%3E") center / 18px no-repeat; }
+:root body .att:not(:has(img)) .fn { min-width: 0; padding: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; overflow-wrap: normal;
+  font: 500 13px/18px var(--sans); color: var(--text); }
+/* tables take the reading column (ChatGPT), still scrolling sideways inside when wider */
+:root body .msg.tenthlegion table { min-width: 100%; }
+/* a voice message is marked by the same audio-lines glyph as the voice log key, not a tiny word in a pill */
+:root body .msg .ts .vtag { display: inline-block; width: 15px; height: 15px; margin: 0 6px 0 0; padding: 0; border-radius: 0; background: var(--text-3); font-size: 0; vertical-align: -2px;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M2 10v3M6 6v11M10 3v18M14 8v7M18 5v13M22 10v3'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M2 10v3M6 6v11M10 3v18M14 8v7M18 5v13M22 10v3'/%3E%3C/svg%3E") center / contain no-repeat; }
+/* the reply's action icons in one quiet grey on every form (ChatGPT #8f8f8f), darker on hover */
+:root body .chat > .msg.tenthlegion > .ts .act-copy { color: var(--text-3); }
+:root body .chat > .msg.tenthlegion > .ts .act-copy:hover { color: var(--text); }
+/* the mark is one colour on every form, dark mode included */
+:root body .chat-hello .hello-mark { color: var(--on-accent); }
+/* back to the bottom: ChatGPT's 36 px round arrow on every form; the "N new messages" pill keeps its words */
+:root body .to-bottom:not(.has-new) { width: 36px; height: 36px; padding: 0; justify-content: center; border-radius: 50%; background: var(--surface);
+  box-shadow: 0 0 0 .5px var(--hair-2), 0 4px 14px var(--shadow-1); -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root body .to-bottom:not(.has-new) span { display: none; }
+:root body .to-bottom svg { width: 18px; height: 18px; }
+
+/* ---- ChatGPT pass ----
+ 1. The reasoning stays ONE fixed box that never folds (not hidden, but scrolling inside one fixed box like early Grok)
+ outranks ChatGPT's fold), but it reads like ChatGPT's step timeline: no scrollbar, no raw output, no terminal glyphs. */
+/* step names in the reading grey at regular weight, as ChatGPT's activity list; the step's argument a lighter grey after it */
+:root body .chat .steps .lb { font-weight: 500; color: var(--text-2); }
+:root body .chat .steps .dot { opacity: .7; }
+/* the box itself scrolls without a visible bar (ChatGPT's inner scrollers never show one) */
+:root body .chat .steps.tbox { scrollbar-width: none; }
+:root body .chat .steps.tbox::-webkit-scrollbar { display: none; }
+/* raw output (JSON, command lines) and the ⎿ glyph are terminal furniture: the conversation keeps the step names and one-line results */
+:root body .chat .steps .out.pre { display: none; }
+:root body .chat .steps .out .el { display: none; }
+:root body .chat .steps .out { padding-left: 0; }
+
+/* 2. A status notice (app.js isNotice: longrun milestones) is one small centred grey line, never a reply */
+:root body .chat > .msg.tenthlegion.notice { display: flex; align-self: center; justify-content: center; align-items: baseline; flex-wrap: wrap; gap: 0 8px;
+  max-width: min(100%, 600px); margin: 0 auto; padding: 0 12px; text-align: center; font: 400 13px/20px var(--sans); color: var(--text-3); }
+:root body .chat > .msg.tenthlegion.notice > .ts { display: inline; margin: 0; opacity: 1; color: var(--text-3); font: 400 12px/20px var(--sans); font-variant-numeric: tabular-nums; }
+
+/* 3. Rhythm: on a pointer device his time sits under the bubble only on hover and takes no room, so bubble to bubble is the
+ chat gap alone (it added 21 px of invisible row before) */
+@media (hover: hover) and (pointer: fine) {
+  :root:not([data-form="phone"]) body .chat > .msg.user { position: relative; }
+  :root:not([data-form="phone"]) body .chat > .msg.user > .ts { position: absolute; top: 100%; right: 0; margin-top: 2px; }
+}
+
+/* 4. Scrollbars: thin and quiet on every scroller (the body's classic bar, the agent rail, sheets), as ChatGPT's */
+:root:not([data-form="phone"]) body, :root:not([data-form="phone"]) body * { scrollbar-width: thin; }
+:root:not([data-form="phone"]) body { scrollbar-color: color-mix(in srgb, var(--text) 18%, transparent) transparent; }
+:root:not([data-form="phone"]) .jobs-dock.rail * { scrollbar-color: transparent transparent; }
+:root:not([data-form="phone"]) .jobs-dock.rail *:hover { scrollbar-color: color-mix(in srgb, var(--text) 18%, transparent) transparent; }
+
+/* 5. Agent links in a reply: the reply's own solid hairline underline, not a dashed one */
+:root body .msg.tenthlegion a.joblink { border-bottom: 0; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--text) 35%, transparent);
+  text-underline-offset: 3px; text-decoration-thickness: 1px; }
+/* 6. Header on the chat: ChatGPT's header carries only the title and its own actions, no date; the live dot only when the link is down */
+:root:not([data-form="phone"]) #app[data-page="chat"] #top-date { display: none; }
+:root:not([data-form="phone"]) #app[data-page="chat"] #live.on { display: none; }
+/* 7. TenthLegion.app sidebar: the frosted tint sits closer to the page (it read as a separate grey-green slab), and its footer is
+ no opaque block over the glass (the settings gear stood in a dark square, shot) */
+:root[data-native="mac"] { --side-bg: light-dark(rgba(242, 241, 238, .78), rgba(27, 26, 26, .82)); }
+@media (min-width: 768px) { :root[data-native="mac"] .tabs .dk-foot { background: none; } }
+/* 8. Agent rail rhythm as ChatGPT's sidebar: section labels 13 px grey without tracking, a scheduled / standing row's task in two lines, not five */
+@media (min-width: 1180px) {
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-sec { padding: 6px 10px 4px; font: 500 13px/18px var(--sans); letter-spacing: 0; }
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row + .jd-sec { margin-top: 16px; }
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row.standing .jd-doing { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+}
+/* 9. A table that takes the reading column fills it: the scroll box was full width while its rows kept their own width, leaving an empty strip at the right */
+:root body .msg.tenthlegion table > tbody { display: table; width: 100%; border-collapse: separate; border-spacing: 0; }
+/* 10. Phone: ChatGPT iOS writes no time under his bubbles; the time stays once per exchange, in the reply's action row beside copy.
+ A message still sending or failed keeps its row (the outbox state is shown there). */
+:root[data-form="phone"] body .chat > .msg.user:not(.ob-err):not(.inserted) > .ts:not(:has(.vtag)) { display: none; }
+/* 11. Reply text rhythm as ChatGPT's (16 / 26 already): paragraphs and list items breathe, a heading sits closer to its own text */
+:root body .chat > .msg.tenthlegion p { margin: 0 0 12px; }
+:root body .chat > .msg.tenthlegion p:last-child { margin-bottom: 0; }
+:root body .chat > .msg.tenthlegion li + li { margin-top: 4px; }
+:root body .chat > .msg.tenthlegion > :is(.md-l, .answer > .md-l) { margin: 6px 0 14px; }
+:root body .chat > .msg.tenthlegion > :is(.md-h, .answer > .md-h) { margin: 20px 0 6px; font-weight: 600; }
+:root body .chat > .msg.tenthlegion > :is(.md-h, .answer > .md-h):first-child { margin-top: 0; }
+/* 12. Dark layers: the card on the page differed by one step of grey and read as a smudge; the reasoning box gets ChatGPT's hairline ring in
+ dark (tables and code cards already carry one) so the two layers separate by edge, not by a darker page */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) body .chat :is(.turn .mind, .trace.mind) :is(.steps.tbox, .mind-empty) { box-shadow: inset 0 0 0 .5px var(--hair-2); }
+}
+:root[data-theme="dark"] body .chat :is(.turn .mind, .trace.mind) :is(.steps.tbox, .mind-empty) { box-shadow: inset 0 0 0 .5px var(--hair-2); }

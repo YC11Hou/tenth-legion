@@ -1,0 +1,390 @@
+"""Terminal bridge for dispatch jobs: the agent runs in the real Claude Code terminal UI, and what that terminal
+prints is kept byte for byte.
+
+A job used to run `claude -p --output-format stream-json`, which has no terminal at all, so the web page could only
+redraw an imitation of one from the JSON events. Now the worker starts the interactive `claude` inside a
+pseudo-terminal (COLS x ROWS) and writes two things at once:
+
+1. terminal: every byte the PTY prints goes to state/dispatch/<job>.tty unchanged (ANSI colours, cursor moves,
+ spinners); the web page plays the file in a terminal emulator (xterm.js), so it shows exactly what a terminal
+ window running that session shows. Nothing in between parses or rewrites it. The only bytes added are size marks
+ (xterm's own "resize to rows x cols", CSI 8; rows; cols t) where the recording starts and at each resize, so a
+ replay switches grid at the very byte the PTY did: bytes printed at one width are never parsed at another.
+2. record: the session transcript Claude Code saves (~/.claude/projects/<cwd>/<session>.jsonl) is tailed and its
+ main-agent user / assistant lines are written to stdout (= <job>.log) in the stream-json shape, with an init line
+ first and a result line at the end, so the job record, progress, reports and saved traces keep their input.
+
+Hooks (`dispatch.py _turn`) append a line to <job>.turns when the prompt is submitted (UserPromptSubmit, with the
+transcript path Claude Code really uses) and each time the main agent ends a turn (Stop); that is how the worker
+knows a turn is over (the TUI itself never exits). Follow-ups still pending then are typed into the same
+terminal as the next message (bracketed paste + Enter), like the user typing them himself.
+Python 3.9 compatible.
+"""
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import pty
+import re
+import select
+import struct
+import termios
+import time
+import unicodedata
+from pathlib import Path
+
+import approval
+
+COLS, ROWS = 160, 48        # a new job's PTY until a computer's page has shown its box size (start_size)
+LAST_SIZE = "winsize.last"  # in the dispatch state folder: the box a computer's page last asked for
+MIN_COLS, MAX_COLS, MIN_ROWS, MAX_ROWS = 40, 320, 16, 120   # bounds of a size the web page may ask for
+STARTUP_SEC = float(os.environ.get("DISPATCH_TTY_STARTUP") or 120)   # no transcript line by then (a dialog the TUI is waiting on, a crash) -> fall back to -p
+READ_CHUNK = 65536
+MARK_RE = re.compile(rb"\x1b\[8;(\d+);(\d+)t")   # a size mark in a recording: rows, cols
+FRAME = b"\x1b[?25l"        # Claude Code hides the cursor at the start of every redraw
+FRAME_END = b"\x1b[?25h"
+FRAME_MAX = 60              # printable cells above this are real output, never a status line redraw
+TOKEN_RE = re.compile(rb"\x1b\[([0-9;?]*)([ -/]*[@-~])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|[\x00-\x1f]")
+
+
+def size_mark(cols, rows) -> bytes:
+    """The size mark written into a recording when the PTY takes COLS x ROWS (the web page resizes its grid on it)."""
+    return b"\x1b[8;%d;%dt" % (rows, cols)
+
+
+def _frame_key(seg: bytes):
+    """(cells a redraw touches, column it parks the cursor in) when SEG is a small redraw that leaves the cursor on its
+ row, else None. Colours are left out: two redraws with one key overwrite exactly the same cells."""
+    row, col, abs_col, cells, shape, at = 0, 0, False, 0, [], 0
+
+    def text(raw):
+        nonlocal col, cells
+        for ch in raw.decode("utf-8", "replace"):
+            w = 0 if unicodedata.combining(ch) else 2 if unicodedata.east_asian_width(ch) in "WF" else 1
+            col += w
+            cells += w
+            shape.append("w" if w == 2 else "n" if w else "c")
+
+    for m in TOKEN_RE.finditer(seg):
+        text(seg[at:m.start()])
+        at, tok, final = m.end(), m.group(0), m.group(2)
+        if tok == b"\r":
+            col, abs_col = 0, True
+        elif tok == b"\n":
+            row += 1
+        elif final is None or final == b"m" or tok == FRAME_END:   # a title, a bell, a colour, the cursor shown again
+            continue
+        else:
+            n = int(m.group(1) or 1) if m.group(1).isdigit() else None
+            if final in b"ABCD" and n is not None:
+                row += {b"A": -n, b"B": n}.get(final, 0)
+                col += {b"C": n, b"D": -n}.get(final, 0)
+            elif final == b"G" and n is not None:
+                col, abs_col = n - 1, True
+            elif final != b"K":
+                return None
+        shape.append(tok.decode("latin-1") if final != b"m" else "")
+    text(seg[at:])
+    if row or cells > FRAME_MAX or FRAME_END not in seg or (not abs_col and col):
+        return None
+    return "".join(shape), col if abs_col else None
+
+
+def compact(data: bytes):
+    """(DATA without its spinner redraws, bytes of DATA consumed). Over 90% of a recording rewrites one status line in
+ place: within a run of such redraws only the last one of each shape stays, so every cell ends with the value it
+ has in DATA and the final screen is identical; only a redraw that overflowed the PTY (it scrolled garbled lines
+ into the scrollback) can leave a difference there. The last redraw may be incomplete, so it is left to DATA."""
+    parts = data.split(FRAME)
+    if len(parts) < 3:
+        return data[:0], 0
+    last = len(data) - len(parts[-1]) - len(FRAME)
+    out, run, park = [parts[0]], {}, None
+
+    def flush():
+        nonlocal run, park
+        out.extend(FRAME + s for _, s in sorted(run.values(), key=lambda v: v[0]))
+        run, park = {}, None
+
+    for i, seg in enumerate(parts[1:-1]):
+        key = _frame_key(seg)
+        if key and key[1] is not None and park not in (None, key[1]):
+            flush()
+        if key is None:
+            flush()
+            out.append(FRAME + seg)
+            continue
+        park = key[1] if key[1] is not None else park
+        run[key[0]] = (i, seg)
+    flush()
+    return b"".join(out), last
+
+
+def size_at(path: Path, off: int):
+    """(cols, rows) of the last size mark before byte OFF of a recording, or None (a recording made before marks)."""
+    try:
+        with open(path, "rb") as f:
+            end, tail = off, b""
+            while end > 0:
+                start = max(0, end - (1 << 20))
+                f.seek(start)
+                buf = f.read(end - start) + tail[:16]
+                hits = list(MARK_RE.finditer(buf))
+                if hits:
+                    return int(hits[-1].group(2)), int(hits[-1].group(1))
+                end, tail = start, buf
+    except OSError:
+        pass
+    return None
+
+
+def enabled() -> bool:
+    """On unless DISPATCH_TTY=0; tests that run a fake stream-json claude (DISPATCH_CLAUDE_BIN) get the -p path."""
+    v = os.environ.get("DISPATCH_TTY")
+    if v is not None:
+        return v not in ("", "0", "false", "no")
+    return not os.environ.get("DISPATCH_CLAUDE_BIN")
+
+
+def clean_env(env: dict, size=(COLS, ROWS)) -> dict:
+    """Drop the markers a parent Claude Code session leaves for its children: with them the TUI does not save the
+ transcript ("inherited CLAUDE_CODE_CHILD_SESSION marker") and would talk to the parent's sockets."""
+    out = {k: v for k, v in env.items() if not (k == "CLAUDECODE" or k.startswith("CLAUDE_CODE_"))}
+    out.update(TERM="xterm-256color", COLORTERM="truecolor", COLUMNS=str(size[0]), LINES=str(size[1]),
+               CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN="1")   # inline renderer: output scrolls, so the web page can scroll back
+    return out
+
+
+def wanted_size(path: Path, seen):
+    """(cols, rows, mtime) the web page asked for in <job>.winsize, if it changed since SEEN (an mtime), else None."""
+    try:
+        mt = path.stat().st_mtime
+        if mt == seen:
+            return None
+        d = json.loads(path.read_text())
+        cols, rows = int(d["cols"]), int(d["rows"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return clamp(cols, rows) + (mt,)
+
+
+def clamp(cols, rows):
+    return max(MIN_COLS, min(MAX_COLS, cols)), max(MIN_ROWS, min(MAX_ROWS, rows))
+
+
+def start_size(path: Path):
+    """(cols, rows) a new job's PTY starts at: the box in PATH (LAST_SIZE), else COLS x ROWS. Claude Code never
+ re-wraps what it already printed, so whatever runs before the page first opens the job keeps this width."""
+    try:
+        d = json.loads(path.read_text())
+        return clamp(int(d["cols"]), int(d["rows"]))
+    except (OSError, ValueError, KeyError, TypeError):
+        return COLS, ROWS
+
+
+def transcript_path(cwd, session) -> Path:
+    base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    return base / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(cwd)) / f"{session}.jsonl"
+
+
+def config_path() -> Path:
+    """Claude Code's global config (folder trust lives there): $CLAUDE_CONFIG_DIR/.claude.json, else ~/.claude.json."""
+    d = os.environ.get("CLAUDE_CONFIG_DIR")
+    return Path(d) / ".claude.json" if d else Path.home() / ".claude.json"
+
+
+def trust(cwd) -> bool:
+    """Mark CWD as trusted the way accepting Claude Code's "Do you trust this folder?" dialog does, before the TUI
+ starts there. -p never asks, but the interactive TUI waits on that dialog in a folder never opened before, so the
+ job sat on it until STARTUP_SEC and fell back to -p: no terminal on the web page. Only the project's own entry is
+ added, read and written back in one atomic replace (a no-op once trusted). True once trusted."""
+    path, key = config_path(), str(Path(cwd).resolve())
+    try:
+        d = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    except (OSError, ValueError):
+        return False            # unreadable config: leave it to Claude Code (the -p fallback still runs the job)
+    if not isinstance(d, dict) or ((d.get("projects") or {}).get(key) or {}).get("hasTrustDialogAccepted"):
+        return isinstance(d, dict)
+    d.setdefault("projects", {}).setdefault(key, {})["hasTrustDialogAccepted"] = True
+    tmp = path.with_name(f"{path.name}.tenthlegion-{os.getpid()}")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps(d, indent=2, ensure_ascii=False), encoding="utf-8")
+        if path.exists():
+            os.chmod(tmp, path.stat().st_mode & 0o777)
+        os.replace(tmp, path)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        return False
+    return True
+
+
+class Pty:
+    """One interactive claude in a pseudo-terminal; every byte it prints is appended to OUT as is."""
+
+    def __init__(self, argv, cwd, env, out: Path, size=(COLS, ROWS)):
+        self.out = open(out, "ab")
+        pid, fd = pty.fork()
+        if pid == 0:
+            try:
+                os.chdir(cwd)
+                os.execve(argv[0], argv, env)
+            finally:
+                os._exit(127)
+        self.pid, self.fd, self.closed, self.recording = pid, fd, False, True
+        self.fresh = bytearray()            # printed since the last take_fresh, for approval.screen
+        fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", size[1], size[0], 0, 0))
+        self.out.write(size_mark(*size))    # a resumed job appends here: its first bytes follow their own grid
+        self.out.flush()
+
+    def pump(self, timeout=0.5) -> bool:
+        """Copy whatever the terminal printed within TIMEOUT; False once it has closed."""
+        if self.closed:
+            return False
+        end = time.time() + timeout
+        while True:
+            r, _, _ = select.select([self.fd], [], [], max(0.0, end - time.time()))
+            if not r:
+                return True
+            try:
+                b = os.read(self.fd, READ_CHUNK)
+            except OSError:
+                b = b""
+            if not b:
+                self.closed = True
+                self.out.flush()
+                return False
+            if self.recording:
+                self.out.write(b)
+                self.out.flush()
+            self.fresh += b
+            del self.fresh[:-65536]
+            if time.time() >= end:
+                return True
+
+    def resize(self, cols, rows):
+        """Give the terminal a new size; the kernel sends SIGWINCH and Claude Code redraws at that width. What it
+ printed at the old width is copied first, then the size mark, so the recording splits where the PTY did."""
+        for _ in range(64):
+            if self.closed or not select.select([self.fd], [], [], 0)[0] or not self.pump(0):
+                break
+        if self.recording:
+            self.out.write(size_mark(cols, rows))
+            self.out.flush()
+        fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+
+    def stop_recording(self):
+        """End the recording at the job's end, before the TUI is stopped: its exit leaves the alternate screen and
+ would blank the last frame, which is what a terminal showed when the job finished."""
+        self.recording = False
+        self.out.flush()
+
+    def take_fresh(self) -> bytes:
+        out, self.fresh = bytes(self.fresh), bytearray()
+        return out
+
+    def press(self, keys: bytes):
+        """Send raw KEYS (an answer to a dialog: Enter, Esc), as a person pressing them."""
+        os.write(self.fd, keys)
+
+    def type(self, text):
+        """Send TEXT as one pasted message and submit it, as when someone pastes into the prompt and presses Enter."""
+        os.write(self.fd, b"\x1b[200~" + text.encode("utf-8") + b"\x1b[201~")
+        time.sleep(0.5)
+        os.write(self.fd, b"\r")
+
+    def quit(self, wait=8.0) -> bool:
+        """Leave Claude Code the way a person does (Ctrl-C twice; a third if the first only interrupted a turn), so it
+ exits cleanly. A killed TUI is counted as a failed fullscreen start, and two of those turn fullscreen off for
+ every terminal on this machine (~/.claude.json fullscreenAutoDisabled). True once it has exited."""
+        end = time.time() + wait
+        for _ in range(3):
+            if not self.alive():
+                return True
+            try:
+                os.write(self.fd, b"\x03")
+            except OSError:
+                break
+            self.pump(0.4)
+        while time.time() < end:
+            if not self.alive():
+                return True
+            self.pump(0.2)
+        return not self.alive()
+
+    def alive(self) -> bool:
+        try:
+            return os.waitpid(self.pid, os.WNOHANG) == (0, 0)
+        except ChildProcessError:
+            return False
+
+    def close(self):
+        try:
+            os.close(self.fd)
+        except OSError:
+            pass
+        self.out.close()
+
+
+class Transcript:
+    """Tails the session transcript from OFFSET; yields main-agent user / assistant lines as stream-json events."""
+
+    def __init__(self, path: Path, session):
+        self.path, self.session = Path(path), session
+        self.off = self.path.stat().st_size if self.path.exists() else 0    # a resumed session: only what is new
+        self.seen = False
+
+    def follow(self, path):
+        """Claude Code named another file than the guessed one: read that from its start instead."""
+        if path and Path(path) != self.path:
+            self.path, self.off = Path(path), 0
+
+    def events(self) -> list:
+        try:
+            with open(self.path, "rb") as f:
+                f.seek(self.off)
+                chunk = f.read()
+        except OSError:
+            return []
+        end = chunk.rfind(b"\n") + 1
+        self.off += end
+        out = []
+        for line in chunk[:end].splitlines():
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(d, dict) or d.get("type") not in ("user", "assistant") or d.get("isSidechain"):
+                continue
+            self.seen = True
+            out.append({"type": d["type"], "message": d.get("message") or {}, "session_id": self.session,
+                        "parent_tool_use_id": None, "tool_use_result": d.get("toolUseResult"), "uuid": d.get("uuid"),
+                        **({"is_error": True} if d.get("isApiErrorMessage") else {})})
+        return out
+
+
+def _hook_lines(path: Path) -> list:
+    try:
+        return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
+    except (OSError, ValueError):
+        return []
+
+
+def turns(path: Path) -> int:
+    """How many turns the main agent has ended (Stop hook lines)."""
+    return sum(1 for x in _hook_lines(path) if x.get("event") == "Stop")
+
+
+def hooked_transcript(path: Path):
+    """The transcript path Claude Code itself reported to the last hook, if any (it overrides our guess)."""
+    return next((x["transcript"] for x in reversed(_hook_lines(path)) if x.get("transcript")), None)
+
+
+def record_hook(path: Path, payload):
+    """Hook body for UserPromptSubmit (the prompt reached the agent), Stop (main agent ended a turn; subagents
+ fire SubagentStop, which is not registered) and Notification / PermissionRequest (a permission dialog, approval.py)."""
+    payload = payload or {}
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"at": time.time(), "event": payload.get("hook_event_name"),
+                            "transcript": payload.get("transcript_path"), **approval.hook_line(payload)}, ensure_ascii=False) + "\n")

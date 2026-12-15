@@ -1,0 +1,320 @@
+#!/bin/bash
+# tenthlegionctl: one-click install/uninstall and day-to-day control of the Tenth Legion launchd service.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+LABEL="ai.tenthlegion.bot"
+PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+DOMAIN="gui/$(id -u)"
+# Apple's CLT python3 is used on purpose: macOS privacy grants (TCC) are keyed to the responsible
+# executable's real path, and this one never moves, unlike Homebrew's versioned Cellar path.
+# It must be given Full Disk Access once (System Settings); launchd jobs get no prompt for Desktop.
+PYTHON="${TENTHLEGION_PYTHON:-/Library/Developer/CommandLineTools/usr/bin/python3}"
+GRANT_LABEL="ai.tenthlegion.grant"
+DRYRUN_LABEL="ai.tenthlegion.dryrun"
+WATCHDOG_LABEL="ai.tenthlegion.watchdog"
+LOG_DIR="$HERE/state/logs"
+OPENCLAW_LABELS=(ai.openclaw.gateway ai.openclaw.telegram-watchdog)
+
+usage() {
+  cat <<EOF
+usage: tenthlegionctl <command>
+
+  install     write launchd plist, start Tenth Legion (one click); --replace-openclaw also disables OpenClaw's launchd jobs
+  uninstall   stop Tenth Legion, remove its plist; add --restore-openclaw to re-enable OpenClaw
+  start | stop | restart | status
+  redeploy [--files F...] [--after-pid PID] [--restart]
+              safe restart after committing service code: wait idle, import check, restart, read back the new
+              pid / load time, roll back to the last version that started if it does not come up (core/deploy.py)
+  deploy-status  the service record (pid, start, head, beat) and the last version that started
+  tz [show|name|now|set ZONE|convert "YYYY-MM-DD HH:MM" --from ZONE]
+              the owner's local time zone, the one setting every human-facing clock reads (core/localtz.py);
+              set only on the owner's word (e.g. tz set Europe/London, back with tz set America/New_York), live at once;
+              set also moves today's Timeline rows onto the new clock (tl_ops.py rezone, same instants)
+  backlog [list|status|outages|history|done ID|audit [--dry]]
+              network backlog (core/backlog.py, P187): what the network kept from being done (chat messages,
+              failed sends, the heartbeat, dispatched jobs), the outages, and the audit over the raw records
+  logs        tail the bot log
+  heartbeat   run one full heartbeat now in the foreground (does not need the service)
+  dry-run     run all heartbeat steps read-only under the service identity; nothing is sent or
+              written, replies + errors land in state/dryrun_last.json (debugging)
+  watchdog start [HOURS] [DRY_EVERY_MIN] | stop | status
+              background launchd job (default 12 h, dry run every 60 min at :15-:59) that flags a
+              stale real heartbeat and keeps dry-running so errors surface without chat noise
+  grant       trigger every macOS privacy prompt (Mail/Notes/Reminders/Messages/Calendar/System Events,
+              EventKit, Desktop folder) under the service identity, so you approve them once
+  update-claude  refresh bin/claude from the installed Claude Code and restart
+  fda         open System Settings > Full Disk Access and reveal the python3 to add (one-time)
+  deps        install the vendored Python packages (discord.py, webauthn) into tenthlegion/vendor with the service python
+  setup [run|status|questions]
+              first-run setup: language, who you are, phone link, channels, folders, macOS permissions, MCP;
+              every question says why and can be skipped (also the web page /setup; core/onboard.py)
+  discord-setup BOT_TOKEN
+              one-time Discord bootstrap: finds the server the bot was invited to, makes its owner the only
+              allowed user, creates #tenthlegion-chat + #tenthlegion-heartbeat, writes the block into config.local.json
+  web-enroll  issue a one-time code (15 min) to register a passkey on the web page; also sent to Discord
+  web-session print a local session token for the web page (used by TenthLegion.app; local debugging)
+  funnel [on|off|status]  publish the web page over HTTPS with Tailscale Funnel (LocalAPI; see web/funnel.py)
+  app         build TenthLegion.app (native Mac window around the web page) into ~/Applications
+  voice <siri|deps|check|run|mic|start|stop|status>
+              voice chat: "Hey Siri, Tenth Legion" Shortcut for the iPhone, the wake phrase listener on this Mac (voicechat/README.md)
+  ios         build the iPhone app and install it on the connected iPhone (needs Xcode + an Apple ID; web/iosapp/build.sh)
+  link <run|start|stop|status|pair|approve|deny|devices|revoke|push-test>
+              Base connector for the native apps: relay, device pairing, push (link/README.md)
+  hooks       install the repo's git hooks (dev/hooks: secrets check + the benchmarks a change touches, on commit and push; full suite nightly)
+  doctor      check config, channel tokens, claude binary
+  prompt      print the generated system prompt
+  send TEXT   send a test message to every configured channel
+EOF
+}
+
+write_plist() {
+  mkdir -p "$LOG_DIR" "$(dirname "$PLIST")"
+  cat > "$PLIST" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$LABEL</string>
+  <key>Comment</key><string>Tenth Legion Telegram bot + heartbeat (Claude Code backed)</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$PYTHON</string>
+    <string>$HERE/tenthlegion_bot.py</string>
+  </array>
+  <key>WorkingDirectory</key><string>$HERE</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key><string>$HOME</string>
+    <key>PATH</key><string>$HOME/.local/bin:/opt/homebrew/bin:/opt/homebrew/opt/node/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>LANG</key><string>en_US.UTF-8</string>
+    <key>PYTHONUNBUFFERED</key><string>1</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>ProcessType</key><string>Interactive</string>
+  <key>StandardOutPath</key><string>$LOG_DIR/launchd.out.log</string>
+  <key>StandardErrorPath</key><string>$LOG_DIR/launchd.err.log</string>
+</dict>
+</plist>
+EOF
+}
+
+doctor() {
+  "$PYTHON" "$HERE/core/onboard.py" init      # a clean checkout: starting config and context files; changes nothing that exists
+  [ -f "$HERE/config.local.json" ] || { echo "❌ missing config.local.json (copy config.example.json)"; exit 1; }
+  echo "python: $PYTHON ($($PYTHON --version 2>&1))"
+  $PYTHON -c "import zoneinfo, urllib.request" 2>/dev/null || { echo "❌ $PYTHON lacks zoneinfo (needs 3.9+)"; exit 1; }
+  local claude_bin; claude_bin=$($PYTHON -c "import json;print(json.load(open('$HERE/config.local.json')).get('claude_bin','claude'))")
+  echo "claude: $claude_bin ($($claude_bin --version 2>&1 | head -1))"
+  { [ -d "$HERE/vendor/discord" ] && [ -d "$HERE/vendor/webauthn" ]; } || deps
+  "$PYTHON" "$HERE/tenthlegion_bot.py" --probe 2>/dev/null | sed 's/^/channel: /' || { echo "❌ channel probe failed (token?)"; exit 1; }
+  local ws; ws=$($PYTHON -c "import json,os;print(os.path.expanduser(json.load(open('$HERE/config.local.json'))['workspace']))")
+  [ -f "$ws/context/SOUL.md" ] && echo "workspace: $ws (context/SOUL.md found)" || echo "❌ workspace $ws has no context/SOUL.md"
+}
+
+deps() {
+  echo "installing vendored packages into $HERE/vendor with $PYTHON ..."
+  "$PYTHON" -m pip install --quiet --target "$HERE/vendor" --upgrade "discord.py>=2.4,<3" "webauthn==2.2.0"
+  "$PYTHON" -c "import sys;sys.path.insert(0,'$HERE/vendor');import discord,webauthn;print('discord.py', discord.__version__, '/ webauthn', webauthn.__version__)"
+}
+
+is_loaded() { launchctl print "$DOMAIN/$1" >/dev/null 2>&1; }
+
+# write_job_plist LABEL LOGFILE START_INTERVAL_SECONDS(0 = one-shot) FLAG...: same python + env as the
+# service, so TCC treats the job as the service (a terminal run would be attributed to the terminal app).
+write_job_plist() {
+  local label="$1" logfile="$2" interval="$3"; shift 3
+  local args=""; for a in "$@"; do args="$args<string>$a</string>"; done
+  local sched="<key>RunAtLoad</key><true/>"
+  [ "$interval" != 0 ] && sched="$sched<key>StartInterval</key><integer>$interval</integer>"
+  cat > "$HOME/Library/LaunchAgents/$label.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>$label</string>
+  <key>ProgramArguments</key><array><string>$PYTHON</string><string>$HERE/tenthlegion_bot.py</string>$args</array>
+  <key>WorkingDirectory</key><string>$HERE</string>
+  <key>EnvironmentVariables</key><dict>
+    <key>HOME</key><string>$HOME</string>
+    <key>PATH</key><string>$HOME/.local/bin:/opt/homebrew/bin:/opt/homebrew/opt/node/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>LANG</key><string>en_US.UTF-8</string>
+    <key>PYTHONUNBUFFERED</key><string>1</string>
+  </dict>
+  $sched
+  <key>StandardOutPath</key><string>$LOG_DIR/$logfile</string>
+  <key>StandardErrorPath</key><string>$LOG_DIR/$logfile</string>
+</dict></plist>
+EOF
+}
+
+load_job() { is_loaded "$1" && launchctl bootout "$DOMAIN/$1" 2>/dev/null || true; launchctl bootstrap "$DOMAIN" "$HOME/Library/LaunchAgents/$1.plist"; }
+unload_job() { is_loaded "$1" && launchctl bootout "$DOMAIN/$1" 2>/dev/null || true; rm -f "$HOME/Library/LaunchAgents/$1.plist"; }
+
+disable_openclaw() {
+  ls "$HOME/Library/LaunchAgents"/ai.openclaw.*.plist >/dev/null 2>&1 || return 0   # never installed here
+  for l in "${OPENCLAW_LABELS[@]}"; do
+    if is_loaded "$l"; then launchctl bootout "$DOMAIN/$l" 2>/dev/null || true; echo "stopped $l"; fi
+    launchctl disable "$DOMAIN/$l" 2>/dev/null || true
+  done
+  echo "OpenClaw launchd jobs disabled (plists left in place; 'tenthlegionctl uninstall --restore-openclaw' re-enables them)"
+}
+
+restore_openclaw() {
+  for l in "${OPENCLAW_LABELS[@]}"; do
+    launchctl enable "$DOMAIN/$l" 2>/dev/null || true
+    [ -f "$HOME/Library/LaunchAgents/$l.plist" ] && launchctl bootstrap "$DOMAIN" "$HOME/Library/LaunchAgents/$l.plist" 2>/dev/null && echo "restored $l" || true
+  done
+}
+
+cmd="${1:-}"; shift || true
+case "$cmd" in
+  install)
+    doctor
+    [ "${1:-}" = "--replace-openclaw" ] && disable_openclaw
+    write_plist
+    launchctl enable "$DOMAIN/$LABEL" 2>/dev/null || true
+    is_loaded "$LABEL" && launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
+    # bootstrap right after bootout races launchd's teardown (error 5), so retry briefly
+    for i in $(seq 1 15); do
+      launchctl bootstrap "$DOMAIN" "$PLIST" 2>/dev/null && break
+      [ "$i" = 15 ] && { echo "❌ launchctl bootstrap failed"; exit 1; }
+      sleep 1
+    done
+    sleep 5
+    if grep -q "Operation not permitted" "$LOG_DIR/launchd.err.log" 2>/dev/null && [ "$(launchctl print "$DOMAIN/$LABEL" | awk '/last exit code/{print $NF}')" != "(never exited)" ]; then
+      echo "❌ $PYTHON cannot read the workspace: it needs Full Disk Access. Run: ./tenthlegionctl fda"; exit 1
+    fi
+    launchctl print "$DOMAIN/$LABEL" | grep -E 'state|pid' | head -3
+    echo "✅ Tenth Legion installed and running. Logs: $LOG_DIR/tenthlegion.log"
+    grep -q '"public_key"' "$HERE/state/web/auth.json" 2>/dev/null || "$HERE/tenthlegionctl" web-enroll   # first visit: the page needs a code
+    ;;
+  fda)
+    echo "In the System Settings pane that opens, click +, press ⌘⇧G, paste each path, Return, Open (both are needed):"
+    echo "   $PYTHON"
+    echo "   $HERE/bin/claude"
+    echo "then run: ./tenthlegionctl restart && ./tenthlegionctl grant"
+    : > "$LOG_DIR/launchd.err.log"
+    open "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
+    ;;
+  uninstall)
+    is_loaded "$LABEL" && launchctl bootout "$DOMAIN/$LABEL" || true
+    rm -f "$PLIST"; echo "Tenth Legion service removed"
+    [ "${1:-}" = "--restore-openclaw" ] && restore_openclaw
+    ;;
+  start)   is_loaded "$LABEL" || launchctl bootstrap "$DOMAIN" "$PLIST"; launchctl kickstart "$DOMAIN/$LABEL"; echo started ;;
+  stop)    launchctl bootout "$DOMAIN/$LABEL"; echo stopped ;;
+  restart) launchctl kickstart -k "$DOMAIN/$LABEL"; echo restarted ;;
+  redeploy) exec "$PYTHON" "$HERE/core/deploy.py" redeploy "$@" ;;
+  backlog) exec "$PYTHON" "$HERE/core/backlog.py" "$@" ;;
+  deploy-status) exec "$PYTHON" "$HERE/core/deploy.py" status ;;
+  tz)
+    if [ "${1:-}" = "set" ] && [ -n "${2:-}" ]; then
+      old=$("$PYTHON" "$HERE/core/localtz.py" name)
+      "$PYTHON" "$HERE/core/localtz.py" set "$2" || exit $?
+      new=$("$PYTHON" "$HERE/core/localtz.py" name)
+      # Today's Timeline rows were written on the old clock: move them onto the new one (same instants).
+      [ "$old" != "$new" ] && "$PYTHON" "$HERE/../skills/timeline/tl_ops.py" rezone "$(TZ="$new" date +%Y-%m-%d)" "$old" "$new"
+      exit 0
+    fi
+    exec "$PYTHON" "$HERE/core/localtz.py" "$@" ;;
+  status)
+    if is_loaded "$LABEL"; then launchctl print "$DOMAIN/$LABEL" | grep -E '^\s*(state|pid|last exit)' ; else echo "not loaded"; fi
+    for l in "${OPENCLAW_LABELS[@]}"; do is_loaded "$l" && echo "⚠️ $l is still loaded (will conflict on getUpdates)"; done
+    [ -f "$HERE/state/heartbeat_last.json" ] && { echo "last heartbeat:"; cat "$HERE/state/heartbeat_last.json"; echo; }
+    ;;
+  logs)      tail -n "${1:-50}" -f "$LOG_DIR/tenthlegion.log" ;;
+  deps)      deps ;;
+  setup) "$PYTHON" "$HERE/core/onboard.py" "${1:-run}" "${@:2}" ;;
+  discord-setup)
+    [ -n "${1:-}" ] || { echo "usage: tenthlegionctl discord-setup BOT_TOKEN"; exit 1; }
+    [ -d "$HERE/vendor/discord" ] || deps
+    "$PYTHON" "$HERE/tenthlegion_bot.py" --discord-setup "$1"
+    echo "next: ./tenthlegionctl doctor && ./tenthlegionctl restart"
+    ;;
+  heartbeat) "$PYTHON" "$HERE/tenthlegion_bot.py" --heartbeat-now ;;
+  web-enroll) [ -d "$HERE/vendor/webauthn" ] || deps; "$PYTHON" "$HERE/tenthlegion_bot.py" --web-enroll 2>/dev/null | grep -v " INFO " ;;
+  web-session) "$PYTHON" "$HERE/tenthlegion_bot.py" --web-session 2>/dev/null | tail -1 ;;
+  funnel)
+    PORT="$("$PYTHON" -c "import json;print(json.load(open('$HERE/config.local.json')).get('web',{}).get('port',8787))")"
+    "$PYTHON" "$HERE/web/funnel.py" "${1:-on}" "$PORT"
+    ;;
+  app)       bash "$HERE/web/macapp/build.sh" ;;
+  ios)       bash "$HERE/web/iosapp/build.sh" "$@" ;;
+  link)      "$PYTHON" "$HERE/link/linkctl.py" "$@" ;;
+  voice)     bash "$HERE/voicechat/voicectl" "$@" ;;
+  hooks)
+    git -C "$HERE/.." config core.hooksPath dev/hooks
+    echo "git hooks: core.hooksPath = $(git -C "$HERE/.." config core.hooksPath) (pre-commit, pre-push; see tests/README.md)"
+    [ -f "$HERE/../dev/tools/secrets-local.txt" ] || echo "next: copy dev/tools/secrets-local.example.txt to dev/tools/secrets-local.txt and list your identifiers"
+    ;;
+  dry-run)
+    rm -f "$HERE/state/dryrun_last.json"
+    write_job_plist "$DRYRUN_LABEL" dryrun.log 0 --heartbeat-dry-run
+    load_job "$DRYRUN_LABEL"
+    echo "⏳ dry run started under launchd (read-only, nothing sent). Waiting up to 45 min..."
+    for _ in $(seq 1 540); do [ -f "$HERE/state/dryrun_last.json" ] && break; sleep 5; done
+    unload_job "$DRYRUN_LABEL"
+    [ -f "$HERE/state/dryrun_last.json" ] && cat "$HERE/state/dryrun_last.json" || echo "❌ dry run did not finish; see $LOG_DIR/dryrun.log"
+    ;;
+  watchdog)
+    sub="${1:-status}"; shift || true
+    case "$sub" in
+      start)
+        hours="${1:-12}"; dry_every="${2:-60}"
+        until_ts=$("$PYTHON" -c "import json,datetime,zoneinfo;tz=zoneinfo.ZoneInfo(json.load(open('$HERE/config.local.json'))['timezone']);print((datetime.datetime.now(tz)+datetime.timedelta(hours=$hours)).isoformat())")
+        "$PYTHON" -c "import json;json.dump({'until':'$until_ts','dry_every_min':$dry_every},open('$HERE/state/watchdog.json','w'))"
+        write_job_plist "$WATCHDOG_LABEL" watchdog.log 600 --watchdog
+        load_job "$WATCHDOG_LABEL"
+        echo "✅ watchdog running until $until_ts (tick every 10 min, dry run every $dry_every min). Results: state/dryrun_last.json, $LOG_DIR/tenthlegion.log"
+        ;;
+      stop)   unload_job "$WATCHDOG_LABEL"; rm -f "$HERE/state/watchdog.json"; echo "watchdog stopped" ;;
+      status)
+        is_loaded "$WATCHDOG_LABEL" && echo "watchdog: loaded" || echo "watchdog: not loaded"
+        [ -f "$HERE/state/watchdog.json" ] && cat "$HERE/state/watchdog.json" && echo
+        [ -f "$HERE/state/dryrun_last.json" ] && { echo "last dry run:"; "$PYTHON" -c "import json;d=json.load(open('$HERE/state/dryrun_last.json'));print(d['finished'], '|', d['summary'])"; }
+        ;;
+      *) usage; exit 1 ;;
+    esac
+    ;;
+  update-claude)
+    # Claude Code names itself the TCC responsible process, and its real path carries the version
+    # number, so the service runs a fixed-path copy; refresh it here and grants stay valid.
+    src="$(readlink -f "$(command -v claude)")"; mkdir -p "$HERE/bin"
+    cp "$src" "$HERE/bin/claude.new" && chmod +x "$HERE/bin/claude.new" && mv "$HERE/bin/claude.new" "$HERE/bin/claude"
+    echo "bin/claude <- $src ($("$HERE/bin/claude" --version))"; is_loaded "$LABEL" && launchctl kickstart -k "$DOMAIN/$LABEL" && echo restarted
+    ;;
+  grant)
+    # Runs as a one-shot launchd job so TCC attributes the prompts to $PYTHON, not to the terminal app.
+    GRANT_PLIST="$HOME/Library/LaunchAgents/$GRANT_LABEL.plist"
+    rm -f "$HERE/state/grant_last.json"
+    cat > "$GRANT_PLIST" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>$GRANT_LABEL</string>
+  <key>ProgramArguments</key><array><string>$PYTHON</string><string>$HERE/tenthlegion_bot.py</string><string>--grant</string></array>
+  <key>WorkingDirectory</key><string>$HERE</string>
+  <key>EnvironmentVariables</key><dict>
+    <key>HOME</key><string>$HOME</string>
+    <key>PATH</key><string>$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>LANG</key><string>en_US.UTF-8</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>StandardOutPath</key><string>$LOG_DIR/grant.log</string>
+  <key>StandardErrorPath</key><string>$LOG_DIR/grant.log</string>
+</dict></plist>
+EOF
+    is_loaded "$GRANT_LABEL" && launchctl bootout "$DOMAIN/$GRANT_LABEL" 2>/dev/null || true
+    launchctl bootstrap "$DOMAIN" "$GRANT_PLIST"
+    "$PYTHON" -c "import sys; sys.path.insert(0, '$HERE/core'); import i18n; print(i18n.t('server.ctl.grant_wait'))"
+    for _ in $(seq 1 180); do [ -f "$HERE/state/grant_last.json" ] && break; sleep 5; done
+    launchctl bootout "$DOMAIN/$GRANT_LABEL" 2>/dev/null || true; rm -f "$GRANT_PLIST"
+    [ -f "$HERE/state/grant_last.json" ] && "$PYTHON" -c "import json;print('\n'.join(json.load(open('$HERE/state/grant_last.json'))['lines']))" || echo "❌ grant did not finish; see $LOG_DIR/grant.log"
+    ;;
+  doctor)    doctor ;;
+  prompt)    "$PYTHON" "$HERE/tenthlegion_bot.py" --print-prompt ;;
+  send)      "$PYTHON" "$HERE/tenthlegion_bot.py" --send "$*" ;;
+  *) usage; exit 1 ;;
+esac

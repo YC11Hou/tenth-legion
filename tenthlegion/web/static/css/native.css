@@ -1,0 +1,19 @@
+/* The page inside a native shell. data-native is set before the page loads by TenthLegion.app ("mac") or the iPhone app ("ios"). */
+
+/* iPhone: the shell draws a real tab bar; the page only leaves room for it. */
+:root[data-native="ios"] { --tabs-b: 0px; --tabh: var(--native-tabs, 83px); }
+:root[data-native="ios"] .tabs { display: none; }
+
+/* Mac: the window itself is frosted, the page is a tint over it, and the header sits level with the traffic lights. */
+:root[data-native="mac"] { --bg: light-dark(rgba(247, 247, 245, .82), rgba(26, 26, 26, .8)); }
+:root[data-native="mac"], :root[data-native="mac"] body { background: transparent; }
+:root[data-native="mac"] .sheet-card { max-height: calc(100% - 64px); }
+:root[data-native="mac"] .toast { top: 60px; }
+/* The image viewer's bar sits level with the traffic lights and starts after them, like the file viewer's. */
+:root[data-native="mac"] .lb-bar { min-height: 52px; padding-left: var(--chrome-l, 84px); }
+/* The file viewer's bar sits level with the traffic lights and starts after them. */
+:root[data-native="mac"] .fv-bar { padding-left: var(--chrome-l, 84px); }
+/* Traffic lights end at x 78 at every width; the brand starts after them with the same 6 px gap the lights keep. */
+:root[data-native="mac"] { --chrome-l: 84px; }
+/* The window tint is see-through; the title bar keeps a near-solid one so scrolled text never shows behind the brand. */
+:root[data-native="mac"] .top { background: light-dark(rgba(247, 247, 245, .93), rgba(26, 26, 26, .93)); }

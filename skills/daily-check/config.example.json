@@ -1,0 +1,22 @@
+{
+  "mail_accounts": {
+    "<Mail account UUID, see ~/Library/Mail/V10/<UUID>>": "<display name>"
+  },
+  "local_sources": {
+    "<registered project>": [
+      "<relative glob of a ledger>"
+    ]
+  },
+  "abandon_sources": {
+    "project": "<registered project holding the recruiting ledgers>",
+    "status": "<relative path of STATUS.md>",
+    "exams": "<relative path of the exam schedule>"
+  },
+  "web_inbox": {
+    "project": "<registered project holding the job-site / social-app read-only reader>",
+    "cmd": [
+      "<argv run in that project>"
+    ],
+    "timeout_s": 600
+  }
+}

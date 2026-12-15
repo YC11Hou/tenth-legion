@@ -1,0 +1,16 @@
+/* The notification ask bar (js/push.js): one glass line under the header, centred on the main column like the toast. */
+.push-ask { position: fixed; z-index: 25; left: calc(50% + (var(--side) - var(--sbw)) / 2); top: calc(var(--headh, 52px) + 8px + env(safe-area-inset-top, 0px));
+  transform: translateX(-50%); width: min(460px, calc(100vw - var(--side) - var(--sbw) - 32px));
+  display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; border-radius: 14px;
+  background: var(--glass-strong); -webkit-backdrop-filter: var(--glass-fx); backdrop-filter: var(--glass-fx); box-shadow: var(--glass-shadow);
+  color: var(--text); font: 500 13px/1.4 var(--sans); animation: push-in .2s ease-out; }
+@keyframes push-in { from { opacity: 0; transform: translate(-50%, 3px); } to { opacity: 1; transform: translateX(-50%); } }
+.push-ask .pa-text { flex: 1; min-width: 0; }
+.push-ask button { flex: none; height: 32px; padding: 0 12px; border: 0; border-radius: 9px; font: 600 13px/1 var(--sans); cursor: pointer;
+  -webkit-tap-highlight-color: transparent; }
+.push-ask .pa-later { background: transparent; color: var(--text-2); }
+.push-ask .pa-later:hover { background: var(--glass-pill); }
+.push-ask .pa-on { background: var(--accent); color: var(--on-accent); }
+:root[data-form="phone"] .push-ask { top: calc(60px + env(safe-area-inset-top, 0px)); }
+:root:has(#mac-off:not([hidden])) .push-ask { display: none; }   /* the Mac is out of reach: its banner owns that spot */
+@media (prefers-reduced-transparency: reduce) { .push-ask { background: var(--glass-solid); } }

@@ -1,0 +1,512 @@
+// Tenth Legion for iPhone: an edge-to-edge WKWebView on the existing page plus a real UITabBar, so nothing is left blank at
+// the bottom and the bar is the system's own Liquid Glass when built with the iOS 26 SDK. No page logic lives here.
+// Two ways to reach the Mac: link mode (paired: tenthlegion://app/ through the relay, LinkShell.swift) and Funnel mode
+// (the baked-in origin and session cookie), which stays as the fallback.
+import UIKit
+import UserNotifications
+import WebKit
+
+private let settings = Bundle.main.infoDictionary ?? [:]
+#if DEBUG
+// Debug builds only: `-TenthLegionSimOrigin <url> -TenthLegionSimSession <token>` opens a test server (dev/tools/sim_shots.py).
+private let simOrigin = UserDefaults.standard.string(forKey: "TenthLegionSimOrigin").flatMap { URL(string: $0) }
+private let simSession = UserDefaults.standard.string(forKey: "TenthLegionSimSession")
+#else
+private let simOrigin: URL? = nil
+private let simSession: String? = nil
+#endif
+private let origin: URL? = simOrigin ?? (settings["TenthLegionOrigin"] as? String).flatMap { $0.hasPrefix("http") ? URL(string: $0) : nil }
+private let linkHome = URL(string: "tenthlegion://app/")!
+private let skipPairKey = "tenthlegion.link.skipPair"
+private let sessionToken = simSession ?? settings["TenthLegionSession"] as? String ?? ""
+private let tabs: [(page: String, title: String, symbol: String)] = [
+    ("today", "native.tab.today", "clock"), ("week", "native.tab.week", "calendar"), ("cycle", "native.tab.cycle", "arrow.triangle.2.circlepath"),
+    ("heartbeat", "native.tab.heartbeat", "waveform.path.ecg"), ("initiative", "native.tab.initiative", "sparkles"), ("memory", "native.tab.memory", "bookmark"),
+    ("chat", "native.tab.chat", "bubble.left"),
+]
+private let paper = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.102, green: 0.102, blue: 0.102, alpha: 1)
+                                                             : UIColor(red: 0.969, green: 0.969, blue: 0.961, alpha: 1) }
+private let accent = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.878, green: 0.541, blue: 0.427, alpha: 1)
+                                                              : UIColor(red: 0.757, green: 0.373, blue: 0.235, alpha: 1) }
+
+@main
+final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        CrashReporter.shared.start()            // last run's crash / abnormal exit → the Base (crashlog.py), handlers on
+        UNUserNotificationCenter.current().delegate = self
+        if simOrigin != nil { return true }     // test server: no notification prompt over the screenshots
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            guard granted else { return }
+            DispatchQueue.main.async { application.registerForRemoteNotifications() }
+        }
+        return true
+    }
+
+    func applicationWillTerminate(_ application: UIApplication) { ExitLog.shared.note("term") }
+
+    // A tapped reply notification opens its conversation (`c` in the push, tenthlegion/link/apns.py); cold start keeps it
+    // until the page is up. In front the page already shows the message, so no banner (the Base skips it anyway).
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler done: @escaping () -> Void) {
+        if let conv = response.notification.request.content.userInfo["c"] as? String {
+            ShellController.openConversation(conv)
+        }
+        done()
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
+        done([])
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
+        LinkHub.shared.pushToken = hexString(token)
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        NSLog("tenthlegion: push registration failed: \(error.localizedDescription)")
+    }
+
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let config = UISceneConfiguration(name: nil, sessionRole: session.role)
+        config.delegateClass = SceneDelegate.self
+        return config
+    }
+}
+
+final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        guard let scene = scene as? UIWindowScene else { return }
+        #if DEBUG
+        // Debug builds only: `-TenthLegionSnapshot <png>` renders the pairing screen offscreen and quits (build checks).
+        let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "-TenthLegionSnapshot"), i + 1 < args.count {
+            let page = PairingController()
+            page.cameraEnabled = false
+            page.view.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+            page.view.layoutIfNeeded()
+            let image = UIGraphicsImageRenderer(bounds: page.view.bounds).image { page.view.layer.render(in: $0.cgContext) }
+            try? image.pngData()?.write(to: URL(fileURLWithPath: args[i + 1]))
+            exit(0)
+        }
+        #endif
+        let window = UIWindow(windowScene: scene)
+        let shell = ShellController()
+        shell.pendingPairLink = options.urlContexts.first?.url.absoluteString
+        window.rootViewController = shell
+        window.makeKeyAndVisible()
+        self.window = window
+    }
+
+    // The system Camera app scanned the Mac's QR: tenthlegion-pair://… opens the pairing screen with it.
+    func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
+        guard let url = contexts.first?.url, url.scheme == "tenthlegion-pair" else { return }
+        (window?.rootViewController as? ShellController)?.showPairing(link: url.absoluteString)
+    }
+
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        ExitLog.shared.note("fg")
+        LinkHub.shared.setForeground(true)
+        LocationSense.shared.foreground(true)       // location only while the app is in front (DeviceSense.swift)
+        (window?.rootViewController as? ShellController)?.cameForward()
+    }
+
+    func sceneWillResignActive(_ scene: UIScene) {
+        LinkHub.shared.setForeground(false)
+        LocationSense.shared.foreground(false)
+    }
+
+    func sceneDidEnterBackground(_ scene: UIScene) { ExitLog.shared.note("bg") }
+}
+
+final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, UITabBarDelegate {
+    private enum Mode { case none, link, funnel }
+
+    private let bar = UITabBar()
+    private let banner = LinkBanner()
+    private let schemes = LinkSchemeHandler()
+    private var web: WKWebView!
+    private var keyboardUp = false
+    private var tabsWanted = true      // the page's phone form navigates by its own drawer and turns the bar off
+    private var lastHeight: CGFloat = -1
+    private var mode = Mode.none
+    private var showingOffline = false
+    private var newPageWaiting = false   // a newer page is cached; loaded on the next return to the app
+    private var fallbackTimer: DispatchWorkItem?
+    var pendingPairLink: String?
+    static var pendingConv: String?     // conversation a tapped notification asked for, opened once the page can
+    private static weak var live: ShellController?
+
+    static func openConversation(_ id: String) {
+        guard !id.isEmpty, id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" }) else { return }
+        pendingConv = id
+        live?.applyPendingConv()
+    }
+
+    func applyPendingConv() {
+        guard let id = Self.pendingConv, web != nil else { return }
+        web.evaluateJavaScript("typeof Convs !== 'undefined' && Convs.open('\(id)') !== false") { ok, _ in
+            if (ok as? Bool) == true, Self.pendingConv == id { Self.pendingConv = nil }
+        }
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = paper
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = simOrigin == nil ? .default() : .nonPersistent()     // test server: no cookie from a past run
+        config.allowsInlineMediaPlayback = true
+        config.userContentController.add(self, name: "tenthlegion")
+        config.setURLSchemeHandler(schemes, forURLScheme: "tenthlegion")
+        // tenthlegionShellCaps: what this build answers (openFile: QuickLook; tabs: hide the bar for the page's drawer; settings: the link sheet; haptic;
+        // location: DeviceSense.swift hands system fixes to the page's Device module).
+        let mark = "window.tenthlegionShell='ios';window.tenthlegionShellCaps=['openFile','tabs','settings','haptic','location'];document.documentElement.dataset.native='ios';"
+        config.userContentController.addUserScript(WKUserScript(source: mark, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        web = WKWebView(frame: view.bounds, configuration: config)
+        web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        web.navigationDelegate = self
+        web.uiDelegate = self
+        web.isOpaque = false
+        web.backgroundColor = paper
+        web.scrollView.backgroundColor = paper
+        web.scrollView.contentInsetAdjustmentBehavior = .never
+        LocationSense.shared.web = web
+        LocationSense.shared.promptAllowed = simOrigin == nil || ProcessInfo.processInfo.arguments.contains("-TenthLegionSimLocationPrompt")
+        if #available(iOS 16.4, *) { web.isInspectable = true }
+        view.addSubview(web)
+
+        bar.items = tabs.enumerated().map { UITabBarItem(title: L($1.title), image: UIImage(systemName: $1.symbol), tag: $0) }
+        bar.selectedItem = bar.items?.first
+        // Hidden until the page asks for it ({app: true}, desktop form only): the phone form has its own drawer, and a
+        // bar shown from the first frame flashed the old tabs over a blank page.
+        bar.isHidden = true
+        bar.tintColor = accent
+        bar.delegate = self
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(bar)
+        NSLayoutConstraint.activate([
+            bar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            bar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            bar.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+        banner.translatesAutoresizingMaskIntoConstraints = false
+        banner.onTap = { [weak self] in self?.showSettings() }
+        view.addSubview(banner)
+        NSLayoutConstraint.activate([
+            banner.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            banner.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            banner.topAnchor.constraint(equalTo: view.topAnchor),
+        ])
+        bar.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(barHeld)))
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(keyboardShown), name: UIResponder.keyboardWillShowNotification, object: nil)
+        center.addObserver(self, selector: #selector(keyboardHidden), name: UIResponder.keyboardWillHideNotification, object: nil)
+        center.addObserver(self, selector: #selector(keyboardFrame), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+        center.addObserver(self, selector: #selector(linkChanged), name: .linkState, object: nil)
+        center.addObserver(self, selector: #selector(linkGone), name: .linkBye, object: nil)
+        center.addObserver(self, selector: #selector(pageMoved), name: PageCache.indexChanged, object: nil)
+        center.addObserver(self, selector: #selector(cameBack), name: UIApplication.willEnterForegroundNotification, object: nil)
+    }
+
+    private var started = false
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard !started else { return }
+        started = true
+        Coldstart.shared.mark("appear")
+        if simOrigin != nil {
+            connect()
+        } else if let link = pendingPairLink {
+            pendingPairLink = nil
+            showPairing(link: link)
+        } else if LinkHub.shared.isPaired {
+            startLink()
+        } else if origin != nil && UserDefaults.standard.bool(forKey: skipPairKey) {
+            connect()
+        } else {
+            showPairing(link: nil)
+        }
+    }
+
+    // MARK: link mode
+
+    private func startLink() {
+        mode = .link
+        LinkHub.shared.start()
+        banner.show(.none)
+        // The page loads at once from its last copy on the phone (PageCache) while its API calls wait for the relay
+        //; with no copy yet it loads once the relay says online (linkChanged).
+        showingOffline = true
+        Coldstart.shared.mark("link")
+        if LinkHub.shared.state == .online || PageCache.hasIndex {
+            showingOffline = false
+            Coldstart.shared.mark("load")
+            web.load(URLRequest(url: linkHome))
+        }
+        armFallback()
+    }
+
+    // The relay did not come up after one full round over every ingress (each gets its own few seconds; a stopped
+    // ingress first in the list no longer sends the phone to the Funnel,): use the Funnel origin.
+    private func armFallback() {
+        fallbackTimer?.cancel()
+        let timer = DispatchWorkItem { [weak self] in
+            guard let self, self.mode == .link else { return }
+            switch LinkHub.shared.state {
+            case .relayDown, .connecting, .idle:
+                if origin != nil { self.useFallback() } else { self.banner.show(.relayDown) }
+            default: break
+            }
+        }
+        fallbackTimer = timer
+        let wait = max(8, LinkHub.shared.client?.roundSeconds ?? 8)
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: timer)
+    }
+
+    private func useFallback() {
+        guard origin != nil else { return }
+        mode = .funnel
+        banner.show(.none)              // another way in is ours to pick, never a banner for him
+        connect()
+    }
+
+    @objc private func linkChanged() {
+        let state = LinkHub.shared.state
+        // On the fallback the relay keeps retrying in the background: the moment it is up, go back and drop the banner.
+        if mode == .funnel, state == .online, LinkHub.shared.isPaired, presentedViewController == nil { return startLink() }
+        guard mode == .link else { return }
+        switch state {
+        case .online:
+            banner.show(.none)
+            Coldstart.shared.mark("online")
+            if showingOffline { showingOffline = false; Coldstart.shared.mark("load"); web.load(URLRequest(url: linkHome)) }
+        case .hostOffline(let since):
+            banner.show(.hostOffline(since))
+            if showingOffline { showOffline() }
+        case .noNetwork:
+            banner.show(.noNetwork)
+        case .relayDown:
+            armFallback()
+        default:
+            break
+        }
+    }
+
+    /// The Mac's page changed and all its files are now on the phone: a page opened moments ago switches at once
+    /// (local, no wait); otherwise the switch waits for the next return to the app, never under his hands.
+    @objc private func pageMoved() {
+        guard mode == .link else { return }
+        if Coldstart.shared.since("load") < 4 { web.reload() } else { newPageWaiting = true }
+    }
+
+    @objc private func cameBack() {
+        guard newPageWaiting, mode == .link else { return }
+        newPageWaiting = false
+        web.reload()
+    }
+
+    @objc private func linkGone() {
+        mode = .none
+        banner.show(.none)
+        web.loadHTMLString("", baseURL: nil)
+        showPairing(link: nil)
+    }
+
+    /// Back in the foreground: a phone on the fallback tries the relay again.
+    func cameForward() {
+        guard started, LinkHub.shared.isPaired else { return }
+        if mode == .funnel, LinkHub.shared.state == .online { startLink() }
+        else if mode == .funnel { LinkHub.shared.start(); LinkHub.shared.client?.reconnectNow() }
+    }
+
+    func showPairing(link: String?) {
+        if presentedViewController != nil { dismiss(animated: false) }
+        let pairing = PairingController()
+        pairing.initialLink = link
+        pairing.modalPresentationStyle = .fullScreen
+        pairing.onPaired = { [weak self] in
+            UserDefaults.standard.set(false, forKey: skipPairKey)
+            self?.dismiss(animated: true) { self?.startLink() }
+        }
+        if origin != nil {
+            pairing.onSkip = { [weak self] in
+                UserDefaults.standard.set(true, forKey: skipPairKey)
+                self?.dismiss(animated: true) { if self?.mode != .funnel { self?.connect() } }
+            }
+        }
+        present(pairing, animated: link == nil ? false : true)
+    }
+
+    @objc private func barHeld(_ gesture: UILongPressGestureRecognizer) {
+        if gesture.state == .began { showSettings() }
+    }
+
+    private func showSettings() {
+        let sheet = LinkSettingsController()
+        sheet.usingFallback = mode == .funnel && LinkHub.shared.isPaired
+        sheet.onPair = { [weak self] in self?.showPairing(link: nil) }
+        sheet.onUnpair = { [weak self] in self?.linkGone() }
+        sheet.onLink = { [weak self] in self?.startLink() }
+        let nav = UINavigationController(rootViewController: sheet)
+        nav.sheetPresentationController?.detents = [.medium(), .large()]
+        present(nav, animated: true)
+    }
+
+    // MARK: Funnel mode (unchanged fallback)
+
+    private func connect() {
+        mode = .funnel
+        guard let origin, let host = origin.host else { return }
+        var props: [HTTPCookiePropertyKey: Any] = [.name: "jv_session", .value: sessionToken, .domain: host, .path: "/", .secure: "TRUE",
+                                                   .expires: Date().addingTimeInterval(89 * 86400)]
+        if simOrigin != nil { props[.secure] = nil }     // the debug test server is plain http
+        guard let cookie = HTTPCookie(properties: props) else { return }
+        web.configuration.websiteDataStore.httpCookieStore.setCookie(cookie) { [weak self] in
+            self?.web.load(URLRequest(url: origin, timeoutInterval: 15))
+        }
+    }
+
+    // The Mac is out of reach (README 4.2.16): show the bundled offline page under the site's origin, so it shares the
+    // page's storage (queued messages, when the Mac was last reached, his time zone). It probes the Mac itself and opens
+    // the real page once the Mac answers. Without the bundled file (an old build) keep the plain retry screen.
+    private func showOffline() {
+        let base = mode == .link ? linkHome : origin
+        showingOffline = mode == .link
+        guard let file = Bundle.main.url(forResource: "offline", withExtension: "html"),
+              let html = try? String(contentsOf: file, encoding: .utf8) else {
+            let wait = """
+            <meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover">
+            <body style="margin:0;height:100vh;display:grid;place-items:center;font:15px -apple-system;color:#c9beaf;background:#121110">
+            <div>\(L("native.app.connecting"))</div></body>
+            """
+            web.loadHTMLString(wait, baseURL: nil)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.connect() }
+            return
+        }
+        bar.isHidden = true
+        web.loadHTMLString(html, baseURL: base)
+    }
+
+    // The page lays out its composer against this height, so the web content never hides under the native bar.
+    private func publishBarHeight() {
+        let height = keyboardUp || bar.isHidden ? 0 : view.bounds.maxY - bar.frame.minY
+        guard height != lastHeight else { return }
+        lastHeight = height
+        web.evaluateJavaScript("document.documentElement.style.setProperty('--native-tabs','\(Int(height))px')")
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        publishBarHeight()
+    }
+
+    @objc private func keyboardShown() { keyboardUp = true; bar.isHidden = true; publishBarHeight() }
+    @objc private func keyboardHidden() { keyboardUp = false; bar.isHidden = !tabsWanted; publishBarHeight() }
+
+    // The keyboard's end frame (accessory bar included) as the height it covers of the web view, for phone.js wireKeyboard: on the
+    // first focus after a cold start the page's visualViewport left the accessory bar out.
+    @objc private func keyboardFrame(_ note: Notification) {
+        guard let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue, web != nil else { return }
+        let local = web.convert(end, from: nil)
+        let covered = local.minY >= web.bounds.maxY ? 0 : web.bounds.maxY - max(local.minY, web.bounds.minY)
+        web.evaluateJavaScript("window.Phone && Phone.nativeKb && Phone.nativeKb(\(Int(covered.rounded())))")
+    }
+
+    func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) {
+        web.evaluateJavaScript("Native.open('\(tabs[item.tag].page)')")
+    }
+
+    // Page to shell: which tab is showing, whether the chat has unread replies, and whether the app (not login) is up.
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "tenthlegion", let body = message.body as? [String: Any], let items = bar.items else { return }
+        if let page = body["page"] as? String, let index = tabs.firstIndex(where: { $0.page == page }) { bar.selectedItem = items[index] }
+        if let unread = body["unread"] as? Bool, let index = tabs.firstIndex(where: { $0.page == "chat" }) {
+            items[index].badgeValue = unread ? "" : nil
+        }
+        if let code = body["lang"] as? String, Strings.langs.contains(code), code != Strings.lang {
+            UserDefaults.standard.set(code, forKey: Strings.langKey)
+            for (i, item) in items.enumerated() where i < tabs.count { item.title = L(tabs[i].title) }
+        }
+        if let code = body["lang"] as? String, Strings.langs.contains(code), code != Strings.lang {
+            UserDefaults.standard.set(code, forKey: Strings.langKey)
+            for (i, item) in items.enumerated() where i < tabs.count { item.title = L(tabs[i].title) }
+        }
+        if let tabs = body["tabs"] as? Bool { tabsWanted = tabs }
+        if let visible = body["app"] as? Bool { bar.isHidden = !visible || !tabsWanted || keyboardUp; lastHeight = -1; publishBarHeight() }
+        if body["settings"] as? Bool == true { showSettings() }
+        if body["location"] as? String == "now" { LocationSense.shared.now() }
+        if let kind = body["haptic"] as? String {
+            let style: UIImpactFeedbackGenerator.FeedbackStyle = kind == "medium" ? .medium : kind == "rigid" ? .rigid : .light
+            UIImpactFeedbackGenerator(style: style).impactOccurred()
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if mode == .link { Coldstart.shared.pageFinished(webView) }
+        Self.live = self
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.applyPendingConv() }
+        LocationSense.shared.pageLoaded()
+        lastHeight = -1
+        publishBarHeight()
+    }
+
+    // The relay drops out on bad networks, or the Mac itself is offline: show the offline page instead of a blank view.
+    // A navigation cancelled on purpose (a newer load, the relay page refused below) is not a failure.
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        let e = error as NSError
+        if (e.domain == NSURLErrorDomain && e.code == NSURLErrorCancelled) || (e.domain == "WebKitErrorDomain" && e.code == 102) { return }
+        if mode == .link, origin != nil, case .relayDown = LinkHub.shared.state { return useFallback() }
+        showOffline()
+    }
+
+    // iOS killed the page's process (memory, a long stay in the background): the view goes blank and stays blank
+    // unless the shell loads it again.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        switch mode {
+        case .link: if LinkHub.shared.state == .online { web.load(URLRequest(url: linkHome)) } else { showOffline() }
+        case .funnel: connect()
+        case .none: break
+        }
+    }
+
+    // With the Mac offline the relay still answers, with its own error page (502 / 503 / 504, 530 on Cloudflare).
+    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        if response.isForMainFrame, let http = response.response as? HTTPURLResponse, [502, 503, 504, 530].contains(http.statusCode) {
+            decisionHandler(.cancel)
+            DispatchQueue.main.async { [weak self] in self?.showOffline() }
+            return
+        }
+        decisionHandler(.allow)
+    }
+
+    // Links to other sites open in Safari, never inside the shell.
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if let url = action.request.url, url.scheme != "tenthlegion", url.host != origin?.host, action.navigationType == .linkActivated {
+            UIApplication.shared.open(url)
+            decisionHandler(.cancel)
+            return
+        }
+        decisionHandler(.allow)
+    }
+
+    // Hold to talk: the system's own microphone prompt is the one question, the page is ours.
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo,
+                 type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        decisionHandler(.grant)
+    }
+
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction,
+                 windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = action.request.url {
+            if url.scheme == "tenthlegion" { LinkFileOpener.shared.open(url, from: self) } else { UIApplication.shared.open(url) }
+        }
+        return nil
+    }
+}

@@ -1,0 +1,3 @@
+#!/bin/bash
+# Repo-root entry: the real script is tenthlegion/tenthlegionctl (it locates its own directory, so a symlink would break it).
+exec "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/tenthlegion/tenthlegionctl" "$@"

@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 832" width="1200" height="832" role="img" aria-labelledby="t d">
+<title id="t">Architecture</title>
+<desc id="d">Messages from any surface reach a router on your Mac. The chat session answers its own duties; project work is dispatched to a Claude Code agent, checked against a checklist and sent back with what is missing; the result is reported to you.</desc>
+<style>text{font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:16px;fill:#b3aea4}.title{font-size:18px;font-weight:600;fill:#f0ede6}.chip{fill:#f0ede6}.head{font-size:20px;font-weight:600;fill:#f0ede6}.hot{fill:#e08a66}.hothead{font-size:18px;font-weight:600;fill:#e08a66}</style>
+<rect width="1200" height="832" rx="16" fill="#1f1e1c"/>
+<rect x="32" y="32" width="1136" height="104" rx="12" fill="#1f1e1c" stroke="#4b4843" stroke-width="1.5"/>
+<rect x="32" y="264" width="1136" height="536" rx="12" fill="#282724" stroke="#4b4843" stroke-width="1.5"/>
+<rect x="416" y="464" width="728" height="196" rx="12" fill="#37291f" stroke="#e08a66" stroke-width="1.5"/>
+<rect x="56" y="80" width="204" height="36" rx="12" fill="#33312e" stroke="#4b4843" stroke-width="1.5"/>
+<rect x="277" y="80" width="204" height="36" rx="12" fill="#33312e" stroke="#4b4843" stroke-width="1.5"/>
+<rect x="498" y="80" width="204" height="36" rx="12" fill="#33312e" stroke="#4b4843" stroke-width="1.5"/>
+<rect x="719" y="80" width="204" height="36" rx="12" fill="#33312e" stroke="#4b4843" stroke-width="1.5"/>
+<rect x="940" y="80" width="204" height="36" rx="12" fill="#33312e" stroke="#4b4843" stroke-width="1.5"/>
+<rect x="56" y="168" width="204" height="64" rx="12" fill="#33312e" stroke="#4b4843" stroke-width="1.5"/>
+<rect x="56" y="320" width="272" height="80" rx="12" fill="#33312e" stroke="#4b4843" stroke-width="1.5"/>
+<rect x="416" y="320" width="240" height="80" rx="12" fill="#33312e" stroke="#4b4843" stroke-width="1.5"/>
+<rect x="760" y="320" width="280" height="80" rx="12" fill="#33312e" stroke="#4b4843" stroke-width="1.5"/>
+<rect x="56" y="516" width="272" height="80" rx="12" fill="#33312e" stroke="#4b4843" stroke-width="1.5"/>
+<rect x="436" y="516" width="192" height="80" rx="12" fill="#33312e" stroke="#e08a66" stroke-width="1.5"/>
+<rect x="684" y="516" width="192" height="80" rx="12" fill="#33312e" stroke="#e08a66" stroke-width="1.5"/>
+<rect x="932" y="516" width="192" height="80" rx="12" fill="#33312e" stroke="#e08a66" stroke-width="1.5"/>
+<rect x="56" y="700" width="272" height="76" rx="12" fill="#33312e" stroke="#4b4843" stroke-width="1.5"/>
+<rect x="416" y="700" width="230" height="76" rx="12" fill="#33312e" stroke="#4b4843" stroke-width="1.5"/>
+<rect x="665" y="700" width="230" height="76" rx="12" fill="#33312e" stroke="#4b4843" stroke-width="1.5"/>
+<rect x="914" y="700" width="230" height="76" rx="12" fill="#33312e" stroke="#4b4843" stroke-width="1.5"/>
+<polyline points="158,116 158,159" fill="none" stroke="#918c82" stroke-width="1.5" stroke-linejoin="round"/><polygon points="158,168 153,159 163,159" fill="#918c82"/>
+<polyline points="158,232 158,311" fill="none" stroke="#918c82" stroke-width="1.5" stroke-linejoin="round"/><polygon points="158,320 153,311 163,311" fill="#918c82"/>
+<polyline points="294,136 294,311" fill="none" stroke="#918c82" stroke-width="1.5" stroke-linejoin="round"/><polygon points="294,320 289,311 299,311" fill="#918c82"/>
+<polyline points="328,360 407,360" fill="none" stroke="#918c82" stroke-width="1.5" stroke-linejoin="round"/><polygon points="416,360 407,355 407,365" fill="#918c82"/>
+<polyline points="536,320 536,145" fill="none" stroke="#918c82" stroke-width="1.5" stroke-linejoin="round"/><polygon points="536,136 541,145 531,145" fill="#918c82"/>
+<polyline points="760,346 665,346" fill="none" stroke="#918c82" stroke-width="1.5" stroke-linejoin="round"/><polygon points="656,346 665,351 665,341" fill="#918c82"/>
+<polyline points="656,374 751,374" fill="none" stroke="#918c82" stroke-width="1.5" stroke-linejoin="round"/><polygon points="760,374 751,369 751,379" fill="#918c82"/>
+<polyline points="192,400 192,507" fill="none" stroke="#918c82" stroke-width="1.5" stroke-linejoin="round"/><polygon points="192,516 187,507 197,507" fill="#918c82"/>
+<polyline points="900,400 900,455" fill="none" stroke="#918c82" stroke-width="1.5" stroke-linejoin="round"/><polygon points="900,464 895,455 905,455" fill="#918c82"/>
+<polyline points="328,556 427,556" fill="none" stroke="#918c82" stroke-width="1.5" stroke-linejoin="round"/><polygon points="436,556 427,551 427,561" fill="#918c82"/>
+<polyline points="628,556 675,556" fill="none" stroke="#e08a66" stroke-width="1.5" stroke-linejoin="round"/><polygon points="684,556 675,551 675,561" fill="#e08a66"/>
+<polyline points="876,556 923,556" fill="none" stroke="#e08a66" stroke-width="1.5" stroke-linejoin="round"/><polygon points="932,556 923,551 923,561" fill="#e08a66"/>
+<polyline points="1028,596 1028,636 780,636 780,605" fill="none" stroke="#e08a66" stroke-width="1.5" stroke-linejoin="round"/><polygon points="780,596 785,605 775,605" fill="#e08a66"/>
+<polyline points="1090,516 1090,145" fill="none" stroke="#e08a66" stroke-width="1.5" stroke-linejoin="round"/><polygon points="1090,136 1095,145 1085,145" fill="#e08a66"/>
+<polyline points="192,700 192,605" fill="none" stroke="#918c82" stroke-width="1.5" stroke-linejoin="round"/><polygon points="192,596 197,605 187,605" fill="#918c82"/>
+<polyline points="531,700 531,669" fill="none" stroke="#918c82" stroke-width="1.5" stroke-linejoin="round"/><polygon points="531,660 536,669 526,669" fill="#918c82"/>
+<polyline points="780,700 780,669" fill="none" stroke="#918c82" stroke-width="1.5" stroke-linejoin="round"/><polygon points="780,660 785,669 775,669" fill="#918c82"/>
+<polyline points="1029,700 1029,669" fill="none" stroke="#918c82" stroke-width="1.5" stroke-linejoin="round"/><polygon points="1029,660 1034,669 1024,669" fill="#918c82"/>
+<text x="158" y="103.6" text-anchor="middle" class="chip" data-box="iphone">iPhone app</text>
+<text x="379" y="103.6" text-anchor="middle" class="chip" data-box="web">Web page</text>
+<text x="600" y="103.6" text-anchor="middle" class="chip" data-box="macapp">Mac app</text>
+<text x="821" y="103.6" text-anchor="middle" class="chip" data-box="chatapps">Discord / Telegram</text>
+<text x="1042" y="103.6" text-anchor="middle" class="chip" data-box="voice">Voice</text>
+<text x="158" y="194" text-anchor="middle" class="title" data-box="relay">Encrypted relay</text>
+<text x="158" y="218" text-anchor="middle" class="line" data-box="relay">sees only ciphertext</text>
+<text x="192" y="354" text-anchor="middle" class="title" data-box="router">Router</text>
+<text x="192" y="378" text-anchor="middle" class="line" data-box="router">sorts every message</text>
+<text x="536" y="354" text-anchor="middle" class="title" data-box="chat">Chat session</text>
+<text x="536" y="378" text-anchor="middle" class="line" data-box="chat">answers you itself</text>
+<text x="900" y="354" text-anchor="middle" class="title" data-box="memory">Memory</text>
+<text x="900" y="378" text-anchor="middle" class="line" data-box="memory">preferences, lessons, recent work</text>
+<text x="192" y="550" text-anchor="middle" class="title" data-box="dispatch">Dispatch</text>
+<text x="192" y="574" text-anchor="middle" class="line" data-box="dispatch">finds the project, starts an agent</text>
+<text x="532" y="550" text-anchor="middle" class="title" data-box="checklist">Checklist</text>
+<text x="532" y="574" text-anchor="middle" class="line" data-box="checklist">what done means</text>
+<text x="780" y="550" text-anchor="middle" class="title" data-box="agent">Claude Code agent</text>
+<text x="780" y="574" text-anchor="middle" class="line" data-box="agent">in the project's folder</text>
+<text x="1028" y="550" text-anchor="middle" class="title" data-box="verdict">Verdict</text>
+<text x="1028" y="574" text-anchor="middle" class="line" data-box="verdict">checked on evidence</text>
+<text x="192" y="732" text-anchor="middle" class="title" data-box="idle">Heartbeat and Initiative</text>
+<text x="192" y="756" text-anchor="middle" class="line" data-box="idle">scheduled checks, unasked work</text>
+<text x="531" y="732" text-anchor="middle" class="title" data-box="governor">Governor</text>
+<text x="531" y="756" text-anchor="middle" class="line" data-box="governor">paces agents to the load</text>
+<text x="780" y="732" text-anchor="middle" class="title" data-box="gates">Gates</text>
+<text x="780" y="756" text-anchor="middle" class="line" data-box="gates">sending needs your word</text>
+<text x="1029" y="732" text-anchor="middle" class="title" data-box="patrol">Patrol and liveness</text>
+<text x="1029" y="756" text-anchor="middle" class="line" data-box="patrol">revive stalled jobs</text>
+<text x="56" y="64" text-anchor="start" class="head">You, on any surface</text>
+<text x="56" y="300" text-anchor="start" class="head">Your Mac</text>
+<text x="306" y="206" text-anchor="start" class="note">direct</text>
+<text x="548" y="206" text-anchor="start" class="note">answer</text>
+<text x="1078" y="206" text-anchor="end" class="hot">passed: reported to you</text>
+<text x="372" y="350" text-anchor="middle" class="note">own duty</text>
+<text x="708" y="336" text-anchor="middle" class="note">recall</text>
+<text x="708" y="396" text-anchor="middle" class="note">corrections</text>
+<text x="204" y="464" text-anchor="start" class="note">project work</text>
+<text x="888" y="438" text-anchor="end" class="note">past requirements</text>
+<text x="436" y="496" text-anchor="start" class="hothead">Command loop</text>
+<text x="904" y="626" text-anchor="middle" class="hot">missing items: sent back</text>
+<text x="204" y="654" text-anchor="start" class="note">idle-time work</text>
+</svg>

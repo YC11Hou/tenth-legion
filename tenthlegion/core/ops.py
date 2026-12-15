@@ -1,0 +1,608 @@
+"""Process-level duties outside the chat: dispatch result relay, macOS privacy grants, restart notice, code reload."""
+
+import logging
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import dispatch  # project dispatch: finished jobs are reported back to the chat they came from
+import blocked  # dispatch/blocked.py: a channel only the user can unblock, told at once, reminded after 30 min
+import remindcheck  # dispatch/remindcheck.py: reminders Tenth Legion built, deleted once the matter no longer needs them
+from overseer import keeper as overseer  # what he handed over, kept until it is really done
+import draftcheck  # dispatch/draftcheck.py: drafts Tenth Legion wrote (Outlook) and their Gmail copies, deleted once stale
+
+from . import backlog
+from . import backlog_audit
+from . import deploy
+from . import i18n, localtz
+from .claude import ClaudeRunner, claude_env
+from .config import TENTHLEGION, RESTART_FILE, STATE_DIR, WORKSPACE, log, read_json, write_json
+from .heartbeat import HEARTBEAT_LOCK, broadcast
+from .rich import compose, deliver
+
+
+def report_media(text):
+    """A dispatch report that attaches files (the report a job wrote, dispatch/deliver.py) as a core.rich Reply whose
+ media each channel sends as real files; None when it attaches nothing."""
+    if "![" not in text:
+        return None
+    try:
+        reply = compose(text, WORKSPACE)
+    except Exception:
+        log.exception("dispatch report media failed, sending it as text")
+        return None
+    return reply if reply.media else None
+
+
+def dispatch_watcher(channels, stop_after=None):
+    """Post every finished dispatch job to the chat it came from (its --origin), else to every chat channel. A job
+ whose process was lost or that timed out is first continued in its own session (dispatch.recover_lost), and only
+ that one-line notice is posted; any other abnormal end is reported with its reason first (liveness.end_line).
+ Steps a job left undone are kept with its report and brought back once unblocked (pending_tick, dispatch/pending.py);
+ every few minutes all stuck work is patrolled and pushed on (patrol_tick, dispatch/patrol.py); agents are paused
+ while this Mac is tight and resumed once it has room (governor_tick, dispatch/governor.py); projects marked standing
+ are kept running all day on their own faster thread (standing_keeper, dispatch/standing.py). A job whose resumes
+ ran out is handed to the patrol at once (patrol.kick), never left standing still. Every ended job's result is read
+ for a channel only the user can unblock (BLOCKED / UNBLOCKED lines, blocked.scan_job), told and reminded by
+ blocked_tick."""
+    by_name = {c.name: c for c in channels}
+    while True:
+        try:
+            ended = []
+            for job in dispatch.unreported():
+                if hold_net_job(job, channels, by_name):
+                    continue
+                try:
+                    nxt = dispatch.recover_lost(job)
+                except Exception:
+                    log.exception("dispatch auto-resume of %s failed, reporting it instead", job["id"])
+                    nxt = None
+                text = dispatch.liveness.notice_text(job, nxt) if nxt else dispatch.report(job)
+                try:
+                    blocked.scan_job(dispatch.STATE, job)
+                except Exception:
+                    log.exception("blocked-channel scan of %s failed", job["id"])
+                if not nxt:
+                    if dispatch.liveness.exhausted(job):
+                        dispatch.patrol.kick(dispatch.STATE)    # resumes used up: Tenth Legion's patrol takes it up now
+                    remindcheck.poke()     # a job ended: the reminder keeper reads it at once
+                    overseer.poke()
+                    try:
+                        text += "".join("\n" + l for l in dispatch.pending_capture(job))
+                        ended.append(job)
+                    except Exception:
+                        log.exception("pending capture of %s failed", job["id"])
+                origin = job.get("origin") or {}
+                ch = by_name.get(origin.get("channel"))
+                try:
+                    reply = report_media(text)
+                    if ch:
+                        cid = origin.get("chat_id") or ch.chat_id
+                        ch.send_report(cid, text, job, reply=reply) if reply else ch.send_report(cid, text, job)
+                    elif reply:
+                        for c in channels:
+                            if c.name != "web":
+                                c.send_rich(c.chat_id, reply)
+                    else:
+                        broadcast([c for c in channels if c.name != "web"], text)
+                    dispatch.update_job(job["id"], notified=True)
+                except Exception:
+                    log.exception("dispatch report for %s failed, will retry", job["id"])
+            pending_tick(channels, by_name, ended)
+        except Exception:
+            log.exception("dispatch watcher tick failed")
+        try:
+            longrun_tick(channels, by_name)
+        except Exception:
+            log.exception("long-running task watch failed")
+        try:
+            blocked_tick(channels, by_name)
+        except Exception:
+            log.exception("blocked-channel watch failed")
+        try:
+            patrol_tick(channels, by_name)
+        except Exception:
+            log.exception("dispatch patrol failed")
+        try:
+            governor_tick(channels, by_name)
+        except Exception:
+            log.exception("dispatch governor failed")
+        if stop_after is not None:
+            return
+        time.sleep(15)
+
+
+def _tell(channels, by_name, origin, text):
+    ch = by_name.get((origin or {}).get("channel"))
+    if ch:
+        ch.send((origin or {}).get("chat_id") or ch.chat_id, text)
+    else:
+        broadcast([c for c in channels if c.name != "web"], text)
+
+
+def hold_net_job(job, channels, by_name) -> bool:
+    """A job that stopped on a network error is not reported as "waiting for your decision": it goes to the network backlog
+ (core.backlog `dispatch`), one line says so, and resume_net_job continues it once the API answers. True when held."""
+    try:
+        if not backlog_audit.net_stopped(job) or dispatch.continued_to(job):
+            return False
+        it = backlog.add_item(**backlog_audit.job_item(job, "dispatch-watcher"))
+        backlog.mark_down(backlog_audit.last_output(job), via="dispatch")
+        dispatch.update_job(job["id"], notified=True, net_held=it.get("id"))
+    except Exception:
+        log.exception("net backlog hold of %s failed, reporting it instead", job["id"])
+        return False
+    try:
+        _tell(channels, by_name, job.get("origin"),
+              i18n.t("server.net.job_held", project=job['project'], seq=job.get('seq') or '?'))
+    except Exception:
+        log.exception("net hold notice for %s failed", job["id"])
+    return True
+
+
+NET_RESUME = (i18n.t("prompts.ops.net_resume"))
+
+
+def resume_net_job(channels, by_name):
+    """core.backlog handler for `dispatch` items: continue the stopped job in its own session (dispatch.follow), once."""
+    def handle(item):
+        try:
+            job = dispatch.read_job(item["job"])
+        except dispatch.DispatchError:      # no such job (gone, or another state dir's): nothing to continue, settled
+            log.warning("net backlog: dispatch %s has no job record, settled without retrying", item.get("job"))
+            return "done", "no such job, settled"
+        later = dispatch.continued_to(job)
+        if later:
+            return "done", i18n.t("server.net.taken_over", job=later)
+        if job["status"] in dispatch.LIVE:
+            return "done", i18n.t("server.net.still_running")
+        r = dispatch.follow(job["id"], NET_RESUME)
+        nxt = r.get("continued") or r.get("job") or {}
+        try:
+            _tell(channels, by_name, job.get("origin"),
+                  i18n.t("server.net.job_resumed", project=job['project'], seq=job.get('seq') or '?', job=nxt.get('id')))
+        except Exception:
+            log.exception("net resume notice for %s failed", job["id"])
+        return "done", i18n.t("server.net.continued_as", job=nxt.get('id'))
+    return handle
+
+
+def resend(by_name):
+    """core.backlog handler for `send` items: the very message, marked as a late send, on the unguarded method (a
+ network error raises back to the keeper, which keeps it waiting)."""
+    def handle(item):
+        ch = by_name.get(item.get("channel"))
+        if not ch:
+            return "done", i18n.t("server.net.channel_gone")
+        raw = getattr(ch, "_raw", None) or {m: getattr(ch, m) for m in backlog.GUARDED}
+        at = datetime.fromtimestamp(item["at"], localtz.zone()).strftime("%H:%M")
+        head = i18n.t("server.net.late_head", at=at)
+        reply = compose(head + item["rich_source"], WORKSPACE) if item.get("rich_source") else None
+        if reply is not None and reply.media:
+            raw["send_rich"](item["chat_id"], reply)
+        else:
+            raw["send"](item["chat_id"], head + (item.get("text") or ""))
+        return "done", i18n.t("server.net.resent")
+    return handle
+
+
+def start_net_backlog(cfg, channels, workers, heartbeat):
+    """Wire the network backlog: the real ping on the CLI's own path, one handler per kind, and
+ the keeper thread that settles items once the API answers and audits the raw records."""
+    by_name = {c.name: c for c in channels}
+    backlog.PING = lambda: backlog.cli_ping(cfg["claude_bin"], claude_env())
+    backlog.register("send", resend(by_name))
+    backlog.register("dispatch", resume_net_job(channels, by_name))
+    backlog.register("scheduled", heartbeat.catch_up)
+
+    def busy():
+        return any(w.busy() or any(b.busy() for b in w.brains()) for w in workers)
+    keeper = backlog.Keeper(notify=lambda text: broadcast([c for c in channels if c.name != "web"], text),
+                            busy=busy, audit=backlog_audit.audit)
+    keeper.start()
+    return keeper
+
+
+def pending_tick(channels, by_name, ended):
+    """Pending tail steps (dispatch/pending.py): what the jobs that just ended unblocked or did, and every ready step
+ brought back into its own session; one line each to the chat the step's job came from."""
+    try:
+        lines = dispatch.pending_tick(ended)
+    except Exception:
+        log.exception("pending tick failed")
+        return
+    for origin, text in lines:
+        ch = by_name.get((origin or {}).get("channel"))
+        try:
+            if ch:      # rich: an entry screenshot (pending rule 12) is shown as an image
+                deliver(ch, (origin or {}).get("chat_id") or ch.chat_id, text, WORKSPACE)
+            else:
+                broadcast([c for c in channels if c.name != "web"], text)
+        except Exception:
+            log.exception("pending notice failed: %s", text)
+
+
+def patrol_tick(channels, by_name):
+    """Every DISPATCH_PATROL_MIN minutes (dispatch/patrol.py): stuck jobs pushed on, one digest of what needs the user."""
+    if not dispatch.patrol.due(dispatch.STATE):
+        return
+    for origin, text in dispatch.patrol.tick(dispatch):
+        ch = by_name.get((origin or {}).get("channel"))
+        try:
+            if ch:
+                ch.send((origin or {}).get("chat_id") or ch.chat_id, text)
+            else:
+                broadcast([c for c in channels if c.name != "web"], text)
+        except Exception:
+            log.exception("patrol notice failed: %s", text)
+
+
+def governor_tick(channels, by_name):
+    """Resource governor (dispatch/governor.py): agents paused / held while this Mac is tight, resumed once it has room;
+ one line per action to the chat the job came from."""
+    for origin, text in dispatch.governor.tick(dispatch):
+        ch = by_name.get((origin or {}).get("channel"))
+        try:
+            if ch:
+                ch.send((origin or {}).get("chat_id") or ch.chat_id, text)
+            else:
+                broadcast([c for c in channels if c.name != "web"], text)
+        except Exception:
+            log.exception("governor notice failed: %s", text)
+
+
+STANDING_EVERY_S = float(os.environ.get("STANDING_EVERY_S") or 5)
+
+
+def standing_keeper(channels, stop_after=None):
+    """Standing lines on their own thread (a patrol judge call in the dispatch watcher can take a minute): every few
+ seconds, so a line whose round ended is running again within seconds (dispatch/standing.py); timed dispatches
+ whose time has come go out on the same beat (scheduled_tick, dispatch/scheduled.py), and queued project renames
+whose folder is free now are carried out (rename_tick)."""
+    by_name = {c.name: c for c in channels}
+    while True:
+        try:
+            standing_tick(channels, by_name)
+        except Exception:
+            log.exception("standing dispatch failed")
+        try:
+            scheduled_tick(channels, by_name)
+        except Exception:
+            log.exception("scheduled dispatch failed")
+        try:
+            rename_tick(channels)
+        except Exception:
+            log.exception("queued project rename failed")
+        if stop_after is not None:
+            return
+        time.sleep(STANDING_EVERY_S)
+
+
+def standing_tick(channels, by_name):
+    """Standing dispatch (dispatch/standing.py): the heartbeat of projects kept running all day; a new round whenever
+ one has no live job. Only problems (start failed, many rounds) get a chat line; the web panel shows the rest."""
+    for origin, text in dispatch.standing.tick(dispatch):
+        ch = by_name.get((origin or {}).get("channel"))
+        try:
+            if ch:
+                ch.send((origin or {}).get("chat_id") or ch.chat_id, text)
+            else:
+                broadcast([c for c in channels if c.name != "web"], text)
+        except Exception:
+            log.exception("standing notice failed: %s", text)
+
+
+def rename_tick(channels):
+    """Queued project renames (dispatch.py rename, registry.rename): carried out once nothing runs in the project's
+ folder; the report (folder, table, MAP.md, documents rewritten) goes to the chat channels."""
+    for text in dispatch.renames_tick():
+        try:
+            broadcast([c for c in channels if c.name != "web"], text)
+        except Exception:
+            log.exception("rename notice failed: %s", text)
+
+
+def scheduled_tick(channels, by_name):
+    """Timed dispatches (dispatch/scheduled.py, `run --at`): every entry whose time has come, also one missed while the
+ service was down, is dispatched once; one line to the chat it was registered from."""
+    for origin, text in dispatch.scheduled.tick(dispatch):
+        ch = by_name.get((origin or {}).get("channel"))
+        try:
+            if ch:
+                ch.send((origin or {}).get("chat_id") or ch.chat_id, text)
+            else:
+                broadcast([c for c in channels if c.name != "web"], text)
+        except Exception:
+            log.exception("scheduled dispatch notice failed: %s", text)
+
+
+def longrun_tick(channels, by_name):
+    """One line per milestone of a background task an agent left running (dispatch/longrun.py), to its job's chat."""
+    for rec, text in dispatch.longrun.tick(dispatch.STATE):
+        origin = rec.get("origin") or {}
+        ch = by_name.get(origin.get("channel"))
+        try:
+            if ch:
+                ch.send(origin.get("chat_id") or ch.chat_id, text)
+            else:
+                broadcast([c for c in channels if c.name != "web"], text)
+        except Exception:
+            log.exception("long-running task notice for %s failed: %s", rec["id"], text)
+
+
+def blocked_tick(channels, by_name, now=None, remind=None, unremind=None):
+    """A channel only the user can unblock (dispatch/blocked.py): told at once to the chat the block came from (every chat
+ but voice when it came from hb_doctor), an important-matters reminder after BLOCKED_REMIND_MIN, deleted once it works."""
+    for origin, text in blocked.tick(dispatch.STATE, now=now, remind=remind, unremind=unremind):
+        ch = by_name.get((origin or {}).get("channel"))
+        try:
+            if ch:
+                ch.send((origin or {}).get("chat_id") or ch.chat_id, text)
+            else:
+                broadcast([c for c in channels if c.name != "voice"], text)
+        except Exception:
+            log.exception("blocked-channel notice failed: %s", text)
+
+
+def reminder_keeper(channels, stop_after=None, **kw):
+    """Reminder check on its own thread (dispatch/remindcheck.py; a judge call can take a minute): every
+ remindcheck.EVERY_S seconds, at once when poked (a job ended, a blocked record or a matter item closed), the
+ reminders Tenth Legion built are read against what changed; the draft check (dispatch/draftcheck.py) rides along at its
+ own pace. One chat line per deletion, to every chat but voice."""
+    while True:
+        poked = remindcheck.POKE.is_set()
+        remindcheck.POKE.clear()
+        try:
+            for text in remindcheck.tick(**kw) + (draftcheck.tick(poked=poked) if not kw else []):
+                try:
+                    broadcast([c for c in channels if c.name != "voice"], text)
+                except Exception:
+                    log.exception("reminder check notice failed: %s", text)
+        except Exception:
+            log.exception("reminder check failed")
+        if stop_after is not None:
+            return
+        remindcheck.POKE.wait(remindcheck.EVERY_S)
+
+
+def overseer_keeper(channels, stop_after=None):
+    """The overseer's rounds on their own thread (overseer/keeper.py): at once when poked (his message, an ended job), a
+ minute later while new messages settle, else every keeper.EVERY_S; its few lines go to the chat the matter came from."""
+    by_name = {c.name: c for c in channels}
+    while True:
+        poked = overseer.POKE.is_set()
+        overseer.POKE.clear()
+        try:
+            for origin, text in overseer.tick(dispatch):
+                try:
+                    _tell(channels, by_name, origin, text)
+                except Exception:
+                    log.exception("overseer notice failed: %s", text)
+        except Exception:
+            log.exception("overseer round failed")
+        if stop_after is not None:
+            return
+        overseer.POKE.wait(min(overseer.EVERY_S, overseer.intake.QUIET_S + 10) if poked else overseer.EVERY_S)
+
+
+def veil_keeper(every=60, stop_after=None):
+    """Veil sweep: every EVERY seconds, records under the state folder changed since the last pass
+ have their plain phrases replaced by codes in place (same length; writers undisturbed). The mark of the last pass
+ survives restarts (veil/sweep.json) and the child keeps it as it goes, so a redeploy or a pass cut at its timeout
+ resumes where it stopped instead of rescanning everything."""
+    import subprocess
+    from . import veil
+    while True:
+        try:
+            if veil.enabled():
+                mark = veil.home() / "sweep.json"
+                since = read_json(mark, {}).get("since", 0.0)
+                done = veil.sweep_out(since=since - 5 if since else 0.0, mark=mark)   # background child, paced
+                if done:
+                    log.info("veil sweep: %d files, %d patches", len(done), sum(done.values()))
+        except subprocess.TimeoutExpired:
+            log.warning("veil sweep cut at its timeout; the next pass resumes from %s", read_json(mark, {}).get("since"))
+        except Exception:
+            log.exception("veil sweep failed")
+        if stop_after is not None:
+            return
+        time.sleep(every)
+
+
+# ---------------------------------------------------------------- permissions
+
+# Each script must read real data: asking an app only for its `name` is answered without any TCC check.
+GRANT_APPLESCRIPT = [
+    ("Mail", 'tell application "Mail" to get name of every account'),
+    ("Notes", 'tell application "Notes" to get name of folders'),
+    ("Reminders", 'tell application "Reminders" to get name of lists'),
+    ("Messages", 'tell application "Messages" to get count of chats'),
+    ("Calendar", 'tell application "Calendar" to get name of calendars'),
+    ("System Events", 'tell application "System Events" to get name of first process'),
+]
+GRANT_SWIFT = """
+import EventKit
+import Foundation
+let store = EKEventStore()
+let sem = DispatchSemaphore(value: 0)
+var results: [String] = []
+store.requestFullAccessToReminders { ok, _ in results.append("Reminders(EventKit)=" + (ok ? "ok" : "denied")); sem.signal() }
+sem.wait()
+store.requestFullAccessToEvents { ok, _ in results.append("Calendar(EventKit)=" + (ok ? "ok" : "denied")); sem.signal() }
+sem.wait()
+print(results.joined(separator: "\\n"))
+"""
+
+
+def grant_via_claude(cfg):
+    """Claude Code registers itself as the TCC responsible process for everything it spawns,
+ so the same prompts must also be triggered once from inside a claude run."""
+    cmds = [f"osascript -e '{s}'" for _, s in GRANT_APPLESCRIPT if "\n" not in s]
+    cmds += ["osascript -e 'tell application \"Calendar\" to get name of calendars'",
+             "ls ~/Desktop | head -1", "head -c 16 ~/Library/Messages/chat.db | wc -c",
+             "find ~/Library/Mail -maxdepth 3 -name 'Envelope Index' | head -1 | xargs -I{} head -c 16 {} | wc -c",
+             "swift " + str(Path(cfg["workspace"]) / "skills/reminders-date/audit_reminders.swift") + i18n.t("server.ops.reminders_list_arg")]
+    prompt = ("Permission probe. Run each of the following shell commands with the Bash tool, one call per "
+              "command, never skip one even if an earlier one fails, then reply with one line per command in "
+              "the form '<n>: ok' or '<n>: FAIL <error>' and nothing else.\n" +
+              "\n".join(f"{i + 1}. {c}" for i, c in enumerate(cmds)))
+    cmd = [cfg["claude_bin"], "-p", prompt, "--model", "haiku", "--output-format", "json",
+           "--permission-mode", "bypassPermissions", "--allowedTools", "Bash", "--max-turns", str(len(cmds) + 4),
+           "--strict-mcp-config", "--no-session-persistence"]
+    env = dict(os.environ)
+    env.pop("CLAUDECODE", None)
+    try:
+        r = subprocess.run(cmd, cwd=cfg["workspace"], env=env, capture_output=True, text=True, timeout=600)
+        data = ClaudeRunner._parse(r.stdout, r.stderr, r.returncode, None)
+        return (data["text"] or "no output").strip().splitlines()
+    except subprocess.TimeoutExpired:
+        return ["claude probe: timeout (prompt not answered)"]
+
+
+def grant_permissions(cfg, channels):
+    """Trigger every macOS privacy prompt Tenth Legion needs, so they can be approved in one sitting.
+
+ Must run under launchd (tenthlegionctl grant) so the responsible process is the same python
+ binary the service uses; run from a terminal the grants would go to the terminal app.
+ """
+    lines = []
+    # AppleScript `launch` cannot start Calendar itself (-600 when not running); `open` can.
+    subprocess.run(["open", "-g", "-a", "Calendar"], capture_output=True)
+    time.sleep(4)
+    for label, script in GRANT_APPLESCRIPT:
+        try:
+            r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=180)
+            lines.append(f"{label}: {'ok' if r.returncode == 0 else 'DENIED ' + r.stderr.strip()[:120]}")
+        except subprocess.TimeoutExpired:
+            lines.append(f"{label}: timeout (prompt not answered)")
+    with tempfile.NamedTemporaryFile("w", suffix=".swift", delete=False) as f:
+        f.write(GRANT_SWIFT)
+        swift_path = f.name
+    try:
+        r = subprocess.run(["swift", swift_path], capture_output=True, text=True, timeout=240)
+        lines.extend((r.stdout or r.stderr).strip().splitlines() or ["EventKit: no output"])
+    except subprocess.TimeoutExpired:
+        lines.append("EventKit: timeout (prompt not answered)")
+    finally:
+        os.unlink(swift_path)
+    for folder in ("Desktop", "Documents", "Downloads"):
+        try:
+            os.listdir(Path.home() / folder)
+            lines.append(f"{folder} folder: ok")
+        except OSError as e:
+            lines.append(f"{folder} folder: DENIED {e}")
+    for label, p in (("Messages chat.db", Path.home() / "Library/Messages/chat.db"),
+                     ("Mail Envelope Index", next((Path.home() / "Library/Mail").glob("V*/MailData/Envelope Index"), None))):
+        try:
+            if p is None:
+                raise FileNotFoundError("not found")
+            with open(p, "rb") as fh:
+                fh.read(16)
+            lines.append(f"{label}: ok")
+        except OSError as e:
+            lines.append(f"{label}: DENIED (needs Full Disk Access) {e.__class__.__name__}")
+    lines.append("--- via claude (" + cfg["claude_bin"] + ") ---")
+    lines.extend(grant_via_claude(cfg))
+    report = i18n.t("server.ops.grant_report") + "\n".join(lines)
+    log.info(report)
+    write_json(STATE_DIR / "grant_last.json", {"finished": datetime.now(ZoneInfo(cfg["timezone"])).isoformat(), "lines": lines})
+    broadcast(channels, report)
+
+
+def announce_restart(channels, sessions):
+    """After a chat-triggered /restart, confirm in the chat it came from that the bot is back."""
+    notice = read_json(RESTART_FILE, None)
+    if not notice:
+        return
+    RESTART_FILE.unlink(missing_ok=True)
+    resumed = any(s.get("id") == notice.get("session") for s in sessions.data.values())
+    text = (i18n.t("server.ops.restarted", secs=f"{time.time() - notice.get('requested', time.time()):.0f}")
+            + (i18n.t("server.ops.session_resumed", session=notice['session'][:8]) if resumed
+               else i18n.t("server.ops.session_new"))
+            + (i18n.t("server.ops.restart_note", note=notice['note']) if notice.get("note") else ""))
+    for ch in channels:
+        if ch.name == notice.get("channel"):
+            try:
+                ch.send(notice["chat_id"], text)
+            except Exception:
+                log.exception("restart notice send failed")
+
+
+IMPORT_CHECK = deploy.IMPORT_CHECK
+
+
+def stale_sources(since):
+    """Workspace.py files this process has imported that changed on disk after SINCE: (path, mtime) list."""
+    out = []
+    for m in list(sys.modules.values()):
+        f = getattr(m, "__file__", None) or ""
+        if f.endswith(".py") and f.startswith(str(WORKSPACE)) and "/vendor/" not in f:
+            try:
+                mt = os.stat(f).st_mtime
+            except OSError:
+                continue
+            if mt > since:
+                out.append((f, mt))
+    return out
+
+
+def code_reloader(workers, channels, every=5, started=None):
+    """Self-deploy (core/deploy.py): every few seconds stamp the service record, and restart (launchd KeepAlive
+ relaunches, the chat session resumes) once deploy.Service.take says so: loaded code changed and committed, or a
+ redeploy request from an agent (only its own files must be committed), or committed code that waited too long on
+ files another agent left uncommitted. It waits until the chat, the web page and the heartbeat are idle (a request
+ past its idle_by only for the heartbeat), and switches only in a gap between spoken sentences (take and the
+ last check before exit; at most deploy.VOICE_DEFER_S of waiting). New code that does not even import is left undeployed."""
+    started = started or time.time()
+    svc, refused = deploy.Service(started), None
+    # committed listener code a refused hand-over left behind goes live later (real service only, never under tests)
+    catchup = deploy.ListenerCatchup() if deploy.STATE == deploy.TENTHLEGION / "state" else None
+    idle = lambda: all(w.idle() for w in workers) and not any(c.has_pending() for c in channels)
+    while True:
+        time.sleep(every)
+        try:
+            catchup and catchup.tick()
+        except Exception:
+            log.exception("listener catch-up check failed")
+        try:
+            stale = {os.path.relpath(f, WORKSPACE): mt for f, mt in stale_sources(started)}
+            svc.beat(idle(), stale)
+            req = svc.request()
+            if not stale and not req:
+                continue
+            paths = sorted(set(stale) | set((req or {}).get("files") or []))
+            # --no-optional-locks: a status every few seconds must never hold the index lock another agent commits on
+            dirty = {l[3:] for l in subprocess.run(["git", "--no-optional-locks", "status", "--porcelain", "--"] + paths,
+                                                   cwd=str(WORKSPACE), capture_output=True, text=True,
+                                                   timeout=30).stdout.splitlines()}
+            go, why, req, force_busy = svc.take(stale, dirty)
+            sig = (max(stale.values(), default=0), (req or {}).get("id"))
+            if not go or sig == refused:
+                continue
+            chk = subprocess.run([sys.executable, "-c", IMPORT_CHECK], cwd=str(TENTHLEGION), capture_output=True,
+                                 text=True, timeout=120)
+            if chk.returncode:
+                refused = sig
+                svc.refused(req, chk.stderr)
+                log.error("code reload: new code fails to import, keeping the running version: %s", chk.stderr[-800:])
+                continue
+            if not (idle() or force_busy) or not HEARTBEAT_LOCK.acquire(blocking=False):
+                continue
+            time.sleep(1)
+            if not (idle() or force_busy) or svc.voice_wait():   # a sentence may start mid check
+                HEARTBEAT_LOCK.release()
+                continue
+            for w in workers:
+                w.restarting = True
+                w.drop_stream()
+            svc.restarting(req, why)
+            log.info("code reload: %s (%s), idle, restarting to load it", ", ".join(sorted(stale)) or "-", why)
+            logging.shutdown()
+            os._exit(0)
+        except Exception:
+            log.exception("code reload check failed")

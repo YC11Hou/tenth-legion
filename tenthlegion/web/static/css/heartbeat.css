@@ -1,0 +1,112 @@
+/* Heartbeat tab: a report of separate cards (js/heartbeat.js). Every colour and the card material come from app.css tokens. */
+#page-heartbeat .section-title { margin: 24px 0 10px; font-size: 14px; color: var(--text-2); }
+.hb-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 14px 0 12px; }
+.hb-head h2 { font-size: 21px; line-height: 1.3; font-weight: 650; letter-spacing: 0; }
+.hb-head p { margin: 3px 0 0; font-size: 13px; color: var(--text-3); }
+.hb-eyebrow { font: 600 11.5px/1.4 var(--sans); letter-spacing: .08em; color: var(--text-3); margin-bottom: 3px; }
+.hb-head .btn { flex: none; width: 36px; height: 36px; border-radius: 50%; }
+.hb-head .btn.spin svg { animation: spin .8s linear infinite; }
+/* empty: icon circle + title + one line + a filled pill, centred in the page (DESIGN.md 11.9) */
+.hb-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; min-height: 58svh; text-align: center; }
+.hb-empty-ic { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--surface-2); box-shadow: 0 0 0 .5px var(--hair-2); color: var(--text-2); }
+.hb-empty-ic svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.hb-empty h2 { margin: 14px 0 4px; font-size: 17px; line-height: 1.35; font-weight: 600; color: var(--text); }
+.hb-empty p { margin: 0; font-size: 14px; line-height: 1.45; color: var(--text-3); }
+.hb-empty-go { height: 32px; margin-top: 16px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--text); color: var(--bg);
+  font: 500 14px var(--sans); cursor: pointer; transition: opacity .15s, transform .1s; }
+.hb-empty-go:hover { opacity: .85; }
+.hb-empty-go:active { transform: scale(.95); }
+.hb-empty-go.spin { opacity: .5; pointer-events: none; }
+.hb-stale { margin: 0 0 12px; padding: 9px 12px; border-radius: var(--radius-sm); font-size: 13px; color: var(--bad); background: color-mix(in srgb, var(--bad) 9%, transparent); }
+
+.hb-run { display: flex; flex-wrap: wrap; gap: 6px 14px; list-style: none; margin: 0 0 12px; padding: 0; font-size: 12.5px; color: var(--text-2); }
+.hb-run li { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.hb-run i { width: 6px; height: 6px; border-radius: 50%; background: var(--ink); }
+.hb-run em { font-style: normal; color: var(--text-3); }
+.hb-run .skipped { color: var(--text-3); } .hb-run .skipped i, .hb-run .silent i { background: none; box-shadow: inset 0 0 0 1.5px var(--idle); }
+.hb-run .error { color: var(--bad); } .hb-run .error i { background: var(--bad); } .hb-run .error em { color: inherit; }
+
+.hb-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.hb-kpi { display: flex; flex-direction: column; gap: 2px; padding: 12px 12px 10px; min-width: 0; }
+.hb-kpi b { font-size: 25px; line-height: 1.15; font-weight: 650; }
+.hb-kpi span { font-size: 12px; color: var(--text-3); white-space: nowrap; }
+.hb-kpi.hot b { color: var(--accent); } .hb-kpi.zero b { color: var(--text-3); }
+
+.hb-next { display: flex; gap: 12px; align-items: baseline; margin-top: 12px; padding: 12px 16px; border-radius: var(--radius); font-size: 14px;
+  background: var(--accent-wash); border: 1px solid var(--accent-line); }
+.hb-next > span { flex: none; font-size: 12.5px; font-weight: 650; color: var(--accent-strong); }
+.hb-next p { margin: 0; }
+
+.hb-group { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+/* Two balanced columns from js/heartbeat.js, so a one-line card beside a long one never stretches into an empty box;
+ on a phone the columns dissolve and each card's inline `order` restores the source order. */
+.hb-col { display: contents; }
+@media (min-width: 620px) {
+  .hb-group.two { display: flex; align-items: flex-start; }
+  .hb-col { display: grid; gap: 12px; flex: 1 1 0; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+  .hb-kpi { padding-left: 16px; padding-right: 16px; }
+}
+.hb-card { min-width: 0; padding: 14px 16px; }
+.hb-card h3 { display: flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 650; }
+.hb-card h3 svg { width: 16px; height: 16px; flex: none; fill: none; stroke: var(--text-3); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.hb-card h3 span { flex: 1; min-width: 0; }
+.hb-card time { font: 500 12.5px var(--sans); color: var(--text-3); }
+.hb-note { margin: 3px 0 0; font-size: 12.5px; color: var(--text-3); }
+.hb-body { margin-top: 8px; font-size: 14px; line-height: 1.6; color: var(--text-2); overflow-wrap: anywhere; }
+.hb-card.step .hb-items + .hb-body, .hb-card.step .hb-body + .hb-body { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--hair); }
+.hb-tick { color: var(--text-3); font-weight: 600; } .hb-warn { color: var(--bad); }
+.hb-body p { margin: 0 0 6px; } .hb-body p:last-child { margin: 0; }
+.hb-body b { color: var(--text); font-weight: 600; }
+.hb-body ul, .hb-body ol { margin: 4px 0; padding-left: 20px; }
+.hb-body table { display: block; overflow-x: auto; border-collapse: collapse; font-size: 12.5px; }
+.hb-body th, .hb-body td { padding: 5px 10px 5px 0; border-bottom: 1px solid var(--hair); text-align: left; vertical-align: top; min-width: 76px; }
+.hb-items { list-style: none; margin: 8px 0 -4px; padding: 0; }
+.hb-items li { padding: 9px 0; border-top: 1px solid var(--hair); font-size: 14px; line-height: 1.55; color: var(--text-2); overflow-wrap: anywhere; }
+.hb-items li:first-child { border-top: 0; padding-top: 2px; }
+.hb-items li > b { display: block; color: var(--text); font-weight: 600; }
+.hb-items code, .hb-body code { overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.hb-card.urgent { background: linear-gradient(color-mix(in srgb, var(--warm-wash) 55%, transparent), color-mix(in srgb, var(--warm-wash) 55%, transparent)), var(--surface); border-color: var(--accent-line); }
+.hb-card.urgent h3, .hb-card.urgent h3 svg { color: var(--accent-strong); stroke: currentColor; }
+.hb-card.arrived h3, .hb-card.arrived h3 svg { color: var(--accent-strong); stroke: currentColor; }
+.hb-card.alert h3 svg { stroke: var(--bad); }
+.hb-card.calm .hb-body { color: var(--text-3); }
+.hb-more { margin-top: 10px; }
+.hb-more summary, .hb-source summary { cursor: pointer; font-size: 13px; color: var(--text-3); }
+.hb-source { margin-top: 24px; padding: 12px 16px; }
+.hb-source pre { margin: 10px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.6 var(--sans); color: var(--text-2); }
+
+/* ---- desktop (≥768 px, not the phone form): settings-style head, flat stat tiles, ring cards, centred empty state.
+ The head, tiles and note strip are shared with the Initiative tab (initiative.css). ---- */
+@media (min-width: 768px) {
+  :root:not([data-form="phone"]) :is(#hb, #ini) .hb-head { margin: 0 0 20px; align-items: flex-start; }
+  :root:not([data-form="phone"]) :is(#hb, #ini) .hb-eyebrow { font: 600 12px/1.4 var(--sans); letter-spacing: .02em; color: var(--text-3); margin-bottom: 4px; }
+  :root:not([data-form="phone"]) :is(#hb, #ini) .hb-head h2 { font-size: 20px; font-weight: 600; line-height: 1.35; }
+  :root:not([data-form="phone"]) :is(#hb, #ini) .hb-head p { margin-top: 4px; font-size: 14px; }
+  :root:not([data-form="phone"]) :is(#hb, #ini) .hb-kpis { gap: 12px; margin-bottom: 4px; }
+  :root:not([data-form="phone"]) :is(#hb, #ini) .hb-kpi { gap: 4px; padding: 16px 20px; background: var(--surface); }
+  :root:not([data-form="phone"]) :is(#hb, #ini) .hb-kpi b { font-size: 22px; font-weight: 600; line-height: 1.2; color: var(--text); }
+  :root:not([data-form="phone"]) :is(#hb, #ini) .hb-kpi.zero b { color: var(--text-2); }
+  :root:not([data-form="phone"]) :is(#hb, #ini) .hb-kpi.hot b { color: var(--warm); }
+  :root:not([data-form="phone"]) :is(#hb, #ini) .hb-kpi span { font-size: 12px; color: var(--text-3); }
+  :root:not([data-form="phone"]) #hb .hb-run { margin-bottom: 16px; font-size: 13px; gap: 6px 16px; }
+  :root:not([data-form="phone"]) #hb .hb-next { margin-top: 16px; padding: 14px 20px; border: 0; border-radius: 16px; box-shadow: 0 0 0 1px var(--accent-line); }
+  :root:not([data-form="phone"]) #hb .hb-group { gap: 12px; }
+  :root:not([data-form="phone"]) #hb .hb-card h3 { font-size: 15px; font-weight: 600; }
+  :root:not([data-form="phone"]) #hb .hb-body, :root:not([data-form="phone"]) #hb .hb-items li { font-size: 14px; line-height: 1.6; }
+  :root:not([data-form="phone"]) #hb .hb-items li { padding: 11px 0; }
+  :root:not([data-form="phone"]) #hb .hb-card.urgent { box-shadow: 0 0 0 1px var(--accent-line); }
+  :root:not([data-form="phone"]) #hb .hb-source { margin-top: 32px; padding: 14px 20px; }
+  :root:not([data-form="phone"]) #hb .hb-stale { padding: 12px 16px; border-radius: 12px; font-size: 14px; }
+  /* no report yet: the lone head becomes a centred empty state (icon circle, title, line, refresh button) */
+  :root:not([data-form="phone"]) #hb > .hb-head:only-child { min-height: calc(100vh - var(--headh, 52px) - 140px); margin: 0; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center; }
+  :root:not([data-form="phone"]) #hb > .hb-head:only-child::before { content: ""; width: 40px; height: 40px; border-radius: 50%;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238f8e8b' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z'/%3E%3Cpath d='M3.22 12H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27'/%3E%3C/svg%3E") center / 20px no-repeat, var(--track); }
+  :root:not([data-form="phone"]) #hb > .hb-head:only-child .hb-eyebrow { display: none; }
+  :root:not([data-form="phone"]) #hb > .hb-head:only-child h2 { font-size: 17px; font-weight: 600; }
+  :root:not([data-form="phone"]) #hb > .hb-head:only-child p { margin-top: 4px; font-size: 14px; color: var(--text-3); }
+}
+/* the "next step" strip is a plain ring card: clay is for brand / selection / now only (DESIGN.md 2.2) */
+@media (min-width: 768px) {
+  :root:not([data-form="phone"]) #hb .hb-next { background: var(--surface); box-shadow: 0 0 0 .5px var(--hair-2); }
+  :root:not([data-form="phone"]) #hb .hb-next > span { color: var(--text-3); }
+}

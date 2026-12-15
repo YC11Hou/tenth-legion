@@ -1,0 +1,207 @@
+{
+  "channels": [
+    "web"
+  ],
+  "language": "en",
+  "_language_doc": "interface and reply language: en | zh-CN (core/i18n.py); first-run setup asks it: ./tenthlegionctl setup",
+  "discord": {
+    "bot_token": "REPLACE: run ./tenthlegionctl discord-setup BOT_TOKEN and this block is filled in",
+    "guild_id": "",
+    "allowed_user_ids": [],
+    "chat_channel_id": "",
+    "heartbeat_channel_id": ""
+  },
+  "telegram": {
+    "bot_token": "123456789:OPTIONAL_TELEGRAM_BOT_TOKEN",
+    "allowed_chat_ids": [
+      "OPTIONAL_TELEGRAM_USER_ID"
+    ]
+  },
+  "workspace": "~/Projects/tenthlegion",
+  "claude_bin": "claude",
+  "model": "opus",
+  "timezone": "UTC",
+  "record_timezone": "UTC",
+  "region": "global",
+  "maps": "apple",
+  "owner": {"name": "", "address": "", "formal": "", "profile": "", "context": ""},
+  "reminders_list": "Tenth Legion",
+  "notes": {"timeline": "Timeline"},
+  "mcp_home": "~/Projects/mcps",
+  "vault_cli": "",
+  "_setup_doc": "every value above is asked once by first-run setup (core/onboard.py); ./tenthlegionctl setup questions lists what each one is for",
+  "travel": [],
+  "inbox_watch": {"enabled": true, "poll_s": 30, "mail": true, "model": "sonnet", "ignore_senders": []},
+  "_inbox_watch_doc": "core/inboxwatch.py: new SMS / iMessage (chat.db) and mail (Mail.app index) judged and pushed to the chat within a minute or two; ignore_senders = your own number(s) that self-notifications come from",
+  "_travel_doc": "trips away from work: [{\"from\": \"YYYY-MM-DD\", \"back\": \"YYYY-MM-DD\", \"where\": \"...\"}]; timeline-plan plans and carries no ○ rows on days from..back-1 except travel rows (skills/timeline/tl_travel.py set / clear / show)",
+  "session_reset_hour": 4,
+  "chat_timeout_min": 60,
+  "chat_effort": "high",
+  "auto_reload": true,
+  "nightly_tests": {
+    "enabled": true,
+    "at": "03:00",
+    "until": "06:00",
+    "day_at": "08:30",
+    "day_until": "12:00",
+    "loud": [
+      "16"
+    ]
+  },
+  "heartbeat": {
+    "enabled": true,
+    "every_minutes": 60,
+    "quiet_hours": [
+      0,
+      6
+    ],
+    "step_timeout_min": 45,
+    "steps": [
+      {
+        "name": "heartbeat-md",
+        "kind": "heartbeat_md",
+        "pref_scope": [
+          "daily-check",
+          "reminders"
+        ]
+      },
+      {
+        "name": "timeline-ops",
+        "kind": "prompt",
+        "run_in_quiet": true,
+        "precheck": "python3 skills/timeline/tl_ops.py check",
+        "prompt": "Follow the section \"Heartbeat-driven closing duties\" of skills/timeline/SKILL.md: first run `python3 skills/timeline/tl_ops.py check` and handle every NEED it lists, one by one (summary -> write the summary text by the summary rules with tl_ops.py write-summary; week-note -> tl_ops.py create-week). When all are done run check again and confirm it prints SKIP. Do only this: never touch timed entries, never write a review, never change an existing row.",
+        "header": "📝 timeline-ops",
+        "quiet": true,
+        "timeout_min": 15,
+        "pref_scope": [
+          "timeline"
+        ]
+      },
+      {
+        "name": "cycle-ops",
+        "kind": "prompt",
+        "precheck": "python3 skills/cycle/cycle_service.py check",
+        "prompt": "Follow the section \"Automatic settle and create-next\" of skills/cycle/SKILL.md: first run `python3 skills/cycle/cycle_service.py check`. For each NEED settle: read the cycle rules note in Apple Notes (folder Cycle), run `python3 skills/cycle/cycle_service.py evidence --cycle N`, judge every goal by the rules (the numbers are evidence, not the verdict) and write it with `cycle_service.py settle`, one line of reason per goal, without --conclusion (when a goal is missed it judges by itself in three steps: substitute -> this month's exemption -> fail, as SKILL.md section 3 says); never edit the rules note by hand. For each NEED create-next: run `python3 skills/cycle/cycle_service.py create-next`. When all are done run check again and confirm SKIP. Report each goal's verdict and reason; name what substituted for a goal; say when this month's exemption was used; put a settle output starting with a severe-problem mark on the first line; for a new cycle say the goals were carried over and can be changed until the end of the next day.",
+        "header": "🔁 cycle-ops",
+        "timeout_min": 15,
+        "pref_scope": [
+          "cycle"
+        ]
+      },
+      {
+        "name": "timeline-plan",
+        "kind": "prompt",
+        "prompt": "Follow skills/timeline-plan/SKILL.md for the rest of this week.",
+        "header": "🗓 timeline-plan",
+        "pref_scope": [
+          "timeline-plan"
+        ]
+      },
+      {
+        "name": "hb-audit",
+        "kind": "prompt",
+        "precheck": "python3 tenthlegion/tools/hb_audit.py check --every-days 3 --window-days 3",
+        "prompt": "Read tenthlegion/state/hb_audit_report.md (a script-generated efficiency audit of the heartbeat: cost, duration, slow and failed commands of every step over the last 3 days). Handle only clear waste: the same kind of slow or failed command recurring across rounds, or a round whose cost or duration is several times the median. For each kind: first open the session log the report names (~/.claude/projects/<cwd>/<session>.jsonl) and confirm the root cause, then replace it in the skill's SKILL.md or script with an equivalent but faster way (an existing script, independent read-only calls merged, no sleep waits or blind retries). Hard rules: (1) behaviour unchanged: never drop a check, a data source or a verification step, only change how it is done; (2) copy the original file to tenthlegion/state/hb_audit_backups/<YYYY-MM-DD>/ before changing it; (3) run every new command and confirm its output equals the old one; (4) change only this workspace and the heartbeat's skills in ~/.claude/skills/; report problems in other projects without touching them; never touch Notes, reminders, mail or chat data; (5) leave one-off events alone, fix at most 3 kinds per round; (6) before writing anything, look for an existing script that does it and change or call that one, never a second copy; a new script goes in its skill's folder with no personal constants (accounts, ids, paths go to config.local.*). When done run `python3 tenthlegion/tools/hb_audit.py done`. Report what you found, which file and section you changed, the expected saving per round and how to roll back; if nothing is worth fixing, say so in one line and still run done.",
+        "header": "🔧 hb-audit (efficiency audit every 3 days)",
+        "timeout_min": 30
+      },
+      {
+        "name": "lessons-merge",
+        "kind": "prompt",
+        "precheck": "python3 tenthlegion/core/lessons.py check",
+        "prompt": "Run `python3 tenthlegion/core/lessons.py prompt` and follow exactly what it prints: merge the single lessons in context/LESSONS.md by kind, move the originals unchanged to context/LESSONS.archive.md, read back and report in one line.",
+        "header": "📚 lessons-merge (lessons merged by kind)",
+        "quiet": true,
+        "timeout_min": 20
+      }
+    ]
+  },
+  "initiative": {
+    "enabled": true,
+    "tick_minutes": 5,
+    "home": "~/Tenth Legion/Initiative",
+    "home_project": "INITIATIVE",
+    "night_hours": [1, 7],
+    "night_idle_minutes": 15,
+    "day_idle_minutes": 20,
+    "deep_idle_minutes": 60,
+    "day_enabled": true,
+    "busy_jobs": 3,
+    "min_5h_remaining_pct": 50,
+    "min_week_remaining_pct": 30,
+    "stop_5h_remaining_pct": 20,
+    "stop_week_remaining_pct": 15,
+    "reserve_factor": 1.3,
+    "busy_burn_pct_per_hour": 2.0,
+    "full_speed_pct": 3.0,
+    "night_concurrency": 2,
+    "idle_concurrency": 1,
+    "night_gap_minutes": 15,
+    "idle_gap_minutes": 20,
+    "job_max_minutes": 60,
+    "job_model": "sonnet",
+    "max_own_share": 0.5,
+    "burn_long_minutes": 60,
+    "burn_short_minutes": 15,
+    "max_burn_pct_per_hour": 4,
+    "max_burn_5h_pct_per_hour": 15,
+    "lookback_days": 7,
+    "evidence_files": ["reference/OPPORTUNITIES.md"],
+    "planner_model": "sonnet",
+    "gaps_per_plan": 12,
+    "min_backlog": 2,
+    "replan_minutes": 120,
+    "max_plans_per_cycle": 4,
+    "task_ttl_days": 3,
+    "exclude_projects": ["tenthlegion-workspace"],
+    "wake_hour": 8,
+    "projection_hours": 8
+  },
+  "wikimedia_contact": "",
+  "_wikimedia_contact_doc": "an e-mail or URL put in the User-Agent of Wikimedia image / API requests (core/rich.py wiki_ua); without one upload.wikimedia.org rate-limits (429) after a couple of images",
+  "mail_sender": "",
+  "sourcecheck": {"contacts": []},
+  "_sourcecheck_doc": "names of people close to you (family) whose news in a reply counts as an outward matter that needs its source read this turn (core/sourcecheck.py)",
+  "_mail_sender_doc": "the only mailbox outward mail may leave from (Outlook, mail MCP / Graph); dispatch/sendguard.py names it when it denies Apple Mail / Gmail sends",
+  "web": {
+    "port": 8787,
+    "share_session_with": "discord",
+    "upload_tunnel": false,
+    "_doc": "host/origin default to this Mac's Tailscale name (Funnel); set them only to override. upload_tunnel: true runs a free Cloudflare Quick Tunnel (needs cloudflared) that carries only upload pieces (README 4.2.14)"
+  },
+  "voice": {
+    "_doc": "voice chat: add \"voice\" to channels, then ./tenthlegionctl voice deps && ./tenthlegionctl voice start (voicechat/README.md)",
+    "_doc_ptt": "Mac listener: trigger hotkey (default; hold the key to talk, mic open only while held) or wake (old the wake phrase ear); hotkey needs cmd or ctrl",
+    "_doc_talker": "talker true: the Mac conversation's own fast voice (voicechat/talker.py, Opus, streaming) answers first",
+    "trigger": "hotkey",
+    "hotkey": "ctrl+option+j",
+    "share_session_with": "discord",
+    "threshold": 0.5,
+    "tts_voice": "Tingting",
+    "tts_rate": 200,
+    "session_idle_s": 600.0,
+    "call_ack": false,
+    "backchannel": true,
+    "_doc_call": "phone call (web/call.py): call_ack = a short \"mm\" / \"ok\" after each sentence (off); backchannel = one \"mm\" in a natural pause of a turn over 8 s (on)",
+    "_doc_duplex": "after the wake word Tenth Legion answers at once (ack), the ear stays open until he dismisses Tenth Legion (voicechat/convo.py) or session_idle_s of quiet (a walked-away backstop); echo auto|headphones|speakers; input_device = a mic name fragment",
+    "quick": true,
+    "siri_first_s": 15,
+    "siri_next_s": 20
+  },
+  "link": {
+    "relay": "",
+    "apns": {"key_path": "", "key_id": "", "team_id": "", "topic": ""},
+    "notify": {"imessage_to": "", "enabled": true},
+    "_doc": "Base connector for the native apps (link/README.md 5): relay = wss URL of your deployed relay (link/relay); apns from the developer account; notify.imessage_to = your own iMessage number, the phone-notification bridge until APNs is configured (link/notify.py)"
+  },
+  "apple": {
+    "team_id": "",
+    "bundle_prefix": "",
+    "asc_key_id": "",
+    "asc_issuer_id": "",
+    "asc_key_path": "",
+    "tester_email": "",
+    "_doc": "signing and TestFlight (web/release/README.md 3); bundle_prefix = a reverse-DNS prefix you own, e.g. io.github.<user>"
+  }
+}

@@ -1,0 +1,193 @@
+"""Planning again: after a dispatch is handed back, or whenever nobody is on a matter that is not finished, Tenth Legion
+decides the next step and gives it to someone.
+
+1. due: requirements not met, nobody on the matter, the last plan carried out. One model call (the brain) reads his
+ words, every requirement with its proof, the last report and all earlier plans with what they moved, and picks one:
+ resume (send back to the same agent), dispatch (a new agent, another way), own (Tenth Legion itself), wait (until a time,
+ at most a day), him (only he can decide or do it).
+2. The plan is written into the matter (`plans`, newest last, KEEP at most; `next` = its one line) before it is carried
+ out, so what comes back is planned from there: plan -> dispatch -> verify (keeper.settle) -> plan again.
+3. No spinning, checked by code: a plan that moved no requirement counts as idle. PLAIN_MAX resumes as they were, then
+ only a way of working not used yet is accepted; MAX_IDLE idle plans in a row -> he is told once what was tried, and
+ nothing starts until he says something new about the matter.
+4. A step that sends to the outside or resumes a paused line is never carried out, it becomes a question to him.
+"""
+from __future__ import annotations
+
+import time
+from datetime import datetime, timedelta
+
+from core import i18n, localtz
+
+from . import ledger, view
+
+KEEP, MAX_IDLE, PLAIN_MAX = 12, 4, 2
+GAP_S = 600
+OWN_LOST_S = 3600               # an own step not back after this (the service restarted under it) counts as ended
+STOPPED_S = 3600                # a job ended on purpose: whoever ended it gets this long to say what comes instead
+RANK = {"open": 0, "him": 0, "claimed": 1, "met": 2, "void": 2}
+PLAN = {"type": "object", "properties": {
+    "action": {"type": "string", "enum": ["resume", "dispatch", "own", "wait", "him"]}, "reqs": {"type": "array", "items": {"type": "integer"}},
+    "method": {"type": "string"}, "why": {"type": "string"}, "next": {"type": "string"}, "text": {"type": "string"},
+    "job": {"type": "string"}, "project": {"type": "string"}, "hours": {"type": "number"},
+    "options": {"type": "array", "items": {"type": "string"}}},
+    "required": ["action", "reqs", "method", "why", "next", "text"]}
+
+
+def ended(job) -> str:
+    return job.get("finished") or job["created"]
+
+
+def states(it) -> dict:
+    return {str(r["n"]): r["state"] for r in it["reqs"]}
+
+
+def moved(it, plan) -> bool:
+    """Whether a requirement got further since PLAN was made."""
+    return any(RANK[r["state"]] > RANK.get(plan["before"].get(str(r["n"])), 2) for r in it["reqs"])
+
+
+def idle(it) -> list:
+    """The latest plans in a row that moved nothing since they were made, newest last; his new words start afresh."""
+    out = []
+    for p in reversed(it.get("plans") or []):
+        if p["action"] in ("him", "told") or p["words"] < len(it["said"]) or moved(it, p):
+            break
+        if p["action"] != "wait":                   # waiting neither helps nor hides a standstill
+            out.insert(0, p)
+    return out
+
+
+def record(it, action, method, text, reqs, why="", nxt=None, **kw):
+    """Write one plan into the matter; NXT is its line in the index."""
+    row = {"at": ledger.now_iso(), "action": action, "method": ledger._clip(method, 40), "reqs": list(reqs),
+           "why": ledger._clip(why, 120), "text": ledger._clip(text, 600), "before": states(it), "words": len(it["said"]), **kw}
+
+    def go(x):
+        x["plans"] = ((x.get("plans") or []) + [row])[-KEEP:]
+        x["next"] = nxt
+    return ledger.update(it["id"], go, f"plan: {action} · {row['method']}")
+
+
+def mark(mid, **kw):
+    ledger.update(mid, lambda x: x["plans"][-1].update(kw) if x.get("plans") else None)
+
+
+def waiting(it, now, jobs=()) -> bool:
+    """The last plan is still going on, or only his word / its time can start the next one. New words of his or a job
+ somebody else put on the matter since then end the wait."""
+    p = (it.get("plans") or [None])[-1]
+    if ((it.get("next") or {}).get("until") or "") > ledger.now_iso(now):
+        return not p or p["words"] >= len(it["said"])
+    if not p or p["words"] < len(it["said"]):
+        return False
+    if p["action"] in ("him", "told"):
+        return not any(j["created"] > p["at"] for j in jobs)
+    if p["action"] == "wait":
+        return now < ledger.ts_of(p["until"])
+    if p["action"] == "own" and not p.get("ran"):
+        return not p.get("began") or now - p["began"] < OWN_LOST_S
+    return now - ledger.ts_of(p["at"]) < GAP_S
+
+
+def due(d, it, jobs, judged, now) -> bool:
+    """Something is left, nobody is on it, every ended dispatch has been compared with his words, and nothing waits."""
+    left = [r["state"] for r in it["reqs"] if r["state"] in ("open", "claimed")]
+    if not left or it.get("closed") or waiting(it, now, jobs):
+        return False
+    for j in jobs:
+        st = view.job_state(d, j)
+        if st in ("live", "paused", view.WAIT_EXT) or j.get("net_held") or j.get("standing"):
+            return False
+        if st == "stopped" and now - ledger.ts_of(j.get("finished") or j["created"]) < STOPPED_S:
+            return False
+        if st == "him" and "open" not in left:
+            return False
+        if not j.get("notified") or (st in ("done", "him") and j["id"] not in judged):
+            return False
+    return True
+
+
+def request(d, it, jobs, facts) -> str:
+    said = "\n".join(f"- {s['at'][5:16].replace('T', ' ')} {s['words']}" for s in it["said"][-12:])
+    reqs = "\n".join(f"{r['n']}. ({r['state']}) {r['text']}" + (f"\n   proof: {r['proof']['how']} -> {r['proof']['result']} [{r['proof']['ref']}]" if r.get("proof") else "")
+                     for r in it["reqs"])
+    plans = "\n".join(f"- {p['at'][5:16].replace('T', ' ')} {p['action']} · method \"{p['method']}\" · for {p['reqs']} · "
+                      + ("moved something" if moved(it, p) else "moved NOTHING") + (f" · came back: {p['back']}" if p.get("back") else "")
+                      for p in (it.get("plans") or [])) or "(none yet)"
+    chain = "\n".join(f"- {j['id']} ({j['project']}, {view.job_state(d, j)}): {(j.get('result') or j.get('progress') or '')[-1800:]}" for j in sorted(jobs, key=ended)[-3:]) or "(none)"
+    others = "\n".join(f"- {r['id']} {r['title']} ({r['status']})" for r in ((ledger.read_json(ledger.home() / "index.json") or {}).get("rows") or [])
+                       if r["id"] != it["id"] and not r.get("closed"))[:3000] or "(none)"
+    return i18n.t("prompts.overseer.plan_request", others=others, title=it["title"], said=said, reqs=reqs, plans=plans, jobs=chain, facts=facts,
+                  planned=(it.get("next") or {}).get("what") or "-", now=datetime.now(localtz.STORE).strftime("%Y-%m-%d %H:%M"), projects=d.registry_prompt()[:6000])
+
+
+def outward(d, text) -> bool:
+    return bool(d.outward.gated(text))
+
+
+def task(it, p, n) -> str:
+    """What the agent is handed: his words, what is missing, the planned step."""
+    said = "\n".join(f"- {s['at'][5:16].replace('T', ' ')} {s['words']}" for s in it["said"][:1] + it["said"][1:][-5:])
+    left = "\n".join(f"{r['n']}. {r['text']}" + (f" ({r['proof']['result']})" if r.get("proof") and r["state"] == "open" else "")
+                     for r in it["reqs"] if r["state"] in ("open", "claimed"))
+    return i18n.t("prompts.overseer.plan_task", id=it["id"], title=it["title"], said=said, left=left, step=p["text"],
+                  method=p["method"], n=n)
+
+
+def give_up(it, now) -> str:
+    """The one line he gets when MAX_IDLE plans in a row moved nothing."""
+    tried = list(dict.fromkeys(p["method"] for p in idle(it)))
+    left = next(r["text"] for r in it["reqs"] if r["state"] in ("open", "claimed"))
+    record(it, "told", "", "", [], nxt={"who": "him", "what": left})
+    return i18n.t("server.overseer.stuck", title=it["title"], n=MAX_IDLE, left=left, tried=i18n.t("server.overseer.brief_join").join(tried))
+
+
+def plan(d, it, jobs, ask, facts, now) -> dict:
+    """Ask for the next step and write it down; returns the plan, {} when no usable answer came. A method already used
+ without moving anything is refused once by name, then the plan is dropped until the next round."""
+    used = {ledger.norm(p["method"]) for p in idle(it)}
+    body, p = request(d, it, jobs, facts), {}
+    for again in ("", "refused"):
+        p = ask(i18n.t("prompts.overseer.plan_system"), body + (i18n.t("prompts.overseer.plan_again", method=p["method"]) if again else ""), PLAN)
+        if p.get("action") in ("wait", "him", "own") or ledger.norm(p.get("method")) not in used:
+            break
+    else:
+        record(it, "wait", p["method"], p.get("text") or "", p.get("reqs") or [], "only methods that moved nothing", it.get("next"),
+               until=ledger.now_iso(now + 3600))
+        return {}
+    p["reqs"] = [n for n in p.get("reqs") or [] if str(n) in states(it)]
+    if p["action"] in ("resume", "dispatch") and outward(d, p["text"]):
+        p.update(action="him", why="")
+    if p["action"] == "him" and d.selfdo.agent_can({"step": p["next"], "blocked_on": p["why"], "options": p.get("options") or []}):
+        p["action"] = "own"
+    if p["action"] == "resume" and not jobs:
+        p["action"] = "dispatch"
+    who = {"own": "tenthlegion", "wait": "tenthlegion", "him": "him"}.get(p["action"], "agent")
+    extra = {"until": ledger.now_iso(now + 3600 * min(max(float(p.get("hours") or 6), 2), 24))} if p["action"] == "wait" else {}
+    record(it, p["action"], p["method"], p["text"], p["reqs"], p["why"],
+           dict({"who": who, "what": ledger._clip(p["next"], 80)}, **extra), **extra)
+    return p
+
+
+def carry_out(d, it, p, jobs, origin) -> str:
+    """Start what was planned; returns the id of the job on it now, '' when no agent is involved."""
+    if p["action"] == "him":
+        d.pending.ask(d.STATE, dict(jobs[0] if jobs else {"id": it["id"], "project": "tenthlegion-workspace"}, origin=origin),
+                      {"step": p["next"], "blocked_on": p["why"] if p["why"] != "" else i18n.t("server.overseer.needs_word"),
+                       "question": p["next"] if p.get("options") else "", "options": p.get("options") or []})
+        return ""
+    if p["action"] not in ("resume", "dispatch"):
+        return ""
+    text = task(it, p, len(it.get("plans") or []) + 1)
+    if p["action"] == "resume":
+        job = next((j for j in jobs if j["id"] == p.get("job")), None) or max(jobs, key=ended)
+        r = d.follow(job["id"], text)
+        new = (r.get("continued") or r["job"])["id"]
+    else:
+        known = {x["name"] for x in d.registry.projects()}
+        name = p.get("project") if p.get("project") in known else (jobs[0]["project"] if jobs else "tenthlegion-workspace")
+        new = d.submit(name, text, origin=origin, new=f"overseer {it['id']}: {p['method']}")["id"]
+        ledger.add_job(it["id"], new)
+    mark(it["id"], job=new)
+    return new

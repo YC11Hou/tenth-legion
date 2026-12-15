@@ -1,0 +1,4 @@
+config.local.json
+state/
+__pycache__/
+bin/

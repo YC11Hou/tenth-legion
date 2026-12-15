@@ -1,0 +1,168 @@
+"""Shared bits for the benchmarks: paths, interpreters, PASS/FAIL bookkeeping, free ports. Never touches live state."""
+import os
+import socket
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+TENTHLEGION = ROOT / "tenthlegion"
+PY39 = os.environ.get("TENTHLEGION_PYTHON", "/Library/Developer/CommandLineTools/usr/bin/python3")   # the service interpreter
+LIVE_PORT = 8787
+
+
+class Report:
+    """Collects checks, prints one PASS/FAIL line each, and a summary; exit code 1 if anything failed."""
+
+    def __init__(self, name):
+        self.name, self.passed, self.failed, self.known = name, 0, [], []
+
+    def check(self, label, ok, info=""):
+        ok = bool(ok)
+        print(("PASS " if ok else "FAIL ") + label + (f"  {info}" if info not in ("", None) and not ok else ""), flush=True)
+        if ok:
+            self.passed += 1
+        else:
+            self.failed.append(label)
+        return ok
+
+    def known_failure(self, label, reason):
+        print(f"KNOWN {label}  ({reason})", flush=True)
+        self.known.append(label)
+
+    def done(self):
+        extra = f", {len(self.known)} known failure(s)" if self.known else ""
+        status = "ALL PASS" if not self.failed else f"{len(self.failed)} FAILED: " + "; ".join(self.failed)
+        print(f"== {self.name}: {self.passed} passed{extra} -> {status}", flush=True)
+        return 0 if not self.failed else 1
+
+
+def bench_jobs(default):
+    """Width of a benchmark's own parallel pool: DEFAULT capped by tests/run.py's budget ($TENTHLEGION_BENCH_JOBS: half the
+ cores, halved again while the user is at the Mac), else by half the cores when run on its own."""
+    cap = os.environ.get("TENTHLEGION_BENCH_JOBS")
+    cap = int(cap) if cap and cap.isdigit() else max(1, (os.cpu_count() or 4) // 2)
+    return max(1, min(default, cap))
+
+
+TOKENS_ENV = "TENTHLEGION_BENCH_TOKENS"   # dir of slot files tests/run.py makes per run: the worker budget all its benchmarks share
+
+
+class _Free:
+    def close(self):
+        pass
+
+
+def take_slot(block=True):
+    """One of the run's shared worker tokens, held by one pooled task while it runs (close it after), so the pools of
+ all benchmarks in one tests/run.py together keep at most its Mac-wide cap of tasks going (3 4 7 8 each
+ took the full width, load 23-50); a no-op outside run.py; with block=False None when every token is taken."""
+    import fcntl
+    import time
+    d = os.environ.get(TOKENS_ENV)
+    slots = sorted(Path(d).glob("slot-*")) if d else []
+    if not slots:
+        return _Free()
+    while True:
+        for p in slots:
+            fh = open(p, "a+")
+            try:
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return fh
+            except BlockingIOError:
+                fh.close()
+        if not block:
+            return None
+        time.sleep(0.2)
+
+
+def slotted(fn):
+    """FN wrapped to hold one shared worker token while it runs (for pool.map / submit)."""
+    def run(*a, **k):
+        slot = take_slot()
+        try:
+            return fn(*a, **k)
+        finally:
+            slot.close()
+    return run
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def port_in_use(port):
+    with socket.socket() as s:
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def need_py39(script):
+    """Re-exec SCRIPT under the service interpreter (the vendored aiohttp / cffi wheels are built for it)."""
+    if Path(sys.executable).resolve() != Path(PY39).resolve() and not os.environ.get("TENTHLEGION_TEST_REEXEC"):
+        os.environ["TENTHLEGION_TEST_REEXEC"] = "1"
+        os.execv(PY39, [PY39, str(script)] + sys.argv[1:])
+
+
+SWIFT_CACHE = ROOT / "tests" / "private" / "swiftcache"
+
+
+_SWIFTC_VERSION = []
+
+
+class SwiftBuildError(RuntimeError):
+    """swiftc failed; the message is the tail of its stderr."""
+
+
+def swift_binary(sources, flags=(), out_name=None):
+    """Compile SOURCES once with swiftc and return the cached binary's path; identical inputs (source bytes, names, flags,
+ compiler version, and the absolute path of any source using #file / #filePath) reuse it, any change rebuilds.
+ A source may be (path, name) to compile it under another file name (e.g. main.swift). Raises SwiftBuildError."""
+    import fcntl
+    import hashlib
+    import shutil
+    import subprocess
+    import tempfile
+    srcs = [(Path(s[0]), s[1]) if isinstance(s, (tuple, list)) else (Path(s), Path(s).name) for s in sources]
+    if not _SWIFTC_VERSION:    # xcrun lookup costs ~0.5 s: once per process
+        _SWIFTC_VERSION.append(subprocess.run(["swiftc", "--version"], capture_output=True, text=True).stdout)
+    version = _SWIFTC_VERSION[0]
+    h = hashlib.sha1(version.encode() + b"\0" + "\0".join(flags).encode())
+    for path, name in srcs:
+        data = path.resolve().read_bytes()
+        h.update(b"\0" + name.encode() + b"\0" + data)
+        if b"#file" in data:    # the binary bakes in its source path, so a different checkout must not share it
+            h.update(b"\0" + str(path.resolve()).encode())
+    binary = SWIFT_CACHE / h.hexdigest() / (out_name or srcs[0][1].rsplit(".", 1)[0])
+    if binary.exists():
+        return binary
+    binary.parent.mkdir(parents=True, exist_ok=True)
+    with open(binary.parent / ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)    # concurrent benchmarks wait for one build instead of racing
+        if binary.exists():
+            return binary
+        tmp = Path(tempfile.mkdtemp(dir=binary.parent))
+        try:
+            args = []
+            for path, name in srcs:
+                if name != path.name:
+                    shutil.copy(path, tmp / name)
+                    path = tmp / name
+                args.append(str(path.resolve()))
+            r = subprocess.run(["swiftc", *flags, "-o", str(tmp / binary.name), *args], capture_output=True, text=True,
+                               timeout=900)
+            if r.returncode or not (tmp / binary.name).exists():
+                raise SwiftBuildError(r.stderr[-2000:])
+            os.replace(tmp / binary.name, binary)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    return binary
+
+
+def swift_script(script, *args):
+    """Command line running SCRIPT like `swift SCRIPT ARGS` from its cached binary (compiled once); if it does not
+ compile, the interpreted form, so the caller's checks fail on the same compiler error as before."""
+    try:
+        return [str(swift_binary([script])), *map(str, args)]
+    except SwiftBuildError:
+        return ["swift", str(script), *map(str, args)]

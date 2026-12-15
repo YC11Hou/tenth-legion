@@ -1,0 +1,640 @@
+"""Veil: configured place and network words in Tenth Legion's own records are masked with same-shape codes, so the
+records never state them plainly.
+
+1. Codebook: each sensitive phrase has a code of the same shape (same number of characters, wide where the phrase is
+ wide, ASCII where it is ASCII), so a code takes exactly the bytes, the JSON-escaped bytes and the terminal columns of
+ the phrase. Records are therefore rewritten in place without moving any offset: append-only logs, terminal replays
+ (.tty), byte-offset tails and JSON all stay valid, and a running writer is never disturbed.
+2. The codebook lives only in `<state>/veil/index.enc`, encrypted; nothing in git names a phrase. `lookup CODE` reads
+ a code's meaning back.
+3. Coordinates: a pair of high-precision numbers inside the region's box is masked to zeros of the same length; his
+ phone's fixes themselves are sealed in the endpoints store (core/endpoints.py) and read back in memory only.
+4. Key: one random 32-byte data key kept in password-vault (entry `tenthlegion-veil`), fetched per process through
+ `vault get --exec-env` (audited) and held in memory only. Crypto is stdlib: HMAC-SHA256 counter-mode keystream,
+ encrypt-then-MAC (separate derived keys), zlib inside. Tests pass a key in TENTHLEGION_VEIL_KEY (hex).
+5. Writes: `text` at the write points (tenthlegion.log formatter, chat logs, job records, agent stream logs, worklog);
+ `sweep` everything else under the state folder, run by the service every minute over files changed since the
+ last pass (core/ops.py veil_keeper). Never blocks a writer: until the codebook is loaded, text passes unchanged
+ and the next sweep catches it.
+
+CLI: veil.py status | init | lookup CODE | rules | add (JSON lines on stdin) | keep (names on stdin) | scan [PATH..]
+ | apply [--all] [PATH..]
+ | verify STAMP | restore STAMP PATH
+"""
+import base64
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import subprocess
+import sys
+import threading
+import time
+import unicodedata
+import zlib
+from datetime import datetime
+from pathlib import Path
+
+try:
+    from . import i18n
+except ImportError:     # run as a script or imported with tenthlegion/core on sys.path
+    import i18n
+
+TENTHLEGION = Path(__file__).resolve().parent.parent
+WORKSPACE = TENTHLEGION.parent
+VAULT_CLI = os.environ.get("TENTHLEGION_VAULT_CLI") or os.path.expanduser(str((json.loads(
+    (Path(__file__).resolve().parents[1] / "config.local.json").read_text(encoding="utf-8")) if (
+    Path(__file__).resolve().parents[1] / "config.local.json").exists() else {}).get("vault_cli") or ""))   # config `vault_cli`
+VAULT_SITE = "tenthlegion-veil"
+MAGIC = b"VEIL1"
+LAT, LON = (18.0, 54.0), (73.0, 135.0)          # the region's bounding box; outside it no number is touched
+COORD_GAP = 80                                   # max characters between the two numbers of one pair
+TEXT_EXT = re.compile(r"\.(json|jsonl|log|md|txt|tty|brief|turns|html|status|out|err|csv|tsv|yaml|yml|patch|diff)"
+                      r"(\.\d+)?$|\.log\.\d+$")
+SKIP_DIRS = {"ios-build", "ios-release", "DerivedData", "node_modules", ".git", "__pycache__", "veil"}
+SKIP_FILES = {"endpoints.json"}                  # sealed by core/endpoints.py itself; masking would zero its fixes
+MAX_BYTES = 400_000_000
+REC_TZ = "%Y%m%d-%H%M%S"
+
+
+def state_dir() -> Path:
+    return Path(os.environ.get("TENTHLEGION_STATE_DIR") or TENTHLEGION / "state")
+
+
+def home() -> Path:
+    return Path(os.environ.get("TENTHLEGION_VEIL_DIR") or state_dir() / "veil")
+
+
+def enabled() -> bool:
+    return (home() / "index.enc").exists()
+
+
+# ------------------------------------------------------------------ key and crypto
+
+_key, _key_lock = None, threading.Lock()
+
+
+def _fetch_key(timeout=60) -> bytes:
+    env = os.environ.get("TENTHLEGION_VEIL_KEY")
+    if env:
+        return bytes.fromhex(env)
+    child = [sys.executable, "-c", "import os,sys;sys.stdout.write(os.environ['TENTHLEGION_VEIL_KEY'])"]
+    r = subprocess.run([VAULT_CLI, "get", VAULT_SITE, "--purpose", "tenthlegion: veil records data key",
+                        "--exec-env", "TENTHLEGION_VEIL_KEY", "--"] + child, capture_output=True, timeout=timeout)
+    if r.returncode or len(r.stdout) < 40:
+        raise RuntimeError(f"vault get {VAULT_SITE} failed (exit {r.returncode})")
+    return base64.b64decode(r.stdout.strip())
+
+
+def key() -> bytes:
+    global _key
+    with _key_lock:
+        if _key is None:
+            k = _fetch_key()
+            if len(k) != 32:
+                raise RuntimeError("veil key must be 32 bytes")
+            _key = k
+        return _key
+
+
+def _sub(master, label):
+    return hmac.new(master, label, hashlib.sha256).digest()
+
+
+def _stream(k, nonce, n):
+    base, out, c = hmac.new(k, digestmod=hashlib.sha256), [], 0
+    while c * 32 < n:
+        h = base.copy()
+        h.update(nonce + c.to_bytes(8, "big"))
+        out.append(h.digest())
+        c += 1
+    return b"".join(out)[:n]
+
+
+def _xor(a, b):
+    return (int.from_bytes(a, "big") ^ int.from_bytes(b, "big")).to_bytes(len(a), "big") if a else b""
+
+
+def seal_bytes(data: bytes, aad: str = "", master: bytes = None) -> bytes:
+    master = master or key()
+    ek, mk = _sub(master, b"veil-enc"), _sub(master, b"veil-mac")
+    nonce, body = secrets.token_bytes(16), zlib.compress(data, 6)
+    ct = _xor(body, _stream(ek, nonce, len(body)))
+    tag = hmac.new(mk, aad.encode() + b"\0" + nonce + ct, hashlib.sha256).digest()
+    return MAGIC + nonce + ct + tag
+
+
+def unseal_bytes(blob: bytes, aad: str = "", master: bytes = None) -> bytes:
+    master = master or key()
+    if not blob.startswith(MAGIC) or len(blob) < len(MAGIC) + 48:
+        raise ValueError("not a veil blob")
+    ek, mk = _sub(master, b"veil-enc"), _sub(master, b"veil-mac")
+    nonce, ct, tag = blob[5:21], blob[21:-32], blob[-32:]
+    if not hmac.compare_digest(tag, hmac.new(mk, aad.encode() + b"\0" + nonce + ct, hashlib.sha256).digest()):
+        raise ValueError("veil blob failed authentication")
+    return zlib.decompress(_xor(ct, _stream(ek, nonce, len(ct))))
+
+
+def seal(obj, aad: str = "") -> str:
+    """A JSON value sealed into one ASCII string (for fields inside JSON records)."""
+    return "veil1:" + base64.b64encode(seal_bytes(json.dumps(obj, ensure_ascii=False).encode(), aad)).decode()
+
+
+def unseal(s: str, aad: str = ""):
+    if not isinstance(s, str) or not s.startswith("veil1:"):
+        raise ValueError("not a sealed value")
+    return json.loads(unseal_bytes(base64.b64decode(s[6:]), aad))
+
+
+def sealed(s) -> bool:
+    return isinstance(s, str) and s.startswith("veil1:")
+
+
+# ------------------------------------------------------------------ codebook
+
+def _cls(ch):
+    if ord(ch) < 128:
+        return "a"
+    return "w" if unicodedata.east_asian_width(ch) in ("W", "F") else None
+
+
+def shape_ok(plain: str, code: str) -> bool:
+    """Same shape: equal length, each position ASCII-for-ASCII or wide-for-wide, no JSON / line breaking characters."""
+    if not plain or len(plain) != len(code) or plain == code:
+        return False
+    for p, c in zip(plain, code):
+        if _cls(p) is None or _cls(p) != _cls(c) or c in "\"\\\n\r\t" or ord(c) < 32:
+            return False
+    return all(ord(c) <= 0xFFFF for c in plain + code)
+
+
+def _esc(s):
+    return "".join(c if ord(c) < 128 else "\\u%04x" % ord(c) for c in s)
+
+
+GEN_KEEP = set(i18n.pattern("patterns.veil.gen_keep").replace("|", "")) - set("(?!)")   # generic place-name suffixes kept in a code
+
+
+def gen_code(name: str) -> str:
+    """A code for a learned place name: a placeholder letter first, generic suffix kept, the rest masked; ASCII left as is."""
+    out = []
+    wide = [i for i, c in enumerate(name) if _cls(c) == "w"]
+    for i, c in enumerate(name):
+        if _cls(c) != "w":
+            out.append(c)
+        elif i == wide[0]:
+            out.append(i18n.t("server.veil.code_first"))
+        elif i == wide[-1] and c in GEN_KEEP:
+            out.append(c)
+        else:
+            out.append(i18n.t("server.veil.code_other"))
+    return "".join(out)
+
+
+def _bounded(plain: str) -> str:
+    """Regex for PLAIN; an ASCII word edge must not touch another word character (ids, base64 and sealed blobs hold
+ letter runs like the ASCII phrases)."""
+    word = re.compile(r"[A-Za-z0-9]")
+    pre = r"(?<![A-Za-z0-9_+/=-])" if word.match(plain[0]) else ""
+    post = r"(?![A-Za-z0-9_])" if word.match(plain[-1]) else ""
+    return pre + re.escape(plain) + post
+
+
+class Book:
+    """The decrypted codebook: rules [{plain, code, kind, meaning}], compiled for str and for raw bytes."""
+
+    def __init__(self, data: dict):
+        self.data = data
+        rules = [r for r in data.get("rules", []) if r.get("kind") != "keep" and shape_ok(r.get("plain", ""), r.get("code", ""))]
+        self.rules = rules
+        self.table = {r["plain"]: r["code"] for r in rules}
+        # keep: names left as they are although they hold a phrase (an institution's name; an existing file or folder,
+        # so every path in a record still opens); matched first, being longer, and replaced by themselves
+        self.keeps = sorted({r["plain"] for r in data.get("rules", []) if r.get("kind") == "keep" and r.get("plain")})
+        self.table.update({k: k for k in self.keeps})
+        plains = sorted(self.table, key=len, reverse=True)
+        self.rx = re.compile("|".join(map(_bounded, plains))) if plains else None
+        btab = {}
+        for p, c in self.table.items():
+            btab[p.encode()] = c.encode()
+            if _esc(p) != p:
+                btab[_esc(p).encode()] = _esc(c).encode()
+                btab[_esc(p).upper().replace("\\U", "\\u").encode()] = _esc(c).upper().replace("\\U", "\\u").encode()
+        self.btab = btab
+        bp = sorted(btab, key=len, reverse=True)
+        raw = {p.encode() for p in self.table}       # JSON-escaped variants end in hex digits: never word-bounded
+        self.brx = re.compile(b"|".join(_bounded(x.decode()).encode() if x in raw else re.escape(x) for x in bp)) if bp else None
+
+
+NUM = re.compile(r"(?<![\d.])\d{1,3}\.\d{4,}(?![\d])")
+BNUM = re.compile(rb"(?<![\d.])\d{1,3}\.\d{4,}(?![\d])")
+
+
+def _coord_spans(matches):
+    """Spans of numbers that form a (lat, lon) pair inside the box, in either order, within COORD_GAP characters."""
+    out, prev = set(), None
+    for m in matches:
+        v = float(m.group(0))
+        kind = "lat" if LAT[0] <= v <= LAT[1] else "lon" if LON[0] <= v <= LON[1] else None
+        if kind and prev and prev[0] != kind and m.start() - prev[1].end() <= COORD_GAP:
+            out.update({prev[1].span(), m.span()})
+        prev = (kind, m) if kind else None
+    return out
+
+
+def _mask(s):
+    return s[:0] + (b"0." if isinstance(s, bytes) else "0.") + (b"0" if isinstance(s, bytes) else "0") * (len(s) - 2)
+
+
+_book, _book_lock, _loading = None, threading.Lock(), False
+_book_mtime = 0.0
+
+
+def load(force=False) -> "Book | None":
+    """Decrypt the index (blocking; fetches the key once per process). None when the veil is not set up here."""
+    global _book, _book_mtime
+    path = home() / "index.enc"
+    if not path.exists():
+        return None
+    mt = path.stat().st_mtime
+    with _book_lock:
+        if _book is None or force or mt != _book_mtime:
+            _book = Book(json.loads(unseal_bytes(path.read_bytes(), "veil-index")))
+            _book_mtime = mt
+        return _book
+
+
+def book(wait=False):
+    """The codebook if loaded; never blocks a writer unless WAIT (first call starts loading in the background)."""
+    global _loading
+    if _book is not None:
+        try:
+            if (home() / "index.enc").stat().st_mtime != _book_mtime and not _loading:
+                _loading = True
+                threading.Thread(target=_bg_load, daemon=True, name="veil-load").start()
+        except OSError:
+            pass
+        return _book
+    if not enabled():
+        return None
+    if wait:
+        try:
+            return load()
+        except Exception:
+            return None
+    if not _loading:
+        _loading = True
+        threading.Thread(target=_bg_load, daemon=True, name="veil-load").start()
+    return None
+
+
+def _bg_load():
+    global _loading
+    try:
+        load()
+    except Exception as e:
+        sys.stderr.write(f"veil: codebook not loaded: {type(e).__name__}\n")
+    finally:
+        _loading = False
+
+
+def text(s, wait=False):
+    """S with every phrase replaced by its code and region coordinate pairs masked; same length, same shape."""
+    if not isinstance(s, str) or not s:
+        return s
+    b = book(wait)
+    if b is None:
+        return s
+    if b.rx:
+        s = b.rx.sub(lambda m: b.table[m.group(0)], s)
+    spans = _coord_spans(NUM.finditer(s))
+    if spans:
+        chars = list(s)
+        for a, z in spans:
+            chars[a:z] = list(_mask(s[a:z]))
+        s = "".join(chars)
+    return s
+
+
+def patches(data: bytes, b: Book):
+    """(offset, old, new) for every phrase (raw or JSON-escaped) and coordinate pair in DATA."""
+    out = []
+    if b.brx:
+        out += [(m.start(), m.group(0), b.btab[m.group(0)]) for m in b.brx.finditer(data) if b.btab[m.group(0)] != m.group(0)]
+    out += [(a, data[a:z], _mask(data[a:z])) for a, z in _coord_spans(BNUM.finditer(data))]
+    return sorted(out)
+
+
+def keep_names(names) -> int:
+    """Record existing file / folder names (stems) that hold a phrase as keep rules, so records naming them still
+ point at them; returns how many were new."""
+    b = load()
+    if b is None or b.rx is None:
+        return 0
+    have, new = set(b.table), []
+    for n in names:
+        stem = n.rsplit(".", 1)[0] if "." in n[1:] else n
+        if stem and stem not in have and any(b.table.get(m.group(0)) != m.group(0) for m in b.rx.finditer(stem)):
+            new.append({"plain": stem, "code": stem, "kind": "keep", "meaning": i18n.t("server.veil.keep_meaning"), "added": time.time()})
+            have.add(stem)
+    if new:
+        save_rules(b.data.get("rules", []) + new, b.data)
+    return len(new)
+
+
+def named(root=None):
+    """Every file and folder name under ROOT (the state folder) -- for keep_names."""
+    for dirpath, dirs, files in os.walk(root or state_dir()):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith("ios-build") and not d.endswith(".app")]
+        yield from dirs
+        yield from files
+
+
+def learn(names, meaning=i18n.t("server.veil.place_meaning")):
+    """Add place names (from his own fixes) to the codebook with generated codes; returns how many were new."""
+    b = load()
+    if b is None:
+        return 0
+    have = set(b.table)
+    new = []
+    for n in names:
+        n = " ".join(str(n or "").split())
+        if len(n) < 2 or n in have or not any(_cls(c) == "w" for c in n):
+            continue
+        code = gen_code(n)
+        if shape_ok(n, code) and not any(p in code for p in have):
+            new.append({"plain": n, "code": code, "kind": "place", "meaning": meaning, "added": time.time()})
+            have.add(n)
+    if new:
+        save_rules(b.data.get("rules", []) + new, b.data)
+    return len(new)
+
+
+def save_rules(rules, base=None):
+    data = dict(base or {})
+    data["rules"] = rules
+    data["updated"] = time.time()
+    path = home() / "index.enc"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    os.chmod(path.parent, 0o700)
+    tmp = path.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(seal_bytes(json.dumps(data, ensure_ascii=False).encode(), "veil-index"))
+    os.replace(tmp, path)
+    return load(force=True)
+
+
+# ------------------------------------------------------------------ records on disk
+
+def targets(roots=None):
+    """Text records under the state folder (and the generated recent-work index), skipping builds and the veil itself."""
+    roots = roots or [state_dir(), WORKSPACE / "context" / "RECENT.md", WORKSPACE / "context" / "MEMORY.md",
+                      WORKSPACE / "skills" / "worklog" / "state"]
+    for root in map(Path, roots):
+        if root.is_file():
+            yield root
+            continue
+        for dirpath, dirs, files in os.walk(root):
+            dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith("ios-build") and not d.endswith(".app")]
+            for f in files:
+                if f not in SKIP_FILES and TEXT_EXT.search(f):
+                    yield Path(dirpath) / f
+
+
+def _rel(p: Path) -> str:
+    p = Path(p).resolve()
+    for base in (state_dir().resolve(), WORKSPACE.resolve()):
+        try:
+            return str(p.relative_to(base))
+        except ValueError:
+            continue
+    return str(p).lstrip("/")
+
+
+def patch_file(path: Path, b: Book, backup: Path = None) -> int:
+    """Patch PATH in place (same inode, same offsets, each patch re-checked right before it is written)."""
+    try:
+        if path.stat().st_size > MAX_BYTES:
+            return 0
+        with open(path, "r+b") as f:
+            data = f.read()
+            todo = patches(data, b)
+            if not todo:
+                return 0
+            if backup is not None:
+                dst = backup / (_rel(path) + ".veil")
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                with os.fdopen(fd, "wb") as out:
+                    out.write(seal_bytes(data, "veil-backup"))
+            n = 0
+            for off, old, new in todo:
+                f.seek(off)
+                if f.read(len(old)) == old:
+                    f.seek(off)
+                    f.write(new)
+                    n += 1
+            f.flush()
+            return n
+    except (OSError, PermissionError):
+        return 0
+
+
+PACE_MB_S = float(os.environ.get("TENTHLEGION_VEIL_PACE_MB_S") or 8)   # read budget: a pass never hogs disk or CPU
+DUTY = float(os.environ.get("TENTHLEGION_VEIL_DUTY") or 0.25)          # CPU share a paced pass may take (one core at most)
+
+
+def background():
+    """This process and its children at background priority (PRIO_DARWIN_BG: efficiency cores, throttled I/O) and
+ nice 15: a sweep is batch work, never beside the service's chat, web and Discord (starvation)."""
+    for which, prio in ((4, 0x1000), (os.PRIO_PROCESS, 15)):
+        try:
+            os.setpriority(which, 0, prio)
+        except (OSError, AttributeError):
+            pass
+
+
+def sweep(paths=None, since=0.0, backup: Path = None, pace=0.0, mark: Path = None, mark_every=2.0) -> dict:
+    """Patch every target changed after SINCE (epoch), reading at most PACE MB/s when PACE. Returns {relpath: patches}.
+ With MARK, files go oldest change first and MARK keeps the progress every few seconds, so a pass cut short (the
+ caller's timeout) resumes where it stopped instead of rescanning everything (every full pass once hit 1800 s)."""
+    b = book(wait=True)
+    if b is None:
+        return {}
+    lock = None
+    if mark:                   # one marked pass at a time: two passes rewound each other's mark 
+        import fcntl
+        lock = open(mark.with_suffix(".lock"), "w")
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            lock.close()
+            print("veil: another marked pass is running; skipped", file=sys.stderr)
+            return {}
+    if not paths and keep_names(named()):
+        b = load()
+    start, done, kept = time.time(), {}, time.monotonic()
+    todo = []
+    for p in (map(Path, paths) if paths else targets()):
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        if not (since and st.st_mtime < since):
+            todo.append((st.st_mtime, p, st))
+    if mark:
+        todo.sort(key=lambda t: t[0])
+    for mtime, p, st in todo:
+        if mark and time.monotonic() - kept >= mark_every:
+            mark.write_text(json.dumps({"since": mtime}))
+            kept = time.monotonic()
+        t0 = time.monotonic()
+        n = patch_file(p, b, backup)
+        if n:
+            done[_rel(p)] = n
+        if pace:               # read budget and CPU duty: work t seconds, rest t * (1 - DUTY) / DUTY
+            used = time.monotonic() - t0
+            time.sleep(max(st.st_size / (pace * (1 << 20)), used * (1 - DUTY) / DUTY))
+    if mark:
+        mark.write_text(json.dumps({"since": start}))
+    if lock:
+        lock.close()
+    return done
+
+
+def sweep_out(since=0.0, pace=PACE_MB_S, timeout=1800, mark: Path = None) -> dict:
+    """The service's sweep, run in a background-priority child process (`veil.py sweep`), never in the caller: one
+ pass over 8.8 GB inside the service held its GIL 69 CPU-minutes and starved chat, 8787 and Discord)."""
+    cmd = [sys.executable, str(Path(__file__).resolve()), "sweep", "--since", str(since), "--pace", str(pace)]
+    cmd += (["--mark", str(mark)] if mark else []) + ["--json"]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, preexec_fn=background)
+    if r.returncode:
+        raise RuntimeError((r.stderr or r.stdout).strip()[-300:])
+    return json.loads(r.stdout.strip().splitlines()[-1] or "{}")
+
+
+def count(data: bytes, b: Book) -> int:
+    return len(patches(data, b))
+
+
+def verify(stamp: str) -> dict:
+    """Each backed-up file against its live copy: the live prefix must equal the backup with only the codebook's
+ replacements applied (anything else differing = a change that is not ours). {rel: ok|changed-by-owner|missing}."""
+    b, root, out = load(), home() / "backups" / stamp, {}
+    for enc in root.rglob("*.veil"):
+        rel = str(enc.relative_to(root))[:-5]
+        live = (state_dir() / rel) if (state_dir() / rel).exists() else (WORKSPACE / rel)
+        orig = unseal_bytes(enc.read_bytes(), "veil-backup")
+        want = bytearray(orig)
+        for off, old, new in patches(orig, b):
+            want[off:off + len(old)] = new
+        try:
+            cur = live.read_bytes()
+        except OSError:
+            out[rel] = "missing"
+            continue
+        out[rel] = "ok" if cur[:len(want)] == bytes(want) and not patches(cur, b) else (
+            "changed-by-owner" if cur[:len(want)] != bytes(want) else "new-plain-since")
+    return out
+
+
+# ------------------------------------------------------------------ CLI
+
+def _init():
+    """Create the data key in password-vault (once) and an empty codebook."""
+    if not os.environ.get("TENTHLEGION_VEIL_KEY"):
+        listed = subprocess.run([VAULT_CLI, "list"], capture_output=True, text=True).stdout
+        if not any(l.split()[:1] == [VAULT_SITE] for l in listed.splitlines()):
+            k = base64.b64encode(secrets.token_bytes(32)).decode()
+            r = subprocess.run([VAULT_CLI, "put", VAULT_SITE, "--origin", "https://localhost", "--purpose",
+                                "tenthlegion: veil records data key", "--note", "Tenth Legion veil.py data key; never printed"],
+                               input=json.dumps({"username": "tenthlegion-veil", "password": k}), text=True, capture_output=True)
+            if r.returncode:
+                sys.exit(f"vault put failed: {r.stderr.strip()}")
+    if not enabled():
+        save_rules([], {"version": 1, "created": time.time()})
+    print("veil ready:", home() / "index.enc")
+
+
+def main(argv):
+    cmd = argv[0] if argv else "status"
+    if cmd == "init":
+        _init()
+    elif cmd == "status":
+        b = load() if enabled() else None
+        print(f"enabled={bool(b)} rules={len(b.rules) if b else 0} index={home() / 'index.enc'}")
+    elif cmd == "rules":       # local lookup: prints plain meanings, never sent anywhere
+        for r in load().rules:
+            print(f"{r['code']}\t{r['plain']}\t{r.get('kind', '')}\t{r.get('meaning', '')}")
+    elif cmd == "lookup":
+        q = argv[1]
+        for r in load().rules:
+            if q in r["code"]:
+                print(i18n.t("server.veil.lookup_line", code_=r['code'], plain=r['plain'], meaning=r.get('meaning', '')))
+    elif cmd == "keep":        # names (one per line on stdin) kept as they are: existing files, institutions
+        print(f"new keep rules: {keep_names(l.strip() for l in sys.stdin if l.strip())}")
+    elif cmd == "add":         # JSON lines {plain, code, kind, meaning} on stdin, so phrases never sit in argv
+        b = load()
+        rules, have, bad = list(b.data.get("rules", [])), set(b.table), 0
+        for line in sys.stdin.read().splitlines():
+            if not line.strip():
+                continue
+            r = json.loads(line)
+            if not shape_ok(r["plain"], r["code"]) or r["plain"] in have:
+                bad += 1
+                continue
+            rules.append({**r, "added": time.time()})
+            have.add(r["plain"])
+        save_rules(rules, b.data)
+        print(f"rules={len(rules)} rejected={bad}")
+    elif cmd == "scan":        # counts only: which records still hold a phrase
+        b, total = load(), 0
+        for p in (map(Path, argv[1:]) if argv[1:] else targets()):
+            try:
+                if p.stat().st_size > MAX_BYTES:
+                    continue
+                n = count(p.read_bytes(), b)
+            except OSError:
+                continue
+            if n:
+                total += n
+                print(f"{n}\t{_rel(p)}")
+        print(f"total\t{total}")
+    elif cmd == "sweep":       # the service's incremental pass, in its own background process (sweep_out)
+        background()
+        opt = dict(zip(argv[1::2], argv[2::2]))
+        done = sweep(since=float(opt.get("--since") or 0), pace=float(opt.get("--pace") or PACE_MB_S),
+                     mark=Path(opt["--mark"]) if opt.get("--mark") else None)
+        print(json.dumps(done, ensure_ascii=False) if "--json" in argv else f"files\t{len(done)}")
+    elif cmd == "apply":       # backup (sealed) then patch in place; prints relpath and count
+        background()           # batch: background priority, paced, files untouched since the last pass skipped
+        stamp = datetime.now().strftime(REC_TZ)
+        backup = home() / "backups" / stamp
+        mark = home() / "sweep.json"
+        since = 0.0 if "--all" in argv else float((json.loads(mark.read_text()) if mark.exists() else {}).get("since") or 0)
+        paths = [a for a in argv[1:] if a != "--all"] or None
+        done = sweep(paths, since=0.0 if paths else max(0.0, since - 5), backup=backup, pace=PACE_MB_S,
+                     mark=None if paths else mark)
+        for k, v in sorted(done.items()):
+            print(f"{v}\t{k}")
+        print(f"stamp\t{stamp}\tfiles\t{len(done)}\tpatches\t{sum(done.values())}")
+    elif cmd == "verify":
+        res = verify(argv[1])
+        for k, v in sorted(res.items()):
+            if v != "ok":
+                print(f"{v}\t{k}")
+        print(f"checked\t{len(res)}\tok\t{sum(v == 'ok' for v in res.values())}")
+    elif cmd == "restore":     # write one file's original back from a backup (to a path you choose)
+        enc = home() / "backups" / argv[1] / (argv[2] + ".veil")
+        Path(argv[3]).write_bytes(unseal_bytes(enc.read_bytes(), "veil-backup"))
+    else:
+        print(__doc__)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

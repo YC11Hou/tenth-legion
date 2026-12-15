@@ -1,0 +1,1514 @@
+"""Resource governor: how many dispatched agents run at once is decided by this Mac's live headroom, not
+by a fixed number; when the machine is struggling some agents are paused (frozen, not cancelled) and brought back
+by themselves once it has room again.
+
+Once several agents ran at once and a 16 GB Mac lagged:
+dispatch has no queue on purpose, so nothing looked at the machine.
+His rule: allocation follows the computer's own performance and memory; when it cannot keep up, park some agents
+for a while instead of dispatching less, and when the computer gets bigger the limit grows by itself.
+
+1. Measure (every watcher tick, free): physical RAM, available memory (free + inactive + speculative pages, the same
+ formula as the global CLAUDE.md), the kernel's memory-pressure level, swap use, the 1-minute load average and the
+ core count; plus each live job's process tree (claude and everything it started): resident memory and CPU.
+2. Judge, with every threshold a fraction of this machine's own size so a bigger Mac gets a higher ceiling with no
+ edit: `tight` (available < RESERVE, kernel pressure critical, warn / swap almost full while one more agent would
+ push available under RESERVE, swap use >= SWAP_TIGHT, load >= LOAD_MAX x cores whatever the idle CPU, or load >=
+ LOAD_HIGH x cores with no idle left), `room` (pressure not critical, swap under SWAP_TIGHT, available >= 1.5 x
+ RESERVE + one more agent's typical size, load <= LOAD_OK x cores), otherwise `hold` (hysteresis against flapping).
+ Swap and load per core are verdicts of their own (once 3.3 GB free read as `hold` and "room for 7" while
+ swap was 11.1 / 12 GB and load 198 on 10 cores, the Mac thrashing): any one past its line is tight.
+ Pressure warn alone is not a verdict: a 16 GB Mac once sat at warn all morning with ~3 GB available
+ and one agent running, so a rule keyed on warn held every second job and never released it.
+3. Act, at most one action per ACT_GAP_SEC so each step's effect shows before the next:
+ 1. tight -> pause one running agent: SIGSTOP its whole tree (it keeps its memory and its place, uses no CPU, and
+ its idle pages are what macOS compresses or swaps first). Unasked Initiative work goes first, then the newest.
+ At least MIN_ACTIVE agents always keep running, so work never stops altogether.
+ 2. room -> resume one paused agent (SIGCONT), the user's work before Initiative, oldest first; a paused agent stays
+ paused at least MIN_PAUSE_SEC.
+ 11. Heavy lock: simulators / xcodebuild / XCUITest run for one
+ agent at a time; a heavy run starts only while judge is not tight for heavylock.NEED, and the job holding the
+ lock is paused last (freezing it would stall every agent queued behind it). `dispatch.py governor` shows it.
+ While others queue, the holder (its job also found by a pid-only tests/run.py holder's environment)
+ is paused last, and a frozen holder never keeps the queue waiting (item 13: resumed with room, else revoked).
+ 13. Freeze until enough, recognise outside stops, never let a frozen holder stall a lock (five tests/run.py, load 434, the service starved while the governor froze one agent per 45 s, and jobs
+ stopped from a terminal still showed "running"): tight freezes down to capacity in one tick; severe (severe_why:
+ load per core at LOAD_MAX, pressure critical, swap at SWAP_FULL, the service starving per core/starve.py)
+ freezes every agent that may be frozen at once (pinned ones and MIN_ACTIVE excepted); a job whose claude is
+ SIGSTOPped with no pause record (stopped_ext) is shown as paused (external SIGSTOP), not counted running, never
+ resumed by the governor. Locks (held_locks: heavy = heavylock.py, testrun = runlock.py): a holder frozen (by
+ the governor past REVOKE_GRACE_SEC, by hand, from outside) while others queue is resumed when there is room and
+ the governor froze it, else its run is ended (revoke, heavylock.revoke) so the lock goes on and a frozen agent
+ never boots a simulator again when continued; `dispatch.py pause` on a holder frees its lock the same way.
+ emergency is the service's starvation self-check's freeze: every non-pinned agent at once. While the service
+ starves nothing frozen is let go, and while any agent is stopped from outside or the Mac is past the severe
+ line the "nobody runs, one always runs" rule is off (under an outside stopper it let one go each
+ tick into load 152).
+ 12. Strays (a job frozen at 21% CPU, orphaned test servers at ppid 1): what a job started that left
+ its claude tree (setsid'd test page servers, Playwright WebKit, automation Chrome) carries DISPATCH_JOB in its
+ environment; process_table reads it with the one `ps -E` call, and pause / hold / refreeze stop those processes
+ with the tree and resume continues them (strays; never a dispatch worker it launched or another job's process).
+ 10. Park: a frozen tree keeps its memory, and on macOS its pages
+ go to the compressor and swap, so freezing never brings swap back under SWAP_TIGHT and the Mac stays tight
+ with agents piled up frozen. One frozen PARK_AFTER_SEC while memory (mem_tight, the same memory lines as judge)
+ is still tight has its claude tree ended (park), the job kept live with `paused.kind == "park"`; its worker
+ waits like a held start and, once resumed by the same rules (room / overdue / pinned / alone), continues in
+ the same session (dispatch.work, PARK_RESUME). The thresholds are not touched: parking only gives memory back.
+ 3. A job about to start while the machine is tight does not launch its claude yet (admit, called by the worker):
+ it waits as a held start and is released like a paused one. A new agent is the costliest moment (claude plus
+ its MCP servers), so holding it frees real memory where freezing a running one cannot.
+ 4. No endless wait: a held start or auto-paused agent of the user's waits at most HOLD_MAX_SEC, then it runs anyway
+ unless the machine is in real danger (pressure critical, available < RESERVE_MIN / 2, swap >= SWAP_FULL, or a
+ lagging CPU:); one let through this
+ way is not paused again for HOLD_MAX_SEC. Initiative work keeps waiting.
+ 5. Priority tiers (the Timeline's main line first, standing projects middle, Tenth Legion's own changes
+ last): 0 = urgent (`dispatch.py run --urgent`, `dispatch.py prio JOB`, what the user hands over in chat himself,
+ router new / follow and the chat session's own `run` / `follow` (a fix he asked for sat
+ held 10 min behind a standing line), or its project is what the Timeline's running in-progress row routes to, read
+ every FOCUS_TTL), 1 = high (registry row `priority: high`, e.g. a project watching a job site
+ replies,), 2 = normal (default), 3 = low (`priority: low`; the Tenth Legion workspace itself by
+ default), 4 = Initiative. Tier 0 starts at once even when tight and is never paused; while a tier-0 job runs,
+ normal and lower tiers start only when there is room (they do not cut in) and the overdue release waits for
+ them, while a high one still comes back after HOLD_MAX_SEC; pausing takes the highest tier number first.
+ 9. Never frozen (pinned, pin): only a job serving his current own ◐ row (row named in its task, or its project is
+ the main line), one the user marked urgent (`--new "urgent: ..."`, the router's open-now split, `prio`, an explicit
+ `--urgent`, or a task handed over in chat whose head says urgent: said_urgent), or a relief job that brings the load down (closing browsers, stopping a test loop, ending stray
+ processes: RELIEF_RE on the head of its task), or a hot matter (hot / mark_hot, a hard deadline
+ within 48 h in the matter's tasks or follow-ups, or a follow-up in his own words within 2 h; a project's jobs of
+ the last day are one matter, Tenth Legion's own workspace excepted). Other tier-0 work he handed over in chat stays first in line but
+ is frozen, newest first and after every lower tier, when the Mac is really tight, and waits as a held start
+ while tight (with every job handed over in chat marked unfreezable, only Tenth Legion's own job
+ was left to freeze under heavy load - and it was the very job closing browsers and test loops). A pinned job
+ frozen earlier is resumed on the next tick. Also pinned: a job the user is waiting on at hand (`present`: his follow
+ answers its open question in pending's asks, or says ready / I'm here / tapping now (PRESENT_RE);
+ a login continuation sat held 3 min while the user held the phone for a 60 s push). A continuation (follow on
+ an ended job) inherits its job's pins (carried_pin).
+ 6. Making way is a pause, never a kill: the tree is SIGSTOPped with `manual` set; it resumes by itself once OTHER (or, without --for,
+ every other running agent) has ended, or at once with `dispatch.py resume JOB`; room / overdue never touch it.
+ OTHER counts as running while a continuation of it runs (or it failed / was lost < CARRY_GRACE ago), and an
+ urgent follow (router, chat) into the paused job never lifts the pause (prioritize).
+ 7. Front gate (frontgate.py): a job whose foreground call waits at the gate carries a manual pause with gate=True
+ (`dispatch.py pause JOB --front` sets the same by hand, hand=True); it resumes once the gate opens, or once the
+ job is exempt (frontgate.serves: it serves what the user is doing, or is urgent; `prio` lifts it at once),
+ a hand-set one only by `resume` / `front allow`.
+ 8. A job serving what the user is doing now (frontgate.serves: his own ◐ row named in its task, or an open /
+ hand-over ask he gave in chat) is marked urgent (tier 0) when it starts (fits) and on every tick
+ (mark_serving), so it is never held or frozen for room.
+4. The worker (dispatch.work / work_terminal) reads the job's `paused` field: frozen time does not count toward the
+ run cap (Deadline), the stall detector or the startup fallback. abort / kill_tree send SIGCONT so a frozen tree
+ dies at once. One chat line per pause / resume / held start to the chat the job came from; the task panel row
+ shows the pause in place of the "now doing" label.
+Record on the job: `paused` = {since, why, kind: run | start, rss_mb, told} while paused; `paused_secs` total;
+`paused_log` (last PAUSE_LOG). State: state/dispatch/governor.json (last action, last snapshot).
+`dispatch.py governor [--dry]` prints the snapshot, capacity, each job's footprint and what a tick would do.
+DISPATCH_GOVERNOR=0 turns it off. Python 3.9 compatible (imported by the Tenth Legion service).
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import frontgate  # noqa: E402 
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
+from core import i18n  # noqa: E402 (interface language of the chat lines)
+from core import localtz  # noqa: E402 record clock (config record_timezone)
+
+TZ = localtz.STORE
+GB = 1 << 30
+RESERVE_FRAC, RESERVE_MIN = 0.12, 2 * GB     # memory kept free for the user's own apps: 12% of RAM, at least 2 GB
+LOAD_HIGH = float(os.environ.get("DISPATCH_LOAD_HIGH") or 1.5)   # x cores: past this his foreground lags
+LOAD_OK = float(os.environ.get("DISPATCH_LOAD_OK") or 0.9)       # x cores: below this another agent fits
+SWAP_FULL = 0.95
+SWAP_TIGHT = float(os.environ.get("DISPATCH_SWAP_TIGHT") or 0.80)   # swap used / total: past this it thrashes
+SWAP_FLOOR = 0.25            # x RAM: swap ratios count only once this much is swapped (a fresh 1 GB file is no sign)
+LOAD_MAX = float(os.environ.get("DISPATCH_LOAD_MAX") or 3.0)     # x cores: past this tight even with idle CPU
+PIN_FULL = int(os.environ.get("DISPATCH_PIN_FULL") or 2)   # never-freeze jobs kept at full speed while tight; the rest wait
+RUNAWAY_SEC = float(os.environ.get("DISPATCH_RUNAWAY_SEC") or 300)   # a scan an agent left running this long is lowered
+RUNAWAY_CPU = 50.0
+SCAN_RE = re.compile(r"(^|/)(grep|egrep|rg|ugrep|ag|ack|find|fd|du|mdfind|locate)$")
+PRIO_DARWIN_PROCESS, PRIO_DARWIN_BG = 4, 0x1000
+IDLE_MIN = float(os.environ.get("DISPATCH_IDLE_MIN") or 10)    # % CPU idle: above this a high load is niced agents queued, not lag
+ACT_GAP_SEC = float(os.environ.get("DISPATCH_GOV_GAP") or 45)
+MIN_PAUSE_SEC = float(os.environ.get("DISPATCH_GOV_MIN_PAUSE") or 120)
+HOLD_MAX_SEC = float(os.environ.get("DISPATCH_GOV_HOLD_MAX") or 600)   # the user's held start never waits longer
+PARK_AFTER_SEC = float(os.environ.get("DISPATCH_GOV_PARK") or 600)   # frozen this long, memory still tight: end its session
+FROZEN = ("run", "park")     # paused kinds whose time does not count toward the run cap or the stall clocks
+FOCUS_TTL = 300              # how long the Timeline's running row (the main line) is cached
+TIERS = {"high": 1, "normal": 2, "low": 3}
+TIMELINE = Path(__file__).resolve().parents[2] / "skills" / "timeline"
+MIN_ACTIVE = 1
+JOB_DEFAULT = 600 << 20      # an agent's typical footprint before any has been measured
+JOB_CLAMP = (300 << 20, 8 * GB)
+PAUSE_LOG = 10
+STALE_SEC = 90               # no governor tick for this long = no service running: a held start re-judges itself
+CARRY_GRACE = 180            # a --for target that stopped unfinished this recently may still be resumed (liveness)
+PRESSURE = {1: "normal", 2: "warn", 4: "critical"}
+
+
+def enabled() -> bool:
+    return os.environ.get("DISPATCH_GOVERNOR", "1") != "0"
+
+
+def now_iso():
+    return datetime.now(TZ).strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def _sysctl(name, default=""):
+    try:
+        return subprocess.run(["sysctl", "-n", name], capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return default
+
+
+def snapshot() -> dict:
+    """This Mac right now (bytes, ratios); every field the judge uses, nothing cached."""
+    total = int(_sysctl("hw.memsize", "0") or 0)
+    ncpu = int(_sysctl("hw.ncpu", "1") or 1)
+    level = int(_sysctl("kern.memorystatus_vm_pressure_level", "1") or 1)
+    swap_used = swap_total = 0.0
+    sw = _sysctl("vm.swapusage").replace("M", "").split()    # total = 9216.00M used = 7838.25M free =...
+    for i, w in enumerate(sw):
+        if w == "total" and i + 2 < len(sw):
+            swap_total = float(sw[i + 2]) * (1 << 20)
+        elif w == "used" and i + 2 < len(sw):
+            swap_used = float(sw[i + 2]) * (1 << 20)
+    try:
+        load1 = os.getloadavg()[0]
+    except OSError:
+        load1 = 0.0
+    page, pages = 16384, 0
+    try:
+        out = subprocess.run(["vm_stat"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        out = ""
+    for line in out.splitlines():
+        if "page size of" in line:
+            page = int(line.split("page size of")[1].split()[0])
+        elif line.startswith(("Pages free:", "Pages inactive:", "Pages speculative:")):
+            pages += int(line.split(":")[1].strip().rstrip("."))
+    return {"total": total, "avail": pages * page, "level": level, "swap_used": swap_used, "swap_total": swap_total,
+            "load1": load1, "ncpu": ncpu, "idle": cpu_idle(), "at": time.time(), "starve": starving()}
+
+
+def starving() -> str:
+    """Why the Tenth Legion service is starving now (core/starve.py writes state/starve.json), '' when it is not."""
+    try:
+        st = json.loads((SERVICE_FILE.parent / "starve.json").read_text())
+    except (OSError, ValueError, NameError):
+        return ""
+    if not st.get("in_episode"):
+        return ""
+    return "; ".join((st.get("active") or {}).values()) or str(((st.get("episodes") or [{}])[-1]).get("why") or i18n.t("server.gov.starve_fallback"))
+
+
+def cpu_idle():
+    """% CPU idle over one second (iostat), None if unreadable. Agents run niced, so load 293 with 28 % idle
+ is queued background work the foreground never waits for; only a busy CPU means lag."""
+    try:
+        out = subprocess.run(["iostat", "-n", "0", "-c", "2", "-w", "1"], capture_output=True, text=True, timeout=5).stdout
+        return float(out.strip().splitlines()[-1].split()[2])
+    except (OSError, subprocess.SubprocessError, IndexError, ValueError):
+        return None
+
+
+def reserve(snap) -> float:
+    return max(RESERVE_MIN, RESERVE_FRAC * snap["total"])
+
+
+AGENT_NICE = int(os.environ.get("DISPATCH_AGENT_NICE") or 10)
+STRAYS = ("/ms-playwright/",)    # test browsers' XPC helpers are started by launchd, so they miss a worker's nice
+
+
+def nice_strays() -> int:
+    """Renice agent-side processes outside any job tree (Playwright WebKit helpers) to AGENT_NICE; returns how many."""
+    try:
+        out = subprocess.run(["ps", "-axo", "pid=,nice=,command="], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return 0
+    n = 0
+    for line in out.splitlines():
+        f = line.split(None, 2)
+        if len(f) == 3 and any(m in f[2] for m in STRAYS) and f[1].lstrip("-").isdigit() and int(f[1]) < AGENT_NICE:
+            try:
+                os.setpriority(os.PRIO_PROCESS, int(f[0]), AGENT_NICE)
+                n += 1
+            except (OSError, ValueError):
+                continue
+    return n
+
+
+JOB_TAG = re.compile(r"(?:^|\s)DISPATCH_JOB=(\S+)")   # inbox.HOOK_ENV, as `ps -E` appends it after the arguments
+SHARED = ("/System/", "/usr/libexec/", "/usr/sbin/", "/sbin/")   # system daemons an osascript started (System Events): shared by all
+
+
+class Table(dict):
+    """pid -> (ppid, rss bytes, cpu %), plus `tags` (pid -> the DISPATCH_JOB in its environment) and `heads` (pid ->
+ cmd_head). A plain dict (tests) has neither, so only the claude tree counts."""
+    tags: dict = {}
+    heads: dict = {}
+    stats: dict = {}
+
+
+def process_table(envs=True) -> dict:
+    """One `ps -E` call for the whole tick: the environment shows which job started a process that left its tree
+ (ENVS False: the plain table, for a footprint only)."""
+    cols = ["-E", "-axo", "pid=,ppid=,rss=,%cpu=,stat=,command="] if envs else ["-axo", "pid=,ppid=,rss=,%cpu=,stat="]
+    try:
+        out = subprocess.run(["ps"] + cols, capture_output=True, text=True, errors="replace", timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    table, tags, heads, stats = Table(), {}, {}, {}
+    for line in out.splitlines():
+        f = line.split(None, 5)
+        if len(f) >= 5:
+            try:
+                pid = int(f[0])
+                table[pid] = (int(f[1]), int(f[2]) * 1024, float(f[3]))
+            except ValueError:
+                continue
+            stats[pid] = f[4]
+            cmd = f[5] if len(f) > 5 else ""
+            tag = JOB_TAG.findall(cmd) if "DISPATCH_JOB=" in cmd else ()   # substring test first: 3x cheaper per table
+            if tag:                                  # the environment comes last: a prompt naming the variable comes earlier
+                tags[pid], heads[pid] = tag[-1], cmd_head(cmd)
+    table.tags, table.heads, table.stats = tags, heads, stats
+    return table
+
+
+def stopped(pid, table) -> bool:
+    """PID is SIGSTOPped (state T) in TABLE."""
+    return bool(pid) and getattr(table, "stats", {}).get(pid, "")[:1] == "T"
+
+
+def stopped_ext(job, table) -> bool:
+    """JOB's claude is SIGSTOPped though the governor never paused it (jobs frozen by a terminal's kill -STOP still showed "running" and counted as running agents)."""
+    return not paused(job) and stopped(job.get("claude_pid"), table)
+
+
+def tree(pid, table) -> list:
+    """PID and all its descendants found in TABLE."""
+    if not pid or pid not in table:
+        return []
+    kids = {}
+    for p, (pp, _, _) in table.items():
+        kids.setdefault(pp, []).append(p)
+    out, todo = [], [pid]
+    while todo:
+        p = todo.pop()
+        out.append(p)
+        todo += kids.get(p, [])
+    return out
+
+
+def strays(job_id, table) -> list:
+    """Processes JOB_ID started that left its claude tree (setsid'd test servers, browsers, ppid 1), found by the
+ DISPATCH_JOB in their environment, with their descendants; never a dispatch worker it launched (another job's),
+ a system daemon every agent shares (SHARED) nor anything carrying another job's id."""
+    tags, heads = getattr(table, "tags", {}), getattr(table, "heads", {})
+    if not job_id or not tags:
+        return []
+    kids = {}
+    for p, (pp, _, _) in table.items():
+        kids.setdefault(pp, []).append(p)
+    own = lambda p: (tags.get(p, job_id) == job_id and "dispatch/dispatch.py" not in heads.get(p, "")
+                     and not heads.get(p, "").startswith(SHARED))
+    out, seen = [], set()
+    todo = [p for p, t in tags.items() if t == job_id and own(p) and p in table]
+    while todo:
+        p = todo.pop()
+        if p not in seen and own(p):
+            seen.add(p)
+            out.append(p)
+            todo += kids.get(p, [])
+    return out
+
+
+def footprint(pid, table, job_id=None) -> dict:
+    """PID's tree plus, given JOB_ID, the processes that job started outside it (strays)."""
+    procs = tree(pid, table)
+    have = set(procs)
+    procs += [p for p in strays(job_id, table) if p not in have]
+    return {"pids": procs, "rss": sum(table[p][1] for p in procs), "cpu": sum(table[p][2] for p in procs)}
+
+
+GUARD_CMD = ("tenthlegion/tenthlegion_bot.py", "tenthlegion/voicechat/")   # the service; the voice listener (listener / realtime)
+SERVICE_FILE = Path(os.environ.get("TENTHLEGION_STATE_DIR") or Path(__file__).resolve().parents[1] / "state") / "service.json"
+
+
+def cmd_head(cmd) -> str:
+    """The program and, for an interpreter, its script (the first *.py in the first 5 words), never the arguments: a claude command
+ line carries its whole prompt, and a chat lane's prompt naming dispatch/dispatch.py read as a dispatch worker
+ (lanes left unguarded), a job's prompt naming tenthlegion/voicechat/ as the voice listener (job never frozen)."""
+    words = (cmd or "").split()
+    if words and re.search(r"python|node", os.path.basename(words[0]), re.I):   # only an interpreter has a script
+        for i, w in enumerate(words[:5]):
+            if w.endswith(".py"):
+                return " ".join(words[:i + 1])
+    return words[0] if words else ""
+
+
+def guarded(rows=None, svc=None) -> set:
+    """Tenth Legion itself, never frozen: the service, its own children except dispatch workers
+ (main chat session, heartbeat, router), the voice listener, and everything under those (aec helper). ROWS =
+ [(pid, ppid, command)] for tests; a stale claude_pid reused by one of them is how it could land in a job's tree."""
+    if rows is None:
+        try:
+            out = subprocess.run(["ps", "-axo", "pid=,ppid=,command="], capture_output=True, text=True, timeout=10).stdout
+        except (OSError, subprocess.SubprocessError):
+            out = ""
+        rows = []
+        for line in out.splitlines():
+            f = line.split(None, 2)
+            if len(f) >= 2 and f[0].isdigit() and f[1].isdigit():
+                rows.append((int(f[0]), int(f[1]), f[2] if len(f) > 2 else ""))
+    if svc is None:
+        try:
+            svc = int(json.loads(SERVICE_FILE.read_text()).get("pid") or 0)
+        except (OSError, ValueError, TypeError, AttributeError):
+            svc = 0
+    cmd = {p: c for p, _, c in rows}
+    kids = {}
+    for p, pp, _ in rows:
+        kids.setdefault(pp, []).append(p)
+    head = {p: cmd_head(c) for p, c in cmd.items()}
+    roots = {p for p, h in head.items() if any(g in h for g in GUARD_CMD) and "dispatch/dispatch.py" not in h}
+    if svc in cmd:
+        roots |= {svc} | {k for k in kids.get(svc, []) if "dispatch/dispatch.py" not in head[k]}
+    out, todo = {svc} & set(cmd), [r for r in roots if r != svc]
+    while todo:
+        p = todo.pop()
+        if p not in out and "dispatch/dispatch.py" not in head[p]:   # a job's tree is never Tenth Legion itself, svc read or not
+            out.add(p)
+            todo += kids.get(p, [])
+    return out
+
+
+def signal_tree(pids, sig):
+    if sig == signal.SIGSTOP:
+        g = guarded()
+        pids = [p for p in pids if p not in g and p != os.getpid()]
+    for p in pids:
+        try:
+            os.kill(p, sig)
+        except OSError:
+            pass
+
+
+def typical(sizes) -> float:
+    """One agent's typical footprint: the median of the running ones, clamped; JOB_DEFAULT before any is measured."""
+    s = sorted(x for x in sizes if x > 0)
+    m = s[len(s) // 2] if s else JOB_DEFAULT
+    return min(max(m, JOB_CLAMP[0]), JOB_CLAMP[1])
+
+
+def swap_ratio(snap) -> float:
+    """Swap used / total, 0 while less than SWAP_FLOOR x RAM is swapped (a small fresh swap file says nothing)."""
+    used, tot = snap["swap_used"], snap["swap_total"]
+    return used / tot if tot > 0 and used >= SWAP_FLOOR * (snap["total"] or 0) else 0.0
+
+
+def mem_tight(snap, need=JOB_DEFAULT) -> str:
+    """Why memory (not CPU) makes this Mac tight, '' if it does not: the memory lines of judge, unchanged."""
+    r, total, avail = reserve(snap), snap["total"] or 1, snap["avail"]
+    swap = swap_ratio(snap)
+    mem = i18n.t("server.gov.mem", avail=f"{avail / GB:.1f}", total=f"{total / GB:.0f}")
+    sw = i18n.t("server.gov.swap", used=f"{snap['swap_used'] / GB:.1f}", total=f"{snap['swap_total'] / GB:.1f}",
+                pct=f"{swap:.0%}")
+    if snap["level"] >= 4:
+        return i18n.t("server.gov.pressure_critical_mem", mem=mem)
+    if avail < r:
+        return mem
+    if (snap["level"] >= 2 or swap >= SWAP_FULL) and avail < r + need:
+        return i18n.t("server.gov.mem_and", mem=mem, what=i18n.t("server.gov.pressure_warn") if snap["level"] >= 2 else sw)
+    if swap >= SWAP_TIGHT:
+        return i18n.t("server.gov.thrashing", swap=sw, mem=mem)
+    return ""
+
+
+def judge(snap, need=JOB_DEFAULT):
+    """('tight' | 'room' | 'hold', reason in Chinese). NEED = the memory one more agent would take."""
+    r, total, avail = reserve(snap), snap["total"] or 1, snap["avail"]
+    load_x = snap["load1"] / max(1, snap["ncpu"])
+    mem = i18n.t("server.gov.mem", avail=f"{avail / GB:.1f}", total=f"{total / GB:.0f}")
+    cpu = i18n.t("server.gov.cpu", load=f"{snap['load1']:.0f}", ncpu=snap['ncpu'], per=f"{load_x:.1f}")
+    why = mem_tight(snap, need)
+    if why:
+        return "tight", why
+    if load_x >= LOAD_MAX:
+        return "tight", i18n.t("server.gov.cpu_over", cpu=cpu, max=f"{LOAD_MAX:g}")
+    if lagging(snap):
+        return "tight", cpu
+    if snap["level"] < 4 and avail >= 1.5 * r + need and (load_x <= LOAD_OK or (snap.get("idle") or 0) >= 2 * IDLE_MIN):
+        return "room", mem
+    return "hold", mem
+
+
+def capacity(snap, active, need) -> int:
+    """How many agents this Mac could carry right now: the running ones plus what fits in today's headroom; when tight,
+ fewer than run now (CPU: scaled down to LOAD_OK x cores), never under MIN_ACTIVE."""
+    verdict = judge(snap, need)[0]
+    if verdict == "tight":
+        cap, load = active - 1, snap["load1"]
+        if load > LOAD_OK * snap["ncpu"]:
+            cap = min(cap, int(active * LOAD_OK * snap["ncpu"] / load))
+        return max(MIN_ACTIVE, min(cap, active))
+    if verdict == "hold":
+        return active
+    spare = snap["avail"] - 1.5 * reserve(snap)
+    by_mem = int(spare // need) if spare > 0 else 0
+    by_cpu = int(max(0.0, LOAD_OK * snap["ncpu"] - snap["load1"]) // 1.0)
+    return active + max(0, min(by_mem, by_cpu))
+
+
+# ---------------------------------------------------------------- job records
+
+def paused(job) -> bool:
+    return bool(job.get("paused"))
+
+
+def frozen_secs(job, now=None) -> float:
+    """Seconds this job's agent has spent frozen so far (they do not count toward its run cap)."""
+    p = job.get("paused") or {}
+    cur = max(0.0, (now or time.time()) - p.get("since_ts", now or time.time())) if p.get("kind") in FROZEN else 0.0
+    return (job.get("paused_secs") or 0.0) + cur
+
+
+def initiative(job) -> bool:
+    return bool(job.get("confine"))      # only Initiative's unasked work runs confined
+
+
+def urgent(job) -> bool:
+    return bool(job.get("urgent")) or bool(job.get("focus"))
+
+
+URGENT_HEAD_RE = re.compile(r"^[\s\u3010\[\uff08(]*(?:" + i18n.pattern("patterns.governor.urgent") + ")")
+
+
+def said_urgent(job) -> bool:
+    """the user said JOB is urgent: `prio` / --urgent (pressing), `--new "urgent: ..."`, the router's open-now split, or a task
+ handed over in chat (urgent) whose head says urgent."""
+    prompt = job.get("prompt") or ""
+    return bool(job.get("pressing") or any(w in ((job.get("decision") or {}).get("why") or "") for w in i18n.pattern("patterns.governor.urgent").split("|"))
+                or frontgate.OPEN_MARK in prompt or (job.get("urgent") and URGENT_HEAD_RE.match(prompt)))
+
+
+RELIEF_HEAD = 160            # chars of the task head RELIEF_RE reads (background further down may only mention load)
+RELIEF_RE = re.compile(i18n.pattern("patterns.governor.relief"), re.I)
+
+
+def relief(job) -> bool:
+    """A job sent to bring the load down (close browsers, stop a test loop, end stray processes): freezing it keeps
+ the Mac stuck (a frozen job was the one stopping the say / WebKit test loop)."""
+    return bool(job.get("relief")) or bool(RELIEF_RE.search((job.get("prompt") or "")[:RELIEF_HEAD]))
+
+
+PRESENT_RE = re.compile(i18n.pattern("patterns.governor.present"), re.I)
+
+
+PRESENT_CARRY_SEC = 2 * 3600   # a continuation inherits `present` only this long after he said he was at hand
+
+
+def present_words(text) -> str:
+    """The words in TEXT that say the user is at hand right now to do his part (approve a push, scan, click), '' if none."""
+    m = PRESENT_RE.search(text or "")
+    return m.group(0) if m else ""
+
+
+HOT_DEADLINE_SEC = 48 * 3600   # a hard deadline this close: the matter is urgent
+CHASE_SEC = 2 * 3600            # his own words on the matter this recently: he is chasing it
+ZONES = {w.lower(): tz for key, tz in (("patterns.governor.zone_beijing", "Asia/Shanghai"),
+                                         ("patterns.governor.zone_uk", "Europe/London"),
+                                         ("patterns.governor.zone_sg", "Asia/Singapore"))
+         for w in i18n.pattern(key).split("|")}
+DEADLINE_RE = re.compile(r"(?:" + i18n.pattern("patterns.governor.deadline") + r")[^\n\uff0c\u3002\uff1b;]{0,12}?(?P<zone>"
+                         + "|".join(sorted(ZONES, key=len, reverse=True)) + r")?"
+                         r"\s*(?:(?P<y>20\d\d)[-/\u5e74])?(?P<m>1[0-2]|0?[1-9])[/\u6708-](?P<d>3[01]|[12]\d|0?[1-9])\u65e5?"
+                         r"(?:\s*[\uff08(][^\uff09)]{1,3}[\uff09)])?\s*(?:(?P<h>[01]?\d|2[0-3])[:\uff1a](?P<mi>[0-5]\d))?", re.I)
+HIS_WORDS_RE = re.compile(i18n.pattern("patterns.governor.his_words"))
+
+
+def _local_zone():
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "core"))
+        import localtz
+        return localtz.zone()
+    except Exception:                                # noqa: BLE001
+        return TZ
+
+
+def deadlines(text, now=None) -> list:
+    """Hard deadlines written in TEXT, as epochs."""
+    now = time.time() if now is None else now
+    year = datetime.fromtimestamp(now, TZ).year
+    out = []
+    for m in DEADLINE_RE.finditer(text or ""):
+        z = ZoneInfo(ZONES.get((m.group("zone") or "").lower(), "")) if m.group("zone") else _local_zone()
+        try:
+            at = datetime(int(m.group("y") or year), int(m.group("m")), int(m.group("d")),
+                          int(m.group("h") or 23), int(m.group("mi") or 59), tzinfo=z).timestamp()
+        except ValueError:
+            continue
+        out.append(at)
+    return out
+
+
+def chain_of(job, jobs, depth=8) -> list:
+    """JOB and the jobs it continues (follow on an ended job, liveness resume, patrol push): one matter."""
+    by_id, out, cur = {j["id"]: j for j in jobs}, [job], job
+    for _ in range(depth):
+        prev = ((cur.get("decision") or {}).get("of") or cur.get("follows") or (cur.get("liveness") or {}).get("from"))
+        cur = by_id.get(prev) if prev else None
+        if not cur or cur in out:
+            break
+        out.append(cur)
+    return out
+
+
+MATTER_SEC = 24 * 3600         # a project's jobs this recent are one matter (e.g. an interview project = its background check)
+
+
+def same_matter(job, jobs, now) -> list:
+    """The project's other jobs of the last MATTER_SEC: a project folder is one matter (a job may carry no deadline of its
+ own, its siblings did). Not for Tenth Legion's own workspace, whose jobs are unrelated changes."""
+    if job.get("cwd") and Path(job["cwd"]).resolve() == TIMELINE.parents[1]:
+        return []
+    out = []
+    for j in jobs:
+        try:
+            ts = datetime.fromisoformat(j.get("created") or "").replace(tzinfo=TZ).timestamp()
+        except ValueError:
+            continue
+        if j["id"] != job["id"] and j.get("project") == job.get("project") and now - ts <= MATTER_SEC:
+            out.append(j)
+    return out
+
+
+def hot(job, jobs, now=None) -> str:
+    """Why JOB's matter is urgent beyond its tier ('' if not): a hard deadline within HOT_DEADLINE_SEC written in the
+ matter's tasks or follow-ups, or a follow-up in the user's own words within CHASE_SEC (he is chasing it; the task
+ the user handed over alone is tier 0 only, else every chat job would be unfreezable again): a self-check job due soon was held at swap 84 %."""
+    now = time.time() if now is None else now
+    chain = chain_of(job, jobs) + same_matter(job, jobs, now)
+    asked = [(f.get("text") or "", f.get("at")) for j in chain for f in j.get("followups") or [] if f.get("origin")]
+    texts = [(j.get("prompt") or "", j.get("created")) for j in chain] + asked
+    due = [at for t, _ in texts for at in deadlines(t, now) if 0 < at - now <= HOT_DEADLINE_SEC]
+    if due:
+        left = (min(due) - now) / 3600
+        return i18n.t("server.gov.hot_deadline", hours=f"{left:.0f}")
+    for t, at in asked:             # asked again after it was handed over; the hand-over itself is only tier 0
+        try:
+            ts = datetime.fromisoformat(at or "").replace(tzinfo=TZ).timestamp()
+        except ValueError:
+            continue
+        if now - ts <= CHASE_SEC and HIS_WORDS_RE.search(t[:200]):
+            return i18n.t("server.gov.hot_chasing")
+    return ""
+
+
+def mark_hot(d, jobs, now=None, dry=False) -> list:
+    """Record on each live job whether its matter is hot (deadline / he is chasing), so pin reads it; returns jobs."""
+    now = time.time() if now is None else now
+    out = []
+    for j in jobs:
+        if j["status"] not in ("queued", "running") or j.get("standing") or initiative(j):
+            out.append(j)
+            continue
+        why = hot(j, jobs, now)
+        if why != ((j.get("hot") or {}).get("why") or ""):
+            val = {"why": why, "at": now_iso()} if why else None
+            j = dict(j, hot=val) if dry else _mark(d, j["id"], hot=val)
+        out.append(j)
+    return out
+
+
+def carried_pin(job) -> dict:
+    """The never-freeze marks a continuation of JOB inherits (follow on an ended job): the user marked it urgent, the user is waiting at
+ hand, or it is a relief job; his ◐ row and the main line are re-read live, so they are not copied."""
+    out = {}
+    if said_urgent(job):
+        out["pressing"] = True
+    try:
+        at = datetime.fromisoformat((job.get("present") or {}).get("at") or "").replace(tzinfo=TZ).timestamp()
+    except ValueError:
+        at = 0
+    if time.time() - at < PRESENT_CARRY_SEC:     # he was at hand lately; hours later a continuation is ordinary work
+        out["present"] = job["present"]
+    if relief(job):
+        out["relief"] = True
+    return out
+
+
+def pin(job) -> str:
+    """Why JOB is never frozen ('' = it may be): relief, the user's in-progress row / main line, the user marked it urgent, or the user is waiting at hand
+ to do their part (answered its question, said they were ready: the job held a few minutes while the user held the phone)."""
+    if relief(job):
+        return i18n.t("server.gov.pin_relief")
+    if (job.get("hot") or {}).get("why"):
+        return i18n.t("server.gov.pin_hot", why=job['hot']['why'])
+    if job.get("present"):
+        return i18n.t("server.gov.pin_present", why=(job['present'] or {}).get('why') or i18n.t("server.gov.pin_present_default"))
+    if job.get("focus"):
+        return i18n.t("server.gov.pin_focus")
+    why = (job.get("serves") or {}).get("why") or ""
+    if "◐" in why:
+        return why
+    if said_urgent(job):
+        return i18n.t("server.gov.pin_said")
+    return ""
+
+
+def pinned(job) -> bool:
+    return bool(pin(job))
+
+
+def pin_rank(job) -> int:
+    """Which pin keeps full speed first: relief, the user's main line / in-progress row, the user marked it urgent, the user is at hand, a hot matter."""
+    if relief(job):
+        return 0
+    if job.get("focus") or "◐" in ((job.get("serves") or {}).get("why") or ""):
+        return 1
+    return 2 if said_urgent(job) else 3 if job.get("present") else 4
+
+
+def kept(active) -> set:
+    """Ids of the pinned jobs that stay at full speed while tight: at most PIN_FULL, strongest pin first, then the
+ oldest. The rest are lowered and frozen like any other (six jobs
+ pinned at once by an urgent mark / the user asked within two hours, swap 86 %, load 81 on 10 cores, and the governor did nothing)."""
+    pins = sorted((j for j in active if pinned(j)), key=lambda j: (pin_rank(j), j.get("started") or j["created"]))
+    return {j["id"] for j in pins[:PIN_FULL]}
+
+
+def background_tree(pids, on=True) -> int:
+    """Darwin background (efficiency cores, throttled disk) on or off for PIDS; returns how many took it."""
+    n = 0
+    for pid in pids:
+        try:
+            os.setpriority(PRIO_DARWIN_PROCESS, pid, PRIO_DARWIN_BG if on else 0)
+            n += 1
+        except (OSError, ValueError):
+            continue
+    return n
+
+
+def _secs(etime) -> int:
+    """ps etime ([[dd-]hh:]mm:ss) in seconds."""
+    days, _, rest = etime.strip().rpartition("-")
+    parts = [int(x) for x in rest.split(":")]
+    while len(parts) < 3:
+        parts.insert(0, 0)
+    return (int(days) if days else 0) * 86400 + parts[0] * 3600 + parts[1] * 60 + parts[2]
+
+
+def runaways(table, rows=None) -> list:
+    """[(pid, job id, program, seconds, cpu %)]: a scanning command an agent started (DISPATCH_JOB in its environment)
+ that has burned CPU for RUNAWAY_SEC (two recursive grep -rnoiE ran 19-21 min at full speed)."""
+    tags = getattr(table, "tags", {}) or {}
+    hot = [p for p, row in table.items() if p in tags and row[2] >= RUNAWAY_CPU
+           and SCAN_RE.search((getattr(table, "heads", {}) or {}).get(p, "").split(" ")[0])]
+    if rows is None and hot:
+        try:
+            out = subprocess.run(["ps", "-o", "pid=,etime=", "-p", ",".join(map(str, hot))],
+                                 capture_output=True, text=True, timeout=10).stdout
+        except (OSError, subprocess.SubprocessError):
+            return []
+        rows = {int(a): _secs(b) for a, b in (l.split() for l in out.splitlines() if len(l.split()) == 2)}
+    rows = rows or {}
+    return [(p, tags[p], table.heads[p].split(" ")[0].rsplit("/", 1)[-1], rows[p], table[p][2])
+            for p in hot if rows.get(p, 0) >= RUNAWAY_SEC]
+
+
+_THROTTLED = set()
+
+
+def left_frozen(table, jobs) -> list:
+    """[(pid, job id, program)]: a process an ended job started that left its tree (parent launchd) and is still
+ SIGSTOPped; nothing resumes it any more (a fixture's endless sleep loop of an ended job frozen 1 h 40)."""
+    tags, ended = getattr(table, "tags", {}) or {}, {j["id"] for j in jobs if j["status"] not in ("queued", "running")}
+    return [(p, tags[p], (table.heads.get(p) or "").split(" ")[0].rsplit("/", 1)[-1])
+            for p, row in table.items() if row[0] == 1 and tags.get(p) in ended and stopped(p, table)]
+
+
+def end_left_frozen(table, jobs) -> list:
+    """End each such process (TERM, then CONT so it can act on it): its job is over, its result has no reader."""
+    by_id, lines = {j["id"]: j for j in jobs}, []
+    for pid, jid, prog in left_frozen(table, jobs):
+        try:
+            os.kill(pid, signal.SIGTERM)
+            os.kill(pid, signal.SIGCONT)
+        except OSError:
+            continue
+        lines.append((by_id[jid].get("origin"), i18n.t("server.governor.ended_frozen", _label=_label(by_id[jid]), prog=prog, pid=pid)))
+    return lines
+
+
+def throttle_runaways(table, jobs) -> list:
+    """Lower each runaway scan to darwin background once (never killed: it finishes, only slower); chat lines."""
+    by_id, lines = {j["id"]: j for j in jobs}, []
+    for pid, jid, prog, secs, cpu in runaways(table):
+        if pid in _THROTTLED or not background_tree([pid]):
+            continue
+        _THROTTLED.add(pid)
+        j = by_id.get(jid) or {"id": jid}
+        lines.append((j.get("origin"), i18n.t("server.governor.throttled", v1=_label(j) if j.get('created') else jid, prog=prog, pid=pid, v4=secs // 60, cpu=cpu)))
+    return lines
+
+
+def tier(job) -> int:
+    """0 urgent / the Timeline's main line, 1 high (a private project), 2 normal, 3 low (Tenth Legion's own changes), 4 Initiative."""
+    if urgent(job):
+        return 0
+    if initiative(job):
+        return 4
+    if not job.get("priority") and job.get("cwd") and Path(job["cwd"]).resolve() == TIMELINE.parents[1]:
+        return 3                                      # Tenth Legion's own workspace, from before priorities were recorded
+    return TIERS.get(job.get("priority") or "normal", 2)
+
+
+def _timeline_running() -> list:
+    """Names of today's running (◐) Timeline rows that are his own (auto-recorded agent matters left out), read in a
+ child process so a stuck Notes call cannot hang us."""
+    code = ("import tl_service as t, tl_line as l\nfrom datetime import datetime\nnow = datetime.now(t.TZ)\n"
+            "v = t.week_view(now.date(), now)\n"
+            "print('\\n'.join(r['base'] for d in v['days'] if d['today'] for r in d['running'] if not l.AUTO_RE.search(r['name'])))")
+    try:
+        out = subprocess.run([os.environ.get("DISPATCH_PY") or "python3", "-c", code], cwd=str(TIMELINE),
+                             capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [x.strip() for x in out.stdout.splitlines() if x.strip()] if out.returncode == 0 else []
+
+
+def focus_projects(d, now=None) -> list:
+    """Projects the Timeline's running row routes to (cached FOCUS_TTL in governor.json): the user's main line."""
+    now = time.time() if now is None else now
+    f = read_state(d).get("focus") or {}
+    if now - f.get("at", 0) < FOCUS_TTL or not hasattr(d, "route"):
+        return f.get("projects") or []
+    names = _timeline_running()
+    projects = sorted({p["name"] for n in names for p in d.route(n) if p.get("registered", True)})
+    st = read_state(d)
+    st["focus"] = {"at": now, "names": names, "projects": projects}
+    write_state(d, st)
+    return projects
+
+
+def mark_focus(d, jobs, now=None) -> list:
+    """Set / clear each live job's `focus` from the Timeline's main line; returns the jobs as they now stand."""
+    live = [j for j in jobs if j["status"] in ("queued", "running")]
+    if len(live) < 2 and not any(j.get("focus") for j in live):
+        return jobs                                   # nothing competes: no Notes read
+    on = set(focus_projects(d, now))
+    out = []
+    for j in jobs:
+        want = j["status"] in ("queued", "running") and j["project"] in on
+        out.append(_mark(d, j["id"], focus=want) if bool(j.get("focus")) != want else j)
+    return out
+
+
+def _rows(d) -> list:
+    """His own ◐ rows: read from the Timeline by the real dispatch module, the last cached read otherwise (tests)."""
+    try:
+        return frontgate.own_rows() if hasattr(d, "route") else frontgate.cached_rows()
+    except Exception:                                # noqa: BLE001
+        return []
+
+
+def _serves(job, rows) -> str:
+    try:
+        return frontgate.serves(job, rows)
+    except Exception:                                # noqa: BLE001 (a Timeline read error never blocks a start)
+        return ""
+
+
+def note_serves(d, job_id, why, **fields) -> dict:
+    """Record on JOB why it was made urgent for serving what the user is doing now (frontgate.serves)."""
+    return _mark(d, job_id, serves={"at": now_iso(), "why": why}, **fields)
+
+
+def row_named(job, rows) -> str:
+    """Why JOB serves his current own ◐ row (the row named in its task or follow-ups), '' otherwise; urgent or not."""
+    if job.get("standing"):
+        return ""
+    text = "\n".join([job.get("prompt") or ""] + [f.get("text") or "" for f in job.get("followups") or []])
+    for row in rows:
+        try:
+            if frontgate.names_row(row, text):
+                return i18n.t("server.gov.serves_row", row=row)
+        except Exception:                            # noqa: BLE001
+            continue
+    return ""
+
+
+def mark_serving(d, jobs, now=None, dry=False) -> list:
+    """Mark urgent each live job that serves what the user is doing now, and record (serves) which urgent ones serve his
+ ◐ row, the ones pin keeps from freezing; returns the jobs as they now stand (DRY: in memory only)."""
+    live = [j for j in jobs if j["status"] in ("queued", "running") and not j.get("standing")]
+    if not live:
+        return jobs
+    rows = _rows(d)
+    hit = {}
+    for j in live:
+        mine = "◐" in ((j.get("serves") or {}).get("why") or "")
+        why = row_named(j, rows) if j.get("urgent") else _serves(j, rows)
+        if why and not mine and ("◐" in why or not j.get("urgent")):
+            hit[j["id"]] = why
+    if dry:
+        return [dict(j, serves={"why": hit[j["id"]]}, urgent=True) if j["id"] in hit else j for j in jobs]
+    return [note_serves(d, j["id"], hit[j["id"]], urgent=True) if j["id"] in hit else j for j in jobs]
+
+
+def manual(job) -> bool:
+    return bool((job.get("paused") or {}).get("manual"))
+
+
+def _state_path(d) -> Path:
+    return Path(d.STATE) / "governor.json"
+
+
+def read_state(d) -> dict:
+    try:
+        return json.loads(_state_path(d).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def write_state(d, st):
+    p = _state_path(d)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    # Every waiting worker and the service write this file unlocked: a shared tmp name let one writer's
+    # os.replace take another's tmp away.
+    tmp = p.with_name(f"{p.stem}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        tmp.write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, p)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _mark(d, job_id, **fields):
+    with d.locked():
+        job = d.read_job(job_id)
+        job.update(fields)
+        d.write_job(job)
+        return job
+
+
+def _label(job) -> str:
+    return i18n.t("server.gov.label", project=job['project'], seq=job.get('seq') or '?')
+
+
+def fits(d, job_id, measure=snapshot, table=None):
+    """(start now?, reason): yes for a priority job, when fewer than MIN_ACTIVE other agents run, or when not tight."""
+    me = d.read_job(job_id)
+    if not me.get("focus") and hasattr(d, "route") and me["project"] in focus_projects(d):
+        me = _mark(d, job_id, focus=True)
+    rows = _rows(d)
+    why = row_named(me, rows) if me.get("urgent") else _serves(me, rows)
+    if why and "◐" not in ((me.get("serves") or {}).get("why") or ""):
+        me = note_serves(d, job_id, why, urgent=True)
+    heat = hot(me, d.all_jobs())
+    if heat and heat != ((me.get("hot") or {}).get("why") or ""):
+        me = _mark(d, job_id, hot={"why": heat, "at": now_iso()}, urgent=True)
+    if pinned(me):
+        return True, i18n.t("server.gov.fits_pinned", why=pin(me))
+    others = [j for j in d.all_jobs() if j["id"] != job_id and j["status"] in d.LIVE and j.get("claude_pid")
+              and not paused(j) and d.pid_alive(j["claude_pid"])]
+    if len(others) < MIN_ACTIVE:
+        return True, i18n.t("server.gov.fits_alone")
+    tbl = process_table(envs=False) if table is None else table
+    verdict, why = judge(measure(), typical(footprint(j["claude_pid"], tbl)["rss"] for j in others))
+    if urgent(me):
+        return verdict != "tight", (i18n.t("server.gov.fits_urgent") if verdict != "tight" else
+                                    i18n.t("server.gov.fits_urgent_tight", why=why))
+    if verdict != "room" and cut_in(me, others):
+        return False, i18n.t("server.gov.fits_no_cut", why=why)
+    return verdict != "tight", why
+
+
+def admit(d, job_id, measure=snapshot, table=None) -> bool:
+    """Called by a job's worker before it launches claude. True = start now; False = the machine is tight and another
+ agent is running, so the job is recorded as a held start (the governor's tick releases it)."""
+    if manual(d.read_job(job_id)):
+        return False                                 # made way before it started: wait_admitted holds it
+    if not enabled():
+        return True
+    ok, why = fits(d, job_id, measure, table)
+    if not ok:
+        _mark(d, job_id, paused={"since": now_iso(), "since_ts": time.time(), "why": why, "kind": "start",
+                                 "rss_mb": 0, "told": False})
+    return ok
+
+
+def overdue(job, snap, now=None) -> bool:
+    """A held start of the user's that has waited HOLD_MAX_SEC: it starts now unless the machine is in real danger."""
+    p = job.get("paused") or {}
+    now = time.time() if now is None else now
+    return (bool(p) and not p.get("manual") and not initiative(job) and now - p.get("since_ts", now) >= HOLD_MAX_SEC
+            and snap["level"] < 4 and snap["avail"] >= RESERVE_MIN / 2 and swap_ratio(snap) < SWAP_FULL
+            and not lagging(snap) and snap["load1"] < LOAD_MAX * max(1, snap["ncpu"]) and not snap.get("starve"))
+
+
+def lagging(snap) -> bool:
+    """CPU oversubscribed past LOAD_HIGH and no idle left: his foreground stutters."""
+    idle = snap.get("idle")
+    return snap["load1"] >= LOAD_HIGH * max(1, snap["ncpu"]) and (idle is None or idle < IDLE_MIN)
+
+
+def severe_why(snap) -> str:
+    """Why this Mac is past freezing one at a time ('' if not): load per core at LOAD_MAX, memory pressure critical or
+ swap at SWAP_FULL, or the service itself starving (core/starve.py). Every agent that may be frozen is, at once."""
+    load_x = snap["load1"] / max(1, snap["ncpu"])
+    if snap.get("starve"):
+        return i18n.t("server.gov.severe_starve", why=snap['starve'])
+    if snap["level"] >= 4:
+        return i18n.t("server.gov.severe_pressure")
+    if swap_ratio(snap) >= SWAP_FULL:
+        return i18n.t("server.gov.severe_swap", used=f"{snap['swap_used'] / GB:.1f}", total=f"{snap['swap_total'] / GB:.1f}")
+    if load_x >= LOAD_MAX:
+        return i18n.t("server.gov.severe_cpu", load=f"{snap['load1']:.0f}", ncpu=snap['ncpu'], max=f"{LOAD_MAX:g}")
+    return ""
+
+
+def cut_in(job, jobs) -> bool:
+    """Would JOB cut in on a higher-priority job that is running?"""
+    return tier(job) >= TIERS["normal"] and any(j["id"] != job["id"] and j["status"] in ("queued", "running")
+                                                 and not paused(j) and tier(j) < tier(job) for j in jobs)
+
+
+def let_through(job, now) -> bool:
+    """Resumed because it waited too long, less than HOLD_MAX_SEC ago: not a pause victim again yet."""
+    log = job.get("paused_log") or []
+    if not log or i18n.t("server.governor.no_wait_mark") not in (log[-1].get("resumed") or ""):
+        return False
+    try:
+        until = datetime.fromisoformat(log[-1]["until"]).replace(tzinfo=TZ).timestamp()
+    except (KeyError, ValueError):
+        return False
+    return now - until < HOLD_MAX_SEC
+
+
+def wait_admitted(d, job_id, poll=5.0, measure=snapshot):
+    """Block the worker while its job is a held start; returns once the governor releases it (or it was aborted).
+ With no service ticking (governor.json older than STALE_SEC) the worker re-judges by itself, so it never hangs."""
+    while True:
+        job = d.read_job(job_id)
+        if not paused(job) or job["status"] not in d.LIVE:
+            return
+        if manual(job):
+            if hold_over(job, d.all_jobs()):
+                resume(d, job, i18n.t("server.governor.yield_over"))
+                return
+        elif time.time() - read_state(d).get("at", 0) > STALE_SEC:
+            if fits(d, job_id, measure)[0]:
+                resume(d, job, i18n.t("server.governor.room"))
+                return
+            if overdue(job, measure()) and not cut_in(job, d.all_jobs()):
+                resume(d, job, i18n.t("server.governor.queue_timeout"))
+                return
+        time.sleep(poll)
+
+
+class Deadline:
+    """The run cap as a Timer that does not count frozen time: fires FIRE once now >= DEADLINE + frozen seconds."""
+
+    def __init__(self, read, deadline, fire, poll=5.0):
+        self.read, self.deadline, self.fire, self.poll = read, deadline, fire, poll
+        self._stop = threading.Event()
+        self.daemon = True
+
+    def _run(self):
+        while not self._stop.is_set():
+            try:
+                extra = frozen_secs(self.read())
+            except Exception:                        # noqa: BLE001 (record briefly unreadable: keep the old cap)
+                extra = 0.0
+            left = self.deadline + extra - time.time()
+            if left <= 0:
+                self.fire()
+                return
+            self._stop.wait(min(self.poll, left))
+
+    def start(self):
+        threading.Thread(target=self._run, name="dispatch-deadline", daemon=True).start()
+
+    def cancel(self):
+        self._stop.set()
+
+
+class Frozen:
+    """Inside the terminal worker: is the job frozen now, and how long was it frozen since the last poll (the loop
+ shifts its stall / startup / idle clocks by that much). Reads the record at most every EVERY seconds."""
+
+    EVERY = 2.0
+
+    def __init__(self, read):
+        self.read, self.now, self._at, self._since = read, False, 0.0, None
+
+    def poll(self, t=None) -> float:
+        t = time.time() if t is None else t
+        if t - self._at >= self.EVERY:
+            self._at = t
+            try:
+                p = self.read().get("paused") or {}
+            except Exception:                        # noqa: BLE001
+                p = {}
+            self.now = p.get("kind") in FROZEN
+        if self.now:
+            gone, self._since = (t - self._since) if self._since else 0.0, t
+            return gone
+        self._since = None
+        return 0.0
+
+
+# ---------------------------------------------------------------- making way (manual pause) and priority
+
+def carried_on(jid, jobs, now=None) -> bool:
+    """Is the work of job JID still going: live, continued as a live job (follow on an ended job, liveness resume),
+ or failed / lost less than CARRY_GRACE ago, so a liveness resume may still come (a job once waited on
+ another, itself a continuation of a third)."""
+    by_id = {j["id"]: j for j in jobs}
+    now = time.time() if now is None else now
+    for _ in range(20):
+        j = by_id.get(jid)
+        if not j:
+            return False
+        if j["status"] in ("queued", "running"):
+            return True
+        nxt = [f["via"].split(":", 1)[1] for f in j.get("followups") or [] if (f.get("via") or "").startswith("continued:")]
+        nxt = nxt[-1] if nxt else j.get("resumed_as") or (j.get("liveness") or {}).get("resumed_as")
+        if not nxt:
+            try:
+                ended = datetime.fromisoformat(j.get("finished") or "").replace(tzinfo=TZ).timestamp()
+            except ValueError:
+                ended = 0
+            may_resume = j["status"] == "failed" or bool((j.get("liveness") or {}).get("lost"))   # never a Tenth Legion abort
+            return may_resume and now - ended < CARRY_GRACE
+        jid = nxt
+    return True
+
+
+def hold_over(job, jobs, now=None) -> bool:
+    """A manual pause ends once the job it made way for and its continuations have ended (without one: once no other
+ agent runs); a front-gate pause ends once the gate opens (frontgate.py)."""
+    p = job.get("paused") or {}
+    if p.get("gate"):
+        return not frontgate.status(now)["closed"] or (not p.get("hand") and frontgate.exempt(job, frontgate.cached_rows()))
+    live = {j["id"]: j for j in jobs if j["status"] in ("queued", "running")}
+    if p.get("for"):
+        return not carried_on(p["for"], jobs, now)
+    return not any(j["id"] != job["id"] and not paused(j) for j in live.values())
+
+
+def hold(d, job_id, why="", for_job=None, table=None, front=False) -> dict:
+    """Make way: freeze JOB's whole tree (or keep a not-yet-started job from starting); nothing is killed. It comes
+ back by itself (hold_over) or with `dispatch.py resume`."""
+    job = d.read_job(job_id)
+    if job["status"] not in d.LIVE:
+        raise ValueError(f"{job_id} is {job['status']}, not live")
+    if for_job and not carried_on(for_job, d.all_jobs()):
+        raise ValueError(f"--for {for_job} is not running: the pause would end at once")
+    if front and frontgate.serves(job, frontgate.cached_rows()):   # LESSONS urgent work is never gated
+        raise ValueError(i18n.t("server.governor.not_held", job_id=job_id, serves=frontgate.serves(job, frontgate.cached_rows())))
+    tbl = process_table() if table is None else table
+    running = bool(job.get("claude_pid")) and job["claude_pid"] in tbl
+    fp = footprint(job.get("claude_pid"), tbl, job_id) if running else {"pids": [], "rss": 0}
+    signal_tree(fp["pids"], signal.SIGSTOP)
+    why = why or (i18n.t("server.gov.make_way_for", job=for_job) if for_job else i18n.t("server.gov.front_wait") if front
+                  else i18n.t("server.gov.make_way"))
+    rec = {"since": now_iso(), "since_ts": time.time(), "why": why, "kind": "run" if running else "start",
+           "rss_mb": round(fp["rss"] / (1 << 20)), "told": True, "manual": True, "for": for_job}
+    out = _mark(d, job_id, paused=dict(rec, gate=True, hand=True) if front else rec)
+    for name, owner, _pid, queued in held_locks(tbl) if running else []:   # making way frees what it held
+        if owner == job_id and queued:
+            revoke_lock(name, i18n.t("server.governor.yield_frozen", job_id=job_id))
+    return out
+
+
+def revoke_lock(name, why) -> dict:
+    """End the run holding lock NAME (heavy / testrun) so the next waiter gets it (heavylock.revoke)."""
+    import heavylock
+    import runlock
+    return heavylock.revoke(heavylock.LOCK if name == "heavy" else runlock.LOCK, why)
+
+
+def emergency(d, why, table=None) -> list:
+    """The service is starving (core/starve.py): freeze every agent that may be frozen at once (pinned ones and Tenth Legion
+ itself excepted), and end the frozen holders' locked runs; [(origin, chat line)]."""
+    tbl = process_table() if table is None else table
+    lines, jobs = [], d.all_jobs()
+    keep = kept([j for j in jobs if j["status"] in ("queued", "running") and not paused(j) and not stopped_ext(j, tbl)
+                 and j.get("claude_pid") in tbl])
+    for job in jobs:
+        if job["status"] not in ("queued", "running") or paused(job) or job["id"] in keep or stopped_ext(job, tbl):
+            continue
+        if not job.get("claude_pid") or job["claude_pid"] not in tbl:
+            continue
+        j = pause(d, job, i18n.t("server.gov.emergency_why", why=why), tbl)
+        _mark(d, job["id"], paused=dict(j["paused"], told=True))
+        lines.append((job.get("origin"), i18n.t("server.gov.emergency_line", label=_label(job), why=why)))
+    frozen = {j["id"] for j in d.all_jobs() if paused(j) or stopped_ext(j, tbl)}
+    for name, owner, pid, queued in held_locks(tbl):
+        if owner in frozen or stopped(pid, tbl):
+            revoke_lock(name, i18n.t("server.gov.emergency_why", why=why))
+    return lines
+
+
+def to_auto(d, job_id) -> dict:
+    """Hand a manual pause to the governor: the job stays frozen and resumes by itself once there is room."""
+    job = d.read_job(job_id)
+    p = job.get("paused") or {}
+    if not p or p.get("gate"):
+        raise ValueError(f"{job_id} has no manual (non-gate) pause to hand over")
+    rec = {k: v for k, v in p.items() if k not in ("manual", "for", "hand")}
+    return _mark(d, job_id, paused=dict(rec, why=i18n.t("server.gov.to_auto", why=p.get('why'))))
+
+
+def yield_to(d, job) -> dict:
+    """The live job of a higher tier that JOB's continuation should wait for, or None (stopped-job continuations)."""
+    live = [j for j in d.all_jobs() if j["status"] in d.LIVE and j["id"] != job["id"] and not paused(j)]
+    above = sorted((j for j in live if tier(j) < tier(job)), key=lambda j: (tier(j), j["created"]))
+    return above[0] if above else None
+
+
+def held_start(for_job, why) -> dict:
+    """The `paused` record of a job created already making way (never launched until FOR_JOB ends)."""
+    return {"since": now_iso(), "since_ts": time.time(), "why": why, "kind": "start", "rss_mb": 0, "told": True,
+            "manual": True, "for": for_job}
+
+
+def prioritize(d, job_id, table=None, pressing=False, present=None) -> dict:
+    """Green light: mark JOB urgent and let it run now if it was waiting; PRESSING (`prio`, an explicit `--urgent`:
+ the user said it is urgent) also pins it, never frozen for room. A job making way (manual: --for, front gate) stays
+ paused, only `dispatch.py resume` lifts that (an urgent follow must not)."""
+    job = _mark(d, job_id, urgent=True, **({"pressing": True} if pressing else {}), **({"present": present} if present else {}))
+    if paused(job) and not manual(job):
+        job = resume(d, job, i18n.t("server.governor.prioritized"), table)
+    elif (job.get("paused") or {}).get("gate"):
+        job = frontgate.lift(d, sys.modules[__name__], job_id, i18n.t("server.governor.urgent"))   # urgent now serves him: gate pause ends
+    return job
+
+
+# ---------------------------------------------------------------- the tick
+
+def pause(d, job, why, table) -> dict:
+    fp = footprint(job.get("claude_pid"), table, job["id"])
+    signal_tree(fp["pids"], signal.SIGSTOP)
+    return _mark(d, job["id"], paused={"since": now_iso(), "since_ts": time.time(), "why": why, "kind": "run",
+                                       "rss_mb": round(fp["rss"] / (1 << 20)), "told": False})
+
+
+def park(d, job, why, table) -> dict:
+    """Frozen PARK_AFTER_SEC and memory still tight: end the job's claude tree (SIGSTOP never gives memory or swap
+ back) while the job stays live; its worker sees `paused.kind == "park"`, waits like a held start and continues in
+ the same session once resumed (dispatch.work). Marked before the kill, so the worker never reads it as a crash."""
+    p = job.get("paused") or {}
+    mins = round((time.time() - p.get("since_ts", time.time())) / 60)
+    j = _mark(d, job["id"], paused=dict(p, kind="park", parked_at=now_iso(), told=False,
+                                        why=i18n.t("server.gov.park_why", mins=mins, why=why)))
+    pid = job.get("claude_pid")
+    if pid and pid in table and pid not in guarded():
+        if hasattr(d, "kill_tree"):
+            d.kill_tree(pid)
+        else:
+            pids = footprint(pid, table)["pids"]
+            signal_tree(pids, signal.SIGTERM)
+            signal_tree(pids, signal.SIGCONT)
+    return j
+
+
+def resume(d, job, why, table=None) -> dict:
+    p = job.get("paused") or {}
+    if not p:                                         # stopped from outside (no record): continue it all the same
+        tbl = table if table is not None else process_table()
+        if stopped_ext(job, tbl):
+            signal_tree(list(reversed(tree(job.get("claude_pid"), tbl))), signal.SIGCONT)
+            signal_tree(strays(job["id"], tbl), signal.SIGCONT)
+        return job
+    if p.get("kind") in FROZEN:                       # a held start never ran: nothing to continue
+        tbl = table if table is not None else process_table()
+        if p.get("kind") == "run":
+            signal_tree(list(reversed(tree(job.get("claude_pid"), tbl))), signal.SIGCONT)
+        signal_tree(strays(job["id"], tbl), signal.SIGCONT)   # by its own tag, so also after a park or a stale claude_pid
+    secs = frozen_secs(job) - (job.get("paused_secs") or 0.0)
+    log = ((job.get("paused_log") or []) + [{"since": p.get("since"), "until": now_iso(), "kind": p.get("kind"),
+                                             "why": p.get("why"), "resumed": why}])[-PAUSE_LOG:]
+    return _mark(d, job["id"], paused=None, paused_secs=round((job.get("paused_secs") or 0.0) + secs, 1),
+                 paused_log=log)
+
+
+def heavy_holder() -> str:
+    """Job id holding the Mac-wide simulator / xcodebuild lock (heavylock.py), or ""."""
+    return heavy_line()[0]
+
+
+def heavy_line(table=None) -> tuple:
+    """(job holding the heavy lock, how many others queue for it). tests/run.py writes only its pid: its job is the
+ DISPATCH_JOB in that process's environment (TABLE's tags)."""
+    try:
+        import heavylock
+        h = heavylock.holder() or {}
+        owner = str(h.get("owner") or getattr(table, "tags", {}).get(int(h.get("pid") or 0), ""))
+        return owner, sum(1 for t in heavylock.tickets() if t.get("owner") != owner) if owner else 0
+    except Exception:                                 # noqa: BLE001 (a lock read never breaks a tick)
+        return "", 0
+
+
+def held_locks(table=None) -> list:
+    """[(name, owner job id, holder pid, how many others queue)] for the Mac-wide FIFO locks: `heavy` (simulators /
+ xcodebuild, heavylock.py) and `testrun` (one tests/run.py, runlock.py); a pid-only holder's job is the
+ DISPATCH_JOB in its environment."""
+    out = []
+    try:
+        import heavylock
+        import runlock
+        for name, lock, queue in (("heavy", heavylock.LOCK, heavylock.QUEUE), ("testrun", runlock.LOCK, runlock.QUEUE)):
+            h = heavylock.holder(lock)
+            if not h:
+                continue
+            pid = int(h.get("pid") or 0)
+            owner = str(h.get("owner") or "")
+            owner = owner if owner.startswith("J") else str(getattr(table, "tags", {}).get(pid, "") or owner)
+            out.append((name, owner, pid, sum(1 for t in heavylock.tickets(queue) if t.get("owner") != owner)))
+    except Exception:                                 # noqa: BLE001 (a lock read never breaks a tick)
+        return []
+    return out
+
+
+REVOKE_GRACE_SEC = float(os.environ.get("DISPATCH_GOV_REVOKE_GRACE") or 60)
+LOCK_NAMES = {"heavy": i18n.t("server.governor.lock_heavy"), "testrun": i18n.t("server.governor.lock_testrun")}
+
+
+def lock_name(name) -> str:
+    """LOCK_NAMES[name] in the interface language (core/i18n.py)."""
+    return i18n.t("server.gov.lock." + name)
+
+
+def frozen_holds(jobs, table, verdict, now) -> list:
+    """Locks whose holder is frozen while others queue: [(action, job, why)]. With room and the holder frozen by the
+ governor itself, it is resumed (heavy) and finishes; otherwise the holder's run is ended (revoke: the lock goes to
+ the next waiter, and a frozen agent never boots a simulator again when continued; c3c8)."""
+    by_id, out = {j["id"]: j for j in jobs}, []
+    for name, owner, pid, queued in held_locks(table):
+        j = by_id.get(owner)
+        if not queued or (j and j["status"] not in ("queued", "running")) or (owner.startswith("J") and not j):
+            continue                                  # a job of another state folder (a test's) is never ours to end
+        p = (j or {}).get("paused") or {}
+        frozen = (p.get("kind") == "run" and (manual(j) or now - p.get("since_ts", now) >= REVOKE_GRACE_SEC)) or (
+            j is not None and stopped_ext(j, table)) or (j is None and stopped(pid, table))
+        if not frozen:
+            continue
+        why = i18n.t("server.gov.lock_frozen", lock=lock_name(name), n=queued)
+        if j and p and not manual(j) and verdict == "room":
+            out.append(("heavy", j, why))
+        else:
+            out.append(("revoke", dict(j or {"id": owner or f"pid{pid}"}, _lock=name), why))
+    return out
+
+
+def heavy_blocks(job, line) -> bool:
+    """Freezing JOB would stall the queue: it holds the heavy lock and other agents wait for it (a job once frozen
+ while holding it, 3-6 queued behind a stopped process)."""
+    return bool(line[0]) and job["id"] == line[0] and line[1] > 0
+
+
+def plan(snap, jobs, table, now, last_action):
+    """What one tick does: [(action, job, why)] with action in pause / park / resume / release / overdue / unhold /
+ clear / refreeze. Pure
+ except for reading TABLE, so tests feed it any machine."""
+    live = [j for j in jobs if j["status"] in ("queued", "running")]
+    out = [("clear", j, i18n.t("server.governor.ended")) for j in jobs if paused(j) and j["status"] not in ("queued", "running")]
+    active = [j for j in live if not paused(j) and j.get("claude_pid") and j["claude_pid"] in table]
+    frozen = [j for j in live if paused(j)]
+    active = [j for j in active if not stopped_ext(j, table)]   # stopped from outside: not running, not ours to resume
+    line = heavy_line(table) if frozen or len(active) > MIN_ACTIVE else ("", 0)
+    need = typical(footprint(j["claude_pid"], table)["rss"] for j in active)
+    verdict, why = judge(snap, need)
+    holds = frozen_holds(jobs, table, verdict, now)
+    out += holds
+    frozen = [j for j in frozen if j["id"] not in {h[1]["id"] for h in holds if h[0] == "heavy"}]
+    out += [("refreeze", j, "") for j in frozen if j["paused"].get("kind") == "run"]   # children started meanwhile
+    out += [("unhold", j, i18n.t("server.governor.yield_end")) for j in frozen if manual(j) and hold_over(j, jobs)]
+    frozen = [j for j in frozen if not manual(j)]
+    keep = kept(active)
+    if verdict == "tight":                           # step 1: lower priority before any freeze; kept pins full speed
+        out += [("demote", j, why) for j in active if j["id"] not in keep]
+    elif verdict == "room":
+        out += [("undemote", j, why) for j in active if j.get("demoted")]
+    released, slots = set(), PIN_FULL - sum(1 for j in active if pinned(j))
+    for j in sorted(frozen, key=lambda j: (pin_rank(j), j["created"])):   # pinned since frozen: back, up to PIN_FULL
+        if pinned(j) and len(released) < slots:
+            released.add(j["id"])
+            out.append(("release" if j["paused"].get("kind") == "start" else "resume", j, i18n.t("server.gov.pinned_back", why=pin(j))))
+    frozen = [j for j in frozen if j["id"] not in released]
+    first = sorted(frozen, key=lambda j: (tier(j), j["created"]))
+    outside = any(stopped_ext(j, table) for j in live)
+    if not active and first and not outside and not severe_why(snap):   # nothing is running: one runs, tight or not;
+        # never while agents are stopped from outside or the Mac is past the severe line (with
+        # every agent held by an outside stopper, "nobody runs" let a frozen one go each tick into load 152)
+        j = first[0]
+        return out + [("release" if j["paused"].get("kind") == "start" else "resume", j, i18n.t("server.gov.all_done"))], verdict, why
+    if now - last_action < ACT_GAP_SEC:
+        return out, verdict, why
+    late = [j for j in first if overdue(j, snap, now) and not cut_in(j, jobs)]
+    if late:
+        mins = round((now - late[0]["paused"].get("since_ts", now)) / 60)
+        return out + [("overdue", late[0], i18n.t("server.gov.overdue", mins=mins, why=why))], verdict, why
+    long_frozen = [j for j in first if j["paused"].get("kind") == "run" and not j.get("ask")
+                   and now - j["paused"].get("since_ts", now) >= PARK_AFTER_SEC]
+    if verdict == "tight" and long_frozen and mem_tight(snap, need):   # a frozen tree keeps its memory: end its session
+        return out + [("park", long_frozen[-1], why)], verdict, why
+    severe = severe_why(snap)
+    victims = [j for j in active if j["id"] not in keep and (severe or (not let_through(j, now) and not heavy_blocks(j, line)))
+               and (not pinned(j) or j.get("demoted") or severe or mem_tight(snap, need))]   # a pin on CPU load: lowered first
+    if verdict == "tight" and len(active) > MIN_ACTIVE and victims:
+        heavy = line[0]                              # freezing the simulator holder stalls everyone queued behind it
+        order = sorted(victims, key=lambda j: (j["id"] != heavy, not pinned(j), tier(j), j.get("started") or j["created"]),
+                       reverse=True)                 # unpinned first; pins past PIN_FULL after them
+        # freeze until enough (load 434, one agent per 45 s): down to capacity, all of them when severe
+        n = len(order) if severe else max(1, len(active) - capacity(snap, len(active), need))
+        n = min(n, len(order), len(active) - MIN_ACTIVE)
+        return out + [("pause", v, severe or why) for v in order[:n]], verdict, severe or why
+    if verdict == "room" and not snap.get("starve"):  # the service itself starving: nothing is let go meanwhile
+        for j in first:
+            p = j["paused"]
+            if p.get("kind") == "start":
+                return out + [("release", j, why)], verdict, why
+            if now - p.get("since_ts", now) >= MIN_PAUSE_SEC:
+                big = max(need, (p.get("rss_mb") or 0) << 20)
+                if judge(snap, big)[0] == "room":
+                    return out + [("resume", j, why)], verdict, why
+    return out, verdict, why
+
+
+def tick(d, measure=snapshot, table=None, now=None, dry=False) -> list:
+    """One governor round (the dispatch watcher calls it every 15 s). Returns [(origin, chat line)]."""
+    if not enabled():
+        return []
+    now = time.time() if now is None else now
+    st = read_state(d)
+    snap, tbl = measure(), (process_table() if table is None else table)
+    if not dry and table is None:
+        nice_strays()
+    jobs = mark_serving(d, d.all_jobs(), now, dry=True) if dry else mark_serving(d, mark_focus(d, d.all_jobs(), now), now)
+    jobs = mark_hot(d, jobs, now, dry=dry)
+    st = read_state(d)                                # mark_focus may have refreshed the focus cache
+    lines = throttle_runaways(tbl, jobs) if not dry and table is None else []   # a scan left running: lowered
+    lines += end_left_frozen(tbl, jobs) if not dry and table is None else []    # an ended job's frozen leftovers
+    old = [] if dry else [j for j in jobs if j["status"] in ("queued", "running") and not paused(j) and frontgate.legacy(j)]
+    gate = frontgate.status() if old else {}
+    for j in old if gate.get("closed") else []:      # launched before the gate hook: freeze it whole meanwhile
+        try:
+            hold(d, j["id"], i18n.t("server.gov.front_legacy", why=gate['why']), table=tbl, front=True)
+        except (ValueError, OSError):
+            continue
+        lines.append((j.get("origin"), i18n.t("server.gov.front_line", label=_label(j), why=gate['why'])))
+    jobs = d.all_jobs() if old and gate.get("closed") else jobs
+    actions, verdict, why = plan(snap, jobs, tbl, now, st.get("last_action", 0))
+    for act, job, reason in actions:
+        if dry:
+            if act not in ("refreeze", "clear", "demote", "undemote"):
+                lines.append((job.get("origin"), i18n.t("server.governor.dry", act=act, v2=_label(job) if job.get('created') else job['id'], reason=reason)))
+            continue
+        if act == "refreeze":
+            signal_tree(footprint(job.get("claude_pid"), tbl, job["id"])["pids"], signal.SIGSTOP)
+        elif act == "clear":
+            resume(d, job, reason, tbl)
+        elif act in ("demote", "undemote"):
+            on = act == "demote"
+            background_tree(footprint(job.get("claude_pid"), tbl, job["id"])["pids"], on)
+            if bool(job.get("demoted")) != on:
+                _mark(d, job["id"], demoted=now_iso() if on else None)
+        elif act == "pause":
+            j = pause(d, job, reason, tbl)
+            lines.append((job.get("origin"), i18n.t("server.gov.paused", why=reason, label=_label(job),
+                                                    mb=j['paused']['rss_mb'])))
+            _mark(d, job["id"], paused=dict(j["paused"], told=True))
+        elif act == "park":
+            j = park(d, job, reason, tbl)
+            lines.append((job.get("origin"), i18n.t("server.gov.parked", label=_label(job),
+                                                    mb=(job.get('paused') or {}).get('rss_mb') or 0)))
+            _mark(d, job["id"], paused=dict(j["paused"], told=True))
+        elif act in ("resume", "release"):
+            mins = max(1, round((now - (job["paused"].get("since_ts") or now)) / 60))
+            resume(d, job, reason, tbl)
+            lines.append((job.get("origin"), i18n.t("server.gov.room", why=reason, label=_label(job)) +
+                          (i18n.t("server.gov.room_resumed", mins=mins) if act == "resume" and job["paused"].get("kind") == "run"
+                           else i18n.t("server.gov.room_continued", mins=mins) if act == "resume"
+                           else i18n.t("server.gov.room_started", mins=mins))))
+        elif act == "overdue":
+            resume(d, job, i18n.t("server.governor.no_wait") + reason, tbl)
+            lines.append((job.get("origin"), i18n.t("server.gov.overdue_line", label=_label(job), why=reason, what=(
+                i18n.t("server.gov.overdue_start") if job["paused"].get("kind") == "start"
+                else i18n.t("server.gov.overdue_resume")))))
+        elif act == "unhold":
+            resume(d, job, reason, tbl)
+            lines.append((job.get("origin"), i18n.t("server.gov.unhold_line", label=_label(job), why=job['paused'].get('why'))))
+        elif act == "revoke":
+            h = revoke_lock(job["_lock"], reason)
+            if h:
+                lines.append((job.get("origin"), i18n.t("server.gov.revoke_line", label=_label(job) if job.get('created')
+                                                        else job['id'], lock=lock_name(job['_lock']), why=reason,
+                                                        run=h.get('label', ''))))
+        elif act == "heavy":
+            resume(d, job, reason, tbl)
+            lines.append((job.get("origin"), i18n.t("server.gov.heavy_line", label=_label(job), why=reason,
+                                                    was=job['paused'].get('why'))))
+        if act in ("pause", "park", "resume", "release", "overdue"):
+            st["last_action"] = now
+    if not dry:
+        for job in jobs:                              # held starts the worker recorded: tell the chat once
+            p = job.get("paused") or {}
+            if p.get("gate") and not p.get("told") and job["status"] in ("queued", "running"):
+                lines.append((job.get("origin"), i18n.t("server.gov.gate_told", label=_label(job), why=p.get('why'))))
+                _mark(d, job["id"], paused=dict(p, told=True))
+            elif p.get("kind") == "start" and not p.get("told") and job["status"] in ("queued", "running"):
+                lines.append((job.get("origin"), i18n.t("server.gov.held_start", why=p.get('why'), label=_label(job))))
+                _mark(d, job["id"], paused=dict(p, told=True))
+        st.update(snap=snap, verdict=verdict, why=why, at=now)
+        write_state(d, st)
+    return lines
+
+
+def status_text(d, measure=snapshot, table=None) -> str:
+    """`dispatch.py governor`: the machine, its capacity right now, each live job's footprint, and the verdict."""
+    snap, tbl = measure(), (process_table() if table is None else table)
+    live = [j for j in d.all_jobs() if j["status"] in d.LIVE]
+    active = [j for j in live if not paused(j) and j.get("claude_pid") in tbl and not stopped_ext(j, tbl)]
+    need = typical(footprint(j["claude_pid"], tbl)["rss"] for j in active)
+    verdict, why = judge(snap, need)
+    keep = kept(active)
+    rows = [i18n.t("server.governor.status_mac", v1=snap['total'] / GB, v2=snap['avail'] / GB, v3=reserve(snap) / GB, get=PRESSURE.get(snap['level'], snap['level']), v5=snap['swap_used'] / GB, v6=snap['swap_total'] / GB, load1=snap['load1'], ncpu=snap['ncpu']) + ("" if snap.get("idle") is None else i18n.t("server.governor.status_idle", idle=snap['idle'])),
+            i18n.t("server.governor.status_verdict", verdict=verdict, why=why, v3=need / (1 << 20), capacity=capacity(snap, len(active), need), len=len(active), sum=sum((1 for j in live if paused(j))))
+            + ("" if enabled() else i18n.t("server.governor.status_off"))]
+    for j in live:
+        fp = footprint(j.get("claude_pid"), tbl)
+        p = j.get("paused") or {}
+        state = (i18n.t("server.governor.status_paused", get={'start': i18n.t("server.governor.kind_start"), 'park': i18n.t("server.governor.kind_park")}.get(p.get('kind'), i18n.t("server.governor.kind_frozen")), since=p.get('since', '')[11:16], why=p.get('why'))
+                 if p else i18n.t("server.governor.status_ext") if stopped_ext(j, tbl) else
+                 i18n.t("server.governor.status_demoted") if j.get("demoted") else i18n.t("server.governor.status_running"))
+        lvl = (i18n.t("server.governor.lvl_never", pin=pin(j)) if j["id"] in keep else i18n.t("server.governor.lvl_urgent", pin=pin(j), PIN_FULL=PIN_FULL)
+               if pinned(j) else
+               (i18n.t("server.governor.tier_priority"), i18n.t("server.governor.tier_high"), i18n.t("server.governor.tier_normal"), i18n.t("server.governor.tier_low"), i18n.t("server.governor.tier_idle"))[tier(j)])
+        rows.append(i18n.t("server.governor.status_row", _label=_label(j), id=j['id'], v3=fp['rss'] / (1 << 20), cpu=fp['cpu'], lvl=lvl, state=state))
+    try:
+        import heavylock
+        rows.append(heavylock.status_line())
+        import runlock
+        rows.append(runlock.status_line())
+    except Exception as e:                            # noqa: BLE001
+        rows.append(i18n.t("server.governor.heavy_unreadable", e=e))
+    try:                                              # who holds the memory: agents are only part of it (usage.py)
+        import usage
+        rows += usage.lines(usage.breakdown(jobs=live))
+    except Exception as e:                            # noqa: BLE001 (a display extra never breaks the status)
+        rows.append(i18n.t("server.governor.usage_unreadable", e=e))
+    return "\n".join(rows)

@@ -1,0 +1,9 @@
+# the wake phrase listener (voicechat/listener.py), installed into voicechat/.venv by `./tenthlegionctl voice deps`
+# on the service's CLT python 3.9; openwakeword itself goes in with --no-deps (see voicectl).
+numpy<2
+onnxruntime<1.20
+scipy<1.14
+scikit-learn<1.6
+sounddevice>=0.5
+tqdm
+requests

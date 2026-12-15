@@ -1,0 +1,193 @@
+/* ---- Tenth Legion's live card: the Thinking box (static/js/mind.js) ----
+ One fixed box as ChatGPT / Grok draw it: a header line (thinking... / thought for N s >) that folds it, a tab bar when the turn
+ holds several chains of thought (lanes, subagents, dispatched agents; a live tab breathes), and the selected chain's
+ steps in the scrolling box (.steps.tbox, app.css). Answer slots under it keep text once shown (.answer.held). */
+.turn .mind { margin-top: 10px; }
+.turn .mind-hd { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font: 500 13px/1.6 var(--sans); color: var(--text-3); cursor: pointer; user-select: none; }
+.turn .mind-hd:hover { color: var(--text-2); }
+.turn .mind-hd .mind-n { color: var(--text-3); font-weight: 400; white-space: nowrap; }
+.turn .mind-hd .mind-n::before { content: "·"; margin-right: 6px; }
+.turn .mind-hd .chev { flex: none; width: 6px; height: 6px; margin-top: -2px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform .15s; }
+.turn .mind-hd.open .chev { transform: rotate(45deg); }
+.turn .mind:not(.open) > .mind-body { display: none; }
+
+/* the chain tabs: one row, scrolls sideways when it does not fit (phone), the selected tab filled */
+.turn .mind-tabs { display: flex; gap: 4px; margin-top: 8px; padding: 3px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+  border-radius: 10px; background: color-mix(in srgb, var(--text) 4%, transparent); }
+.turn .mind-tabs::-webkit-scrollbar { display: none; }
+.turn .mtab { -webkit-appearance: none; appearance: none; flex: none; display: inline-block; width: max-content; max-width: 220px; height: 26px; box-sizing: border-box; padding: 4px 10px; border: 0; border-radius: 7px; overflow: hidden; text-overflow: ellipsis;
+  background: none; color: var(--text-3); font: 500 12.5px/1.5 var(--sans); cursor: pointer; white-space: nowrap; -webkit-tap-highlight-color: transparent; }
+.turn .mtab:hover { color: var(--text-2); }
+.turn .mtab.on { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--hair), 0 1px 2px rgba(0, 0, 0, .06); }
+.turn .mtab .mdot { display: inline-block; width: 6px; height: 6px; margin-right: 6px; vertical-align: .1em; border-radius: 50%; background: var(--hair-2); }
+.turn .mtab.live .mdot { background: var(--warm); box-shadow: 0 0 0 3px var(--warm-wash); animation: breathe 1.4s ease-in-out infinite; }
+.turn .mind-empty { margin-top: 8px; padding: 8px 12px; border-left: 2px solid var(--hair); font: 12.5px/1.6 var(--mono); color: var(--text-3); }
+
+/* answer slots: several lanes name theirs; text held for a check or a step in between stays, faded, with its reason */
+.turn > .answer[data-label]::before { content: attr(data-label); display: block; margin-bottom: 4px; font: 500 12px/1.5 var(--sans); color: var(--text-3); }
+.turn > .answer.held > * { opacity: .55; transition: opacity .2s; }
+.turn > .answer.held[data-note]::after { content: attr(data-note); display: inline-block; margin-top: 6px; font: 500 12px/1.5 var(--sans); color: var(--warm); animation: breathe 1.4s ease-in-out infinite; }
+
+/* ---- one design system for all four forms (phone web, iPhone app, desktop web, TenthLegion.app), after ChatGPT / Grok ----
+ The reasoning box: a header that shimmers while it thinks and folds to "thought for N s >", the steps in a rounded card that
+ scrolls inside itself; a reply's folded trace reads the same line; the streamed answer ends in a pulsing dot. */
+.turn .mind-hd, details.trace.mind > summary { font: 500 14px/1.6 var(--sans); color: var(--text-2); }
+.turn .mind-hd.thinking .mind-lb { background: linear-gradient(90deg, var(--text-3) 0%, var(--text) 50%, var(--text-3) 100%) 0 0 / 200% 100%;
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: think-shine 2.2s linear infinite; }
+.turn .mind-hd .chev { transform: rotate(-45deg); }
+.turn .mind-hd.open .chev { transform: rotate(45deg); }
+:is(.turn .mind, details.trace.mind) .steps.tbox { padding: 10px 14px; border: .5px solid var(--hair-2); border-left: .5px solid var(--hair-2); border-radius: 14px;
+  background: color-mix(in srgb, var(--text) 2.5%, var(--bg)); }
+.mind-anim .turn .mind.open > .mind-body, .mind-anim details.trace.mind[open] > .steps { animation: mind-open .26s cubic-bezier(.22, .9, .25, 1); transform-origin: top; }
+@keyframes mind-open { from { opacity: 0; transform: translateY(-4px) scaleY(.96); } }
+details.trace.mind { border-bottom: 0; padding-bottom: 0; }
+details.trace.mind > summary .thought { font-weight: 500; color: var(--text-2); }
+details.trace.mind > summary .actor[title="Tenth Legion"] { display: none; }   /* the plain Tenth Legion turn needs no name; lanes and agents keep theirs */
+.turn > .answer.run > :last-child::after { width: .62em; height: .62em; margin-left: 4px; vertical-align: .02em; border-radius: 50%; background: var(--text);
+  animation: stream-dot 1s ease-in-out infinite; }
+@keyframes stream-dot { 50% { transform: scale(.7); opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .turn .mind-hd.thinking .mind-lb, .turn > .answer.run > :last-child::after, .mind-anim .turn .mind.open > .mind-body { animation: none; } }
+
+/* message actions: copy beside the time under a reply; always there on touch, on hover with a mouse (ChatGPT web / Mac) */
+.msg .ts { display: flex; align-items: center; gap: 2px; }
+.msg.user .ts { justify-content: flex-end; }
+.act-copy { display: inline-grid; place-items: center; width: 30px; height: 30px; margin: -4px 4px -4px -7px; padding: 0; border: 0; border-radius: 8px;
+  background: none; color: var(--text-3); cursor: pointer; transition: background .12s, color .12s, opacity .15s; -webkit-tap-highlight-color: transparent; }
+.act-copy:hover { background: var(--track); color: var(--text); }
+.act-copy:active { transform: scale(.9); }
+.act-copy svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.act-copy.done svg { display: none; }
+.act-copy.done::before { content: ""; width: 10px; height: 5px; margin-top: -3px; border-left: 2px solid var(--text); border-bottom: 2px solid var(--text); transform: rotate(-45deg); }
+@media (hover: hover) and (pointer: fine) { .msg:not(:hover) .act-copy:not(.done) { opacity: 0; } .msg:last-child .act-copy { opacity: 1; } }
+
+/* empty chat: a calm greeting in the middle of the page, the same on every form (ChatGPT / Grok empty state) */
+.chat-hello { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18vh 24px 0; text-align: center; animation: hello-in .4s ease-out both; }
+.chat-hello .hello-mark { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--accent); color: #fff;
+  font: 700 22px/1 var(--sans); }
+.chat-hello h2 { margin: 6px 0 0; font: 600 22px/1.3 var(--sans); letter-spacing: -.01em; color: var(--text); }
+.chat-hello .empty { padding: 0; max-width: 300px; text-wrap: balance; font-size: 14px; line-height: 1.55; }
+@keyframes hello-in { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .chat-hello { animation: none; } }
+/* first history load still on its way: a quiet loading line, never the empty-chat greeting */
+.chat-loading { position: fixed; top: var(--headh, 52px); bottom: calc(var(--dockh) + 24px); left: var(--side, 0px); right: 0; display: grid; place-items: center;
+  padding: 0 24px; text-align: center; font: 400 14px/1.5 var(--sans); color: var(--text-2); pointer-events: none; }
+:root[data-form="phone"] .chat-loading { top: calc(54px + env(safe-area-inset-top, 0px)); bottom: calc(var(--m-dock) + var(--kb-lift, 0px)); left: 0; }
+
+/* ---- Conversation look, shared by all four forms ----
+ ChatGPT / Grok iOS layout in Tenth Legion's own clay: his messages in a brand-tinted bubble with the time under it, replies
+ bare at reading size with a quiet action row, the reasoning one fixed box under a grey "thought for N s" line, and a
+ larger composer card. Prefixed with `:root body` / `#dock` so it outranks the per-form rules in shell.css / phone.css. */
+:root {
+  --j-bubble: light-dark(color-mix(in srgb, var(--accent) 13%, var(--surface)), color-mix(in srgb, var(--accent) 17%, var(--surface)));
+  --j-chip: color-mix(in srgb, var(--text) 7%, transparent);
+  --j-rule: light-dark(rgba(0, 0, 0, .1), rgba(255, 255, 255, .12));
+}
+:root body .chat { gap: 24px; }
+
+/* his message: the column holds bubble, attachments and the time; only the text gets the bubble */
+:root body .chat > .msg.user { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; max-width: 78%; padding: 0;
+  border-radius: 0; background: none; box-shadow: none; }
+:root body .chat > .msg.user > .tx { max-width: 100%; padding: 10px 16px; border-radius: 22px 22px 6px 22px; background: var(--j-bubble);
+  color: var(--text); font-size: 16px; line-height: 24px; }
+:root body .chat > .msg.user > .atts { justify-content: flex-end; margin: 0; }
+:root body .chat > .msg.user > .ts { margin: 0 6px 0 0; font: 500 11px/16px var(--sans); font-variant-numeric: tabular-nums; color: var(--text-3); opacity: 1; }
+:root body .chat > .msg.user > .ts .vtag { font-size: 10px; }
+
+/* Tenth Legion's reply: no box, reading size, headings set apart; copy + time as a quiet row of icon buttons */
+:root body .chat > .msg.tenthlegion { font-size: 16px; line-height: 26px; }
+:root body .chat > .msg.tenthlegion > p, :root body .chat > .msg.tenthlegion > .answer > p { margin: 0 0 12px; }
+:root body .chat > .msg.tenthlegion > .md-h, :root body .chat > .msg.tenthlegion > .answer > .md-h { margin: 22px 0 6px; font-size: 17px; line-height: 1.45; }
+:root body .chat > .msg.tenthlegion .md-h > b { font-weight: 650; letter-spacing: -.005em; }
+:root body .chat > .msg.tenthlegion > .md-h:first-child { margin-top: 0; }
+:root body .chat > .msg.tenthlegion > .ts { gap: 0; margin-top: -4px; font: 500 12px/32px var(--sans); font-variant-numeric: tabular-nums; color: var(--text-3); }
+:root body .chat > .msg.tenthlegion > .ts .act-copy { width: 32px; height: 32px; margin: 0 4px 0 -8px; border-radius: 10px; color: var(--text-2); }
+:root body .chat > .msg.tenthlegion > .ts .act-copy svg { width: 17px; height: 17px; }
+
+/* actor names in the conversation: plain grey words; the plain Tenth Legion turn needs none (the mark below stands for it) */
+:root body .chat :is(details.trace > summary, .mind-sum, .turn-head, .steps .hd) .actor { padding: 0; border-radius: 0; background: none; color: var(--text-3);
+  font: 500 12px/20px var(--sans); letter-spacing: 0; }
+:root body .chat :is(details.trace > summary, .mind-sum, .turn-head, .steps .hd) .actor::before { display: none; }
+:root body .chat .turn-head .actor[title="Tenth Legion"] { display: none; }
+
+/* live turn head: a breathing dot, then the current step in quiet grey */
+:root body .chat .turn-head { align-items: center; gap: 10px; min-height: 26px; }
+:root body .chat .turn-head > .pulse { display: block; flex: none; width: 10px; height: 10px; margin: 0 3px; border-radius: 50%; background: var(--text);
+  box-shadow: none; animation: stream-dot 1s ease-in-out infinite; }   /* ChatGPT's waiting dot, no avatar */
+:root body .chat .turn-head > .pulse::before { content: none; }
+@media (prefers-reduced-motion: reduce) { :root body .chat .turn-head > .pulse { animation: none; } }
+:root body .chat .turn-head .cur { font: 500 14px/1.45 var(--sans); color: var(--text-2); }
+:root body .chat .turn-head .el { font-size: 12px; line-height: 20px; font-variant-numeric: tabular-nums; }
+
+/* the reasoning header: one quiet grey line above the box (shimmers while thinking); nothing folds, so no chevron */
+.trace.mind > .mind-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; margin-bottom: 6px; font-size: 12.5px; color: var(--text-3); }
+.trace.mind > .steps.tbox { max-height: 16em; }   /* outside the chat (voice log window): the old capped box */
+:root body .chat .trace.mind { margin: 0 0 12px; }
+:root body .chat .turn .mind-hd { min-height: 0; }
+:root body .chat .trace.mind > .mind-sum { margin: 0; font: 500 13.5px/1.6 var(--sans); }
+:root body .chat .trace.mind > .mind-sum .thought { font-weight: 500; color: var(--text-2); }
+:root body .chat .trace.mind > .mind-sum .actor[title="Tenth Legion"] { display: none; }
+:root body .chat .turn .mind-hd { gap: 6px; font: 500 13.5px/1.6 var(--sans); color: var(--text-3); cursor: default; }
+:root body .chat .turn .mind-hd .mind-lb { color: var(--text-2); }
+
+/* chain tabs: a small pill segmented control, the chosen chain in the brand tint */
+:root body .chat .turn .mind-tabs { gap: 2px; padding: 3px; border-radius: 999px; background: var(--j-chip); }
+:root body .chat .turn .mtab { height: 28px; padding: 4px 12px; border-radius: 999px; }
+:root body .chat .turn .mtab.on { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px var(--shadow-1), 0 0 0 .5px var(--hair-2); }
+
+/*: the reasoning is ONE fixed-height box (5 lines), live and
+ after the answer alike; steps scroll inside it under a soft top fade, a dotted timeline from step to step. */
+:root body .chat :is(.turn .mind, .trace.mind) :is(.steps.tbox, .mind-empty) { box-sizing: border-box; height: 124px; max-height: none; margin-top: 6px;
+  padding: 12px 14px 8px; overflow-y: auto; overscroll-behavior: contain; border: .5px solid var(--hair-2); border-radius: 14px;
+  background: color-mix(in srgb, var(--text) 2.5%, transparent);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px); mask-image: linear-gradient(to bottom, transparent 0, #000 16px); }
+:root body .chat .turn .mind-empty { font: 13px/20px var(--sans); color: var(--text-3); }
+:root body .chat .steps { font: 13px/20px var(--sans); color: var(--text-2); }
+:root body .chat .steps .st { column-gap: 10px; }
+:root body .chat .steps.tbox > .st { position: relative; }
+:root body .chat .steps.tbox > .st:not(:last-child)::before { content: ""; position: absolute; left: 4.5px; top: 24px; bottom: -6px; width: 2px; border-radius: 1px; background: var(--j-rule); }
+:root body .chat .steps .dot { width: 6px; height: 6px; margin: 7px 0 0 2.5px; }
+:root body .chat .steps .st.think > .dot { margin: 0; font: 13px/20px var(--sans); }
+:root body .chat .steps .lb { font-weight: 600; color: var(--text); }
+:root body .chat .steps .st.think .lb { font-weight: 500; color: var(--text-3); }
+:root body .chat .steps .arg { margin-left: 5px; padding: 1px 7px; border-radius: 7px; background: var(--j-chip); font: 12.5px/20px var(--mono); color: var(--text-2);
+  -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+:root body .chat .steps .out { margin-top: 1px; font: 12px/19px var(--mono); color: var(--text-3); }
+:root body .chat .steps .tx { font: 13.5px/1.6 var(--sans); }
+:root body .chat .tbox .st.think .think-box .tx { color: var(--text-3); }
+:root body .chat .steps .nested { margin: 4px 0 2px; padding-left: 2px; }
+
+/* composer: a larger solid card, soft lift, the brand ring on focus, a round clay send */
+:root body #dock .composer { border-radius: 26px; background: light-dark(var(--surface), var(--surface-2)); padding: 2px 0;
+  box-shadow: 0 0 0 .5px var(--hair-2), 0 2px 6px var(--shadow-1), 0 12px 30px -12px light-dark(rgba(0, 0, 0, .16), rgba(0, 0, 0, .55)); }
+:root body #dock .composer:focus-within { box-shadow: 0 0 0 1px var(--accent-line), 0 0 0 4px var(--accent-wash), 0 12px 30px -12px light-dark(rgba(0, 0, 0, .16), rgba(0, 0, 0, .55)); }
+:root body #dock .composer textarea { font-size: 16px; }
+:root body #dock .composer textarea::placeholder { color: var(--text-3); opacity: 1; }
+:root body #dock .composer .send { border-radius: 50%; background: var(--accent); color: var(--on-accent); }
+:root body #dock .composer .send svg { stroke: var(--on-accent); }
+
+/* ----: one status line, a box that never cuts a line, quiet arguments ----
+ P-01 / P-42: the header carries the clock; the turn head under it is not drawn twice. */
+:root body .chat .turn:has(> .mind) > .turn-head { display: none; }
+:root body .chat .turn:has(> .mind) > .mind { margin-top: 0; }
+:root body .chat .turn .mind-hd .mind-el { font-variant-numeric: tabular-nums; }
+:root body .chat .turn .mind-hd .mind-el:empty { display: none; }   /* no "0 s" */
+:root body .chat .turn-head .cur { flex: 0 1 auto; }
+:root body .chat .turn-head .el::before { content: "·"; margin-right: 6px; }
+/* P-03 / D-24: every row in the box is a 20 px line and a step's padding adds one line, so a box of 5 lines + 10 px padding
+ scrolled to its end (or its start) always stops on a line boundary; the top fade stays. */
+:root body .chat :is(.turn .mind, .trace.mind) :is(.steps.tbox, .mind-empty) { box-sizing: content-box; height: 100px; padding: 10px 14px; }
+:root body .chat .steps.tbox > .st { padding: 10px 0; }
+:root body .chat .steps.tbox .nested { margin: 0; }
+:root body .chat .steps.tbox .nested > .st { padding: 0; }
+:root body .chat .steps.tbox :is(.hd, .out, .out.pre .ln > span, .tx, .tx.md p, .why) { line-height: 20px; }
+:root body .chat .steps.tbox :is(.tx.md p, .tx.md ul, .tx.md ol) { margin: 0; }
+:root body .chat .steps.tbox .st.think > .dot { line-height: 20px; }
+:root body .chat .steps.tbox > .st:not(:last-child)::before { top: 30px; bottom: -10px; }
+/* P-02 / P-25: arguments in the reading font, quiet; results in the reading font, command output stays monospace */
+:is(:root body .chat, .jsheet) .steps .arg { margin-left: 4px; padding: 0; background: none; font: 400 13px/20px var(--sans); color: var(--text-3); }
+:is(:root body .chat, .jsheet) .steps .out { font: 12.5px/20px var(--sans); color: var(--text-3); }
+:is(:root body .chat, .jsheet) .steps .out.pre .ln { font-family: var(--mono); font-size: 12px; }
+.jsheet .steps { font: 13px/20px var(--sans); }
+.jsheet .steps .lb { font-weight: 600; }
+:root body .chat .steps.tbox .hd :is(.actor, .arg, .dur) { vertical-align: top; line-height: 20px; }   /* mixed fonts must not grow a 20 px line */
+:root body .chat .steps.tbox :is(.st.think .think-box, .out, li + li) { margin-top: 0; }   /*.msg li + li adds 2 px */

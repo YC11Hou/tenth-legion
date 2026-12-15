@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 676" width="1200" height="676" role="img"><title>One commander and the agents it leads</title><style>text{font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;font-size:18px;fill:#6b6862}.title{font-size:24px;font-weight:600;fill:#2b2a28}.agent{font-size:23px;font-weight:600;fill:#2b2a28}.tag{font-size:16px}.hot{fill:#c2603c}</style><rect width="1200" height="676" rx="16" fill="#faf9f7"/><rect x="36" y="186" width="184" height="308" rx="14" fill="#ffffff" stroke="#d8d4cb" stroke-width="2"/>
+<g transform="translate(84 208) scale(1.16667)" fill="none" stroke="#2b2a28" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></g>
+<text x="122" y="231" text-anchor="start" class="title">You</text>
+<path d="M56 254H200" stroke="#d8d4cb" stroke-width="1.5"/>
+<g transform="translate(71 270) scale(1.16667)" fill="none" stroke="#2b2a28" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="2" width="11" height="20" rx="2.6"/><path d="M10.8 18.8h2.4"/></g>
+<text x="85" y="318" text-anchor="middle" class="tag">iPhone</text>
+<g transform="translate(157 270) scale(1.16667)" fill="none" stroke="#2b2a28" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4.5" width="16" height="11" rx="1.8"/><path d="M1.5 19.5h21"/></g>
+<text x="171" y="318" text-anchor="middle" class="tag">Mac</text>
+<g transform="translate(71 342) scale(1.16667)" fill="none" stroke="#2b2a28" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4.2" ry="9.5"/><path d="M2.5 12h19"/></g>
+<text x="85" y="390" text-anchor="middle" class="tag">Web</text>
+<g transform="translate(157 342) scale(1.16667)" fill="none" stroke="#2b2a28" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11.5a7 7 0 0 0 14 0M12 18.5V22"/></g>
+<text x="171" y="390" text-anchor="middle" class="tag">Voice</text>
+<path transform="translate(71 414) scale(1.16667)" fill="#2b2a28" d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"/>
+<text x="85" y="462" text-anchor="middle" class="tag">Discord</text>
+<path transform="translate(157 414) scale(1.16667)" fill="#2b2a28" d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z"/>
+<text x="171" y="462" text-anchor="middle" class="tag">Telegram</text>
+<rect x="272" y="48" width="220" height="108" rx="14" fill="#ffffff" stroke="#d8d4cb" stroke-width="2"/>
+<g transform="translate(298 74) scale(1.16667)" fill="none" stroke="#2b2a28" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="2.2"/><path d="M3.5 7l8.500 6.200L20.500 7"/></g>
+<text x="312" y="124" text-anchor="middle" class="tag">Mail</text>
+<g transform="translate(368 74) scale(1.16667)" fill="none" stroke="#2b2a28" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5c5.2 0 9.5 3.4 9.5 7.8s-4.300 7.800-9.500 7.800c-1.100 0-2.200-.2-3.200-.5L4 20.700l1.200-3.900c-1.700-1.400-2.700-3.300-2.700-5.500 0-4.400 4.300-7.800 9.500-7.800z"/></g>
+<text x="382" y="124" text-anchor="middle" class="tag">Messages</text>
+<g transform="translate(438 74) scale(1.16667)" fill="none" stroke="#2b2a28" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2.5v5M15 2.5v5M6 7.500h12v3.500a6 6 0 0 1-12 0zM12 17v4.500"/></g>
+<text x="452" y="124" text-anchor="middle" class="tag">MCP</text>
+<polyline points="382,156 382,230" fill="none" stroke="#8a867e" stroke-width="2" stroke-linejoin="round"/><polygon points="382,240 376.5,230.0 387.5,230.0" fill="#8a867e"/>
+<text x="398" y="204" text-anchor="start" class="">keeps watch</text>
+<rect x="272" y="240" width="220" height="200" rx="14" fill="#ffffff" stroke="#c2603c" stroke-width="2"/>
+<g transform="translate(343 260.61) scale(0.78)"><path d="M50 26C69 26 83 22 91 7C93 3 98 5 97 10C93 32 85 42 74 45.500C73 61 68 73 64.500 86C62.500 93 57.500 96 50 96C42.500 96 37.500 93 35.500 86C32 73 27 61 26 45.500C15 42 7 32 3 10C2 5 7 3 9 7C17 22 31 26 50 26Z" fill="#1d1b1a"/><path transform="translate(50 52.5) rotate(45)" d="M0 -23C0 -5.52 5.52 0 23 0C5.52 0 0 5.52 0 23C0 5.52 -5.52 0 -23 0C-5.52 0 0 -5.52 0 -23Z" fill="#f07038" stroke="#f07038" stroke-width="2.6" stroke-linejoin="round"/></g>
+<text x="382" y="378" text-anchor="middle" class="title">Tenth Legion</text>
+<text x="382" y="406" text-anchor="middle" class="">the commander</text>
+<polyline points="220,324 262,324" fill="none" stroke="#8a867e" stroke-width="2" stroke-linejoin="round"/><polygon points="272,324 262.0,318.5 262.0,329.5" fill="#8a867e"/>
+<polyline points="272,356 230,356" fill="none" stroke="#8a867e" stroke-width="2" stroke-linejoin="round"/><polygon points="220,356 230.0,361.5 230.0,350.5" fill="#8a867e"/>
+<text x="682" y="72" text-anchor="middle" class="title">Working at the same time</text>
+<text x="682" y="100" text-anchor="middle" class="">each by its own folder’s rules</text>
+<rect x="540" y="132" width="284" height="116" rx="14" fill="#ffffff" stroke="#d8d4cb" stroke-width="2"/>
+<rect x="560" y="163" width="54" height="54" rx="13" fill="#f3f1ec"/>
+<g transform="translate(572 175) scale(1.25)" fill="none" stroke="#2b2a28" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4.2" ry="9.5"/><path d="M2.5 12h19"/></g>
+<text x="632" y="185" text-anchor="start" class="agent">Website agent</text>
+<g transform="translate(632 199) scale(0.833333)" fill="none" stroke="#6b6862" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7.5a2 2 0 0 1 2-2h4.700l2.300 2.500h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2z"/></g>
+<text x="659" y="215" text-anchor="start" class="">website folder</text>
+<polyline points="492,340 516,340 516,190 530,190" fill="none" stroke="#8a867e" stroke-width="2" stroke-linejoin="round"/><polygon points="540,190 530.0,184.5 530.0,195.5" fill="#8a867e"/>
+<rect x="540" y="282" width="284" height="116" rx="14" fill="#ffffff" stroke="#c2603c" stroke-width="2"/>
+<rect x="560" y="313" width="54" height="54" rx="13" fill="#fbf0ea"/>
+<g transform="translate(572 325) scale(1.25)" fill="none" stroke="#c2603c" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="7"/><path d="M15.8 15.8L21.5 21.5"/></g>
+<text x="632" y="335" text-anchor="start" class="agent">Research agent</text>
+<g transform="translate(632 349) scale(0.833333)" fill="none" stroke="#6b6862" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7.5a2 2 0 0 1 2-2h4.700l2.300 2.500h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2z"/></g>
+<text x="659" y="365" text-anchor="start" class="">research folder</text>
+<polyline points="492,340 530,340" fill="none" stroke="#8a867e" stroke-width="2" stroke-linejoin="round"/><polygon points="540,340 530.0,334.5 530.0,345.5" fill="#8a867e"/>
+<rect x="540" y="432" width="284" height="116" rx="14" fill="#ffffff" stroke="#d8d4cb" stroke-width="2"/>
+<rect x="560" y="463" width="54" height="54" rx="13" fill="#f3f1ec"/>
+<g transform="translate(572 475) scale(1.25)" fill="none" stroke="#2b2a28" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M6.5 17v-5M12 17V5M17.5 17V9"/></g>
+<text x="632" y="485" text-anchor="start" class="agent">Budget agent</text>
+<g transform="translate(632 499) scale(0.833333)" fill="none" stroke="#6b6862" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7.5a2 2 0 0 1 2-2h4.700l2.300 2.500h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2z"/></g>
+<text x="659" y="515" text-anchor="start" class="">budget folder</text>
+<polyline points="492,340 516,340 516,490 530,490" fill="none" stroke="#8a867e" stroke-width="2" stroke-linejoin="round"/><polygon points="540,490 530.0,484.5 530.0,495.5" fill="#8a867e"/>
+<g transform="translate(986 50) scale(1.16667)" fill="none" stroke="#2b2a28" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="4" width="15" height="17.5" rx="2.2"/><path d="M9 2.500h6v3H9zM8 11l1.200 1.200 2-2.200M14 11.200h2M8 16.200l1.200 1.200 2-2.200M14 16.400h2"/></g>
+<text x="1022" y="72" text-anchor="start" class="title">Judged</text>
+<text x="1054" y="100" text-anchor="middle" class="">against a preset checklist</text>
+<rect x="948" y="132" width="212" height="416" rx="14" fill="#ffffff" stroke="#d8d4cb" stroke-width="2"/>
+<circle cx="1054" cy="174" r="16" fill="#2b2a28"/><polyline points="1046.5,174 1052,180 1062,168" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1054" y="220" text-anchor="middle" class="title">Passed</text>
+<polyline points="824,190 938,190" fill="none" stroke="#8a867e" stroke-width="2" stroke-linejoin="round"/><polygon points="948,190 938.0,184.5 938.0,195.5" fill="#8a867e"/>
+<circle cx="1054" cy="312" r="16" fill="#2b2a28"/><polyline points="1046.5,312 1052,318 1062,306" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1054" y="358" text-anchor="middle" class="title">Passed</text>
+<text x="1054" y="384" text-anchor="middle" class="hot">after one fix</text>
+<circle cx="1054" cy="474" r="16" fill="#2b2a28"/><polyline points="1046.5,474 1052,480 1062,468" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1054" y="520" text-anchor="middle" class="title">Passed</text>
+<polyline points="824,490 938,490" fill="none" stroke="#8a867e" stroke-width="2" stroke-linejoin="round"/><polygon points="948,490 938.0,484.5 938.0,495.5" fill="#8a867e"/>
+<polyline points="824,324 938,324" fill="none" stroke="#8a867e" stroke-width="2" stroke-linejoin="round"/><polygon points="948,324 938.0,318.5 938.0,329.5" fill="#8a867e"/>
+<polyline points="948,356 834,356" fill="none" stroke="#c2603c" stroke-width="2" stroke-linejoin="round"/><polygon points="824,356 834.0,361.5 834.0,350.5" fill="#c2603c"/>
+<text x="886" y="382" text-anchor="middle" class="hot">sent back</text>
+<polyline points="1054,548 1054,602 382,602 382,450" fill="none" stroke="#8a867e" stroke-width="2" stroke-linejoin="round"/><polygon points="382,440 387.5,450.0 376.5,450.0" fill="#8a867e"/>
+<text x="718" y="638" text-anchor="middle" class="title">Judges every result, sends back what falls short</text></svg>
