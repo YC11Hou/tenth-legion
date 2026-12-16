@@ -374,19 +374,27 @@ const Jobs = (() => {
 
   // Job ids and "<project> number N" in a rendered Tenth Legion message become links to that job. A number is resolved among
   // the jobs this message dispatched first, then the job of that project and number started closest before the message.
-  function linkify(html, m) {
+  let index = null;
+  // Every agent a text can name, with the pattern that finds them: the same object until one is added or renamed, so a
+  // caller keeps what it drew with it (app.js said).
+  function names() {
     const known = new Map();
     for (const r of rows.concat(Object.values(S.jobs || {}))) if (r && r.id && !known.has(r.id)) known.set(r.id, r);
-    if (!known.size) return html;
+    const sig = [...known.values()].map((r) => `${r.id} ${r.project} ${r.seq} ${r.started}`).join("\n");
+    if (index && index.sig === sig) return index;
     const projects = [...new Set([...known.values()].map((r) => r.project).filter(Boolean))].sort((a, b) => b.length - a.length);
+    const alt = projects.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+    return index = { sig, known, re: new RegExp(`(J\\d{8}-\\d{6}-[0-9a-f]{4})${alt ? `|(${alt})\\s*(?:·\\s*)?#?(\\d{1,3})${window.t("ui.pat.jobSeqTail")}` : ""}`, "gi") };
+  }
+
+  function linkify(html, m, { known, re } = names()) {
+    if (!known.size || html.search(re) < 0) return html;
     const mine = new Set(Trace.linked(m.trace));
     const at = Clock.parse(m.ts || "") / 1000 || Date.now() / 1000;
     const find = (proj, seq) => {
       const c = [...known.values()].filter((r) => r.project && r.project.toLowerCase() === proj.toLowerCase() && +r.seq === +seq);
       return c.find((r) => mine.has(r.id)) || c.filter((r) => (r.started || 0) <= at + 120).sort((a, b) => b.started - a.started)[0] || c[0];
     };
-    const names = projects.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
-    const re = new RegExp(`(J\\d{8}-\\d{6}-[0-9a-f]{4})${names ? `|(${names})\\s*(?:·\\s*)?#?(\\d{1,3})${window.t("ui.pat.jobSeqTail")}` : ""}`, "gi");
     let inLink = 0;
     return html.split(/(<[^>]+>)/).map((part) => {
       if (part.startsWith("<")) { if (/^<a[\s>]/i.test(part)) inLink++; else if (/^<\/a>/i.test(part)) inLink--; return part; }
@@ -431,5 +439,5 @@ const Jobs = (() => {
     if (cur && id === cur.id && live(cur)) reload();
   }
 
-  return { total, waits, setRows, patched, render, openJob, linkify, wire, onJob, closed, get rows() { return rows; }, get at() { return listAt; } };
+  return { total, waits, setRows, patched, render, openJob, linkify, names, wire, onJob, closed, get rows() { return rows; }, get at() { return listAt; } };
 })();

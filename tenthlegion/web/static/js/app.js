@@ -74,18 +74,22 @@ const hail = (who, tail) => (who ? t("ui.app.hail", { who, tail }) : tail);
 // the user's local zone (the week view's `tz`, from tenthlegion/core/localtz.py); the device's own zone until the week has loaded.
 // His wall clock: the week view's zone, else the last one it gave (kept on the device), else the device's own zone; never a
 // fixed record-clock zone.
-const zoneOk = (z) => { try { return !!z && !!new Intl.DateTimeFormat("en", { timeZone: z }); } catch { return false; } };
-const localTz = () => [S.week && S.week.tz, (() => { try { return localStorage.getItem("jv.tz"); } catch { return null; } })(),
-  Intl.DateTimeFormat().resolvedOptions().timeZone].find(zoneOk) || "UTC";
+const zones = new Map();   // checked once each: every message's clock time asks
+const zoneOk = (z) => { if (!zones.has(z)) { let ok; try { ok = !!z && !!new Intl.DateTimeFormat("en", { timeZone: z }); } catch { ok = false; } zones.set(z, ok); } return zones.get(z); };
+const localTz = () => [S.week && S.week.tz, (() => { try { return localStorage.getItem("jv.tz"); } catch { return null; } })()]
+  .find(zoneOk) || [Intl.DateTimeFormat().resolvedOptions().timeZone].find(zoneOk) || "UTC";
 const sgtNow = () => {
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: localTz(), year: "numeric", month: "2-digit",
     day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(new Date()).map((x) => [x.type, x.value]));
   return { date: `${p.year}-${p.month}-${p.day}`, h: +p.hour, m: +p.minute, s: +p.second, hms: `${p.hour}:${p.minute}:${p.second}` };
 };
 // A chat stamp (naive, on the record clock: js/clock.js, localtz.STORE) as HH:MM on his wall clock.
+let hmFormat = null;   // one formatter per zone: a new one for every message was a large part of a chat redraw
 const wallHm = (ts) => {
-  const t = Clock.parse(ts);
-  return isNaN(t) ? ts.slice(11, 16) : new Intl.DateTimeFormat("en-GB", { timeZone: localTz(), hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(t);
+  const t = Clock.parse(ts), tz = localTz();
+  if (isNaN(t)) return ts.slice(11, 16);
+  if (!hmFormat || hmFormat.tz !== tz) hmFormat = { tz, f: new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) };
+  return hmFormat.f.format(t);
 };
 
 // ---------------------------------------------------------------- auth (passkeys)
@@ -629,7 +633,21 @@ function noticeRun(run) {
     + `${Icon("down")}</summary><ul>${run.map((m) => `<li><span class="ts">${wallHm(m.ts)}</span><span>${esc(noticeText(m.text))}</span></li>`).join("")}</ul></details></div>`;
 }
 document.addEventListener("toggle", (e) => { const id = e.target.dataset?.runId; if (id) openRuns[e.target.open ? "add" : "delete"](id); }, true);
+// A message's words as drawn last time, by message id: every redraw of the chat turned the whole history from markdown into
+// HTML again (130 ms a time, three or four times for one message sent, 2026-12-17).
+const drawnText = new Map(), DRAWN_MAX = 3000;
+let chatNames = null;
+function said(text, m, names) {
+  const n = names || Jobs.names(), was = drawnText.get(m.id), jobs = Trace.linked(m.trace).join();
+  if (was && was.text === text && was.n === n && was.ts === m.ts && was.jobs === jobs) return was.html;
+  const plain = was && was.text === text ? was.plain : md(text), html = Jobs.linkify(plain, m, n);
+  drawnText.delete(m.id);
+  drawnText.set(m.id, { text, n, ts: m.ts, jobs, plain, html });
+  if (drawnText.size > DRAWN_MAX) drawnText.delete(drawnText.keys().next().value);
+  return html;
+}
 function chatParts(list) {
+  chatNames = Jobs.names();
   const out = [];
   for (let i = 0; i < list.length; i++) {
     let z = i;
@@ -648,7 +666,7 @@ function msgHtml(m, lazy) {   // lazy: the chat list, whose traces are drawn as 
       <span class="ts">${m.voice ? VTAG : ""}${m.inserted ? `<span class="ins">${t("ui.app.inserted")}</span>` : ""}${wallHm(m.ts)}</span></div>`;
   }
   if (isNotice(m)) return `<div class="msg tenthlegion notice" data-mid="${esc(m.id)}"><span class="nt">${esc(noticeText(m.text))}</span><span class="ts">${wallHm(m.ts)}</span></div>`;
-  return `<div class="msg tenthlegion${m.job ? " report" : ""}" data-mid="${esc(m.id)}">${Trace.disclosure(m, S.openTraces.has(m.id), lazy === true)}${Rich.html(m, (t) => Jobs.linkify(md(t), m))}${Reroute.html(m)}${Trace.pins(m)}<span class="ts">${m.text ? COPY_BTN : ""}${m.voice ? VTAG : ""}${wallHm(m.ts)}${(m.text && window.ReportReply?.btn) || ""}</span></div>`;
+  return `<div class="msg tenthlegion${m.job ? " report" : ""}" data-mid="${esc(m.id)}">${Trace.disclosure(m, S.openTraces.has(m.id), lazy === true)}${Rich.html(m, (t) => said(t, m, lazy === true && chatNames))}${Reroute.html(m)}${Trace.pins(m)}<span class="ts">${m.text ? COPY_BTN : ""}${m.voice ? VTAG : ""}${wallHm(m.ts)}${(m.text && window.ReportReply?.btn) || ""}</span></div>`;
 }
 
 // The line a reader is on, as a chain of keyed blocks from the message down to the deepest step that crosses the top

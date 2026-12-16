@@ -17,9 +17,10 @@ const Term = (() => {
   // The device that may size the shared PTY: a computer (fine pointer that hovers) with a window wider than a phone.
   const sizer = () => !phone() && matchMedia("(hover: hover) and (pointer: fine)").matches;
   // Opening a job loads the recording's digest (?digest=1: over 90% of a recording is spinner redraws, dropped by the
-  // server, jobs.tty_digest). The phone's way in carries 20-35 KB/s (tenthlegion/README.md 4.2.5), so a phone starts from
-  // the digest's latest part and fetches the rest when the reader scrolls to its top (more); a computer takes it all.
-  const TAIL = () => phone() ? 128 * 1024 : 0, MORE_PX = 240;
+  // server, jobs.tty_digest). It starts from the digest's latest part and fetches the rest when the reader scrolls to its top
+  // (more): the phone's way in carries 20-35 KB/s (tenthlegion/README.md 4.2.5), and a long recording kept a computer waiting
+  // 4-7 s (2026-12-17).
+  const TAIL = 64 * 1024, MORE_PX = 240;
   // A stalled request on the phone's lossy link must not freeze the terminal: each fetch is cut after FETCH_MS and
   // retried with backoff; after FAILS_SHOWN misses in a row the slot says so and a tap retries at once.
   const FETCH_MS = 15000, FAILS_SHOWN = 3;
@@ -53,6 +54,8 @@ const Term = (() => {
       marks: !!tty.marks, replay: !!tty.replay, flow: false, fl: { el: fl, fixed: 0, cols: 0, type: "", dirty: true } };
     // A cleared scrollback (CSI 3 J) or a new grid (the PTY resized) changes settled lines: the flow view rebuilds.
     term.parser.registerCsiHandler({ final: "J" }, (p) => { if (p[0] === 3) c.fl.dirty = true; return false; });
+    term.onScroll(() => { if (atTop(c)) more(c); });
+    el.addEventListener("wheel", (e) => { if (e.deltaY < 0 && atTop(c)) more(c); }, { passive: true });
     term.onResize(() => { c.fl.dirty = true; requestAnimationFrame(() => c === cur && c.opened && setFlow(c, choose(c))); });   // re-pick the view only
     // A size mark in the recording (dispatch/terminal.py: CSI 8; rows; cols t where the PTY was resized): the grid
     // changes at that very byte, so what Claude Code printed at each width is parsed at that width.
@@ -284,17 +287,16 @@ const Term = (() => {
   // digest, keeping the line they are on.
   function more(c) {
     if (!c.cut || c.busy) return;
-    const slot = c.el.parentElement;
     c.cut = false;
-    c.whole = true;
-    c.keep = slot ? slot.scrollHeight - slot.scrollTop : null;
+    c.whole = c.redo = true;       // what is on screen stays until the whole digest is here (pull)
     clearTimeout(c.timer);
     c.timer = 0;
     c.off = -1;
-    c.term.reset();
-    c.fl.dirty = true;
     pull();
   }
+
+  // The grid scrolls inside xterm.js, not in the slot: reaching its first line asks for the rest too.
+  const atTop = (c) => { const b = c.term.buffer.active; return c === cur && c.cut && !c.flow && b.baseY > 0 && b.viewportY === 0 && !c.el.classList.contains("loading"); };
 
   async function pull() {
     const c = cur;
@@ -302,7 +304,7 @@ const Term = (() => {
     c.busy = true;
     try {
       const first = c.off < 0;
-      const q = first ? `digest=1&tail=${c.whole ? 0 : TAIL()}` : `from=${c.off}`;
+      const q = first ? `digest=1&tail=${c.whole ? 0 : TAIL}` : `from=${c.off}`;
       const ctl = new AbortController(), cut = setTimeout(() => ctl.abort(), FETCH_MS);
       let r, raw;
       try {
@@ -315,6 +317,14 @@ const Term = (() => {
       if (r.ok) {
         const buf = new Uint8Array(raw), size = +r.headers.get("X-Tty-Size") || 0;
         const from = +r.headers.get("X-Tty-From") || 0;
+        if (first && c.redo) {
+          const b = c.term.buffer.active, slot = c.el.parentElement;
+          c.redo = false;
+          c.keep = slot ? slot.scrollHeight - slot.scrollTop : null;
+          c.keepRows = c.flow ? null : b.baseY - b.viewportY;
+          c.term.reset();
+          c.fl.dirty = true;
+        }
         if (first) {
           const next = r.headers.get("X-Tty-Next");
           c.off = next === null ? from + buf.length : +next;
@@ -332,8 +342,10 @@ const Term = (() => {
           if (c.off < size) return;
           if (slot) slot.classList.toggle("tty-wait", !size && c.live);
           if (slot && c.keep != null) { slot.scrollTop = slot.scrollHeight - c.keep; c.keep = null; }
+          const b = c.term.buffer.active;
+          if (c.keepRows != null) { c.term.scrollToLine(Math.max(0, b.baseY - c.keepRows)); c.keepRows = null; }
           reveal(c);
-          if (slot && c.cut && !c.busy && slot.scrollHeight < 1.5 * slot.clientHeight) more(c);
+          if (slot && c.cut && !c.busy && (c.flow ? slot.scrollHeight < 1.5 * slot.clientHeight : b.baseY < c.term.rows / 2)) more(c);
         };
         if (buf.length) { if (!first) c.off += buf.length; c.term.write(buf, done); } else done();
         if (c.off < size) { c.busy = false; return pull(); }

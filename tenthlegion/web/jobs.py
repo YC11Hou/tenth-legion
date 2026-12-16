@@ -40,6 +40,7 @@ BURST = 30                              # more changed steps than this in one ti
 SCAN_HOURS = 6                          # only records touched this recently are considered by scan
 LIVE_STEPS = 200
 TTY_MAX = 4 * 1024 * 1024                # bytes of a job's terminal output per /api/jobs/<id>/tty call
+LATEST_RAW = (2, 8)                     # recording bytes read per digest byte asked for, tried in turn, see tty_latest
 DIGESTS_KEPT = 8                        # recordings kept compacted in memory, see tty_digest
 PANEL_HOURS = 2                         # jobs that ended this recently stay in the panel data (page links, not shown as rows)
 ENDED = dispatch.ENDED
@@ -389,6 +390,35 @@ class JobTraces:
         grid = dispatch.terminal.size_at(dispatch.STATE / f"{jid}.tty", min(off, size)) if tail and off > 0 else None
         return data, size, min(off, size), grid
 
+    @staticmethod
+    def tty_latest(path, tail):
+        """tty_digest's answer for about the last TAIL digest bytes (half of them at least), read from the recording's end
+ alone, or None when that takes the whole recording: a first open never waits for tens of MB to be gone through."""
+        term = dispatch.terminal
+        try:
+            with open(path, "rb") as f:
+                size = f.seek(0, 2)
+                for more in LATEST_RAW:
+                    start = size - more * tail
+                    if start <= 0:
+                        return None
+                    f.seek(start)
+                    raw = f.read(size - start)
+                    lead = raw.find(term.FRAME)
+                    body, used = term.compact(raw[lead:]) if lead >= 0 else (b"", 0)
+                    if len(body) > tail // 2:
+                        break
+                else:
+                    return None
+        except OSError:
+            return None
+        at = body.find(b"\n", max(0, len(body) - tail)) + 1
+        if not at:
+            return None
+        marks = list(term.MARK_RE.finditer(body, 0, at))
+        grid = (int(marks[-1].group(2)), int(marks[-1].group(1))) if marks else term.size_at(path, start + lead)
+        return body[at:], start + lead + used, size, at, grid
+
     def tty_digest(self, jid, tail=0):
         """(recording without its spinner redraws, raw offset to go on from, whole file size, start of the bytes in the
  digest, grid) for a page opening a job; TAIL > 0 keeps only the last TAIL digest bytes, from a line start. A
@@ -400,6 +430,9 @@ class JobTraces:
             at = drawn.find(b"\n", len(drawn) - tail) + 1 if tail and len(drawn) > tail else 0
             return drawn[at:], len(drawn), len(drawn), at, None
         path = dispatch.STATE / f"{jid}.tty"
+        quick = self.tty_latest(path, tail) if tail and jid not in DIGESTS else None
+        if quick:
+            return quick
         with DIGEST_LOCK:
             body, done = DIGESTS.pop(jid, (b"", 0))
             try:
