@@ -35,7 +35,7 @@ private let linkHome = URL(string: "tenthlegion://app/")!
 private let skipPairKey = "tenthlegion.link.skipPair"
 private let sessionToken = simSession ?? settings["TenthLegionSession"] as? String ?? ""
 private let tabs: [(page: String, title: String, symbol: String)] = [
-    ("today", "native.tab.today", "clock"), ("week", "native.tab.week", "calendar"), ("cycle", "native.tab.cycle", "arrow.triangle.2.circlepath"),
+    ("today", "native.tab.today", "clock"), ("week", "native.tab.week", "calendar"),
     ("heartbeat", "native.tab.heartbeat", "bolt"), ("initiative", "native.tab.initiative", "sparkles"), ("memory", "native.tab.memory", "bookmark"),
     ("chat", "native.tab.chat", "bubble.left"),
 ]

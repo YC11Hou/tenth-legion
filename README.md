@@ -114,7 +114,7 @@ The pages and panels of the app in seven groups, on invented demo data. Full siz
 
 <p><a href="docs/screenshots/tour-light.png"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/tour-dark.png">
-  <img src="docs/screenshots/tour-light.png" alt="All screens in seven groups. Chat and agents: chat, an agent at work, an approval, answers with pictures and files, the picture viewer, the file viewer. Conversations and voice: voice call, voice chat, incognito chat, search, all chats, commands. Every day: today, week, three-day goals, hourly check, work done unasked, adding a to-do. Memory and self-evolution: standing preferences, adding one, project routing. Setup and settings: first run, all settings, passkey sign-in, appearance, shortcuts, the Mac out of reach. iPhone and Mac apps: devices in the Mac menu bar, letting a new device in, pairing on the iPhone. On the phone: chat, menu, an agent at work, today, hourly check, voice call." width="100%">
+  <img src="docs/screenshots/tour-light.png" alt="All screens in seven groups. Chat and agents: chat, an agent at work, an approval, answers with pictures and files, the picture viewer, the file viewer. Conversations and voice: voice call, voice chat, incognito chat, search, all chats, commands. Every day: today, week, hourly check, work done unasked, adding a to-do. Memory and self-evolution: standing preferences, adding one, project routing. Setup and settings: first run, all settings, passkey sign-in, appearance, shortcuts, the Mac out of reach. iPhone and Mac apps: devices in the Mac menu bar, letting a new device in, pairing on the iPhone. On the phone: chat, menu, an agent at work, today, hourly check, voice call." width="100%">
 </picture></a></p>
 
 ## 6. How it is built
@@ -134,7 +134,7 @@ The chat and every agent are [Claude Code](https://docs.claude.com/en/docs/claud
   <tr><td valign="top">Encrypted link between phone and Mac</td><td valign="top"><code>tenthlegion/link/</code></td></tr>
   <tr><td valign="top">Work of its own while you are away</td><td valign="top"><code>tenthlegion/initiative/</code></td></tr>
   <tr><td valign="top">Voice</td><td valign="top"><code>tenthlegion/voicechat/</code></td></tr>
-  <tr><td valign="top">Time log, goals, preferences, reminders</td><td valign="top"><code>skills/</code></td></tr>
+  <tr><td valign="top">Time log, preferences, reminders</td><td valign="top"><code>skills/</code></td></tr>
 </table>
 
 ## 7. Install

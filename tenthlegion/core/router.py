@@ -1,6 +1,6 @@
 """Intent router: every chat message is sorted before it reaches the Tenth Legion chat session.
 
- duty -> the chat session (Timeline, Cycle, Gym, Events, reminders, message digests, preferences, quick answers)
+ duty -> the chat session (Timeline, reminders, message digests, preferences, quick answers)
  project -> the runtime dispatches it itself (dispatch.submit, or dispatch.follow into the job already on that
  topic); the chat session only hears that it happened, so it never takes project work on
 

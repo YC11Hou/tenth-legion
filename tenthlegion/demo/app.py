@@ -424,13 +424,6 @@ class Demo:
         return {"note": {"id": "demo", "name": "Sample week", "week": 1, "start": mon.isoformat(), "end": (mon + timedelta(days=6)).isoformat(), "stamp": "demo"},
                 "now": now.strftime("%Y-%m-%dT%H:%M"), "tz": localtz.name(), "days": days, "windows": [["09:00", "12:00"], ["13:00", "18:00"]]}
 
-    def cycle(self) -> dict:
-        d = localtz.now().date()
-        return {"today": d.isoformat(), "exemption": {"month": f"{d.year}/{d.month}", "state": "available"}, "history": [],
-                "current": {"no": 1, "start": d.isoformat(), "end": (d + timedelta(days=2)).isoformat(), "label": "This cycle", "settled": False,
-                            "conclusion": None, "adjust_until": "tomorrow 24:00", "settlement": [], "evidence": [],
-                            "progress": [{"goal": g, "detail": "", "hit": h, "days": n, "summary": s} for g, s, h, n in SAMPLE["goals"]]}}
-
     def prefs(self) -> dict:
         d = localtz.now().date().isoformat()
         return {"items": [{"id": f"P{i}", "category": c, "rule": r, "quote": "", "date": d, "source": "Sample", "scopes": ["all"], "impact": "", "status": "active",
@@ -467,7 +460,6 @@ class Demo:
             "/api/jobs": lambda q: {"items": self.talk(q).panel(time.time())},
             "/api/timeline/week": lambda q: self.week(),
             "/api/timeline/stamp": lambda q: {"stamp": "demo"},
-            "/api/cycle": lambda q: self.cycle(),
             "/api/prefs": lambda q: self.prefs(),
             "/api/initiative": lambda q: self.initiative(),
             "/api/projects": lambda q: {"projects": projects, "problems": []},

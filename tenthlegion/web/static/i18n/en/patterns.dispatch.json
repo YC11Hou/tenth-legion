@@ -165,7 +165,7 @@
  "patterns.pending.human": "<NAME_RX>",
  "patterns.pending.issue": "",
  "patterns.pending.tenthlegion_doer": "",
- "patterns.pending.tenthlegion_duty": "Reminders?\\b|\\b(Timeline|Cycle|Gym|Events)\\b",
+ "patterns.pending.tenthlegion_duty": "Reminders?\\b|\\bTimeline\\b",
  "patterns.pending.not_duty": "\\.py|\\.swift|bug|commit|README|repo",
  "patterns.pending.not_outside": "Tenth ?Legion|agent",
  "patterns.pending.onboard_when": "",

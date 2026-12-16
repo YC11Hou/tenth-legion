@@ -1,7 +1,6 @@
 """Tenth Legion web page: an HTTP adapter over the same services the CLI and Discord use.
 
  /api/timeline/* -> skills/timeline/tl_service.py (views, button actions, typed shorthand)
- /api/cycle -> skills/cycle/cycle_service.py
  /api/prefs -> skills/preferences/pref_service.py
  /api/projects -> dispatch/registry.py: the routing table (routing overview), shown on the memory page
  /api/heartbeat -> core/hb_report.py: the newest heartbeat round as report cards, read-only (Heartbeat tab)
@@ -49,11 +48,10 @@ from aiohttp import web
 HERE = Path(__file__).resolve().parent
 TENTHLEGION = HERE.parent
 WORKSPACE = TENTHLEGION.parent
-for sub in ("skills/timeline", "skills/cycle", "skills/preferences", "tenthlegion/dispatch"):
+for sub in ("skills/timeline", "skills/preferences", "tenthlegion/dispatch"):
     sys.path.insert(0, str(WORKSPACE / sub))
 if str(TENTHLEGION) not in sys.path:
     sys.path.insert(0, str(TENTHLEGION))
-import cycle_service  # noqa: E402
 import pref_service   # noqa: E402
 import registry       # noqa: E402 (the project routing table)
 import notes_store    # noqa: E402
@@ -852,7 +850,7 @@ class WebApp:
             return resp
         except tl_service.NoWeek as e:
             return web.json_response({"error": str(e), "empty": True}, status=404)
-        except (tl_service.ActionError, cycle_service.ActionError, pref_service.PrefError, PermissionError,
+        except (tl_service.ActionError, pref_service.PrefError, PermissionError,
                 ValueError, KeyError) as e:
             return web.json_response({"error": str(e)}, status=400)
 
@@ -1012,10 +1010,7 @@ class WebApp:
             raise
         return web.json_response({"ok": True, "via": "tenthlegion"})
 
-    # ------------------------------------------------------------ cycle / preferences
-
-    async def cycle(self, request):
-        return web.json_response(await self.blocking(cycle_service.status, None))
+    # ------------------------------------------------------------ preferences
 
     async def prefs(self, request):
         db = await self.blocking(pref_service.load)
@@ -1836,7 +1831,6 @@ class WebApp:
         r.add_get("/api/timeline/stamp", self.timeline_stamp)
         r.add_post("/api/timeline/action", self.timeline_action)
         r.add_post("/api/timeline/say", self.timeline_say)
-        r.add_get("/api/cycle", self.cycle)
         r.add_get("/api/prefs", self.prefs)
         r.add_post("/api/prefs", self.prefs_change)
         r.add_post("/api/settings/language", self.set_language)

@@ -96,7 +96,7 @@
   /* main column: header across it, page centred in it */
   :root:not([data-native="ios"]) .app { max-width: none; min-height: 100%; margin: 0 0 0 var(--side); padding-left: 0; padding-right: 0; background: var(--bg);
     padding-bottom: calc(var(--tabs-b) + 12px + var(--dockh) + var(--compose-x, 0px) + 28px); }
-  :root:not([data-native="ios"]) .app:is([data-page="cycle"], [data-page="heartbeat"], [data-page="initiative"], [data-page="memory"]) { padding-bottom: 40px; }
+  :root:not([data-native="ios"]) .app:is([data-page="heartbeat"], [data-page="initiative"], [data-page="memory"]) { padding-bottom: 40px; }
   :root:not([data-native="ios"]) main { max-width: var(--maxw); margin: 0 auto; padding: 0 var(--gutter); }
   :root:not([data-native="ios"]) .top { justify-content: flex-start; gap: 6px; height: var(--headh); min-height: 0; margin: 0 0 6px; padding: 0 16px 0 max(16px, var(--top-l));
     background: var(--bg); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }

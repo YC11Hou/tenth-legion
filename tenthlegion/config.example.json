@@ -28,7 +28,7 @@
   "support_email": "",
   "_support_email_doc": "shown as \"Contact the developer\" after a reply is reported (web/report_api.py); empty = hidden",
   "reminders_list": "Tenth Legion",
-  "notes": {"timeline": "Timeline", "cycle": "Cycle"},
+  "notes": {"timeline": "Timeline"},
   "mcp_home": "~/Projects/mcps",
   "evidence_home": "~/Tenth Legion/Proofs",
   "vault_cli": "",
@@ -81,17 +81,6 @@
         "timeout_min": 15,
         "pref_scope": [
           "timeline"
-        ]
-      },
-      {
-        "name": "cycle-ops",
-        "kind": "prompt",
-        "precheck": "python3 skills/cycle/cycle_service.py check",
-        "prompt": "Follow the section \"Automatic settle and create-next\" of skills/cycle/SKILL.md: first run `python3 skills/cycle/cycle_service.py check`. For each NEED settle: read the cycle rules note in Apple Notes (the folder named in config `notes.cycle`, default Cycle), run `python3 skills/cycle/cycle_service.py evidence --cycle N`, judge every goal by the rules (the numbers are evidence, not the verdict) and write it with `cycle_service.py settle`, one line of reason per goal, without --conclusion (when a goal is missed it judges by itself in three steps: substitute -> this month's exemption -> fail, as SKILL.md section 3 says); never edit the rules note by hand. For each NEED create-next: run `python3 skills/cycle/cycle_service.py create-next`. When all are done run check again and confirm SKIP. Report each goal's verdict and reason; name what substituted for a goal; say when this month's exemption was used; put a settle output starting with a severe-problem mark on the first line; for a new cycle say the goals were carried over and can be changed until the end of the next day.",
-        "header": "🔁 cycle-ops",
-        "timeout_min": 15,
-        "pref_scope": [
-          "cycle"
         ]
       },
       {

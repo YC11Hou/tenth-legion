@@ -3,10 +3,10 @@
 "use strict";
 
 const Pages = (() => {
-  const label = (p) => (p === "cycle" ? "Cycle" : t("ui.index.nav" + p[0].toUpperCase() + p.slice(1)));
+  const label = (p) => t("ui.index.nav" + p[0].toUpperCase() + p.slice(1));
   const ENTRIES = [
     { id: "chat", pages: ["chat"] },
-    { id: "plan", pages: ["today", "week", "cycle"] },
+    { id: "plan", pages: ["today", "week"] },
     { id: "back", pages: ["heartbeat", "initiative", "memory"] },
   ].map((e) => ({ ...e, name: e.id === "chat" ? label("chat") : t("ui.pages." + e.id) }));
   const of = (page) => ENTRIES.find((e) => e.pages.includes(page)) || null;

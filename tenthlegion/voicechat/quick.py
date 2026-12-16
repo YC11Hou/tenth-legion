@@ -44,7 +44,7 @@ SCHEMA = {"type": "object", "properties": {"say": {"type": "string"}, "final": {
 STEPS = [(tuple(i18n.pattern("patterns.voice.quick.kw_mail").split("|")), i18n.t("server.voice.quick.step_mail")), (("wechat_send", "wechat-send"), i18n.t("server.voice.quick.step_wechat_send")),
          (_words("patterns.voice.quick.kw_wechat"), i18n.t("server.voice.quick.step_wechat")),
          (("whatsapp",), i18n.t("server.voice.quick.step_whatsapp")), (("imessage", "chat.db"), i18n.t("server.voice.quick.step_sms")),
-         (("timeline", "notes", "osascript"), i18n.t("server.voice.quick.step_timeline")), (("cycle",), i18n.t("server.voice.quick.step_cycle")),
+         (("timeline", "notes", "osascript"), i18n.t("server.voice.quick.step_timeline")),
          (_words("patterns.voice.quick.kw_remind"), i18n.t("server.voice.quick.step_remind")), (_words("patterns.voice.quick.kw_calendar"), i18n.t("server.voice.quick.step_calendar")),
          (("websearch", "webfetch", "http"), i18n.t("server.voice.quick.step_web")),
          (("agent", "task"), i18n.t("server.voice.quick.step_agent")), (("read", "grep", "glob", "bash", "mdfind"), i18n.t("server.voice.quick.step_read"))]

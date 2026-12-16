@@ -57,7 +57,6 @@
  "patterns.onboard.chat.step.mcp_home": "连接器文件夹|mcp 文件夹",
  "patterns.onboard.chat.step.reminders_list": "提醒(事项)?列表",
  "patterns.onboard.chat.step.notes.timeline": "备忘录|时间记录",
- "patterns.onboard.chat.step.notes.cycle": "目标",
  "patterns.onboard.chat.step.evidence_home": "凭证|证据|截图",
  "patterns.onboard.chat.step.vault_cli": "保险库|密码",
  "patterns.onboard.chat.step.system.sip": "完整性",

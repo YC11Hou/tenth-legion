@@ -148,9 +148,12 @@ def jobs(days=WINDOW_DAYS):
     if cache.get("_v") != INDEX_VERSION:
         cache = {}
     floor = (_now() - timedelta(days=days)).strftime("J%Y%m%d")
+    # A short window (since asks for 3 days) keeps the older rows cached, or the next 100-day read reloads every job.
     out, fresh = [], {"_v": INDEX_VERSION}
     for f in sorted(JOBS.glob("J*.json")):
         if f.stem[:9] < floor:
+            if f.stem in cache:
+                fresh[f.stem] = cache[f.stem]
             continue
         mt = f.stat().st_mtime
         row = cache.get(f.stem)
@@ -161,8 +164,9 @@ def jobs(days=WINDOW_DAYS):
             row["_mt"] = mt
         fresh[f.stem] = row
         out.append(row)
-    STATE.mkdir(parents=True, exist_ok=True)
-    CACHE.write_text(_veil(json.dumps(fresh, ensure_ascii=False)), encoding="utf-8")
+    if fresh != cache:
+        STATE.mkdir(parents=True, exist_ok=True)
+        CACHE.write_text(_veil(json.dumps(fresh, ensure_ascii=False)), encoding="utf-8")
     reg = _registry()
     moved = reg.moves() if reg else []
     if moved:     # a renamed project's folder moved: its old jobs' paths are read where the files are now
@@ -395,9 +399,9 @@ def find(words, days, limit=10):
     words = list(dict.fromkeys(x for w in words for x in [w] + _names(w)))
     words = list(dict.fromkeys(words + [_veil(w) for w in words]))     # plain words also find their coded records
     ms = matters(days)
-    full = {}
+    full, wanted = {}, {j for m in ms for j in m["jobs"]}
     for f in JOBS.glob("J*.json"):
-        if f.stem in {j for m in ms for j in m["jobs"]}:
+        if f.stem in wanted:
             try:
                 d = json.loads(f.read_text(encoding="utf-8"))
             except (OSError, ValueError):

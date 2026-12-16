@@ -63,8 +63,6 @@
  "onboard.q.reminders_list.why": "Tenth Legion 找到的截止和约定写成这个列表里的提醒，时区显式写好。",
  "onboard.q.notes.timeline.ask": "时间日志用哪个备忘录文件夹",
  "onboard.q.notes.timeline.why": "每周计划和实际做了什么记在这里。",
- "onboard.q.notes.cycle.ask": "放三天一轮目标的备忘录文件夹",
- "onboard.q.notes.cycle.why": "每次最多三个目标，三天检查一次、开下一轮。",
  "onboard.q.evidence_home.ask": "办完事的凭证放在哪里？",
  "onboard.q.evidence_home.why": "Tenth Legion 替你填表、预约时，每个关键步骤的截图。",
  "onboard.q.vault_cli.ask": "密码库命令行路径（可选）",

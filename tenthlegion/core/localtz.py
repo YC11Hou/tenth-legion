@@ -5,7 +5,7 @@ While the user travels, every time conversion must be right; the switch back is 
 timer. Two clocks, never mixed:
 
 1. local: his wall clock = `timezone` in tenthlegion/config.local.json (default: this Mac's zone). Read by the Timeline,
- Cycle, reminders (add_reminder.swift), heartbeat quiet hours, session reset, the chat prompt's current time and
+ reminders (add_reminder.swift), heartbeat quiet hours, session reset, the chat prompt's current time and
  message stamps, the web page, the dispatch system note. Changed only by `./tenthlegionctl tz set <Zone>`; takes effect on
  the next read (no restart): zone re-reads the file when it changed.
 2. STORE: the record clock, config `record_timezone` (set once at first-run setup). Every naive timestamp already written in state files, job records,

@@ -312,7 +312,7 @@ def waits_on_him(x) -> bool:
 
 
 def is_duty(x) -> bool:
-    """Whether a step is Tenth Legion's own duty (reminders, Timeline / Cycle / Gym / Events notes), not project work."""
+    """Whether a step is Tenth Legion's own duty (reminders, Timeline notes), not project work."""
     text = f"{x.get('step') or ''} {x.get('blocked_on') or ''}"
     return bool(TENTHLEGION_DUTY.search(text)) and not NOT_DUTY.search(text)
 

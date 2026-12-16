@@ -149,7 +149,6 @@
  "native.state.reconnecting": "Reconnecting",
  "native.state.revoked": "Unpaired",
  "native.tab.chat": "Chat",
- "native.tab.cycle": "Cycle",
  "native.tab.heartbeat": "Heartbeat",
  "native.tab.initiative": "Initiative",
  "native.tab.memory": "Memory",

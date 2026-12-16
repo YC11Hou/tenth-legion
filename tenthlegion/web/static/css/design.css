@@ -20,9 +20,9 @@
   animation: spin var(--t-spin) linear infinite; }
 @media (prefers-reduced-motion: reduce) { :root body .empty.loading::before { animation: none; } }
 /* the one fold chevron: drawn here only. The half-box shift puts the tip and arms on the middle of the line whichever way it points. */
-:is(details:is(.ev, .add-pref, .routes, .trace, .diff, .js-full, .hb-more, .hb-source, .ov-done) > summary)::after, .sel::after, .chev, .jd-chev { content: ""; flex: none; box-sizing: border-box;
+:is(details:is(.add-pref, .routes, .trace, .diff, .js-full, .hb-more, .hb-source, .ov-done) > summary)::after, .sel::after, .chev, .jd-chev { content: ""; flex: none; box-sizing: border-box;
   width: var(--chev); height: var(--chev); border: solid currentColor; border-width: 0 1.5px 1.5px 0; color: var(--text-3); transform: rotate(45deg) translate(-25%, -25%); transition: transform var(--t-fast); }
-:is(details:is(.ev, .add-pref, .routes, .trace, .diff, .js-full, .hb-more, .hb-source, .ov-done)[open] > summary)::after, .jobs-dock:not(.open) .jd-chev { transform: rotate(-135deg) translate(-25%, -25%); }
+:is(details:is(.add-pref, .routes, .trace, .diff, .js-full, .hb-more, .hb-source, .ov-done)[open] > summary)::after, .jobs-dock:not(.open) .jd-chev { transform: rotate(-135deg) translate(-25%, -25%); }
 .mind-hd:not(.open) .chev, .steps .st.think:not(.full) .chev { transform: rotate(-45deg) translate(-25%, -25%); }
 /* clay stays for brand / selection / unread / now: hovers and field focus are neutral, as on the composer (DESIGN.md 2.2) */
 :root body .btn:hover { border-color: color-mix(in srgb, var(--text) 24%, transparent); }

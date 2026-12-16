@@ -40,7 +40,7 @@ FILE_OPS = {"cp", "mv", "rm", "trash", "touch", "ln", "install", "rsync", "tee",
             "chmod", "patch"}
 OUTPUT_FLAG_FREE = {"grep", "egrep", "fgrep", "rg", "ag", "jq"}     # -o / -P are match options, not output files
 TENTHLEGION_TOOLS = ("skills/notes-ops/note_write.py", "skills/timeline/tl_line.py", "skills/timeline/tl_ops.py",
-                "skills/cycle/cycle_service.py", "tenthlegion/dispatch/dispatch.py", "tenthlegion/tools/transcript_find.py",
+                "tenthlegion/dispatch/dispatch.py", "tenthlegion/tools/transcript_find.py",
                 "tenthlegion/overseer/cli.py",       # the ledger of what he handed over: writes only state/overseer/
                 "tenthlegion/voicechat/focus.py",    # writes only state/voicechat/focus.json; --files names course files it reads
                 "tenthlegion/tools/wincap.py")       # read-only app-window screenshot, writes only under tenthlegion/state/

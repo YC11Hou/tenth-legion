@@ -165,7 +165,7 @@
  "patterns.pending.human": "只能|只有|他|她|本人|用户|人拖|人工|手机|扫码|电话|刷脸|<NAME_RX>|你",
  "patterns.pending.issue": "(下发|发放|发来|发出|发过来|寄出|寄来|给出|提供)",
  "patterns.pending.tenthlegion_doer": "(^|[\\s，。；：、（(])(由|让|交给|请)?\\s*Tenth ?Legion\\s*(按|照|依|来|去|自己|亲自|用|直接|负责|通过|把|给|发|在)|(由|让|交给)\\s*Tenth ?Legion",
- "patterns.pending.tenthlegion_duty": "(需|由|让|交给|等|要)\\s*Tenth ?Legion|重要事项|提醒事项|Reminders?\\b|(建|加|删|改|重建|更新)[^，。；]{0,6}提醒|提醒[^，。；]{0,6}(备注|时间|标题|due)|\\b(Timeline|Cycle|Gym|Events)\\b|健身记录|关键事件",
+ "patterns.pending.tenthlegion_duty": "(需|由|让|交给|等|要)\\s*Tenth ?Legion|重要事项|提醒事项|Reminders?\\b|(建|加|删|改|重建|更新)[^，。；]{0,6}提醒|提醒[^，。；]{0,6}(备注|时间|标题|due)|\\bTimeline\\b",
  "patterns.pending.not_duty": "代码|页面|网页|前端|按钮|脚本|\\.py|\\.swift|bug|测试|commit|README|repo|仓库",
  "patterns.pending.not_outside": "Tenth ?Legion|agent|权限|只能|不能|无法|没法",
  "patterns.pending.onboard_when": "(入职|报到|到岗|正式签约)(时|后|当天|那天|之后|以后|的时候)",

@@ -53,7 +53,7 @@
 :root[data-form="phone"] .app { max-width: none; margin: 0; padding: 0 var(--gutter) calc(var(--m-dock) + var(--kb-lift, 0px) + 16px); }
 /* the band is reserved once, here: the desktop's --compose-x spacer under the chat would double it */
 :root[data-form="phone"] .chat.chat { padding-bottom: 0; }
-:root[data-form="phone"] .app:is([data-page="cycle"], [data-page="heartbeat"], [data-page="initiative"], [data-page="memory"]) { padding-bottom: calc(var(--tabs-b) + 24px); }
+:root[data-form="phone"] .app:is([data-page="heartbeat"], [data-page="initiative"], [data-page="memory"]) { padding-bottom: calc(var(--tabs-b) + 24px); }
 /* only a page switch slides in: on the first paint after a load the transform would shift the line a reload puts the reader back on */
 :root[data-form="phone"].m-switch .page:not([hidden]) { animation: m-page var(--t-move) var(--ease); }
 @keyframes m-page { from { opacity: 0; transform: translateY(6px); } }
@@ -205,16 +205,13 @@
  log entry goes, its turns sit in the chat with a voice mark */
 :root[data-form="phone"] #btn-voicelog { display: none; }
 
-/* ---- work pages (Today / Week / Cycle / Heartbeat / Initiative / Memory): one surface and one type ramp, as grouped iOS lists ----
+/* ---- work pages (Today / Week / Heartbeat / Initiative / Memory): one surface and one type ramp, as grouped iOS lists ----
  Cards are flat surfaces with a hairline (no drop shadow on the off-white page), section headings are the drawer's small
  grey label, chips and badges are fills without a second border. */
-:root[data-form="phone"] .page :is(.card, .evlist, .hud, .panel) { border: 0; border-radius: var(--r-l); box-shadow: var(--ring-in); }
+:root[data-form="phone"] .page :is(.card, .hud, .panel) { border: 0; border-radius: var(--r-l); box-shadow: var(--ring-in); }
 :root[data-form="phone"] .section-title, :root[data-form="phone"] .mem-cat { margin: 24px 0 8px; font: 500 var(--fs-sub)/18px var(--sans); letter-spacing: 0; color: var(--text-3); }
 :root[data-form="phone"] .page h2 { letter-spacing: 0; }
 :root[data-form="phone"] .list-head h2 { font-size: var(--fs-title); }
-:root[data-form="phone"] .cyc-no { font-size: var(--fs-hero); }
-:root[data-form="phone"] .daydots { border-radius: var(--r-full); }
-:root[data-form="phone"] .daydots span { height: 36px; border-radius: var(--r-full); }
 :root[data-form="phone"] .badge { border: 0; background: var(--track); }
 :root[data-form="phone"] :is(.week-head .btn, .hb-head .btn, .ini-head .btn) { width: 40px; height: 40px; border: 0; border-radius: 50%; background: var(--m-btn); box-shadow: var(--m-btn-edge); }
 :root[data-form="phone"] .week-head h2 { font-size: var(--fs-title); letter-spacing: 0; }

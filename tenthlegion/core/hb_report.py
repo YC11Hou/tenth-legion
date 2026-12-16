@@ -24,7 +24,7 @@ HEAD = re.compile(rf"^\s*(?:\*\*)?\s*([{EMOJI}]+)\s*(.*)$")
 BOLD_HEAD = re.compile(r"^\*\*[^*]+\*\*")
 BULLET = re.compile(r"^\s*(?:[-•*]|\d+[." + _chars("patterns.hb_report.enum_mark") + r"])\s+(.*)$")
 LABELS = {k: i18n.t("server.hb_report.label." + k)
-          for k in ("heartbeat-md", "job-radar", "timeline-ops", "cycle-ops", "timeline-plan", "hb-audit")}
+          for k in ("heartbeat-md", "job-radar", "timeline-ops", "timeline-plan", "hb-audit")}
 KINDS = [(k, r"whatsapp" if k == "whatsapp" else _rx("kind_" + k))
          for k in ("alert", "arrived", "urgent", "mail", "whatsapp", "imessage", "wechat", "waiting", "calendar", "reminders",
                    "cost", "next")]

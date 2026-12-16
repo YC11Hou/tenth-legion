@@ -1,9 +1,4 @@
 {
- "patterns.cycle.brief_dispatch": "派单 \\S+（(\\S+?) ",
- "patterns.cycle.clock": "\\d{1,2}:\\d{2}(?=\\s*(?:前开工|进入工作状态))",
- "patterns.cycle.exempt_unused": "未使用豁免|豁免：可用|待 <NAME> 决定|无法豁免",
- "patterns.cycle.round_today": "今天第 (\\d+) 轮",
- "patterns.cycle.thresh": "(\\d+)\\s*天至少\\s*(\\d+)\\s*天",
  "patterns.initiative.explore.heavy": "机器人|具身|硬件|芯片|半导体|实验室|湿实验|算力中心|数据中心|核聚变|储能|电池|卫星|无人机|制药|robot|humanoid|hardware|chip|semiconductor|wet ?lab|fab\\b|gpu cluster|data ?cent(er|re)|fusion|battery|satellite|drone|pharma",
  "patterns.initiative.home.open_q": "未决问题",
  "patterns.initiative.main.explore_keys": "explore|探索",

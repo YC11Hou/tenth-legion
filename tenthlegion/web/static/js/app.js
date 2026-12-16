@@ -1,4 +1,4 @@
-// Tenth Legion web page: one view layer over /api (Timeline, Cycle, memory, chat). No build step, no framework.
+// Tenth Legion web page: one view layer over /api (Timeline, memory, chat). No build step, no framework.
 "use strict";
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -20,7 +20,7 @@ const CHAT_FIRST = 20, CHAT_ALL = { timeout: 120000, tries: 2 };   // newest mes
 const SEND_TIMEOUT = 15000, SEND_TRIES = 4, SSE_STALE = 45000;
 const DOOR_CHUNK = 256 * 1024, DOOR_TIMEOUT = 20000, DOOR_REFRESH = 600000;
 const CHUNK = 64 * 1024, CHUNK_TIMEOUT = 45000, CHUNK_TRIES = 8, SHRINK_OVER = 300 * 1024, SHRINK_SIDE = 2000, SHRINK_Q = .8;
-const S = { page: "today", acting: false, week: null, weekDate: null, day: null, chatSeen: 0, chat: [], jobs: {}, prefs: null, cycle: null };
+const S = { page: "today", acting: false, week: null, weekDate: null, day: null, chatSeen: 0, chat: [], jobs: {}, prefs: null };
 
 // App-like fixed scale: iOS ignores user-scalable=no, so cancel pinch gestures here (ctrl+wheel = trackpad pinch).
 ["gesturestart", "gesturechange", "gestureend"].forEach((t) => document.addEventListener(t, (e) => e.preventDefault(), { passive: false }));
@@ -132,6 +132,7 @@ function showLogin() { $("#app").hidden = true; $("#login").hidden = false; }
 // ---------------------------------------------------------------- navigation
 
 function go(page) {
+  if (!Pages.of(page)) page = Phone.home();       // an old bookmark or an older app may name a page this version lacks
   S.page = page;
   $("#app").dataset.page = page;
   TabBar.select(page);
@@ -142,7 +143,6 @@ function go(page) {
   $("#say").placeholder = page === "chat" ? Voice.hint() || t("ui.app.sayChat") : narrow ? t("ui.app.sayNarrow") : t("ui.app.sayWide");
   if (page === "chat") { $("#chat-badge").hidden = true; renderChat(); scrollChat(); }
   else renderJump();
-  if (page === "cycle") loadCycle();
   if (page === "heartbeat") Heartbeat.load();
   if (page === "initiative") Initiative.load();
   if (page === "memory") loadPrefs();
@@ -182,14 +182,15 @@ function weekRetry() {
   clearTimeout(weekRetry.t);
   weekRetry.t = setTimeout(() => { if (!S.week) loadWeek(S.weekDate || undefined).then(renderAll).catch(() => {}); }, 15000);
 }
-// One error card for every page whose data failed to load (Today / Week / Cycle / Heartbeat / Initiative / Memory), with a retry button.
+// One error card for every page whose data failed to load (Today / Week / Heartbeat / Initiative / Memory), with a retry button.
 const loadErr = (title, msg, page, note = "") => `<div class="load-err" role="alert"><b>${esc(title)}</b><span>${esc(msg || t("ui.app.loadFailed"))}</span>${note ? `<span>${esc(note)}</span>` : ""}
     <button type="button" class="btn ghost" data-retry="${page}">${t("ui.app.retry")}</button></div>`;
-const RETRY = { week: () => loadWeek(S.weekDate || undefined).then(renderAll).catch(() => {}), cycle: () => loadCycle(), prefs: () => loadPrefs(),
+const RETRY = { week: () => loadWeek(S.weekDate || undefined).then(renderAll).catch(() => {}), prefs: () => loadPrefs(),
   heartbeat: () => Heartbeat.load(), initiative: () => Initiative.load() };
 document.addEventListener("click", (e) => { const b = e.target.closest("[data-retry]"); if (b && RETRY[b.dataset.retry]) RETRY[b.dataset.retry](); });
 
 // A Notes day header "Tue (12/8)" shown as "Tue 12/8": no half-width brackets in the Chinese UI.
+const mdy = (iso) => `${+iso.slice(5, 7)}/${+iso.slice(8, 10)}`;
 const dayHd = (h) => String(h || "").replace(/\s*\((\d+\/\d+)\)/, " $1");
 const todayView = () => S.week && S.week.days.find((d) => d.date === (S.day || sgtNow().date));
 
@@ -416,50 +417,6 @@ async function shiftWeek(delta) {
   base.setDate(base.getDate() + delta * 7);
   const iso = `${base.getFullYear()}-${String(base.getMonth() + 1).padStart(2, "0")}-${String(base.getDate()).padStart(2, "0")}`;   // local, not UTC (a day early in zones ahead of UTC)
   try { await loadWeek(iso); renderWeek(); } catch (e) { toast(e.message, true); }
-}
-
-// ---------------------------------------------------------------- cycle
-
-async function loadCycle() {
-  if (!S.cycle) $("#cycle").innerHTML = `<p class="empty loading">${t("ui.app.loadingCycle")}</p>`;
-  try { S.cycle = await api("/api/cycle"); renderCycle(); } catch (e) { if (S.cycle) toast(e.message, true); else $("#cycle").innerHTML = loadErr(t("ui.app.cycleErr"), e.message, "cycle"); }
-}
-
-const WDL = { Mon: t("ui.app.wdMon"), Tue: t("ui.app.wdTue"), Wed: t("ui.app.wdWed"), Thu: t("ui.app.wdThu"), Fri: t("ui.app.wdFri"), Sat: t("ui.app.wdSat"), Sun: t("ui.app.wdSun") };
-const mdy = (iso) => `${+iso.slice(5, 7)}/${+iso.slice(8, 10)}`;
-const range = (c) => `${mdy(c.start)}–${mdy(c.end)} · ${c.label.split("-").map((x) => WDL[x] || x).join(t("ui.app.rangeTo"))}`;
-
-function renderCycle() {
-  const v = S.cycle, c = v.current;
-  const ex = v.exemption.state === "available" ? `<span class="badge ok">${t("ui.app.exemptFree")}</span>` : `<span class="badge used">${t("ui.app.exemptUsed")}</span>`;
-  if (!c) { $("#cycle").innerHTML = `<p class="empty">${t("ui.app.noCycle")}</p>${ex}`; return; }
-  const days = [];
-  for (let d = new Date(c.start + "T12:00:00"); d <= new Date(c.end + "T12:00:00"); d.setDate(d.getDate() + 1)) {
-    // local date parts: toISOString is UTC, a day early east of UTC+12
-    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    days.push(`<span class="${iso === v.today ? "today" : iso < v.today ? "past" : ""}">${mdy(iso)} ${WD[d.getDay()]}</span>`);
-  }
-  const goals = c.progress.map((p) => {
-    const ratio = p.early_need ? Math.min(1, p.early / p.early_need) : Math.min(1, (p.hit || 0) / Math.max(1, p.days));
-    const set = (c.settlement || []).find((s) => s.goal === p.goal);
-    return `<div class="card goal"><h3>${cjk(esc(p.goal))}</h3>${p.detail ? `<div class="small muted" style="margin-top:2px">${cjk(esc(p.detail))}</div>` : ""}
-      ${p.early_need !== undefined
-        ? `<div class="mrow"><span>${p.early_by ? t("ui.app.startBy", { time: esc(p.early_by) }) : t("ui.app.startWork")}</span><div class="meter"><i style="width:${Math.round(Math.min(1, p.early / (p.early_need || 1)) * 100)}%"></i></div><b>${p.early}/${p.early_need || "–"}</b></div>
-           <div class="mrow"><span>${t("ui.app.exercise")}</span><div class="meter"><i style="width:${Math.round(p.gym / Math.max(1, p.of) * 100)}%"></i></div><b>${p.gym}/${p.of}</b></div>`
-        : `<div class="mrow"><span>${t("ui.app.daysMet")}</span><div class="meter"><i style="width:${Math.round(ratio * 100)}%"></i></div><b>${p.hit}/${p.days}</b></div>`}
-      <div class="gsum">${cjk(esc(p.summary))}</div>
-      ${set ? `<div class="gset"><span class="mk ${set.mark === "✅" ? "pass" : "fail"}"></span>${cjk(esc(set.text))}</div>` : ""}</div>`;
-  }).join("");
-  const ev = c.evidence.map((e) => `<details class="ev"><summary>${dayHd(e.header)}<span class="sub"> · ${t("ui.app.firstStart", { time: e.first_start || "—" })} · Gym ${e.gym === null ? t("ui.app.unreadable") : esc(e.gym || t("ui.app.noRecord"))}</span></summary>
-    <div>${e.done.map((n) => "● " + esc(n)).join("<br>") || t("ui.app.noDoneRecord")}</div></details>`).join("");
-  const hist = v.history.filter((h) => h.goals.length || h.conclusion).map((h) => `<div class="card"><div class="wh"><b>Cycle ${h.no}</b><span class="small muted">${range(h)}</span></div>
-    <div class="concl ${new RegExp(`❌|${t("ui.pat.cycleFail")}`).test(h.conclusion || "") ? "fail-text" : ""}">${cjk(esc((h.conclusion || (h.settled ? t("ui.app.settled") : t("ui.app.unsettled"))).replace(/^[✅❌]\s*/, "")))}</div>
-    ${(h.settlement || []).length ? `<div class="goals">${h.settlement.map((s) => `<span class="nb"><span class="mk ${s.mark === "✅" ? "pass" : "fail"}"></span>${esc(s.goal)}</span>`).join("")}</div>` : ""}</div>`).join("");
-  $("#cycle").innerHTML = `<div class="cyc-head"><div><div class="cyc-no">Cycle ${c.no}</div><div class="small muted" style="margin-top:2px">${range(c)}</div></div>${ex}</div>
-    <div class="daydots">${days.join("")}</div>
-    <p class="small muted cyc-note">${c.settled ? t("ui.app.settledThis", { c: cjk(esc(c.conclusion || "")) }) : t("ui.app.adjustUntil", { until: c.adjust_until })}</p>
-    ${goals}<h2 class="section-title">${t("ui.app.evidence")}</h2>${ev ? `<div class="evlist">${ev}</div>` : `<p class="muted small">${t("ui.app.noRecords")}</p>`}
-    <h2 class="section-title">${t("ui.app.history")}</h2><div class="hist">${hist}</div>`;
 }
 
 // ---------------------------------------------------------------- memory

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Project dispatch: hand a task to the Claude Code agent of the project it belongs to, instead of Tenth Legion doing it.
 
-Tenth Legion owns its own duties (Timeline, Cycle, reminders, message digests, preferences). Anything that belongs to
+Tenth Legion owns its own duties (Timeline, reminders, message digests, preferences). Anything that belongs to
 a project (buying things -> an errands project, a course assignment -> a course project,...) is sent here. Each job runs
 
  claude -p PROMPT --dangerously-skip-permissions --model opus --effort medium [--session-id NEW | --resume SID]

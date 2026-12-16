@@ -48,9 +48,9 @@ TZ = localtz.STORE
 
 CATEGORIES = {c: i18n.t("prompts.prefs.cat." + c) for c in ("priority", "gating", "scope", "habits")}
 # Decision points that ask for their preferences; "all" rules reach every one of them.
-SCOPES = ["timeline-plan", "timeline", "cycle", "dispatch", "reminders", "daily-check", "chat", "all"]
-SCOPE_HINTS = [(s, r"[Cc]ycle" if s == "cycle" else i18n.pattern("patterns.prefs.hint." + s))
-               for s in ("timeline-plan", "timeline", "cycle", "reminders", "daily-check", "dispatch", "chat")]
+SCOPES = ["timeline-plan", "timeline", "dispatch", "reminders", "daily-check", "chat", "all"]
+SCOPE_HINTS = [(s, i18n.pattern("patterns.prefs.hint." + s))
+               for s in ("timeline-plan", "timeline", "reminders", "daily-check", "dispatch", "chat")]
 MD_HEAD = i18n.t("prompts.prefs.md_head")
 CHAT = i18n.t("server.prefs.source_chat")
 

@@ -208,7 +208,6 @@
  "server.hb_doctor.why_detail": "{why} ({v2})",
  "server.hb_doctor.xhs_breaker": "Cooling down / rate-limited: breaker {kind}{until}, {auto}; not a fault, no repair, no retry; do not use the social app until then",
  "server.hb_doctor.xhs_cool": "Cooling down / rate-limited: {v1}; not a fault, no repair, no retry",
- "server.hb_report.label.cycle-ops": "Cycle settlement",
  "server.hb_report.label.hb-audit": "Efficiency audit",
  "server.hb_report.label.heartbeat-md": "Message check",
  "server.hb_report.label.job-radar": "Recruiting radar",

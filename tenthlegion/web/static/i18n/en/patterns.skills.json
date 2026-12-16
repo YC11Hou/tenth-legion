@@ -1,9 +1,4 @@
 {
- "patterns.cycle.brief_dispatch": "dispatch \\S+ \\((\\S+?) ",
- "patterns.cycle.clock": "\\d{1,2}:\\d{2}(?=\\s*(?i:start work|at work))",
- "patterns.cycle.exempt_unused": "(?i:exemption not used|exemption: available|for <NAME> to decide|cannot be exempted)",
- "patterns.cycle.round_today": "(?i:round (\\d+) today)",
- "patterns.cycle.thresh": "(?i:(\\d+)\\s*days at least\\s*(\\d+))",
  "patterns.initiative.explore.heavy": "",
  "patterns.initiative.home.open_q": "Open questions",
  "patterns.initiative.main.explore_keys": "",

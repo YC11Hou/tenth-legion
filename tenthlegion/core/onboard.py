@@ -295,8 +295,6 @@ QUESTIONS = [
                "for dated important items"]),
     Q("notes.timeline", "folders", "text", default="Timeline",
       used_by=["skills/timeline/tl_service.py: the Apple Notes folder of the weekly time log and plan"]),
-    Q("notes.cycle", "folders", "text", default="Cycle",
-      used_by=["skills/cycle/cycle_service.py: the Apple Notes folder of the three-day goals"]),
     Q("evidence_home", "folders", "path", default="~/Tenth Legion/Proofs", apply=mkdir,
       used_by=["dispatch/proofshot.py: where screenshots of every errand's key steps are kept, with their index"]),
     Q("vault_cli", "folders", "path", default="",
