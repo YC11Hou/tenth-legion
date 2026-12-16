@@ -1100,7 +1100,7 @@ class ChatWorker(threading.Thread):
                 out.append((att["kind"], ch.download(att, day_dir)))
             except Exception as e:
                 log.warning("attachment download failed (%s): %s", ch.name, e)
-                out.append((f"{att.get('kind') or 'File'}",
+                out.append((f"{att.get('kind') or 'File'} (could not be fetched: {e}; ask {owner.ref()} to resend)",
                             str(att.get("name") or "attachment")))
         return out
 

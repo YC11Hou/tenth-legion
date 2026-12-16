@@ -126,7 +126,7 @@ def note(text, state=None):
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
         with open(p, "a", encoding="utf-8") as f:
-            f.write(f"voice: [restart {datetime.now:%m-%d %H:%M:%S}] {text}\n")
+            f.write(f"voice: [restart {datetime.now(REC_TZ):%m-%d %H:%M:%S}] {text}\n")
     except OSError:
         pass
 

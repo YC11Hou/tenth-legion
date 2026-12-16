@@ -139,7 +139,32 @@ The chat and every agent are [Claude Code](https://docs.claude.com/en/docs/claud
 
 ## 7. Install
 
-You need macOS 14 or later, Claude Code installed and signed in, and Apple's Command Line Tools (`xcode-select --install`), whose Python runs the service. A clone inside Desktop or Documents also needs Full Disk Access: `./tenthlegionctl fda` takes you through it. Xcode is needed only to build the apps, and a Cloudflare account only for the phone relay.
+You need macOS 14 or later, [Claude Code](https://docs.claude.com/en/docs/claude-code) installed and signed in, and Apple's Command Line Tools (`xcode-select --install`), whose Python runs the service.
+
+**One line.** Paste it into Terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/YC11Hou/tenth-legion/main/install.sh | bash
+```
+
+It checks the Mac first and names anything missing together with the command that installs it. Then it installs, starts the service, and prints the address and a one-time code. It never uses `sudo`. Everything goes into `~/.tenth-legion` (the program in `app`, your data in `data`), plus one background job in `~/Library/LaunchAgents`.
+
+- **Update:** run the same line again. Your settings and data stay as they are. If it was cut off, the same line goes on.
+- **Uninstall:** your data stays unless you add `--delete-data`.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/YC11Hou/tenth-legion/main/install.sh | bash -s -- --uninstall
+```
+
+**Read the script first.** Download it, look at it, then run it:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/YC11Hou/tenth-legion/main/install.sh
+less install.sh
+bash install.sh
+```
+
+**By hand.** In a folder of your choice:
 
 ```sh
 git clone https://github.com/YC11Hou/tenth-legion.git
@@ -150,7 +175,9 @@ cd tenth-legion
 ./tenthlegionctl install
 ```
 
-Then open <http://localhost:8787>, enter the code and register a passkey (`./tenthlegionctl web-enroll` prints a new code). The commander takes it from there and sets itself up with you, in conversation.
+A clone inside Desktop or Documents also needs Full Disk Access: `./tenthlegionctl fda` takes you through it. Xcode is needed only to build the apps, and a Cloudflare account only for the phone relay.
+
+Then open the address it prints, normally <http://localhost:8787>, enter the code and register a passkey (`./tenthlegionctl web-enroll` in the program folder prints a new code). The commander takes it from there and sets itself up with you, in conversation.
 
 <p><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/setup-dark.png">
@@ -165,7 +192,7 @@ This is the first public release, and it is early.
 
 <table>
   <tr><th width="420" align="left"></th><th width="580" align="left">State</th></tr>
-  <tr><td valign="top">Install, first sign-in, setup as a conversation, opening the page</td><td valign="top">Tested from a clone in an empty folder on 16 December 2026, up to the open page</td></tr>
+  <tr><td valign="top">Install, first sign-in, setup as a conversation, opening the page</td><td valign="top">Tested on 16 December 2026 with the one-line install in an empty home folder, up to the open page; updating and uninstalling as well</td></tr>
   <tr><td valign="top">Orders, agents, checklists, sending back, resuming, the morning report, reading mail and messages, work of its own while you are away, learning from your corrections</td><td valign="top">In daily use in the private setup this code comes from; not yet tested end to end in this build</td></tr>
   <tr><td valign="top">iPhone and Mac apps</td><td valign="top">Both built from this source on 16 December 2026; pairing with a real phone and push are not tested yet</td></tr>
   <tr><td valign="top">Other AI providers than Claude Code (the default)</td><td valign="top">Codex signed in with ChatGPT: tested with a real account. Codex with an API key, DeepSeek and other compatible addresses, local models: protocol tests only. A provider whose safety gates do not work may only read</td></tr>

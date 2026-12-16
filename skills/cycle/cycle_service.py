@@ -1052,7 +1052,7 @@ def main():
         if a.cmd == "check":
             need = duties()
             if not need:
-                print(f"SKIP: nothing pending at {tl_line.sgt_now():%a %H:%M} {tl_line.localtz.abbr()}"); sys.exit(3)
+                print(f"SKIP: nothing pending at {tl_line.rec_now():%a %H:%M} {tl_line.localtz.abbr()}"); sys.exit(3)
             print("\n".join(need))
         elif a.cmd == "status":
             print(json.dumps(status(date.fromisoformat(a.date) if a.date else None), ensure_ascii=False, indent=1))
