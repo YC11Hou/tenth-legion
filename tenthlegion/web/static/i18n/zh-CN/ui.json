@@ -389,7 +389,7 @@
  "ui.index.voiceBtn": "按住说话，松开转文字",
  "ui.index.voiceInstall": "手机语音入口（唤醒词）",
  "ui.index.voiceInstallBtn": "安装 Tenth Legion 快捷指令",
- "ui.index.voiceInstallHow": "在 iPhone 上点下面的按钮，打开后选「添加快捷指令」；再到 设置 → 辅助功能 → 人声快捷指令，动作选「快捷指令 › Tenth Legion」，把唤醒词念三遍。",
+ "ui.index.voiceInstallHow": "在 iPhone 上点下面的按钮，打开后选「添加快捷指令」（已有 Tenth Legion 就选「替换」）；再到 设置 → 辅助功能 → 人声快捷指令，动作选「快捷指令 › Tenth Legion」，把唤醒词念三遍。",
  "ui.index.voicelog": "语音对话",
  "ui.index.voicelogLabel": "语音对话记录（单独窗口）",
  "ui.initiative.allowed": "可以跑 · 马上开下一件",

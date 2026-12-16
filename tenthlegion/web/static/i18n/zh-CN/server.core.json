@@ -220,7 +220,7 @@
  "server.heartbeat.list_sep": "、",
  "server.heartbeat.net_round_failed": "{at} 那轮断网失败：{join}",
  "server.heartbeat.quiet_done": "已跑完：",
- "server.heartbeat.quiet_tail": "",
+ "server.heartbeat.quiet_tail": "（{strftime} {abbr}，结果已进「重要事项」/ Timeline）",
  "server.heartbeat.step_failed": "⚠️ 心跳步骤 {name} 失败：{e}",
  "server.inboxwatch.agreed": "你已答应：{at} 在微信里回了「{text}」，不用再确认或回复",
  "server.inboxwatch.arrived": "到达：{when}",

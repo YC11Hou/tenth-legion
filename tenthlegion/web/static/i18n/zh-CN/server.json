@@ -210,7 +210,7 @@
  "server.pending.answer": "要你回答（{src}）：{question}",
  "server.pending.ask_many": "📌 有 {n} 件要你回答或做，一次问齐（回复时注明第几件）：",
  "server.pending.ask_you": "📌 要你做：「{step}」，这单到此结束，这一步记进你的「重要事项」",
- "server.pending.authorized": "▶ 不挂起：「{step}」是 <NAME> 已亲口交给 Tenth Legion 的，条件已满足，Tenth Legion 现在就做，结果另报一行",
+ "server.pending.authorized": "▶ 不挂起：「{step}」是 <NAME> 已亲口交给 Tenth Legion 的（「{said}」），条件已满足，Tenth Legion 现在就做，结果另报一行",
  "server.pending.check_error": "完成核验出错：{error}",
  "server.pending.checked": "✅ 核对：「{step}」已经做完，不挂起",
  "server.pending.checked_done": "✅ [{project}] 挂起的收尾「{step}」核对已做完，销项",

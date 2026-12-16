@@ -78,7 +78,7 @@
  "ai.error.no_tools": "This AI can only talk and judge; it cannot run project agents.",
  "ai.name.byteplus-plan": "BytePlus Coding Plan",
  "ai.name.qwen": "Qwen (Alibaba Model Studio)",
- "ai.name.qwen-intl": "Qwen (a cloud provider international)",
+ "ai.name.qwen-intl": "Qwen (Alibaba Cloud international)",
  "ai.name.tencent": "Tencent Hunyuan (TokenHub)",
  "ai.name.tencent-intl": "Tencent Hunyuan (TokenHub international)",
  "ai.name.qianfan": "Baidu Qianfan",

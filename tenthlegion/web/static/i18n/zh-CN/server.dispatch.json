@@ -367,7 +367,7 @@
  "server.registry.words": "（{join}）",
  "server.remindcheck.src_progress": "派单 [{project}] {id} 运行中进展",
  "server.remindcheck.src_result": "派单 [{project}] {id} 结果",
- "server.remindcheck.verdict": "{strip}",
+ "server.remindcheck.verdict": "{strip}（{src} {fmt}：「{strip2}」）",
  "server.replay.big": "（图片或长内容，{kb} KB）",
  "server.replay.head": "── 这一轮按运行记录显示 ──",
  "server.requirements.all_indexed": "（全部可检索）",

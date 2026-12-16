@@ -23,16 +23,16 @@
  * THE SOFTWARE.
  *
  * Originally forked from (with the author's permission):
- * Fabrice Bellard's javascript vt100 for jslinux:
- * http://bellard.org/jslinux/
- * Copyright (c) 2011 Fabrice Bellard
- * The original design remains. The terminal itself
- * has been extended to include xterm CSI codes, among
- * other features.
+ *   Fabrice Bellard's javascript vt100 for jslinux:
+ *   http://bellard.org/jslinux/
+ *   Copyright (c) 2011 Fabrice Bellard
+ *   The original design remains. The terminal itself
+ *   has been extended to include xterm CSI codes, among
+ *   other features.
  */
 
 /**
- * Default styles for xterm.js
+ *  Default styles for xterm.js
  */
 
 .xterm {
@@ -52,9 +52,9 @@
     position: absolute;
     top: 0;
     /**
- * The z-index of the helpers must be higher than the canvases in order for
- * IMEs to appear on top.
- */
+     * The z-index of the helpers must be higher than the canvases in order for
+     * IMEs to appear on top.
+     */
     z-index: 5;
 }
 
@@ -173,7 +173,7 @@
 
 .xterm-dim {
     /* Dim should not apply to background, so the opacity of the foreground color is applied
- * explicitly in the generated class and reset to 1 here */
+     * explicitly in the generated class and reset to 1 here */
     opacity: 1 !important;
 }
 
