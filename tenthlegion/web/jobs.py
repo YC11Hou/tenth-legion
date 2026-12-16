@@ -28,9 +28,10 @@ for _p in (TENTHLEGION, TENTHLEGION / "dispatch"):
 import dispatch                          # noqa: E402
 import progress                          # noqa: E402 (what each agent is doing and how far: chain + brief)
 import eta                               # noqa: E402 (estimated remaining: remaining-time estimate from history + checklist)
+import replay                            # noqa: E402 (a round without a recording, drawn as terminal output from its log)
 import approval                          # noqa: E402 (an agent's permission dialog, answered from the page)
 from core.stream import StreamMapper     # noqa: E402
-from core import localtz  # noqa: E402 record clock (config record_timezone)
+from core import i18n, localtz  # noqa: E402 record clock (config record_timezone)
 
 log = logging.getLogger("tenthlegion.web.jobs")
 TZ = localtz.STORE
@@ -53,15 +54,22 @@ def epoch(iso):
 
 
 JOB_ID = re.compile(r"J\d{8}-\d{6}-[0-9a-f]{4}")
+# The note dispatch.py opens a resumed job with (its {result} is cut text, so brackets in it may not close), both languages.
+RESUMED = [tuple(re.sub(r"<NAME>.*", "", x).strip() for x in re.split(r"\{job_id\}|\{result\}", i18n.table(la)["prompts.dispatch.resume_head"]))
+           for la in i18n.LANGS]
 
 
 def title(rec, depth=8) -> str:
     """What REC is about, on one line: its task without the opening note that only says which job it continues; one that
- merely goes on by itself after a break (liveness) has the title of the job it continues."""
+ merely goes on after a break (liveness, a restart) has the title of the job it continues, never the note's own words."""
     text = " ".join((rec.get("prompt") or "").split())
     before = (rec.get("decision") or {}).get("of")
     if not before:
         return text
+    if any(text.startswith(a + " " + before) or text.startswith(a + before) for a, _, _ in RESUMED):
+        prev = dispatch.jobs_named([before]) if depth else []
+        rest = next((text.rpartition(c)[2] for _, _, c in RESUMED if c and c in text), "")
+        return (title(prev[0], depth - 1) if prev else "") or rest or str(rec.get("project") or "")
     own, close = text, {"(": ")", "\uff08": "\uff09"}.get(text[:1])
     if close:
         level = 0
@@ -279,10 +287,24 @@ class JobTraces:
  remaining-time estimate (eta.py)."""
         rec = dict(rec, seq=dispatch.job_seq(rec))
         return dict(cls.header(rec), task=title(rec)[:140], ended=epoch(rec.get("finished")) if rec.get("status") in ENDED else None,
-                    followups=cls.followups(rec), decision=rec.get("decision"), tty=rec.get("tty"),
+                    followups=cls.followups(rec), decision=rec.get("decision"), tty=cls.screen_of(rec),
                     brief=progress.row(rec) if rec.get("status") in dispatch.LIVE else None,
                     ask=rec.get("ask") if rec.get("status") in dispatch.LIVE else None,
                     eta=eta.estimate(rec, progress.read_brief(rec["id"]).get("items")) if rec.get("status") in dispatch.LIVE else None)
+
+    @staticmethod
+    def screen_of(rec) -> dict:
+        """What the page's terminal shows REC in: its recording, or the same box drawn from its log (dispatch/replay.py)."""
+        own = rec.get("tty")
+        return own if own and (dispatch.STATE / f"{rec['id']}.tty").exists() else dict(replay.GRID)
+
+    def replayed(self, jid):
+        """The bytes drawn for a job without a recording, None for one that has its own; b"" before it has begun."""
+        rec = self.record(jid) if re.fullmatch(r"J[0-9A-Za-z-]{1,40}", jid or "") else None
+        if not rec or not self.screen_of(rec).get("replay"):
+            return None
+        drawn = replay.screen(jid, dispatch.STATE / f"{jid}.log") or b""
+        return drawn + (replay.ending(rec.get("result"), drawn) if rec.get("status") in ENDED else b"")
 
     @staticmethod
     def followups(rec) -> list:
@@ -329,18 +351,21 @@ class JobTraces:
             steps, omitted = v.get("steps") or [], v.get("omitted", 0)
             rec = self.jobs[jid]["rec"] if jid in self.jobs else rec
         out = self.summary(rec)
-        out.update(task=rec.get("prompt") or "", progress=rec.get("progress") or "", result=rec.get("result") or "",
+        out.update(title=out["task"], task=rec.get("prompt") or "", progress=rec.get("progress") or "", result=rec.get("result") or "",
                    session=rec.get("session"), model=rec.get("model"), created=rec.get("created"),
-                   finished=rec.get("finished"), steps=steps, omitted=omitted, tty=rec.get("tty"), brief=progress.sheet(rec))
+                   finished=rec.get("finished"), steps=steps, omitted=omitted, brief=progress.sheet(rec))
         return out
 
-    @staticmethod
-    def tty_chunk(jid, off, tail=0):
+    def tty_chunk(self, jid, off, tail=0):
         """(bytes from OFF, file size, OFF used, grid) of a terminal job's PTY output, exactly as written; None if it has
  none. TAIL > 0 instead starts at the line that begins within the last TAIL bytes (a page opening a long
  recording); grid is then the (cols, rows) in effect there (the last size mark before it, terminal.size_at)."""
         if not re.fullmatch(r"J[0-9A-Za-z-]{1,40}", jid or ""):
             return None
+        drawn = self.replayed(jid)
+        if drawn is not None:
+            off = drawn.find(b"\n", len(drawn) - tail) + 1 if tail and len(drawn) > tail else min(off, len(drawn))
+            return drawn[off:off + TTY_MAX], len(drawn), off, None
         try:
             with open(dispatch.STATE / f"{jid}.tty", "rb") as f:
                 size = f.seek(0, 2)
@@ -356,13 +381,16 @@ class JobTraces:
         grid = dispatch.terminal.size_at(dispatch.STATE / f"{jid}.tty", min(off, size)) if tail and off > 0 else None
         return data, size, min(off, size), grid
 
-    @staticmethod
-    def tty_digest(jid, tail=0):
+    def tty_digest(self, jid, tail=0):
         """(recording without its spinner redraws, raw offset to go on from, whole file size, start of the bytes in the
  digest, grid) for a page opening a job; TAIL > 0 keeps only the last TAIL digest bytes, from a line start. A
  running job's digest grows by what was added since the last open."""
         if not re.fullmatch(r"J[0-9A-Za-z-]{1,40}", jid or ""):
             return None
+        drawn = self.replayed(jid)
+        if drawn is not None:
+            at = drawn.find(b"\n", len(drawn) - tail) + 1 if tail and len(drawn) > tail else 0
+            return drawn[at:], len(drawn), len(drawn), at, None
         path = dispatch.STATE / f"{jid}.tty"
         with DIGEST_LOCK:
             body, done = DIGESTS.pop(jid, (b"", 0))

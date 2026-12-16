@@ -50,7 +50,7 @@ const Term = (() => {
     fl.innerHTML = "<div></div><div></div>";        // settled lines (scrollback, append-only), then the live screen
     el.appendChild(fl);
     const c = { id, el, term, off: -1, live: false, timer: 0, busy: false, opened: false, pin: true, sizing: false,
-      marks: !!tty.marks, flow: false, fl: { el: fl, fixed: 0, cols: 0, type: "", dirty: true } };
+      marks: !!tty.marks, replay: !!tty.replay, flow: false, fl: { el: fl, fixed: 0, cols: 0, type: "", dirty: true } };
     // A cleared scrollback (CSI 3 J) or a new grid (the PTY resized) changes settled lines: the flow view rebuilds.
     term.parser.registerCsiHandler({ final: "J" }, (p) => { if (p[0] === 3) c.fl.dirty = true; return false; });
     term.onResize(() => { c.fl.dirty = true; requestAnimationFrame(() => c === cur && c.opened && setFlow(c, choose(c))); });   // re-pick the view only
@@ -227,6 +227,7 @@ const Term = (() => {
   // Which view this device shows: the grid when its PTY follows this box (a computer, live resizable job) or when the
   // grid fits the box at the device's font; otherwise the flow view.
   function choose(c) {
+    if (c.replay) return !sizer();     // drawn from a log: plain lines, laid out for whatever box shows them
     if (sizer() && c.resizable && c.live) return false;
     const b = box(c);
     return b ? b.cols < c.term.cols : c.flow;
@@ -245,6 +246,10 @@ const Term = (() => {
     const c = cur;
     if (!c || !c.opened) return;
     setFlow(c, choose(c));
+    if (c.replay && !c.flow) {
+      const b = box(c);
+      if (b && (b.cols !== c.term.cols || b.rows !== c.term.rows)) c.term.resize(Math.max(MIN_COLS, b.cols), Math.max(MIN_ROWS, b.rows));
+    }
     if (c.flow || !c.resizable || !c.live || !sizer()) return reveal(c);
     const b = box(c);
     if (!b) return;
@@ -325,6 +330,7 @@ const Term = (() => {
           const slot = c.el.parentElement;
           if (c.pin && slot) slot.scrollTop = 1e9;
           if (c.off < size) return;
+          if (slot) slot.classList.toggle("tty-wait", !size && c.live);
           if (slot && c.keep != null) { slot.scrollTop = slot.scrollHeight - c.keep; c.keep = null; }
           reveal(c);
           if (slot && c.cut && !c.busy && slot.scrollHeight < 1.5 * slot.clientHeight) more(c);
@@ -362,7 +368,7 @@ const Term = (() => {
   // Put job J's terminal into SLOT (an element of the freshly painted sheet) and keep it fed while J runs.
   function attach(slot, j) {
     if (!slot || !j.tty || typeof Terminal === "undefined") return false;
-    if (!cur || cur.id !== j.id) { stop(); cur = make(j.id, j.tty); }
+    if (!cur || cur.id !== j.id || cur.replay !== !!j.tty.replay) { stop(); cur = make(j.id, j.tty); }
     // The first open waits until the sheet is on screen: xterm.js adds its style sheets and measures twice, each a restyle of
     // the whole page.
     if (!cur.opened && !cur.drawn) {
@@ -389,7 +395,7 @@ const Term = (() => {
     cur.resizable = !!j.tty.resizable;
     cur.el.classList.toggle("fill", cur.resizable && cur.live);   // a grid sized to the box sits centred in it
     cur.marks = !!j.tty.marks;      // with size marks the recording itself sets the grid; else the record holds the PTY size
-    if (!cur.marks && (j.tty.cols !== cur.term.cols || j.tty.rows !== cur.term.rows)) cur.term.resize(j.tty.cols, j.tty.rows);
+    if (!cur.marks && !cur.replay && (j.tty.cols !== cur.term.cols || j.tty.rows !== cur.term.rows)) cur.term.resize(j.tty.cols, j.tty.rows);
     adapt();   // the view before the first paint, so a narrow screen never lays out the wide grid
     requestAnimationFrame(adapt);
     if (!cur.timer && !cur.busy) pull();

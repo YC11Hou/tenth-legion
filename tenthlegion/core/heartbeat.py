@@ -110,6 +110,9 @@ class Heartbeat(threading.Thread):
                     summary.append(f"{name}: error {e}")
                     self.keep(step, "error", i18n.t("server.heartbeat.step_failed", name=name, e=e))
                     self.safe_send(i18n.t("server.heartbeat.step_failed", name=name, e=e))
+            told = self.modules()
+            if told:
+                summary.append(f"modules: {told}")
             self.keep_report(final=True)
             if not self.dry:
                 summary.append(f"reminder-check: {self.reminder_check()}")
@@ -246,6 +249,17 @@ class Heartbeat(threading.Thread):
             self.safe_send((header + "\n" if header else "") + reply)
             return "sent" if res["ok"] else "error sent"
         return "silent"
+
+    def modules(self):
+        """Timed steps of the user's own modules (core/modules.py): each in a process of its own, a failing one only shows in Settings."""
+        if self.dry:
+            return ""
+        from . import modules
+        said = modules.tick()
+        for name, text in said:
+            self.keep({"name": "module", "header": name}, "sent", text)
+            self.safe_send(f"{name}\n{text}")
+        return f"{len(said)} told" if said else ""
 
     def reminder_check(self):
         """Backstop of the reminder check: every round, also in quiet hours, a full sweep

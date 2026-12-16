@@ -178,10 +178,8 @@ details.trace.mind > summary .actor[title="Tenth Legion"] { display: none; }   /
 :root body .chat .steps.tbox .st.think > .dot { line-height: 20px; }
 :root body .chat .steps.tbox > .st:not(:last-child)::before { top: 30px; bottom: -10px; }
 /* P-02 / P-25: arguments in the reading font, quiet; results in the reading font, command output stays monospace */
-:is(:root body .chat, .jsheet) .steps .arg { margin-left: 4px; padding: 0; background: none; font: 400 var(--fs-sub)/20px var(--sans); color: var(--text-3); }
-:is(:root body .chat, .jsheet) .steps .out { font: var(--fs-sub)/20px var(--sans); color: var(--text-3); }
-:is(:root body .chat, .jsheet) .steps .out.pre .ln { font-family: var(--mono); font-size: var(--fs-note); }
-.jsheet .steps { font: var(--fs-sub)/20px var(--sans); }
-.jsheet .steps .lb { font-weight: 600; }
+:root body .chat .steps .arg { margin-left: 4px; padding: 0; background: none; font: 400 var(--fs-sub)/20px var(--sans); color: var(--text-3); }
+:root body .chat .steps .out { font: var(--fs-sub)/20px var(--sans); color: var(--text-3); }
+:root body .chat .steps .out.pre .ln { font-family: var(--mono); font-size: var(--fs-note); }
 :root body .chat .steps.tbox .hd :is(.actor, .arg, .dur) { vertical-align: top; line-height: 20px; }   /* mixed fonts must not grow a 20 px line */
 :root body .chat .steps.tbox :is(.st.think .think-box, .out, li + li) { margin-top: 0; }   /*.msg li + li adds 2 px */

@@ -1,0 +1,23 @@
+header.row > .grow { min-width: 200px; }
+.keys { gap: 8px; }
+:root[data-form="phone"] #setup { order: 1; }
+#goals { margin-top: 16px; }
+.goal .top { display: flex; align-items: flex-start; gap: 12px; }
+.goal h3 { flex: 1; min-width: 0; line-height: 1.5; }
+.goal.met h3 { color: var(--text-2); }
+.check { flex: none; width: 24px; height: 24px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: none; box-shadow: inset 0 0 0 1.5px var(--text-3); color: var(--bg); cursor: pointer; }
+.check svg { display: none; }
+.met .check { box-shadow: none; background: none; color: var(--ok); }
+.met .check svg { display: block; width: 24px; height: 24px; stroke-width: var(--line-l); }
+.check:disabled { cursor: default; }
+.goal .more { margin: 4px 0 0 36px; }
+.goal .bar { margin: 12px 0 6px; }
+.goal .tools { display: flex; align-items: center; gap: 4px; margin: 12px 0 0 36px; }
+.goal .tools .btn:first-child { margin-right: auto; }
+.goal .tools .btn:last-child { margin-right: -8px; }
+.logs { margin-top: 10px; color: var(--text-2); font-size: var(--fs-sub); }
+.logs li { display: flex; gap: 12px; padding: 2px 0; }
+.logs time { flex: none; min-width: 56px; color: var(--text-3); }
+.past li { display: flex; gap: 12px; padding: 6px 0; }
+.past li > span:first-child { flex: 1; min-width: 0; }
+.past li > span:last-child { color: var(--text-2); }

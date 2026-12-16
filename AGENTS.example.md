@@ -14,7 +14,9 @@ Loaded at the start of every Tenth Legion session. Edit it freely; your copy (`A
 1. When the user says "remember this", write it down in the same turn: facts in `context/MEMORY.md`, where things live
    on this Mac in `context/MAP.md`, lessons from a correction in `context/LESSONS.md`.
 2. The shapes of these files are in `context/*.example.md`.
-3. Preferences go through `python3 skills/preferences/pref_service.py`; `context/PREFERENCES.md` is generated.
+3. A tracker or a page the user wants of their own is a module: `skills/modules/SKILL.md`. Show what it may do and turn it on
+   only after their yes.
+4. Preferences go through `python3 skills/preferences/pref_service.py`; `context/PREFERENCES.md` is generated.
 
 ## 3. Safety
 

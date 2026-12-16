@@ -114,7 +114,7 @@ The pages and panels of the app in seven groups, on invented demo data. Full siz
 
 <p><a href="docs/screenshots/tour-light.png"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/tour-dark.png">
-  <img src="docs/screenshots/tour-light.png" alt="All screens in seven groups. Chat and agents: chat, an agent at work, an approval, answers with pictures and files, the picture viewer, the file viewer. Conversations and voice: voice call, voice chat, incognito chat, search, all chats, commands. Every day: today, week, hourly check, work done unasked, adding a to-do. Memory and self-evolution: standing preferences, adding one, project routing. Setup and settings: first run, all settings, passkey sign-in, appearance, shortcuts, the Mac out of reach. iPhone and Mac apps: devices in the Mac menu bar, letting a new device in, pairing on the iPhone. On the phone: chat, menu, an agent at work, today, hourly check, voice call." width="100%">
+  <img src="docs/screenshots/tour-light.png" alt="All screens in seven groups. Chat and agents: chat, an agent at work, an approval, answers with pictures and files, the picture viewer, the file viewer. Conversations and voice: voice call, voice chat, incognito chat, search, all chats, commands. Every day: today, week, a goals page added as a module, hourly check, work done unasked, adding a to-do. Memory and self-evolution: standing preferences, adding one, project routing. Setup and settings: first run, all settings, passkey sign-in, appearance, shortcuts, the Mac out of reach. iPhone and Mac apps: devices in the Mac menu bar, letting a new device in, pairing on the iPhone. On the phone: chat, menu, an agent at work, today, hourly check, voice call." width="100%">
 </picture></a></p>
 
 ## 6. How it is built
@@ -136,6 +136,8 @@ The chat and every agent are [Claude Code](https://docs.claude.com/en/docs/claud
   <tr><td valign="top">Voice</td><td valign="top"><code>tenthlegion/voicechat/</code></td></tr>
   <tr><td valign="top">Time log, preferences, reminders</td><td valign="top"><code>skills/</code></td></tr>
 </table>
+
+**Add your own pages.** A module is one folder of yours: a page in the sidebar, the data it keeps, and what the commander should know about it. Put it in, turn it on in Settings, and it appears beside Today and Week. Updates never touch it, and a broken one only stops itself. A goals page comes as a sample, off until you turn it on; how long a period is, how many goals and what counts as done are yours to say. How to make one: [docs/modules.md](docs/modules.md).
 
 ## 7. Install
 
@@ -223,8 +225,8 @@ Developing on it: see [CONTRIBUTING.md](CONTRIBUTING.md). Security reports: see 
 
 ## 11. License
 
-Copyright (c) 2026 Yuchen Hou. All rights not expressly granted are reserved.
+Copyright (c) 2026 Yuchen Hou.
 
-Tenth Legion is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE): free for personal, research, educational and other noncommercial use. Commercial use needs a separate license from the copyright holder; ask through [github.com/YC11Hou](https://github.com/YC11Hou). Third-party components keep their own licenses, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Tenth Legion is open source under the [MIT License](LICENSE): use, change, share and sell it, as long as the copyright and license notice stay with it. Third-party components keep their own licenses, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). One of them matters if you use Tenth Legion commercially: the pretrained wake-word models of the optional voice setup are not licensed for that.
 
 *Screenshots show the real interface with invented demo data.*

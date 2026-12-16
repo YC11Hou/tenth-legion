@@ -25,6 +25,8 @@ from pathlib import Path
 
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))
+import core  # noqa: E402,F401 puts tenthlegion/dispatch on sys.path
+import accountswitch  # noqa: E402
 from core import i18n  # noqa: E402 text in the interface language; recognizers take every pack
 
 ROW = re.compile(r"^Current (session|week \(([^)]+)\)): (\d+)% used(?: \S (.+))?$")
@@ -86,7 +88,8 @@ def read(claude, now):
     except (OSError, subprocess.SubprocessError, ValueError, IndexError) as e:
         return {"ok": False, "error": f"/usage failed: {e}", "at": now.isoformat()}
     parsed = parse_usage(data.get("result") or "", now)
-    q = {**parsed, "ok": bool(parsed["seven_day"]), "at": now.isoformat(), "cost_usd": data.get("total_cost_usd")}
+    q = {**parsed, "ok": bool(parsed["seven_day"]), "at": now.isoformat(), "cost_usd": data.get("total_cost_usd"),
+         "account": accountswitch.current()[:8]}         # a reading speaks only for the account it was taken on
     if not q["ok"]:
         q["error"] = "no weekly row in /usage: " + str(data.get("result") or "")[:160]
     return q

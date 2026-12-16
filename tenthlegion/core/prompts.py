@@ -52,7 +52,8 @@ class PromptBuilder:
 
     def _skills_block(self):
         rows = []
-        for skill_md in sorted((self.ws / "skills").glob("*/SKILL.md")):
+        from . import modules     # the manuals of the user's own modules that are on
+        for skill_md in sorted((self.ws / "skills").glob("*/SKILL.md")) + modules.manuals():
             fm = self._frontmatter(skill_md)
             rows.append(f"  <skill>\n    <name>{escape(fm.get('name', skill_md.parent.name))}</name>\n"
                         f"    <description>{escape(fm.get('description', ''))}</description>\n"

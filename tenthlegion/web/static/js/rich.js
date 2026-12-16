@@ -132,10 +132,45 @@ const Rich = (() => {
         <a href="${url}" target="_blank" rel="noopener">${t("ui.rich.newWindow")}</a></div>
         <iframe src="${url}" sandbox="${SANDBOX}" loading="lazy" referrerpolicy="no-referrer" title="${cap || t("ui.rich.page")}"${h ? ` style="height:${h}px"` : ""}></iframe></figure>`;
     }
-    if (it.kind === "video") return `<figure class="rich rich-av"><video src="${url}" controls preload="metadata" playsinline></video>${cap ? `<figcaption>${cap}</figcaption>` : ""}</figure>`;
+    if (it.kind === "video") return `<figure class="rich rich-av"><video src="${url}" poster="${url}?s=p" controls preload="metadata" playsinline></video>${cap ? `<figcaption>${cap}</figcaption>` : ""}</figure>`;
     if (it.kind === "audio") return `<figure class="rich rich-av"><audio src="${url}" controls preload="metadata"></audio>${cap ? `<figcaption>${cap}</figcaption>` : ""}</figure>`;
     return fileCard(it);
   }
+
+  // A block's HTML without what the page has meanwhile put on the live element itself (a frame's reported height, a phone
+  // picture that has arrived, a tile's shape): differing only there it is the same block and stays.
+  const same = (h) => h.replace(/(<iframe\b[^>]*?) style="height:\d+px"/g, "$1")
+    .replace(/src="[^"]*" (data-full="[^"]*")(?: data-pic="[^"]*")?/g, "$1").replace(/(<img class="rich-zoom) wide"/g, '$1"');
+
+  // ---- where he is in each video / audio, for a player that had to be built anew (another conversation opened, the page
+  // reloaded, WebKit starts a new element black at 00:00; the user). One still on the page is never touched.
+  const AV = ".rich-av video, .rich-av audio", PLACES = "jv-media-places", KEEP_PLACES = 50;
+  const begun = new WeakSet(), places = new Map();
+  try { for (const [k, v] of JSON.parse(sessionStorage.getItem(PLACES) || "[]")) places.set(k, v); } catch { /* private or damaged storage */ }
+  const avKey = (el) => `${el.closest("[data-mid]")?.dataset.mid || ""} ${el.getAttribute("src")}`;
+  const isAv = (el) => el instanceof HTMLMediaElement && el.matches(AV);
+  const playing = () => [...document.querySelectorAll(AV)].some((v) => !v.paused && !v.ended);
+
+  function note({ target: el }) {
+    if (!isAv(el) || !begun.has(el)) return;
+    const k = avKey(el);
+    places.delete(k);   // the newest last, so the oldest goes first
+    places.set(k, { t: el.currentTime, ended: el.ended, vol: el.volume, muted: el.muted, rate: el.playbackRate, playing: !el.paused && !el.ended, at: Date.now() });
+    if (places.size > KEEP_PLACES) places.delete(places.keys().next().value);
+  }
+  ["timeupdate", "seeked", "play", "pause", "ended", "volumechange", "ratechange"].forEach((n) => document.addEventListener(n, note, true));
+
+  document.addEventListener("loadedmetadata", ({ target: el }) => {
+    if (!isAv(el) || begun.has(el)) return;
+    const p = places.get(avKey(el));
+    begun.add(el);
+    if (!p) return;
+    el.volume = p.vol; el.muted = p.muted; el.playbackRate = p.rate;
+    if (p.ended && !el.paused) return;   // he already pressed play on it: from the beginning
+    el.currentTime = p.ended ? el.duration : Math.min(p.t, el.duration);
+    if (p.playing && Date.now() - p.at < 1500) el.play().catch(() => {});   // it was cut off by the rebuild just now
+  }, true);
+  addEventListener("pagehide", () => { try { if (places.size) sessionStorage.setItem(PLACES, JSON.stringify([...places])); } catch { /* private storage */ } });
 
   // RENDER turns markdown into HTML; media tokens pass through it untouched and are swapped in afterwards.
   function html(m, render) {
@@ -333,5 +368,5 @@ const Rich = (() => {
     f.style.height = `${h}px`;
   });
 
-  return { html, open, close, info, viewing: () => !!(fv && !fv.hidden) };
+  return { html, same, playing, open, close, info, viewing: () => !!(fv && !fv.hidden) };
 })();

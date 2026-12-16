@@ -142,6 +142,7 @@ import proofshot  # noqa: E402
 import requirements  # noqa: E402 (requirements roll-up: this matter's and like matters' earlier requirements, in the prompt and checked)
 import donecheck  # noqa: E402 (completion check: a done claim needs a verified proof; its RULE goes into SYSTEM_NOTE)
 import credguard  # noqa: E402 (account login: no dispatch asks an agent to try credentials; cyber safeguard)
+import accountswitch  # noqa: E402 (resume after account switch: an old account's session continues only across an explicitly mentioned switch)
 import testskip  # noqa: E402 
 import standing  # noqa: E402 (standing dispatch: a project kept running all day as a dispatched agent, shown on the panel)
 import registry  # noqa: E402 (the routing table)
@@ -569,6 +570,41 @@ def recover_lost(job):
     note_liveness(job["id"], resumed_as=nxt["id"])
     update_job(job["id"], notified=True)
     return nxt
+
+
+def account_gate(job_id, job, stuck=False, prompt=None):
+    """Before JOB goes on in a session of an earlier sign-in (accountswitch): "" when it is the same account, ACCOUNT when
+ he spoke of this switch (work_terminal then answers its dialog, -p takes the option), True when he did not: the job ends here, its PROMPT kept."""
+    now = accountswitch.state(job["cwd"], job.get("resume"), stuck=stuck)
+    if now != "ask":
+        return ACCOUNT if stuck or now == "allowed" else ""
+    if not job.get("standing"):                 # a standing line starts a fresh round by itself
+        accountswitch.wait(job_id, job["prompt"] if prompt is None else prompt)
+    note_liveness(job_id, lost="account")
+    update_job(job_id, status="failed", finished=now_iso(), model=job.get("model") or MODEL,    # a model: follow resumes
+               result=i18n.t("server.account.stopped"))
+    return True
+
+
+def account_tick() -> list:
+    """Jobs stopped by an account switch go on in their own sessions once he spoke of it; until then he is asked once.
+ Returns [(origin, chat line)]."""
+    def may(jid):
+        try:
+            job = read_job(jid)
+        except DispatchError:
+            return None
+        return None if continued_to(job) or job["status"] in LIVE else accountswitch.state(job["cwd"], job["session"], stuck=True)
+    out = []
+    for it in accountswitch.due(may):
+        job = read_job(it["id"])
+        try:
+            nxt = follow(it["id"], i18n.t("prompts.account.resume") + "\n\n" + it["prompt"])["continued"]
+            update_job(it["id"], notified=True)
+            out.append((job.get("origin"), i18n.t("server.account.resumed", project=job["project"], seq=job.get("seq") or "?", id=nxt["id"])))
+        except (DispatchError, TypeError) as e:
+            out.append((job.get("origin"), i18n.t("server.account.resume_failed", project=job["project"], seq=job.get("seq") or "?", e=e)))
+    return out + [({"channel": "web"}, t) for t in accountswitch.notices()]
 
 
 def pending_capture(job) -> list:
@@ -1176,6 +1212,7 @@ def turn_end(job_id, ok, session, text, fields, can_wait=True, transcript=None, 
 
 
 PARKED = "parked"           # work_terminal's result when the governor ended claude to free memory (governor.park)
+ACCOUNT = "account"         # account_gate: over a switch he spoke of; work_terminal: the sign-in changed under it, start it again
 PARK_RESUME = (i18n.t("prompts.dispatch.park_resume"))
 
 
@@ -1288,25 +1325,25 @@ def work(job_id):
             return
         timed_out, deadline = threading.Event(), was.get("deadline") or time.time() + JOB_TIMEOUT_MIN * 60
         if was.get("tty") or (not was and terminal.enabled() and ai.has("dispatch", "terminal", job["resume"])):
-            res = PARKED if was else work_terminal(job_id, job, note, env, deadline, timed_out, live)
-            while res == PARKED:     # the governor ended claude to free memory: go on in the same session once let
-                job = unpark(job_id, live, tty=True, deadline=deadline)
-                if job is None:
-                    return
-                res = work_terminal(job_id, job, note, env, deadline, timed_out, live)
-            if res:
+            job = in_terminal(job_id, job, note, env, deadline, timed_out, live, parked_=bool(was))
+            if job is None:
                 return
         cost, turns, pushes = was.get("cost") or 0.0, was.get("turns") or 0, 0
         if was and not was.get("tty"):
             job = unpark(job_id, live, deadline=deadline, cost=cost, turns=turns)
             if job is None:
                 return
-        prompt, resume = job["prompt"], job["resume"]
+            live["fell"] = terminal.enabled() and ai.has("dispatch", "terminal", job["resume"])
+        prompt, resume, switch = job["prompt"], job["resume"], False
         while True:     # one round per claude turn; follow-ups left pending at its end resume the same session
+            gate = account_gate(job_id, dict(job, resume=resume, prompt=prompt), stuck=switch)
+            if gate is True:
+                return
             cmd = [claude_bin("dispatch", resume), "-p", prompt, "--dangerously-skip-permissions", "--model", MODEL, "--effort", EFFORT,
                    "--output-format", "stream-json", "--verbose", "--append-system-prompt", note,
                    "--settings", inbox.hook_settings(sys.executable, Path(__file__).resolve())]
             cmd += ["--resume", resume] if resume else ["--session-id", job["session"]]
+            cmd += [accountswitch.FLAG] if gate == ACCOUNT else []
             cmd = confined(job, cmd)
             cmd += toolset.flags(job["cwd"], job["mcp"])     # last: --mcp-config takes several values
             proc = subprocess.Popen(cmd, cwd=job["cwd"], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -1326,7 +1363,7 @@ def work(job_id):
                 except ValueError:
                     continue
                 if ev.get("type") == "system" and ev.get("subtype") == "init":
-                    model = ev.get("model")
+                    model, result = ev.get("model"), None     # another turn of the same claude: what ended before is not its end
                     update_job(job_id, model=model, session=ev.get("session_id") or job["session"])
                 elif ev.get("type") == "assistant":
                     texts = [c.get("text", "") for c in ev.get("message", {}).get("content", []) if c.get("type") == "text"]
@@ -1343,6 +1380,8 @@ def work(job_id):
                 rc = proc.wait()
             if result is None and not timed_out.is_set() and parked(job_id):
                 job = unpark(job_id, live, deadline=deadline, cost=cost, turns=turns)
+                if job and live.get("fell"):
+                    job = in_terminal(job_id, job, note, env, deadline, timed_out, live)
                 if job is None:
                     return
                 prompt, resume = job["prompt"], job["resume"]
@@ -1356,6 +1395,9 @@ def work(job_id):
             cost += result.get("total_cost_usd") or 0
             turns += result.get("num_turns") or 0
             session = result.get("session_id") or read_job(job_id)["session"]
+            if accountswitch.stuck(result.get("result")) and gate != ACCOUNT:
+                resume, switch = session, True      # he changed accounts under this session: the same message once more
+                continue
             if not ok and liveness.is_api_error(result.get("result") or last_text):
                 if pushes >= liveness.MAX_RETYPE:
                     update_job(job_id, status="failed", finished=now_iso(), cost_usd=cost or None, turns=turns,
@@ -1371,6 +1413,11 @@ def work(job_id):
             if not nxt:
                 return
             prompt, resume = nxt, session
+            if live.get("fell") and read_job(job_id)["status"] in LIVE:      # this turn had no terminal: the next one does again
+                job = in_terminal(job_id, dict(job, prompt=prompt, resume=resume), note, env, deadline, timed_out, live)
+                if job is None:
+                    return
+                prompt, resume = job["prompt"], job["resume"]
     except Aborted as e:
         for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
             signal.signal(sig, signal.SIG_IGN)
@@ -1391,12 +1438,42 @@ def work(job_id):
         raise
 
 
-def work_terminal(job_id, job, note, env, deadline, timed_out, live) -> bool:
+def in_terminal(job_id, job, note, env, deadline, timed_out, live, parked_=False):
+    """Run JOB's turns in the terminal, over a park (PARKED_: it starts in one) and over an account switch he spoke of.
+ None when the job is over, else the job to go on with the -p way, the fallback written on its record (tty_fallbacks)."""
+    res, stuck = PARKED if parked_ else None, False
+    while True:
+        if res == PARKED:           # the governor ended claude to free memory: go on in the same session once let
+            job = unpark(job_id, live, tty=True, deadline=deadline)
+            if job is None:
+                return None
+        gate = account_gate(job_id, job, stuck=stuck)
+        res = gate if gate is True else work_terminal(job_id, job, note, env, deadline, timed_out, live, switch=gate == ACCOUNT)
+        if res == ACCOUNT:          # he changed accounts under this terminal: the same session in a new one
+            job, stuck = dict(job, **live.pop("account")), True
+        elif not res:
+            live["fell"] = True
+            return job
+        elif res != PARKED:
+            return None
+
+
+def fell_back(job_id, why):
+    """The terminal did not come up: written on the record and in the log, so a round without one is never silent."""
+    with locked():
+        cur = read_job(job_id)
+        cur.update(tty=None, claude_pid=None, tty_fallbacks=((cur.get("tty_fallbacks") or []) + [{"at": now_iso(), "why": why}])[-20:])
+        write_job(cur)
+    print(json.dumps({"type": "system", "subtype": "terminal_fallback", "why": why}), flush=True)
+
+
+def work_terminal(job_id, job, note, env, deadline, timed_out, live, switch=False) -> bool:
     """Run the job in the interactive Claude Code terminal (terminal.py): its bytes go to <job>.tty untouched, its
  transcript to stdout as stream-json. Same outcome rules as the -p loop (done / failed; follow-ups pending at a
  turn end become the next message, typed into the same terminal). False when the terminal never got going within
  terminal.STARTUP_SEC: nothing has run yet, so the caller runs the job the -p way instead. PARKED when the governor
- ended claude to free memory (governor.park): the caller continues the same session once it is let go."""
+ ended claude to free memory (governor.park): the caller continues the same session once it is let go. SWITCH: he spoke
+ of this account switch, so its dialog is answered and the job goes on in the copy Claude Code makes."""
     tty_path, turns_path = STATE / f"{job_id}.tty", STATE / f"{job_id}.turns"
     session = job["resume"] or job["session"]
     cmd = [claude_bin("dispatch", job["resume"]), job["prompt"], "--dangerously-skip-permissions", "--model", MODEL, "--effort", EFFORT, "--append-system-prompt",
@@ -1418,6 +1495,7 @@ def work_terminal(job_id, job, note, env, deadline, timed_out, live) -> bool:
         return typer(text, *a, **k)
     term.type = typed
     t0, st = time.time(), {"model": None, "text": "", "n": 0, "error": False}
+    over, copied = accountswitch.Dialog(rows) if switch else None, None      # COPIED: when the copy was asked for (UTC)
     watch = liveness.Watch()
     held = governor.Frozen(lambda: read_job(job_id))     # frozen by the governor: no clock below runs meanwhile
     watchdog = run_cap(job_id, deadline, timed_out.set,   # the loop below ends the run
@@ -1425,6 +1503,14 @@ def work_terminal(job_id, job, note, env, deadline, timed_out, live) -> bool:
     watchdog.start()
 
     def drain() -> bool:
+        nonlocal session, copied
+        path = terminal.hooked_transcript(turns_path) if copied else None
+        if path and Path(path).stem != session:     # the copy has its own id from here on
+            session = tr.session = Path(path).stem
+            tr.follow(path, since=copied)
+            st.update(stuck=False, text="", n=0, model=None)
+            live["text"], copied = "", None
+            update_job(job_id, session=session)
         evs = tr.events()
         for ev in evs:
             m = ev["message"]
@@ -1442,6 +1528,10 @@ def work_terminal(job_id, job, note, env, deadline, timed_out, live) -> bool:
                     update_job(job_id, progress=st["text"][-600:])
                 st["n"] += 1
                 st["error"] = bool(ev.get("is_error"))
+                if accountswitch.synthetic(ev):
+                    st["stuck"] = any(map(accountswitch.stuck, texts))
+                else:
+                    st["stuck"], st["real"] = False, time.time()
             print(veil.text(json.dumps(ev, ensure_ascii=False)))   # the job's stream log holds codes
         sys.stdout.flush()
         return bool(evs)
@@ -1466,6 +1556,23 @@ def work_terminal(job_id, job, note, env, deadline, timed_out, live) -> bool:
                 t0, watch.last = t0 + gone, watch.last + gone
                 waiting = (waiting[0] + gone, waiting[1]) if waiting else waiting
             fresh = term.take_fresh()
+            if over:
+                if held.now:
+                    over.since = time.time()
+                key = None if held.now else over.feed(fresh)
+                if key:
+                    term.press(key)
+                    copied = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()) if over.done else None
+                elif over.late() and not st.get("real"):
+                    term.stop_recording()
+                    fell_back(job_id, "account")
+                    return False
+                over = None if over.done else over
+                t0 = time.time() if not over else t0
+            if copied and not held.now and time.time() - t0 > accountswitch.Dialog.GIVE_UP_SEC:     # nothing was sent in the copy
+                term.stop_recording()
+                fell_back(job_id, "account")
+                return False
             if not ask:
                 hook_lines = terminal._hook_lines(turns_path)
                 autos = approval.auto_log(hook_lines, auto_seen)
@@ -1498,13 +1605,21 @@ def work_terminal(job_id, job, note, env, deadline, timed_out, live) -> bool:
             if want:        # the web page's terminal box changed size: resize the PTY so the TUI reflows to it
                 cols, rows, size_seen = want
                 term.resize(cols, rows)
+                if over:
+                    over.screen.resize(rows)
                 update_job(job_id, tty={"cols": cols, "rows": rows, "resizable": True, "marks": True})
-            if not tr.seen:
+            if not tr.seen and not copied:
                 tr.follow(terminal.hooked_transcript(turns_path))
             if drain():
                 waiting = None          # a new turn is running (a background task reported back)
                 if ask and time.time() - ask["at"] > 1:
                     close_ask(answered or "gone")   # the tool ran or was refused: the dialog is over
+            if st.get("stuck") and not over and not copied and not held.now:    # nothing was sent, and whatever is typed now would answer its dialog
+                at, text = live.get("typed") or (0, "")
+                lost = text if at > st.get("real", 0) else ""
+                live["account"] = {"resume": session, "prompt": i18n.t("prompts.account.resume") + (i18n.t("prompts.dispatch.lost_msgs", lost=lost)
+                                   if lost else "") if st.get("real") else job["prompt"]}
+                return ACCOUNT      # the caller asks account_gate; the finally below ends this terminal
             if waiting and not ask and not held.now:     # idle on background work: follow-ups go in now, and a stall is asked about
                 with locked():
                     cur = read_job(job_id)
@@ -1532,8 +1647,7 @@ def work_terminal(job_id, job, note, env, deadline, timed_out, live) -> bool:
                 term.stop_recording()
                 term.quit()
                 kill_tree(term.pid)
-                update_job(job_id, tty=None, claude_pid=None)
-                print(json.dumps({"type": "system", "subtype": "terminal_fallback"}), flush=True)
+                fell_back(job_id, "startup")
                 return False
             now_ended = terminal.turns(turns_path)
             if now_ended > ended:
@@ -1757,9 +1871,9 @@ def main():
     q.add_argument("--image", action="append", default=[], help="an original image the task is about (repeatable)")
     q.add_argument("--mcp", action="append", default=[], help="an MCP server the task needs beyond what its words imply (repeatable; all = no scoping)")
     q.add_argument("--urgent", action="store_true", help=f"what {owner.ref()} is doing now: starts even when tight, never auto-paused")
-    q.add_argument("--said", help=f"{owner.ref}'s own words this turn, verbatim: required for an irreversible outward action")
+    q.add_argument("--said", help=f"{owner.ref()}'s own words this turn, verbatim: required for an irreversible outward action")
     q.add_argument("--no-outward", dest="no_outward", default="", help="why the task sends nothing outward")
-    q.add_argument("--skip-tests", dest="skip_tests", default="", help=f"{owner.ref}'s own words that skip the tests of this very task, verbatim")
+    q.add_argument("--skip-tests", dest="skip_tests", default="", help=f"{owner.ref()}'s own words that skip the tests of this very task, verbatim")
     q.add_argument("--tests-as-usual", dest="tests_as_usual", action="store_true", help="his words in --said skip the tests of another matter, not of this one")
     q.add_argument("--at", help=f"dispatch at this time on {owner.ref()}'s local clock (localtz), \"YYYY-MM-DD HH:MM\": kept on disk, started by the service (scheduled.py)")
     q = sub.add_parser("follow"); q.add_argument("job"); q.add_argument("text"); q.add_argument("--origin")
@@ -1768,9 +1882,9 @@ def main():
     q.add_argument("--image", action="append", default=[], help="an original image the task is about (repeatable)")
     q.add_argument("--mcp", action="append", default=[], help="an MCP server the task needs beyond what its words imply (repeatable; all = no scoping)")
     q.add_argument("--urgent", action="store_true", help=f"{owner.ref()} asked for it himself: green-light the job (default from the chat session)")
-    q.add_argument("--said", help=f"{owner.ref}'s own words this turn, verbatim: required for an irreversible outward action")
+    q.add_argument("--said", help=f"{owner.ref()}'s own words this turn, verbatim: required for an irreversible outward action")
     q.add_argument("--no-outward", dest="no_outward", default="", help="why the task sends nothing outward")
-    q.add_argument("--skip-tests", dest="skip_tests", default="", help=f"{owner.ref}'s own words that skip the tests of this very task, verbatim")
+    q.add_argument("--skip-tests", dest="skip_tests", default="", help=f"{owner.ref()}'s own words that skip the tests of this very task, verbatim")
     q.add_argument("--tests-as-usual", dest="tests_as_usual", action="store_true", help="his words in --said skip the tests of another matter, not of this one")
     q = sub.add_parser("status"); q.add_argument("job", nargs="?"); q.add_argument("--all", action="store_true")
     q = sub.add_parser("tail"); q.add_argument("job")

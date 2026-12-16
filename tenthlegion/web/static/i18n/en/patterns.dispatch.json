@@ -1,4 +1,7 @@
 {
+ "patterns.accountswitch.asked": "\\?\\s*$|\\b(?:can|could|should|may|shall) (?:you|we|i)\\b",
+ "patterns.accountswitch.not_before": "\\b(?:if|unless|never|not|don't|do not|why|how)\\b",
+ "patterns.accountswitch.term": "\\b(?:switch(?:ed|ing)?|chang(?:e|ed|ing)|us(?:e|ing)|mov(?:e|ed|ing) to)\\s+(?:to\\s+)?(?:(?:my|the|an?|another|other|different|new|second|claude)\\s+)*accounts?\\b",
  "patterns.blocked.ch_51job": "51job",
  "patterns.blocked.ch_aiqicha": "aiqicha",
  "patterns.blocked.ch_alipay": "alipay",
@@ -68,6 +71,7 @@
  "patterns.governor.deadline": "ddl|deadline|due",
  "patterns.governor.his_words": "<NAME>[^\\n]{0,24}(?:said|own words)|\\bhis (?:own )?words\\b",
  "patterns.governor.present": "\\bI'?m ready\\b|ready now|\\bi'?m here\\b|\\bphone (?:is )?(?:in hand|ready)\\b",
+ "patterns.governor.quota": "\\bquota\\b|usage limit",
  "patterns.governor.relief": "\\b(?:reduce|lower|cut) (?:the )?load\\b|\\bthrottl|\\b(?:close|quit|kill)\\b[^.\\n]{0,20}\\b(?:browser|chrome|webkit|instances?)\\b|\\b(?:kill|clean up|end)\\b[^.\\n]{0,20}\\b(?:stray|orphan(?:ed)?|stuck) (?:test |browser )?process",
  "patterns.governor.urgent": "urgent",
  "patterns.governor.zone_beijing": "beijing time|beijing",

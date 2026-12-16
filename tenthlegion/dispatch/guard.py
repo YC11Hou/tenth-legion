@@ -35,12 +35,13 @@ READ_ONLY = {"cat", "head", "tail", "less", "ls", "grep", "egrep", "rg", "find",
              "cut", "nl", "diff", "cmp", "jq", "awk", "sed", "date", "true", "test", "["}
 GIT_READ = {"log", "status", "diff", "show", "rev-parse", "ls-files", "blame", "shortlog", "describe"}
 SAFE_REDIRECT = re.compile(r"\d?>&\d|\d?>>?\s*/dev/null")
-TENTHLEGION_DATA = ("context", "reference", "tenthlegion/state", "tenthlegion/dispatch/projects.local.json")   # all Tenth Legion writes
+TENTHLEGION_DATA = ("context", "reference", "modules", "tenthlegion/state", "tenthlegion/dispatch/projects.local.json")   # all Tenth Legion writes
 FILE_OPS = {"cp", "mv", "rm", "trash", "touch", "ln", "install", "rsync", "tee", "truncate", "mkdir", "rmdir", "unlink",
             "chmod", "patch"}
 OUTPUT_FLAG_FREE = {"grep", "egrep", "fgrep", "rg", "ag", "jq"}     # -o / -P are match options, not output files
 TENTHLEGION_TOOLS = ("skills/notes-ops/note_write.py", "skills/timeline/tl_line.py", "skills/timeline/tl_ops.py",
                 "tenthlegion/dispatch/dispatch.py", "tenthlegion/tools/transcript_find.py",
+                "tenthlegion/core/modules.py",       # the user's own modules: writes only modules/ and state/modules/
                 "tenthlegion/overseer/cli.py",       # the ledger of what he handed over: writes only state/overseer/
                 "tenthlegion/voicechat/focus.py",    # writes only state/voicechat/focus.json; --files names course files it reads
                 "tenthlegion/tools/wincap.py")       # read-only app-window screenshot, writes only under tenthlegion/state/

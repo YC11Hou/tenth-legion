@@ -207,7 +207,7 @@ def survey(d, now=None) -> list:
         if now - _ts(j.get("finished") or j["created"]) > WINDOW_H * 3600 or d.continued_to(j):
             continue
         lv, sup = j.get("liveness") or {}, j.get("supervise") or {}
-        if lv.get("resumed_as") or j.get("net_held"):     # net_held: the network backlog resumes it (core.backlog)
+        if lv.get("resumed_as") or j.get("net_held") or lv.get("lost") == "account":     # net_held: the network backlog resumes it (core.backlog); account: account_tick
             continue
         if sup.get("verdict") == "need_user" and his_alone(d, j):      # rule 15
             continue

@@ -406,13 +406,13 @@ a.btn { text-decoration: none; }
 .steps .tx.md ul, .steps .tx.md ol { margin: 2px 0; padding-left: 16px; }
 .turn .steps .st.text.run .tx { -webkit-line-clamp: unset; display: block; color: var(--text); }
 .turn .steps .st.text.run .tx > :last-child::after { content: ""; display: inline-block; width: 7px; height: 1.05em; margin-left: 2px; vertical-align: -.15em; background: var(--text-2); animation: breathe var(--t-pulse) steps(2) infinite; }
-:is(.trace, .turn, .jsheet) .st:is(.think, .text) { cursor: pointer; }
-:is(.trace, .turn, .jsheet) .st.full .tx { -webkit-line-clamp: unset; display: block; }
+:is(.trace, .turn) .st:is(.think, .text) { cursor: pointer; }
+:is(.trace, .turn) .st.full .tx { -webkit-line-clamp: unset; display: block; }
 /* Thinking as ChatGPT / Grok show it: while it runs, a fixed-height box that scrolls inside itself and follows its newest
  line (older lines fade out at the top); once done, one line "thought for N s >" that opens the same box on a tap. */
 .steps .st.think .hd { display: flex; align-items: center; gap: 6px; }
-:is(.trace, .turn, .jsheet) .st.think { cursor: default; }
-:is(.trace, .turn, .jsheet) .st.think:not(.run):not(.none) .hd { cursor: pointer; }
+:is(.trace, .turn) .st.think { cursor: default; }
+:is(.trace, .turn) .st.think:not(.run):not(.none) .hd { cursor: pointer; }
 .steps .st.think .lb { display: inline-flex; gap: 6px; }
 .steps .st.think.run .lb { color: var(--text-2); background: linear-gradient(90deg, var(--text-3) 0%, var(--text) 50%, var(--text-3) 100%) 0 0 / 200% 100%;
   -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: think-shine var(--t-slow) steps(30) infinite; }

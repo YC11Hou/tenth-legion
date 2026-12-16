@@ -25,7 +25,7 @@ const Jobs = (() => {
   const save = (k, v) => { try { localStorage.setItem("jv.jobs." + k, v ? "1" : "0"); } catch (e) { /* private mode */ } };
   // Phone: the agent strip starts as one row, his own fold remembered apart from the desktop's.
   const phoneForm = window.tenthlegionShell === "ios" || matchMedia("(max-width: 600px)").matches, OPEN_KEY = phoneForm ? "openPhone" : "open";
-  let rows = [], held = [], standing = [], offline = [], sched = [], open = pref(OPEN_KEY, !phoneForm), cur = null, refetch = 0, infoOpen = false, taskOpen = false, briefOpen = pref("brief", true), chainOpen = pref("chain", false);
+  let rows = [], held = [], standing = [], offline = [], sched = [], open = pref(OPEN_KEY, !phoneForm), cur = null, refetch = 0, infoOpen = false, chainOpen = pref("chain", false);
   let listAt = 0;               // when a list last came from the server (ms); 0 = none yet, so an empty panel is not "no agents"
   let chainTop = null;          // where he scrolled the chain to; null = follow the newest line
   const asked = new Set();      // requests already announced (job id + time)
@@ -208,27 +208,6 @@ const Jobs = (() => {
     reload();
   }
 
-  // The summary pane of a sheet without a terminal (the -p way): head line (current activity + checklist bar), checklist, done / next and
-  // the chain. A terminal sheet has none: its chain is the chain-of-thought pane beside Details (chainHtml).
-  const MARK = { done: "✓", doing: "◐", todo: "○" };
-  function briefHtml(j) {
-    const p = j.brief;
-    if (!p) return "";
-    const b = p.brief || {}, items = b.items || [], ch = p.chain || [];
-    const head = b.doing ? esc(b.doing) : p.said ? `<i>${esc(p.said)}</i>` : live(j) ? t("ui.jobs.notSpoken") : t("ui.jobs.noBrief");
-    const list = items.length ? `<ol class="jb-items">${items.map((x) => `<li class="${x.state}"><span class="jb-mk">${MARK[x.state] || "○"}</span>${esc(x.text)}</li>`).join("")}</ol>` : "";
-    const dn = (b.done || []).length ? `<p><b>${t("ui.jobs.done")}</b>${b.done.map((x) => `<span class="jb-step">${esc(x)}</span>`).join("")}</p>` : "";
-    const nx = b.next ? `<p><b>${t("ui.jobs.next")}</b><span class="jb-step">${esc(b.next)}</span></p>` : "";
-    const calls = (n, tools) => (n ? `<span class="jb-calls">${t("ui.jobs.calls", { n })}${tools && tools.length ? ` · ${esc(tools.join(t("ui.jobs.listSep")))}` : ""}</span>` : "");
-    const chain = ch.map((x) => `<li class="${x.k}">${calls(x.calls, x.tools)}<div class="jb-tx"><span class="jb-k">${x.k === "think" ? "∴" : "●"}</span>${esc(x.text)}</div></li>`).join("");
-    const tail = live(j) && p.since ? `<li class="now"><span class="jb-calls"><span class="pulse"></span>${t("ui.jobs.since", { n: p.since, last: esc(p.last) })}</span></li>` : "";
-    const meta = [b.at ? t("ui.jobs.briefUpdated", { ago: ago(b.at) }) : "", p.active && live(j) ? t("ui.jobs.lastAction", { ago: ago(p.active) }) : "", b.error ? t("ui.jobs.briefFailed") : ""].filter(Boolean).join(" · ");
-    return `<section class="jt-brief${briefOpen ? " open" : ""}">
-      <button type="button" class="jb-head" aria-expanded="${briefOpen}"><b>${t("ui.jobs.brief")}</b><span class="jb-doing">${head}</span>${p.of ? bar(p.done, p.of) : ""}<i class="jd-chev"></i></button>
-      <div class="jb-body"${briefOpen ? "" : " hidden"}>${list || dn || nx ? `<div class="jb-top">${list}${dn || nx ? `<div class="jb-dn">${dn}${nx}</div>` : ""}</div>` : ""}
-        ${chainBox(p, chain, tail, meta)}</div></section>`;
-  }
-
   const chainBox = (p, chain, tail, meta) => `<div class="jb-chainbox"><h5>${t("ui.jobs.chainHead")}${p.more ? t("ui.jobs.chainMore", { n: p.more }) : ""}</h5>
         ${chain || tail ? `<ol class="jb-chain">${chain}${tail}</ol>` : `<p class="muted small">${t("ui.jobs.noOutput")}</p>`}
         ${meta ? `<p class="jb-meta">${meta}</p>` : ""}</div>`;
@@ -307,36 +286,18 @@ const Jobs = (() => {
 
   // ------------------------------------------------------------ one job's sheet
 
-  // A job run in the terminal: one info row (who, status, task, time; details unfolds the full task and its supplements)
-  // above the terminal, which is the whole rest of the sheet. Progress and trace are not repeated: the terminal shows them.
-  function ttyHtml(j, stats) {
-    const nf = (j.followups || []).length;
+  // One sheet for every job: who / status / time with Details and Chain of Thought folded, the task on one
+  // line, then the terminal. A round without a recording has its log drawn into the same terminal (dispatch/replay.py).
+  function sheetHtml(j) {
+    const nf = (j.followups || []).length, stats = [used(j), eta(j), j.cost ? `$${(+j.cost).toFixed(2)}` : ""].filter(Boolean).join(" · ");
     return `<div class="jsheet tty" data-sheet-job="${esc(j.id)}" data-t0="${t0(j)}">
-      <div class="job-hd">${Trace.chip(label(j), "")}<span class="jst ${j.status}">${STATUS[j.status] || j.status}</span>
-        <span class="jt-task">${esc(j.task.split("\n")[0])}</span><span class="dur">${stats}</span>
+      <div class="job-hd">${Trace.chip(label(j), "")}<span class="jst ${j.status}">${STATUS[j.status] || j.status}</span><span class="dur">${stats}</span>
         <button type="button" class="jt-more" aria-expanded="${infoOpen}">${t("ui.jobs.details")}${nf ? t("ui.jobs.followupsSuffix", { n: nf }) : ""}</button>${j.brief ? `<button type="button" class="jt-more jt-chainbtn" aria-expanded="${chainOpen}">${t("ui.jobs.chain")}${(j.brief.chain || []).length ? ` · ${j.brief.chain.length}` : ""}</button>` : ""}</div>
+      <div class="jt-task">${esc((j.title || j.task).split("\n")[0])}</div>
       <div class="jt-info"${infoOpen ? "" : " hidden"}><div class="js-pre">${esc(j.task)}</div>${followups(j)}
         <div class="jid">${esc(j.id)}${j.session ? t("ui.jobs.sessionSuffix", { id: esc(j.session.slice(0, 8)) }) : ""}${j.model ? ` · ${esc(j.model)}` : ""}</div></div>
       ${chainHtml(j)}${askHtml(j)}
       <div class="jterm-slot"></div></div>`;
-  }
-
-  function sheetHtml(j) {
-    const steps = (S.jobs[j.id] && S.jobs[j.id].steps && live(j) ? S.jobs[j.id].steps : j.steps) || [];
-    const words = (j.result || j.progress || "").trim();
-    const stats = [steps.length ? t("ui.jobs.calls", { n: j.n || steps.filter((s) => s.kind !== "think" && s.kind !== "text").length }) : "", used(j), eta(j),
-      j.cost ? `$${(+j.cost).toFixed(2)}` : ""].filter(Boolean).join(" · ");
-    if (j.tty) return ttyHtml(j, [used(j), eta(j), j.cost ? `$${(+j.cost).toFixed(2)}` : ""].filter(Boolean).join(" · "));
-    return `<div class="jsheet" data-sheet-job="${esc(j.id)}" data-t0="${t0(j)}">
-      <div class="job-hd">${Trace.chip(label(j), "")}<span class="jst ${j.status}">${STATUS[j.status] || j.status}</span><span class="dur">${stats}</span></div>
-      <h3 class="js-task">${esc(j.task.split("\n")[0].slice(0, 160))}</h3>
-      <details class="js-full"${taskOpen ? " open" : ""}><summary>${t("ui.jobs.details")}</summary>${j.task.length > 160 || j.task.includes("\n") ? `<div class="js-pre">${esc(j.task)}</div>` : ""}
-        <div class="jid">${esc(j.id)}${j.session ? t("ui.jobs.sessionSuffix", { id: esc(j.session.slice(0, 8)) }) : ""}${j.model ? ` · ${esc(j.model)}` : ""}</div></details>
-      ${followups(j)}
-      ${briefHtml(j)}
-      ${words ? `<section><h4>${j.result ? t("ui.jobs.result") : live(j) ? t("ui.jobs.progress") : t("ui.jobs.output")}</h4><div class="js-md md">${md(words)}</div></section>` : ""}
-      ${steps.length ? `<section><h4>${t("ui.jobs.trace")}</h4><ol class="steps">${Trace.steps(steps, { live: live(j), ended: !live(j), keep: 30, root: label(j), hidden: j.omitted })}</ol></section>` : ""}
-      <button class="btn wide" id="s-x">${t("ui.jobs.close")}</button></div>`;
   }
 
   // Supplements merged into this job (dispatch.py follow), oldest first, with whether its agent has them yet.
@@ -358,32 +319,21 @@ const Jobs = (() => {
     const body = $("#sheet-body"), same = !$("#sheet").hidden && $(`[data-sheet-job="${CSS.escape(j.id)}"]`, body);
     const back = same ? holdPlace(body, same, body.getBoundingClientRect().top, true) : null, top = body.scrollTop;
     sheet(sheetHtml(j), (el) => {
-      const x = $("#s-x", el), more = $(".jt-more:not(.jt-chainbtn)", el), task = $(".js-full", el);
-      if (x) x.onclick = close;
-      if (more) more.onclick = () => { infoOpen = !infoOpen; $(".jt-info:not(.jt-chain)", el).hidden = !infoOpen; more.setAttribute("aria-expanded", infoOpen); fit(); };
-      if (task) task.ontoggle = () => (taskOpen = task.open);
-      wireBrief(el);
+      const more = $(".jt-more:not(.jt-chainbtn)", el);
+      more.onclick = () => { infoOpen = !infoOpen; $(".jt-info:not(.jt-chain)", el).hidden = !infoOpen; more.setAttribute("aria-expanded", infoOpen); fit(); };
+      wireChain(el);
       el.querySelectorAll("[data-answer]").forEach((b) => (b.onclick = () => answer(j.id, b.dataset.answer, b)));
       Term.attach($(".jterm-slot", el), j);
     });
     if (same) { body.scrollTop = top; back(); }
-    Trace.settle(body);   // thinking boxes back on their newest line (live) or where he left them
   }
 
   // Fold / unfold the pane (remembered; the terminal refits to the room left) and keep the chain on its newest line
   // unless he scrolled up in it; the checklist above it never scrolls away.
   const fit = () => { if (typeof Term !== "undefined" && Term.fit) Term.fit(); };
-  function wireBrief(el) {
-    const head = $(".jb-head", el), body = $(".jb-body", el), box = $(".jb-chainbox", el);
-    const btn = $(".jt-chainbtn", el), pane = $(".jt-chain", el);
-    const shown = () => (pane ? chainOpen : briefOpen);
+  function wireChain(el) {
+    const btn = $(".jt-chainbtn", el), pane = $(".jt-chain", el), box = $(".jb-chainbox", el);
     const place = () => box && (box.scrollTop = chainTop == null ? 1e9 : chainTop);
-    if (head) head.onclick = () => {
-      briefOpen = !briefOpen; save("brief", briefOpen);
-      body.hidden = !briefOpen; head.setAttribute("aria-expanded", briefOpen); head.parentElement.classList.toggle("open", briefOpen);
-      if (shown()) place();
-      fit();
-    };
     if (btn && pane) btn.onclick = () => {
       chainOpen = !chainOpen; save("chain", chainOpen);
       pane.hidden = !chainOpen; btn.setAttribute("aria-expanded", chainOpen);
@@ -391,7 +341,7 @@ const Jobs = (() => {
       fit();
     };
     if (box) box.onscroll = () => { chainTop = box.scrollHeight - box.scrollTop - box.clientHeight < 8 ? null : box.scrollTop; };
-    if (shown()) place();
+    if (chainOpen) place();
   }
 
   async function show(id) {
@@ -418,7 +368,7 @@ const Jobs = (() => {
   }
 
   function close() { closeSheet(); }
-  function closed() { cur = null; taskOpen = false; chainTop = null; Term.stop(); }   // every way of closing the sheet ends here, so a late fetch cannot reopen it
+  function closed() { cur = null; infoOpen = false; chainTop = null; Term.stop(); }   // every way of closing the sheet ends here, so a late fetch cannot reopen it
 
   // ------------------------------------------------------------ mentions in replies → links
 
@@ -462,10 +412,6 @@ const Jobs = (() => {
     document.addEventListener("click", (e) => { if (e.target.closest("#app")) toggle(e); });
     railMq.addEventListener("change", render);
     if ($("#app")) new MutationObserver(() => syncRail(true)).observe($("#app"), { attributes: true, attributeFilter: ["data-page", "hidden"] });
-    $("#sheet-body").addEventListener("click", (e) => {
-      const st = e.target.closest(".jsheet .st.think, .jsheet .st.text");
-      if (st) Trace.toggle(st, e.target);
-    });
     document.addEventListener("keydown", (e) => {
       if ((e.key === "Enter" || e.key === " ") && e.target.closest && e.target.closest(".jd-head, [data-open-job]")) toggle(e) && e.preventDefault();
     });

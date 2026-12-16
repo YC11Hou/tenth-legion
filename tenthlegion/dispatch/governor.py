@@ -69,6 +69,10 @@ for a while instead of dispatching less, and when the computer gets bigger the l
  15. A cap on agents open at once, running and frozen together (open_cap / full;; room alone let one more in whenever the Mac had a quiet minute, and everything begun stayed
  open). At the cap a new or closed one waits in the line of 14 and starts by itself when a place is free; one already
  open goes on as before; nothing is ended for the cap. One more place for a job he is waiting on at hand or a relief job.
+ 16. What he is told is what happened: ps timed out at load 462, so "resumed" reached no process, the
+ record was cleared and the panel then blamed an outside SIGSTOP. resume keeps the record while the process tree
+ cannot be read; a round without a process table does nothing. A pause for a low weekly quota is judged again by a
+ fresh reading of the account signed in now (requota); one that also waits for a job keeps waiting for it.
  3. A job about to start while the machine is tight does not launch its claude yet (admit, called by the worker):
  it waits as a held start and is released like a paused one. A new agent is the costliest moment (claude plus
  its MCP servers), so holding it frees real memory where freezing a running one cannot.
@@ -319,6 +323,10 @@ class Table(dict):
     heads: dict = {}
     stats: dict = {}
     writes: set = frozenset()    # pids whose command writes a repository or a note (writing)
+
+
+QUOTA_WHY = re.compile(i18n.pattern("patterns.governor.quota"), re.I)
+QUOTA_LOW, QUOTA_FRESH = 15, 20 * 60      # percent of the week left above which quota is no reason; seconds a reading stands
 
 
 def process_table(envs=True) -> dict:
@@ -1584,6 +1592,10 @@ def resume(d, job, why, table=None) -> dict:
         return job
     if p.get("kind") in FROZEN:                       # a held start never ran: nothing to continue
         tbl = table if table is not None else process_table()
+        if p.get("kind") == "run" and alive(job.get("claude_pid")) and job["claude_pid"] not in tbl:
+            tbl = process_table()                     # ps timed out under load 465, so nobody got the
+            if job["claude_pid"] not in tbl:          # SIGCONT, yet the record was cleared and he was told it went on
+                return job
         if p.get("kind") == "run":
             signal_tree(list(reversed(tree(job.get("claude_pid"), tbl))), signal.SIGCONT)
         signal_tree(strays(job["id"], tbl), signal.SIGCONT)   # by its own tag, so also after a park or a stale claude_pid
@@ -1592,6 +1604,52 @@ def resume(d, job, why, table=None) -> dict:
                                              "why": p.get("why"), "resumed": why}])[-PAUSE_LOG:]
     return _mark(d, job["id"], paused=None, paused_secs=round((job.get("paused_secs") or 0.0) + secs, 1),
                  paused_log=log)
+
+
+def alive(pid) -> bool:
+    try:
+        os.kill(int(pid or 0) or -1 << 30, 0)
+        return True
+    except PermissionError:
+        return True
+    except (OSError, ValueError, OverflowError):
+        return False
+
+
+def quota_now():
+    """The newest weekly reading (initiative/quota.py, every 5 min), only when fresh and taken on the account in use now."""
+    try:
+        import accountswitch
+        with open(jvhome.state() / "initiative" / "quota.jsonl", "rb") as fh:
+            fh.seek(0, 2)
+            fh.seek(max(0, fh.tell() - 4096))
+            q = json.loads(fh.read().splitlines()[-1])
+        age = time.time() - datetime.fromisoformat(q["at"]).timestamp()
+        return q if q.get("ok") and q.get("account") and q["account"] == accountswitch.current()[:8] and age < QUOTA_FRESH else None
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        return None
+
+
+def requota(d, jobs) -> list:
+    """A pause by hand whose reason is a weekly quota that ran low is judged again by today's reading (was the account he had just left). Over: the reason is corrected, a pause that also waits for a job (`for`) keeps
+ waiting for it, one that had no other reason goes to the governor, which starts it once there is room."""
+    due = [j for j in jobs if (j.get("paused") or {}).get("manual") and not j["paused"].get("quota")
+           and j["status"] in ("queued", "running") and QUOTA_WHY.search(j["paused"].get("why") or "")]
+    q = quota_now() if due else None
+    left = q["seven_day"]["remaining"] if q else 0
+    if left < QUOTA_LOW:
+        return []
+    read, out = localtz.to_local(datetime.fromisoformat(q["at"])), {}
+    at = f"{read:%H:%M} {localtz.abbr(read)}"
+    for j in due:
+        p = j["paused"]
+        why = i18n.t("server.gov.quota_for" if p.get("for") else "server.gov.quota_free", left=left, at=at, job=p.get("for"))
+        _mark(d, j["id"], paused=dict(p, why=why, quota={"at": q["at"], "remaining": left, "was": p.get("why")}))
+        if not p.get("for"):
+            to_auto(d, j["id"])
+        key = json.dumps(j.get("origin"), sort_keys=True)
+        out.setdefault(key, (j.get("origin"), []))[1].append(_label(j))
+    return [(o, i18n.t("server.gov.quota_line", left=left, at=at, labels=i18n.t("server.liveness.sep").join(ls))) for o, ls in out.values()]
 
 
 def heavy_holder() -> str:
@@ -1775,6 +1833,8 @@ def tick(d, measure=snapshot, table=None, now=None, dry=False) -> list:
     now = time.time() if now is None else now
     st = read_state(d)
     snap, tbl = measure(), (process_table() if table is None else table)
+    if table is None and not tbl:                     # ps gave nothing (timed out under load): no decision rests on that
+        return []
     if not dry and table is None:
         nice_strays()
     jobs = mark_serving(d, d.all_jobs(), now, dry=True) if dry else mark_serving(d, mark_focus(d, d.all_jobs(), now), now)
@@ -1791,6 +1851,9 @@ def tick(d, measure=snapshot, table=None, now=None, dry=False) -> list:
             continue
         lines.append((j.get("origin"), i18n.t("server.gov.front_line", label=_label(j), why=gate['why'])))
     jobs = d.all_jobs() if old and gate.get("closed") else jobs
+    told = [] if dry else requota(d, jobs)
+    if told:
+        lines, jobs = lines + told, mark_hot(d, d.all_jobs(), now, dry=True)
     actions, verdict, why = plan(snap, jobs, tbl, now, st.get("last_action", 0))
     due = [j for a, j, _ in actions if a == "park" and not dry and not finishing(j, tbl, now)]
     late = {j["id"] for a, j, _ in actions if a == "park"}    # parked here, or finishing a write: not stopped again
@@ -1818,7 +1881,8 @@ def tick(d, measure=snapshot, table=None, now=None, dry=False) -> list:
             _mark(d, job["id"], paused=dict(j["paused"], told=True))
         elif act in ("resume", "release"):
             mins = max(1, round((now - (job["paused"].get("since_ts") or now)) / 60))
-            resume(d, job, reason, tbl)
+            if paused(resume(d, job, reason, tbl)):   # its processes could not be read: still frozen, next tick
+                continue
             lines.append((job.get("origin"), i18n.t("server.gov.room", why=reason, label=_label(job)) +
                           (i18n.t("server.gov.room_resumed", mins=mins) if act == "resume" and job["paused"].get("kind") == "run"
                            else i18n.t("server.gov.room_continued", mins=mins) if act == "resume"

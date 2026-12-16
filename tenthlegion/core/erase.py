@@ -28,7 +28,7 @@ if __package__ in (None, ""):
 from core import home as jvhome, i18n  # noqa: E402
 
 PHRASE = "DELETE"
-KNOWN = ("state", "context", "skills", "config.local.json", "projects.local.json", "AGENTS.md", "demo.json", ".DS_Store")
+KNOWN = ("state", "context", "skills", "modules", "config.local.json", "projects.local.json", "AGENTS.md", "demo.json", ".DS_Store")
 BACKUPS = ("config.local.json", "projects.local.json")      # their copies (.bak,.tmp, dated) go too
 SHARED = ("Desktop", "Documents", "Downloads", "Library", "Library/Application Support", "Library/Caches", "Applications",
           "Movies", "Music", "Pictures", "Public")

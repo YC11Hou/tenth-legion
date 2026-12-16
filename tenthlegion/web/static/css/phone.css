@@ -271,17 +271,14 @@
 :root[data-form="phone"] .c-end { margin-top: auto; }
 :root[data-form="phone"] .call[data-mode="err"] .c-end { background: var(--m-btn); color: var(--text); box-shadow: var(--m-btn-edge); }   /* no call to hang up: a plain close */
 
-/* agent sheet: one dismiss (the round X and the swipe), the task as an 18 pt title, sections parted by space and a small grey
+/* agent sheet: one dismiss (the round X and the swipe), the task on one line, sections parted by space and a small grey
  label instead of a rule each, the record id as the quietest line (ChatGPT activity sheet: one header, no stacked boxes) */
-:root[data-form="phone"] .jsheet #s-x { display: none; }
 :root[data-form="phone"] .jsheet .job-hd { align-items: center; }
-:root[data-form="phone"] .jsheet h3.js-task { margin-top: 12px; font-size: var(--fs-title); line-height: 1.4; font-weight: 600; }
 :root[data-form="phone"] .jsheet .job-hd .dur { flex-basis: 100%; margin-left: 0; }   /* the stats line under the chips, left-aligned, not floating */
 :root[data-form="phone"] .sheet-body { padding-left: var(--gutter); padding-right: var(--gutter); }
 :root[data-form="phone"] .jsheet > * + * { margin-top: 16px; }
 :root[data-form="phone"] .jsheet section { padding-top: 0; border-top: 0; }
 :root[data-form="phone"] .jsheet h4 { margin: 0 0 8px; font: 500 var(--fs-sub)/18px var(--sans); letter-spacing: 0; color: var(--text-3); }
-:root[data-form="phone"] .jsheet .js-md { font-size: var(--fs-body); }
 :root[data-form="phone"] .jsheet .jid { margin-top: 24px; font-size: var(--fs-tag); color: var(--text-3); opacity: .8; }
 
 /* image viewer: an opaque black stage (iOS Photos, ChatGPT / Grok), the page never shows through; round glass keys */

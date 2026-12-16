@@ -72,8 +72,13 @@ class Job:
                             **{x: v for x, v in s.items() if x != "run"}, "state": "run" if s.get("run") and not done else "done"})
         return out
 
-    def screen(self) -> bytes:
-        """The terminal of an agent that has one, up to what it was answered."""
+    def screen(self, now) -> bytes:
+        """An agent's terminal, up to what it was answered; one with no recorded screen has its steps printed there."""
+        if not self.spec.get("tty"):
+            rows = [f"\x1b[97m\u23fa\x1b[0m {s['text']}\r\n" if s["kind"] == "text" else
+                    f"\x1b[32m\u23fa\x1b[0m \x1b[1m{s['label']}\x1b[0m({s['arg']})\r\n" + (f"  \x1b[2m\u23bf  {s['out']}\x1b[0m\r\n" if s.get("out") else "")
+                    for s in self.steps(now)]
+            return "\r\n".join(rows).encode()
         rows = self.spec["tty"] + (self.spec[f"tty_{self.answer}"] if self.answer else [])
         return "\r\n".join(rows).encode()
 
@@ -92,7 +97,7 @@ class Job:
                                        "basis": f"checklist {st['done']}/{n}", "key": f"{self.id}-{st['at']}"}
         brief = None if end else {"doing": st["doing"], "said": "", "done": st["done"], "of": n, "calls": len(self.steps(now)),
                                   "active": now - 3, "key": f"{st['at']}/{self.answer}"}
-        return {**self.head(now), "task": self.spec["task"], "ended": end, "followups": [], "decision": None, "tty": dict(TTY) if self.spec.get("tty") else None,
+        return {**self.head(now), "task": self.spec["task"], "ended": end, "followups": [], "decision": None, "tty": dict(TTY, replay=not self.spec.get("tty")),
                 "brief": brief, "ask": ask, "eta": eta, **({} if end else {"phase": "doing"})}
 
     def detail(self, now) -> dict:
@@ -387,9 +392,9 @@ class Demo:
 
     async def job_tty(self, request):
         _, j = self.job(request)
-        if not j or not j.spec.get("tty"):
+        if not j:
             return web.json_response({"error": NOT_HERE}, status=404)
-        data = j.screen()
+        data = j.screen(time.time())
         at = min(len(data), max(0, int(request.query.get("from") or 0)))
         return web.Response(body=data[at:], content_type="application/octet-stream", headers={
             "Cache-Control": "no-store", "X-Tty-Size": str(len(data)), "X-Tty-From": str(at), "X-Tty-Next": str(len(data)), "X-Tty-Grid": f"{TTY['cols']}x{TTY['rows']}"})

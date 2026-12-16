@@ -32,6 +32,10 @@ Two layers, each where it can see the failure:
  cap a job that is at_work goes on in its own session; it ends once quiet, or when run_more is used up (the same total
  a chain of timeouts got), and then goes to the patrol like any exhausted chain.
 
+6. A session that "belongs to another account" (he signed in to another one, 2026-12-16) is neither silent nor lost: the
+ worker sees Claude Code's own line and goes on with the option for it, or ends the job at once with `lost = account`
+ until he has spoken of the switch (accountswitch.py).
+
 Python 3.9 compatible (imported by the Tenth Legion service).
 """
 from __future__ import annotations
@@ -54,7 +58,8 @@ MAX_RESUME = int(os.environ.get("DISPATCH_MAX_RESUME") or 2)      # lost-process
 ACTIVE_SEC = 40 * 60       # past the run cap, a sign of work this recent means the agent is working, not hung
 RESUMABLE = ("vanished", "exited", "timeout")
 KIND_ZH = {"api_error": i18n.t("server.liveness.api_error"), "stall": i18n.t("server.liveness.stall"), "vanished": i18n.t("server.liveness.vanished"), "exited": i18n.t("server.liveness.exited"),
-           "timeout": i18n.t("server.liveness.timeout"), "quota": i18n.t("server.liveness.quota"), "worker": i18n.t("server.liveness.worker"), "turn": i18n.t("server.liveness.turn")}
+           "timeout": i18n.t("server.liveness.timeout"), "quota": i18n.t("server.liveness.quota"), "worker": i18n.t("server.liveness.worker"), "turn": i18n.t("server.liveness.turn"),
+           "account": i18n.t("server.liveness.account")}
 QUOTA = re.compile(r"usage limit|hit your (usage )?limit|limit reached|credit balance|out of (extra )?usage", re.I)
 
 
@@ -169,6 +174,8 @@ def end_reason(job):
         return None
     if lv.get("lost") in RESUMABLE:
         return lv["lost"], True
+    if lv.get("lost") == "account":             # goes on once he spoke of the switch (dispatch.account_tick)
+        return "account", False
     if job["status"] == "failed" and i18n.t("server.liveness.timed_out") in text:     # records from before the worker tagged timeouts
         return "timeout", True
     if job["status"] == "aborted":
@@ -197,6 +204,8 @@ def end_line(job) -> str:
                if lv.get("resumes", 0) >= MAX_RESUME else i18n.t("server.liveness.resume_failed"))
     elif kind in ("api_error", "stall"):
         did = i18n.t("server.liveness.push_cap", pushes=lv.get('pushes'))
+    elif kind == "account":
+        did = i18n.t("server.liveness.account_did")
     elif kind == "quota":
         did = i18n.t("server.liveness.quota_did")
     else:

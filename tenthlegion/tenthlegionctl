@@ -82,6 +82,8 @@ usage: tenthlegionctl <command>
   ios         build the iPhone app and install it on the connected iPhone (needs Xcode + an Apple ID; web/iosapp/build.sh)
   link <run|start|stop|status|pair|approve|deny|devices|revoke|push-test|deploy-relay>
               Base connector for the native apps: relay, device pairing, push (link/README.md)
+  module <list|new|check|enable|disable|data|run>
+              your own features: a blank one to edit, what it may do, on / off, its data (core/modules.py; docs/modules.md)
   erase-all [--dry-run] [--without-relay] [--confirm DELETE]
               delete all Tenth Legion data of an install whose TENTHLEGION_HOME is its own folder: every paired device, this Mac's
               entry on the relay, the background jobs, the folder; refused for data inside a source checkout (core/erase.py)
@@ -285,6 +287,7 @@ case "$cmd" in
   ios)       bash "$HERE/web/iosapp/build.sh" "$@" ;;
   link)      "$PYTHON" "$HERE/link/linkctl.py" "$@" ;;
   demo)      "$PYTHON" "$HERE/demo/democtl.py" "$@" ;;
+  module)    exec "$PYTHON" "$HERE/core/modules.py" "$@" ;;
   erase-all) exec "$PYTHON" "$HERE/core/erase.py" "$@" ;;
   voice)     bash "$HERE/voicechat/voicectl" "$@" ;;
   hooks)

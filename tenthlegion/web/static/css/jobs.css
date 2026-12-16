@@ -39,16 +39,11 @@ a.joblink { text-decoration: none; border-bottom: 1px dashed currentColor; curso
 
 .sheet-body:has(.jsheet) { background: var(--glass-solid); }   /* a text-heavy sheet reads on a solid surface */
 .jsheet .job-hd .dur { margin-left: auto; font-size: var(--fs-note); color: var(--text-2); font-variant-numeric: tabular-nums; }
-.jsheet h3 { margin: 12px 0 0; overflow-wrap: anywhere; }
 .jsheet > * + * { margin-top: 12px; }
 .jsheet h4 { margin: 0 0 6px; font-size: var(--fs-note); font-weight: 600; letter-spacing: .04em; color: var(--text-3); }
-.jsheet section:not(.jt-brief) { padding-top: 10px; border-top: 1px solid var(--hair); }
-.jsheet .js-md { font-size: var(--fs-ui); line-height: 1.6; overflow-wrap: anywhere; }
-.jsheet .js-md p { margin: 0 0 8px; } .jsheet .js-md p:last-child { margin: 0; }
-.jsheet .js-md pre { overflow-x: auto; background: var(--sunken); padding: 8px 10px; border-radius: var(--r-m); font-size: var(--fs-note); }
+.jsheet section { padding-top: 10px; border-top: 1px solid var(--hair); }
 .jsheet .js-md ul, .jsheet .js-md ol { margin: 4px 0; padding-left: 20px; }
 .jsheet .js-pre { margin-top: 6px; max-height: 30vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; color: var(--text-2); }
-.jsheet .steps .tx { -webkit-line-clamp: 3; }
 
 .jd-fu { margin-right: 6px; padding: 1px 6px; border-radius: var(--r-m); font-size: var(--fs-tag); background: var(--track); color: var(--text-2); }
 .jsheet .js-fu { list-style: none; margin: 0; padding: 0; }
@@ -58,35 +53,16 @@ a.joblink { text-decoration: none; border-bottom: 1px dashed currentColor; curso
 .jsheet .js-fu-st.wait { color: var(--warn, var(--text-2)); }
 .jsheet .js-fu .js-pre { margin-top: 2px; max-height: 16vh; }
 
-/* ---- Summary (dispatch/progress.py): a row's second line, the -p sheet's pane, and the chain styles both sheets share ---- */
+/* ---- Summary (dispatch/progress.py): a row's second line and the sheet's chain ---- */
 .jd-now { grid-column: 2 / -1; display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: -4px; font-size: var(--fs-note); color: var(--text-3); }
 .jd-doing { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.jd-doing i, .jb-head .jb-doing i { font-style: normal; }
+.jd-doing i { font-style: normal; }
 @media (max-width: 520px) { .jd-now { grid-column: 1 / -1; padding-left: 16px; margin-top: 0; } }
 .jb-bar { flex: none; display: inline-block; width: 40px; height: 4px; border-radius: var(--r-full); overflow: hidden; background: var(--track); }
 .jb-bar i { display: block; height: 100%; border-radius: var(--r-full); background: var(--ink); }
 .jb-n { flex: none; font-size: var(--fs-tag); color: var(--text-3); font-variant-numeric: tabular-nums; }
-.jt-brief { flex: none; border-radius: var(--r-m); background: var(--sunken); }
-.jb-head { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 12px; border: 0; background: none; cursor: pointer;
-  color: var(--text); font: var(--fs-sub) var(--sans); text-align: left; }
-.jb-head b { flex: none; font-weight: 600; }
-.jb-head .jb-doing { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); }
-.jb-body { display: flex; flex-direction: column; height: auto; max-height: min(40vh, 360px); padding: 0 12px; border-top: 1px solid var(--hair); font-size: var(--fs-sub); }
-.jb-body[hidden] { display: none; }
-.jb-top { flex: none; max-height: 50%; overflow-y: auto; padding-bottom: 2px; border-bottom: 1px solid var(--hair); }
 .jb-chainbox { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 10px; }
-.jb-body h5 { margin: 12px 0 4px; font-size: var(--fs-note); font-weight: 600; letter-spacing: .04em; color: var(--text-3); }
-.jb-items, .jb-chain { list-style: none; margin: 0; padding: 0; }
-.jb-items { margin-top: 10px; }
-.jb-items li { display: flex; gap: 6px; line-height: 1.5; color: var(--text-2); }
-.jb-items li + li { margin-top: 4px; }
-.jb-items li.done { color: var(--text-3); }
-.jb-items li.doing .jb-mk { color: var(--accent); }
-.jb-mk { flex: none; width: 1em; text-align: center; }
-.jb-dn p { margin: 8px 0 0; line-height: 1.5; }
-.jb-top > :last-child { margin-bottom: 8px; }
-.jb-dn b { margin-right: 6px; font-size: var(--fs-note); font-weight: 600; color: var(--text-3); }
-.jb-step + .jb-step::before { content: " · "; color: var(--text-3); }
+.jb-chain { list-style: none; margin: 0; padding: 0; }
 .jb-chain li + li { margin-top: 8px; }
 .jb-calls { display: block; font: var(--fs-note)/1.5 var(--sans); color: var(--text-3); }
 .jb-tx { display: flex; gap: 6px; line-height: 1.5; overflow-wrap: anywhere; }
@@ -155,8 +131,6 @@ a.joblink { text-decoration: none; border-bottom: 1px dashed currentColor; curso
     scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 22%, transparent) transparent; }
   :root:not([data-form="phone"]) .sheet .ov-x { background: transparent; color: var(--text-2); border-radius: var(--r-m); }
   :root:not([data-form="phone"]) .sheet .ov-x:hover { background: var(--track); color: var(--text); }
-  :root:not([data-form="phone"]) .jsheet #s-x { display: none; }   /* the dialog closes by its x or Esc, no second close bar */
   @keyframes sheet-pop { from { opacity: 0; transform: scale(.97); } }
   @media (prefers-reduced-motion: reduce) { :root:not([data-form="phone"]) .sheet-card { animation: none; } }
 }
-.jsheet .js-full > summary { display: inline-flex; align-items: center; gap: 6px; list-style: none; font-size: var(--fs-sub); color: var(--text-3); cursor: pointer; }   /* Details: full task + ids, out of the way */

@@ -25,6 +25,7 @@ from . import sourcecheck
 from . import vault
 import selfdo  # noqa: E402 
 import tripjob  # noqa: E402 
+import accountswitch  # noqa: E402 (an old account's session goes on only over a switch he spoke of, 12/16)
 import donecheck  # noqa: E402 (completion check: the one completion gate shared with supervise / blocked / pending)
 import frontgate  # noqa: E402 
 from overseer import keeper as overseer_keeper  # noqa: E402 (what he handed over, until it is really done)
@@ -272,6 +273,11 @@ def fresh_after_fallback(w, key, s, model):
                 s.sid[:8], key, model)
 
 
+def unusable(err) -> bool:
+    """A resume Claude Code refused for good: the session is gone, or belongs to an account it will not switch from."""
+    return "No conversation found" in err or accountswitch.FLAG in err
+
+
 def same_ai(s) -> bool:
     """Whether stream S still runs on the AI chosen for the chat (ClaudeStream.current)."""
     return getattr(s, "current", lambda: True)()
@@ -304,6 +310,7 @@ class Brain:
             key = f"{session_key}#{self.lane}"
             sid, existed = w.sessions.get(key)
             s = self.stream
+            sid, existed = w.own_session(key, sid, existed, s)
             if s and s.alive() and (s.sid == sid and same_ai(s) or s.busy()):
                 return s
             if s:
@@ -436,7 +443,7 @@ class Brain:
         if res is None:
             with w.lock:
                 self.stream = None
-                if s.resume and "No conversation found" in s.stderr_tail:
+                if s.resume and unusable(s.stderr_tail):
                     w.sessions.reset(self.key)
             log.warning("brain lane %s: claude exited: %s", self.lane, s.stderr_tail[-300:])
             msgs, self.msgs = self.msgs, []         # spare1: the message was lost here
@@ -904,6 +911,7 @@ class ChatWorker(threading.Thread):
             self.ch = ch or self.ch     # replies go to the channel of the message submitted last
             sid, existed = self.sessions.get(session_key)
             s = self.stream
+            sid, existed = self.own_session(session_key, sid, existed, s)
             # A running turn keeps its process even across the daily session boundary; idle ones follow it.
             if s and s.alive() and (s.sid == sid and same_ai(s) or s.busy()):
                 self.chat_id = chat_id      # replies go to the channel the latest message came from
@@ -917,6 +925,14 @@ class ChatWorker(threading.Thread):
                 self.progress({"type": "start"})
             self.stream.send(prompt)
         self.ch.typing(chat_id)
+
+    def own_session(self, key, sid, existed, s=None):
+        """(sid, existed) to start KEY's stream on. A session of another sign-in he never spoke of switching from is left
+ as it is and a fresh one answers, so the chat never stands still; he is asked once (ops.account_tick)."""
+        if existed and not (s and s.alive() and s.sid == sid) and accountswitch.state(self.cfg["workspace"], sid, "chat") == "ask":
+            log.warning("session %s (%s) belongs to another account: a fresh one answers, he is asked", sid[:8], key)
+            return self.sessions.reset(key), False
+        return sid, existed
 
     def resumable(self, session_key, sid):
         """Resume when a turn of this session ever ran: marked started, or its transcript exists (turn died early)."""
@@ -940,7 +956,7 @@ class ChatWorker(threading.Thread):
                 # gone session -> fresh one; fresh start on an id that already has a transcript -> resume it.
                 pending, self.stream = self.pending, None
                 self.pending = []
-                gone = s.resume and "No conversation found" in s.stderr_tail
+                gone = s.resume and unusable(s.stderr_tail)
                 in_use = not s.resume and "already in use" in s.stderr_tail
                 if pending and (gone or in_use):
                     log.warning("claude stream: session %s %s, retrying", s.sid, "gone" if gone else "in use")
@@ -1100,7 +1116,7 @@ class ChatWorker(threading.Thread):
                 out.append((att["kind"], ch.download(att, day_dir)))
             except Exception as e:
                 log.warning("attachment download failed (%s): %s", ch.name, e)
-                out.append((f"{att.get('kind') or 'File'}",
+                out.append((f"{att.get('kind') or 'File'} (could not be fetched: {e}; ask {owner.ref()} to resend)",
                             str(att.get("name") or "attachment")))
         return out
 

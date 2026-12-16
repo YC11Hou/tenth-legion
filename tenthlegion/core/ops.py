@@ -56,6 +56,7 @@ def dispatch_watcher(channels, stop_after=None):
     while True:
         try:
             ended = []
+            account_tick(channels, by_name)
             for job in dispatch.unreported():
                 if hold_net_job(job, channels, by_name):
                     continue
@@ -243,6 +244,15 @@ def patrol_tick(channels, by_name):
                 broadcast([c for c in channels if c.name != "web"], text)
         except Exception:
             log.exception("patrol notice failed: %s", text)
+
+
+def account_tick(channels, by_name):
+    """Jobs stopped because he signed in to another Claude account (dispatch/accountswitch.py): resumed, or one question."""
+    try:
+        for origin, text in dispatch.account_tick():
+            _tell(channels, by_name, origin, text)
+    except Exception:
+        log.exception("account switch tick failed")
 
 
 def governor_tick(channels, by_name):

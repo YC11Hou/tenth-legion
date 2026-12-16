@@ -143,7 +143,7 @@ DEFAULTS = {
     "wake_hour": 8,           # the burn breaker's projection must still leave the floor at this hour
     "projection_hours": 8,    #... looking no further ahead than this by day
     # The explore front: one early high-value direction a cycle, researched and built.
-    "explore_enabled": True,
+    "explore_enabled": False,
     "explore_modes": ["night", "idle"],   # only while he is away from the Mac
     "explore_min_battery": 60,  # on battery, never below this percent (on AC always fine)
     "explore_model": "sonnet",

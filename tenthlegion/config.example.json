@@ -36,6 +36,7 @@
   "vault_cli": "",
   "_setup_doc": "every value above is asked once by first-run setup (core/onboard.py); ./tenthlegionctl setup questions lists what each one is for",
   "travel": [],
+  "travel_pass_interviews": false,
   "inbox_watch": {"enabled": true, "poll_s": 30, "mail": true, "model": "sonnet", "ignore_senders": []},
   "_inbox_watch_doc": "core/inboxwatch.py: new SMS / iMessage (chat.db) and mail (Mail.app index) judged and pushed to the chat within a minute or two; ignore_senders = your own number(s) that self-notifications come from",
   "_travel_doc": "trips away from work: [{\"from\": \"YYYY-MM-DD\", \"back\": \"YYYY-MM-DD\", \"where\": \"...\"}]; timeline-plan plans and carries no ○ rows on days from..back-1 except travel rows (skills/timeline/tl_travel.py set / clear / show)",

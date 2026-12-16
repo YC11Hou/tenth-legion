@@ -122,7 +122,7 @@ def sync_health(path, newest):
     names = account_names()
     for uuid, ts in sorted(newest.items(), key=lambda kv: -kv[1]):
         name = names.get(uuid, uuid[:8])
-        info.append(f"{name} {datetime.fromtimestamp.strftime('%m-%d %H:%M')}")
+        info.append(f"{name} {datetime.fromtimestamp(ts, REC_TZ).strftime('%m-%d %H:%M')}")
         if name in names.values() and now - ts > ACCOUNT_STALE_H * 3600:
             warns.append(f"{name}: no message for {(now - ts) / 3600:.0f}h, the account may be offline in Mail.app")
     return warns, "newest per account: " + ", ".join(info)

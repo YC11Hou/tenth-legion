@@ -368,7 +368,7 @@ class RealtimeChat:
             meter.feed(self, data if kind == "frame" else None)   # the voice window's live orb (meter.py)
             if frames.qsize() >= BACKLOG_WARN and self.clock() - self.backlog_at > 30:
                 self.backlog_at = self.clock()
-                self.log(f"voice: [{datetime.now:%H:%M:%S}] mic queue {frames.qsize} items behind "
+                self.log(f"voice: [{datetime.now(REC_TZ):%H:%M:%S}] mic queue {frames.qsize()} items behind "
                          f"(~{self.lag(frames.qsize()):.1f} s): this process is not keeping up (load?)")
 
     def lag(self, items):
@@ -411,14 +411,14 @@ class RealtimeChat:
         if self.talked:
             return self.log("voice: greeting skipped, he is already talking")
         await s.ws.send_bytes(frame(SAY_HELLO, {"content": text}, s.sid))
-        self.log(f"voice: [{datetime.now:%H:%M:%S}] greeted {text!r}")
+        self.log(f"voice: [{datetime.now(REC_TZ):%H:%M:%S}] greeted {text!r}")
         self.record("tenthlegion", text)
 
     async def _confirm(self, clip):
         """A wake from the model opens the session only once the ASR has heard the call in CLIP (wakecheck.py)."""
         if clip is not None:
             ok, text, why = await self.checker.check(clip)
-            self.log(f"voice: [{datetime.now:%H:%M:%S}] wake {'confirmed' if ok else 'REJECTED'} by ASR: {why}, "
+            self.log(f"voice: [{datetime.now(REC_TZ):%H:%M:%S}] wake {'confirmed' if ok else 'REJECTED'} by ASR: {why}, "
                      f"heard {text!r}")
             if not ok:
                 self.opening, self.woke_at = False, 0.0
@@ -437,7 +437,7 @@ class RealtimeChat:
         state = "open" if self.sess is not None else "opening" if self.opening else "idle"
         backlog = self.frames.qsize() if self.frames is not None else 0
         lost = sys.modules["voicechat.listener"].MIC_FLAGS["overflow"] if "voicechat.listener" in sys.modules else 0
-        self.log(f"voice: [{datetime.now:%H:%M:%S}] wake {'FIRED' if a['fired'] else 'miss'} peak {a['peak']:.2f}"
+        self.log(f"voice: [{datetime.now(REC_TZ):%H:%M:%S}] wake {'FIRED' if a['fired'] else 'miss'} peak {a['peak']:.2f}"
                  f" (threshold {a['threshold']}), {a['hits']}/{a['frames']} frames >= threshold, best run "
                  f"{a['best_run']}/{a['patience']}, session {state}{', in cooldown' if a['cooling'] else ''}, queue "
                  f"{backlog} items (~{self.lag(backlog):.1f} s behind), scoring {a['max_ms']:.0f} ms max/frame, "

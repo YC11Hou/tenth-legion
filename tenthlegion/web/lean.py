@@ -6,37 +6,81 @@ was sent 20 MB of two screenshots, eight times each, and a 140 KB panel event ev
 messages and their receipts waited behind them. Python 3.9, stdlib + macOS `sips`.
 """
 import mimetypes
+import shutil
 import subprocess
+import tempfile
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 SMALL_MAX = 150_000          # bytes of a small copy, at most
 SMALL_STEPS = ((1800, 60), (1600, 50), (1300, 50), (1100, 45), (900, 45), (700, 40), (520, 35), (360, 30))    # longest side px, JPEG quality
 SMALL_TYPES = {".png", ".jpg", ".jpeg", ".webp", ".heic", ".bmp", ".tif", ".tiff"}
+VIDEO_TYPES = {".mp4", ".mov", ".webm", ".m4v"}
 PIECE_MAX = 256 * 1024
 _lock = threading.Lock()
+COVERS = ThreadPoolExecutor(1, thread_name_prefix="cover")      # one at a time, never on the threads messages are stored on
 
 
 def small(path: Path) -> Path:
-    """PATH's copy for the chat column (<day>/.small/<name>.jpg, made once, <= SMALL_MAX); PATH itself when it is
- small enough already, is no still image, or sips cannot read it."""
+    """PATH's copy for the chat column (<day>/.small/<name>.jpg, made once, <= SMALL_MAX), a video's being its cover;
+ PATH itself when it is small enough already, is no still image, or sips cannot read it."""
+    if path.suffix.lower() in VIDEO_TYPES:
+        return cover(path)
     if path.suffix.lower() not in SMALL_TYPES or path.stat().st_size <= SMALL_MAX:
         return path
     out = path.parent / ".small" / (path.name + ".jpg")
     with _lock:
-        if out.exists() and out.stat().st_mtime_ns >= path.stat().st_mtime_ns:
+        if _made(out, path):
             return out
-        out.parent.mkdir(exist_ok=True)
-        tmp = out.with_suffix(".tmp.jpg")
-        for side, quality in SMALL_STEPS:
-            r = subprocess.run(["/usr/bin/sips", "-s", "format", "jpeg", "-s", "formatOptions", str(quality), "-Z", str(side),
-                                str(path), "--out", str(tmp)], capture_output=True, timeout=30)
-            if r.returncode or not tmp.exists():
-                return path
-            if tmp.stat().st_size <= SMALL_MAX:
-                break
-        tmp.replace(out)
-    return out
+        return out if _shrink(path, out) else path
+
+
+def _made(out, path):
+    return out.exists() and out.stat().st_mtime_ns >= path.stat().st_mtime_ns
+
+
+def _shrink(src, out) -> bool:
+    """OUT:= the still image SRC as a JPEG of at most SMALL_MAX."""
+    out.parent.mkdir(exist_ok=True)
+    tmp = out.with_suffix(".tmp.jpg")
+    for side, quality in SMALL_STEPS:
+        r = subprocess.run(["/usr/bin/sips", "-s", "format", "jpeg", "-s", "formatOptions", str(quality), "-Z", str(side),
+                            str(src), "--out", str(tmp)], capture_output=True, timeout=30)
+        if r.returncode or not tmp.exists():
+            return False
+        if tmp.stat().st_size <= SMALL_MAX:
+            break
+    tmp.replace(out)
+    return True
+
+
+def cover(path: Path) -> Path:
+    """The picture the video PATH shows until it is played (kept beside the small copies): its first frame, or when it
+ fades in from black the first one within 5 s that is not. ValueError when nothing can read it. Runs on COVERS."""
+    out = path.parent / ".small" / (path.name + ".jpg")
+    if _made(out, path):
+        return out
+    ffmpeg, lit = shutil.which("ffmpeg"), "signalstats,metadata=select:key=lavfi.signalstats.YAVG:value=24:function=greater"
+    with tempfile.TemporaryDirectory(prefix="cover-") as tmp:
+        png = Path(tmp) / (path.name + ".png")
+        cut = lambda *how: ["/usr/bin/nice", "-n", "15", ffmpeg, "-loglevel", "error", "-y", "-threads", "2", *how, "-frames:v", "1", str(png)]
+        tries = [cut("-t", "5", "-i", str(path), "-vf", lit), cut("-i", str(path))] if ffmpeg else \
+            [["/usr/bin/qlmanage", "-t", "-s", "1280", "-o", tmp, str(path)]]       # a Mac without ffmpeg: the system's thumbnail
+        try:
+            for cmd in tries:
+                subprocess.run(cmd, capture_output=True, timeout=15)
+                if png.exists() and _shrink(png, out):
+                    return out
+        except subprocess.TimeoutExpired:
+            pass
+    raise ValueError("no picture in this video")
+
+
+def warm(path: Path):
+    """Make the cover of a video that is being posted before a page asks for it."""
+    if path.suffix.lower() in VIDEO_TYPES:
+        COVERS.submit(cover, path)
 
 
 def piece(path: Path, query) -> tuple:

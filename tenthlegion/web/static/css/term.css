@@ -7,7 +7,7 @@
 .jsheet.tty .job-hd { flex: none; display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; min-height: 36px; gap: 10px; margin-right: 48px; white-space: nowrap; }
 /* one row at every width: the agent chip gives way (ellipsis) before status / time used / details would wrap below it */
 .jsheet.tty .job-hd .actor { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.jt-task { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; font-size: var(--fs-body); }
+.jsheet.tty > .jt-task { flex: none; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; font-size: var(--fs-body); }
 .jt-more { flex: none; height: 22px; padding: 0 10px; border: 0; border-radius: var(--r-full); cursor: pointer; background: var(--track); color: var(--text-2); font: var(--fs-sub) var(--sans); }
 .jt-more[aria-expanded="true"] { background: var(--accent-wash); color: var(--accent); }
 .jt-info { flex: none; max-height: 34vh; overflow: auto; padding: 12px 12px; border-radius: var(--r-m); background: var(--sunken); font-size: var(--fs-ui); }
@@ -27,6 +27,7 @@
 .jterm.fill { margin: 0 auto; }
 .jterm.loading { visibility: hidden; }   /* until the latest output is in at this window's size (term.js reveal) */
 .jterm-slot:has(.jterm.loading)::before { content: var(--ui-css-termLoading); position: absolute; margin: 16px; font-size: var(--fs-sub); color: var(--term-note); }   /* a grid sized to the box: what is left over splits evenly, so both sides match */
+.jterm-slot.tty-wait::before { content: var(--ui-css-termWait); position: absolute; margin: 16px; font-size: var(--fs-sub); color: var(--term-note); }
 .jterm-slot.tty-failed:has(.jterm)::before { content: var(--ui-css-termFailed); position: absolute; z-index: 1; margin: 16px; font-size: var(--fs-sub); color: var(--term-warn); cursor: pointer; }
 .jterm-slot.tty-failed .jterm.loading { visibility: hidden; }
 .jterm .xterm-viewport { overscroll-behavior: contain; background-color: var(--term) !important; }
@@ -35,7 +36,6 @@
 @media (max-width: 640px) {
   .sheet:has(.jsheet.tty) { padding: 0 6px max(6px, env(safe-area-inset-bottom, 0px)); align-items: flex-end; }
   .sheet-card:has(.jsheet.tty) { height: calc(100% - 20px - env(safe-area-inset-top, 0px)); }
-  .jsheet.tty .jt-task { display: none; }
   .jterm { padding: 10px; }
 }
 

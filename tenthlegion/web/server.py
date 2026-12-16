@@ -91,6 +91,7 @@ import ai_api         # noqa: E402 (which AI runs Tenth Legion: /api/ai)
 import report_api     # noqa: E402 ("Report this reply": /api/report)
 import onboard_api    # noqa: E402 (first-run setup: /setup, /api/onboard)
 import overseer_api   # noqa: E402 (the ledger panel: /api/overseer)
+import modules_api    # noqa: E402 (the user's own modules: /api/modules, core/modules.py)
 from voicemeter import VoiceMeter  # noqa: E402 (the voice window's live orb: /api/voice/meter)
 from incognito import POLL_S as INCOGNITO_POLL_S, Incognito  # noqa: E402 (the incognito chat: /api/incognito)
 
@@ -897,7 +898,8 @@ class WebApp:
     # ------------------------------------------------------------ auth
 
     async def auth_state(self, request):
-        return web.json_response({**self.auth.state(), "authed": self.auth.check(request.cookies.get(COOKIE)),
+        authed = self.auth.check(request.cookies.get(COOKIE))
+        return web.json_response({**self.auth.state(), **(await self.blocking(modules_api.boot) if authed and modules_api.some() else {}), "authed": authed,
                                   "via": funnel.route(request.headers),   # funnel = the slow relay (README 4.2.13)
                                   "tz": localtz.name(), "tz_abbr": localtz.abbr()})   # reach.js: the offline banner's clock
 
@@ -1613,7 +1615,8 @@ class WebApp:
         headers = {"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"}
         if "at" in request.query or request.query.get("s") == "p":      # js/pics.js: an image's small copy / one piece of a file
             try:
-                data, total, kind = await self.blocking(lean.piece, p, request.query)
+                pool = lean.COVERS if request.query.get("s") == "p" and p.suffix.lower() in lean.VIDEO_TYPES else None
+                data, total, kind = await asyncio.get_running_loop().run_in_executor(pool, lean.piece, p, request.query)
             except (OSError, ValueError, subprocess.SubprocessError) as e:
                 return web.json_response({"error": str(e)}, status=400 if isinstance(e, ValueError) else 500)
             if p.suffix.lower() in (".html", ".htm", ".svg"):
@@ -1676,8 +1679,8 @@ class WebApp:
             log.info("events open %s", who)
         try:
             await resp.write(b": hello\n\n")
-            ui = lambda: f"data: {json.dumps({'type': 'ui', 'v': ui_version()})}\n\n".encode()
-            await resp.write(ui())
+            ui = lambda mods: f"data: {json.dumps({'type': 'ui', 'v': ui_version(), **mods})}\n\n".encode()
+            await resp.write(ui(await self.blocking(modules_api.stamp) if modules_api.some() else {}))
             ui_at = time.monotonic()
             while True:
                 try:
@@ -1692,7 +1695,7 @@ class WebApp:
                 # Also the keep-alive ping; sent every 20 s even under steady traffic (16 agents' steps never left the stream
                 # quiet for 20 s, so an open page never saw a front-end fix,).
                 if time.monotonic() - ui_at >= 20:
-                    await resp.write(ui())
+                    await resp.write(ui(await self.blocking(modules_api.stamp) if modules_api.some() else {}))
                     ui_at = time.monotonic()
         except (ConnectionResetError, asyncio.CancelledError, RuntimeError):
             pass
@@ -1885,6 +1888,7 @@ class WebApp:
         onboard_api.wire(r, self.blocking)
         ai_api.wire(r, self.blocking)
         overseer_api.wire(r, self.blocking)
+        modules_api.wire(r, self.blocking)
         report_api.wire(r, self.blocking, self.mirror.path.parent, self.cfg)
         r.add_static("/static/", STATIC, append_version=True)
         return app

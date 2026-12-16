@@ -1,0 +1,16 @@
+{
+  "name": "__NAME__",
+  "note": "",
+  "icon": "box",
+  "entry": "plan",
+  "page": "page/index.html",
+  "manual": "SKILL.md",
+  "permissions": ["data", "manual"],
+  "data": {
+    "entries": {
+      "fields": [
+        {"key": "text", "label": "Entry", "type": "text", "required": true}
+      ]
+    }
+  }
+}

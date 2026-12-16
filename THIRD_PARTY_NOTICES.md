@@ -1,6 +1,6 @@
 # Third-party notices
 
-Tenth Legion itself is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE). The components below are the work of others and keep their own copyright and license.
+Tenth Legion itself is licensed under the [MIT License](LICENSE). The components below are the work of others and keep their own copyright and license.
 
 ## 1. Included in this repository
 
@@ -9,7 +9,6 @@ Tenth Legion itself is licensed under the [PolyForm Noncommercial License 1.0.0]
 | [xterm.js](https://github.com/xtermjs/xterm.js) and its unicode11 addon | `tenthlegion/web/static/vendor/xterm/` | MIT | The xterm.js authors; SourceLair Private Company; Christopher Jeffrey |
 | [Lucide](https://lucide.dev) icon shapes, drawn inline in the page | `tenthlegion/web/static/index.html`, `tenthlegion/web/static/js/` | ISC; parts MIT (Feather) | Lucide Contributors; Cole Bemis |
 | [Simple Icons](https://simpleicons.org): the Discord and Telegram glyphs, trademarks of their owners | `docs/team-*.svg`, `docs/screenshots/cover.png` | CC0 1.0 | Simple Icons Collaborators |
-| The text of the PolyForm Noncommercial License | `LICENSE` | Published by the [PolyForm Project](https://polyformproject.org) for reuse unchanged | PolyForm Project |
 
 ## 2. Installed on your Mac by setup, not included here
 
@@ -20,6 +19,8 @@ Tenth Legion itself is licensed under the [PolyForm Noncommercial License 1.0.0]
 | [openWakeWord](https://github.com/dscripka/openWakeWord), code and pretrained models | `./tenthlegionctl voice deps` | Apache-2.0; models CC BY-NC-SA 4.0 |
 | [Silero VAD](https://github.com/snakers4/silero-vad), shipped with openWakeWord | `./tenthlegionctl voice deps` | MIT |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime), [NumPy](https://numpy.org), [SciPy](https://scipy.org), [scikit-learn](https://scikit-learn.org), [python-sounddevice](https://github.com/spatialaudio/python-sounddevice), [tqdm](https://github.com/tqdm/tqdm), [Requests](https://github.com/psf/requests) | `./tenthlegionctl voice deps` | MIT; BSD-3-Clause; BSD-3-Clause; BSD-3-Clause; MIT; MPL-2.0 and MIT; Apache-2.0 |
+
+The pretrained openWakeWord models are under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), which does not allow commercial use. They are not in this repository: they are downloaded only when you run `./tenthlegionctl voice deps` yourself. For commercial use, replace them with a wake-word model whose license allows it, or do not install the voice wake word; the chat and the agents do not need it.
 
 Claude Code, which runs the chat and the agents, is a separate product with its own terms and is not distributed here.
 

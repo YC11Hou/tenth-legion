@@ -61,7 +61,7 @@ def today():
 
 
 def windows():
-    return tl_travel.load()
+    return tl_travel.load() if localtz.setting("travel_pass_interviews", False) else []
 
 
 def window_of(d, wins=None):

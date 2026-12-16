@@ -22,6 +22,7 @@ Python 3.9 compatible.
 """
 from __future__ import annotations
 
+import codecs
 import fcntl
 import json
 import os
@@ -119,6 +120,61 @@ def compact(data: bytes):
         run[key[0]] = (i, seg)
     flush()
     return b"".join(out), last
+
+
+class Screen:
+    """The rows a terminal program has drawn, cell by cell. Claude Code redraws only the cells that change, so a word on
+ screen may never have been printed whole. HEIGHT: the
+ window's rows. The cursor stops at its edges and a line feed on the last row scrolls; without it, what is redrawn
+ below a long history lands on the wrong rows."""
+    SEQ = re.compile(r"\x1b\[([0-9;?<>=]*)[ -/]*([@-~])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\\\)|\x1b[^\[\]]|([\r\n\b])|([^\x00-\x1f\x7f])")
+    OPEN = re.compile(r"\x1b(?:\[[0-9;?<>=]*[ -/]*|\][^\x07\x1b]*\x1b?)?$")
+
+    def __init__(self, height=0):
+        self.cells, self.r, self.c, self.left = {}, 0, 0, ""
+        self.height, self.top = height or 1 << 30, 0        # TOP: the row now first in the window
+        self.decode = codecs.getincrementaldecoder("utf-8")("replace").decode
+
+    def feed(self, chunk: bytes):
+        text = self.left + self.decode(chunk)
+        cut = self.OPEN.search(text)
+        self.left = text[cut.start():] if cut else ""
+        for m in self.SEQ.finditer(text[:cut.start()] if cut else text):
+            arg, kind, ctl, ch = m.groups()
+            if kind:
+                n = [int(x) if x.isdigit() else 0 for x in arg.split(";")]
+                self.move(kind, max(1, n[0]), n)
+            elif ctl:
+                self.top += ctl == "\n" and self.r == self.top + self.height - 1
+                self.r, self.c = self.r + (ctl == "\n"), 0 if ctl == "\r" else max(0, self.c - (ctl == "\b"))
+            elif ch:
+                self.cells.setdefault(self.r, {})[self.c] = ch
+                self.c += 2 if unicodedata.east_asian_width(ch) in "WF" else 1
+
+    def move(self, kind, n, args):
+        if kind in "AB":
+            self.r = max(self.top, min(self.top + self.height - 1, self.r + (n if kind == "B" else -n)))
+        elif kind in "CDG":
+            self.c = n - 1 if kind == "G" else max(0, self.c + (n if kind == "C" else -n))
+        elif kind in "Hf":
+            self.r, self.c = self.top + n - 1, max(1, args[1]) - 1 if len(args) > 1 else 0
+        elif kind == "t" and args[0] == 8 and len(args) > 1:    # size_mark
+            self.resize(args[1])
+        elif kind == "J" and args[0] >= 2:
+            self.cells = {}
+        elif kind in "JK":                 # 0 = from the cursor on, 1 = up to it, 2 = the whole row
+            row = self.cells.get(self.r, {})
+            self.cells[self.r] = {} if args[0] == 2 else {c: x for c, x in row.items() if (c < self.c) == (args[0] == 0)}
+            if kind == "J" and args[0] == 0:
+                self.cells = {r: x for r, x in self.cells.items() if r <= self.r}
+
+    def resize(self, height):
+        self.height = height
+        self.top = max(self.top, self.r - height + 1)
+
+    def rows(self, last=40) -> list:
+        """The last rows drawn, top to bottom, without any space in them."""
+        return ["".join(x for _, x in sorted(row.items())).replace(" ", "") for _, row in sorted(self.cells.items())][-last:]
 
 
 def size_at(path: Path, off: int):
@@ -333,12 +389,13 @@ class Transcript:
     def __init__(self, path: Path, session):
         self.path, self.session = Path(path), session
         self.off = self.path.stat().st_size if self.path.exists() else 0    # a resumed session: only what is new
-        self.seen = False
+        self.seen, self.since = False, ""
 
-    def follow(self, path):
-        """Claude Code named another file than the guessed one: read that from its start instead."""
+    def follow(self, path, since=""):
+        """Claude Code named another file than the guessed one: read that from its start instead. SINCE (UTC, as the
+ transcript writes it): a copy of another session, of which only what is newer counts."""
         if path and Path(path) != self.path:
-            self.path, self.off = Path(path), 0
+            self.path, self.off, self.since = Path(path), 0, since
 
     def events(self) -> list:
         try:
@@ -355,7 +412,8 @@ class Transcript:
                 d = json.loads(line)
             except ValueError:
                 continue
-            if not isinstance(d, dict) or d.get("type") not in ("user", "assistant") or d.get("isSidechain"):
+            if not isinstance(d, dict) or d.get("type") not in ("user", "assistant") or d.get("isSidechain") \
+                    or (self.since and str(d.get("timestamp") or "") < self.since):
                 continue
             self.seen = True
             out.append({"type": d["type"], "message": d.get("message") or {}, "session_id": self.session,

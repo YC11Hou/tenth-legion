@@ -25,6 +25,5 @@ One title line (`feat: …`, `fix: …`, `refactor: …`, `docs: …`, `chore: �
 ## 5. License of contributions
 
 1. You keep the copyright to what you contribute, and you confirm that you have the right to contribute it.
-2. By submitting a contribution you grant Yuchen Hou a perpetual, worldwide, irrevocable, royalty-free, transferable license to use, copy, modify, distribute and sublicense it, as part of this project or any work based on it, under any terms, including commercial licenses.
-3. Everyone else receives your contribution under the project's [license](LICENSE).
-4. Code from a third party is welcome only under a license that allows this; name its source and license in the pull request and add it to [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+2. By submitting a contribution you license it under the project's [MIT License](LICENSE).
+3. Code from a third party is welcome only under a license that allows this; name its source and license in the pull request and add it to [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

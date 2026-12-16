@@ -130,12 +130,15 @@ class ClaudeRunner:
     def __init__(self, cfg):
         self.cfg = cfg
 
-    def base_cmd(self, system_prompt=None, session_id=None, resume=False, strict_mcp=False):
+    def base_cmd(self, system_prompt=None, session_id=None, resume=False, strict_mcp=False, cwd=None):
         cmd = [ai.bin("chat", self.cfg["claude_bin"]), "-p", "--model", self.cfg["model"], "--permission-mode", "bypassPermissions"]
         if system_prompt:
             cmd += ["--append-system-prompt", system_prompt]
         if session_id:
             cmd += (["--resume", session_id] if resume else ["--session-id", session_id])
+        if session_id and resume:       # a session of his earlier sign-in: only over a switch he spoke of
+            import accountswitch
+            cmd += accountswitch.flags(cwd or self.cfg["workspace"], session_id, "chat")
         if strict_mcp:
             cmd += ["--strict-mcp-config"]
         return cmd
@@ -143,7 +146,7 @@ class ClaudeRunner:
     def run(self, prompt, cwd, system_prompt=None, session_id=None, resume=False,
             timeout_min=60, strict_mcp=False, on_tick=None):
         # niced with all it starts, as agents are: a heartbeat step's WeChat scan took a whole core at normal priority (2026-12-16)
-        cmd = [*NICED, *self.base_cmd(system_prompt, session_id, resume, strict_mcp), prompt, "--output-format", "json"]
+        cmd = [*NICED, *self.base_cmd(system_prompt, session_id, resume, strict_mcp, cwd), prompt, "--output-format", "json"]
         log.info("claude start cwd=%s resume=%s session=%s prompt=%r", cwd, resume, session_id, prompt[:80])
         proc = subprocess.Popen(cmd, cwd=cwd, env=claude_env(), stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)

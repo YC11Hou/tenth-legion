@@ -1,0 +1,48 @@
+{
+  "name": "Goals",
+  "note": "Goals for a period of your own choosing.",
+  "version": "1",
+  "icon": "target",
+  "entry": "plan",
+  "page": "page/index.html",
+  "manual": "SKILL.md",
+  "permissions": ["data", "manual"],
+  "setup": [
+    {"key": "length", "label": "How long is a period?", "type": "whole", "min": 1, "required": true, "hint": "A number; the unit is the next answer."},
+    {"key": "unit", "label": "Counted in", "type": "choice", "required": true,
+     "options": [{"value": "day", "label": "Days"}, {"value": "week", "label": "Weeks"}, {"value": "month", "label": "Months"}]},
+    {"key": "start", "label": "First day of the period", "type": "date", "required": true},
+    {"key": "limit", "label": "How many goals at a time?", "type": "choice", "required": true,
+     "options": [{"value": "some", "label": "At most a number"}, {"value": "any", "label": "As many as I like"}]},
+    {"key": "most", "label": "At most", "type": "whole", "min": 1, "required": true, "when": {"field": "limit", "is": "some"}}
+  ],
+  "data": {
+    "goals": {
+      "fields": [
+        {"key": "name", "label": "Goal", "type": "text", "max": 200, "required": true},
+        {"key": "judge", "label": "When is it done?", "type": "choice", "required": true,
+         "options": [{"value": "hand", "label": "When I say so"}, {"value": "number", "label": "At a number"}, {"value": "words", "label": "In my own words"}]},
+        {"key": "target", "label": "Number to reach", "type": "number", "above": 0, "required": true, "when": {"field": "judge", "is": "number"}},
+        {"key": "unit", "label": "Unit", "type": "text", "max": 30, "hint": "For example pages, km or hours. May stay empty.", "when": {"field": "judge", "is": "number"}},
+        {"key": "words", "label": "What counts as done?", "type": "long", "max": 500, "required": true, "when": {"field": "judge", "is": "words"}},
+        {"key": "done", "label": "Done", "type": "yesno"},
+        {"key": "period", "label": "Earlier period", "type": "whole", "min": 1}
+      ]
+    },
+    "log": {
+      "fields": [
+        {"key": "goal", "label": "Goal", "type": "text", "required": true},
+        {"key": "amount", "label": "How much?", "type": "number", "hint": "A minus takes something back."},
+        {"key": "note", "label": "Note", "type": "text", "max": 300},
+        {"key": "day", "label": "Day", "type": "date"}
+      ]
+    },
+    "earlier": {
+      "fields": [
+        {"key": "number", "label": "Period", "type": "whole", "min": 1, "required": true},
+        {"key": "start", "label": "First day", "type": "date", "required": true},
+        {"key": "end", "label": "Last day", "type": "date", "required": true}
+      ]
+    }
+  }
+}

@@ -1,4 +1,7 @@
 {
+ "patterns.accountswitch.asked": "[？?]\\s*$|可不可以|能不能|要不要|是不是|是否|吗\\s*$",
+ "patterns.accountswitch.not_before": "(?:没有?|不|别|未|勿|不要|不用|不能|不许)[^，。]{0,6}$|如果|要是|假如|除非|为什么|怎么|微信|手机|邮箱|银行",
+ "patterns.accountswitch.term": "(?:换|切|转)(?:了|到|成|去|过)?(?:一下|一个|个|另一个|新|别的|其他|我)*(?:的)?(?:claude)?\\s*(?:账号|帐号|号)(?!码|线|楼|房)",
  "patterns.blocked.ch_51job": "前程无忧|51job",
  "patterns.blocked.ch_aiqicha": "爱企查|aiqicha",
  "patterns.blocked.ch_alipay": "支付宝|alipay",
@@ -68,6 +71,7 @@
  "patterns.governor.deadline": "死线|截止|ddl|deadline",
  "patterns.governor.his_words": "<NAME>[^\\n]{0,24}原话|他(的)?原话|网页原话|语音原话",
  "patterns.governor.present": "准备好了|准备好啦|我准备好|我在了|我在呢|我在手机旁|人在手机旁|人就在手机旁|拿着手机|手机在手|现在(就)?(点|扫|批准|登录|推送|发码)|可以(推送|发码|扫码|点|开始)了|等着(你)?(推送|点|批准|扫码)|扫好了|已扫码|开始吧|(^|[『「“\\s])我在([』」”。！!，,\\s]|$)|\\bI'?m ready\\b|ready now",
+ "patterns.governor.quota": "额度",
  "patterns.governor.relief": "降载|减负|降负载|负载降|压垮整机|止住.{0,6}(崩溃|循环)|限流|(关掉?|关闭|收敛|退出)(掉)?(闲置|多余|残留|孤儿)?的?(浏览器|Chrome|WebKit|实例)|(结束|杀掉?|清理|清掉)(掉)?(残留|孤儿|多余|卡死)?的?(测试|浏览器)?进程|停(掉|止)?(或限流)?.{0,24}(测试|循环|say|WebKit|playwright)",
  "patterns.governor.urgent": "急需",
  "patterns.governor.zone_beijing": "北京时间|北京",

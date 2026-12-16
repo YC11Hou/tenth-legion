@@ -146,6 +146,7 @@ function go(page) {
   if (page === "heartbeat") Heartbeat.load();
   if (page === "initiative") Initiative.load();
   if (page === "memory") loadPrefs();
+  Modules.show(page);
   if (page === "week") renderWeek();
   if (page === "today") {
     if (S.week && !todayView()) loadWeek(S.day || undefined).then(renderToday).catch((e) => toast(e.message, true));
@@ -724,9 +725,50 @@ function padChat(add = 0) {
 // A block minus what the 1 s ticker rewrites anyway (job elapsed text, start jitter), so ticking never replaces blocks.
 // A start within a second of the last one is the same start: rounded, one near.5 flipped with every few ms of jitter.
 const CLOCK_AT = /(data-(?:jel|t0)=")(-?[\d.]+)/g;
-const chatKey = (h) => h.replace(CLOCK_AT, "$1").replace(/(data-jel="[^"]*">)[^<]*/g, "$1");
+const chatKey = (h) => Rich.same(h).replace(CLOCK_AT, "$1").replace(/(data-jel="[^"]*">)[^<]*/g, "$1");
 const clocksAt = (h) => [...h.matchAll(CLOCK_AT)].map((m) => +m[2]);
 const sameBlock = (x, y) => { if (x === y) return true; if (chatKey(x) !== chatKey(y)) return false; const was = clocksAt(x); return clocksAt(y).every((v, i) => Math.abs(v - was[i]) < 1); };
+
+// A changed message that holds a video, audio, page preview or image is brought up to date in place: only its parts that
+// differ are swapped, the others keep their elements. A step of the job a reply had dispatched changes that reply's HTML, and
+// replacing the block put a new player, black at 00:00, where he had just watched one.
+// WAS / NOW: the block's old and new HTML. False: nothing of the kind in it, or not the shape the old HTML had.
+const HELD = "video, audio, iframe, img";
+function patchBlock(el, was, now) {
+  if (!el.querySelector(HELD)) return false;
+  const [a, b] = [was, now].map((h) => { const t = document.createElement("template"); t.innerHTML = h; return t.content; });
+  return a.childElementCount === 1 && b.childElementCount === 1 && patchNode(el, a.firstElementChild, b.firstElementChild);
+}
+const heldIn = (n) => (n.nodeType === 1 ? [...(n.matches(HELD) ? [n] : []), ...n.querySelectorAll(HELD)].map((x) => x.tagName + (x.dataset.full || x.getAttribute("src"))).join(" ") : "");
+function patchNode(el, a, b) {
+  const live = [...el.childNodes], old = [...a.childNodes], next = [...b.childNodes];
+  if (a.tagName !== b.tagName || live.length !== old.length) return false;
+  const src = (n) => (n.nodeType === 1 ? n.outerHTML : n.data), os = old.map(src), ns = next.map(src), oh = old.map(heldIn), nh = next.map(heldIn);
+  let lo = 0, hi = 0;
+  while (lo < Math.min(old.length, next.length) && sameBlock(os[lo], ns[lo])) lo++;
+  while (hi < Math.min(old.length, next.length) - lo && sameBlock(os[old.length - 1 - hi], ns[next.length - 1 - hi])) hi++;
+  // Between the equal ends: the pairing, in order, that keeps the most, media before anything else (longest common subsequence).
+  const n = old.length - hi - lo, m = next.length - hi - lo, best = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+  const worth = (i, j) => (sameBlock(os[lo + i], ns[lo + j]) ? (oh[lo + i] ? 2000 : 1) : oh[lo + i] && oh[lo + i] === nh[lo + j] && old[lo + i].tagName === next[lo + j].tagName ? 1000 : 0);
+  const w = Array.from({ length: n }, (_, i) => Array.from({ length: m }, (_, j) => worth(i, j)));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) best[i][j] = Math.max(best[i + 1][j], best[i][j + 1], w[i][j] ? w[i][j] + best[i + 1][j + 1] : 0);
+  const pair = new Map();   // new part -> the old part that stays for it
+  for (let k = 0; k < lo; k++) pair.set(k, k);
+  for (let k = 1; k <= hi; k++) pair.set(next.length - k, old.length - k);
+  for (let i = 0, j = 0; i < n && j < m;) {
+    if (w[i][j] && best[i][j] === w[i][j] + best[i + 1][j + 1]) pair.set(lo + j++, lo + i++);
+    else if (best[i][j] === best[i + 1][j]) i++; else j++;
+  }
+  for (const [j, i] of pair) if (!sameBlock(os[i], ns[j]) && !patchNode(live[i], old[i], next[j])) pair.delete(j);
+  const stay = new Set(pair.values());
+  live.forEach((x, i) => stay.has(i) || x.remove());
+  for (let j = next.length - 1, ref = null; j >= 0; j--) ref = pair.has(j) ? live[pair.get(j)] : el.insertBefore(next[j], ref);
+  for (const name of new Set([...a.getAttributeNames(), ...b.getAttributeNames()])) {
+    if (a.getAttribute(name) === b.getAttribute(name)) continue;
+    if (b.hasAttribute(name)) el.setAttribute(name, b.getAttribute(name)); else el.removeAttribute(name);
+  }
+  return true;
+}
 
 // One block per message; only the blocks that changed are replaced. Unchanged ones keep their DOM, so nothing reparses,
 // no image reloads and the page height never collapses under a reader.
@@ -744,6 +786,7 @@ function paintChat(parts) {
     for (let i = a; i < parts.length - z; i++) if (!sameBlock(old[i], parts[i])) diff.push(i);
     const hs = diff.map((i) => kids[i].offsetHeight);   // all reads first: one layout, not one per swapped block
     diff.forEach((i, n) => {
+      if (patchBlock(kids[i], old[i], parts[i])) return;
       kids[i].insertAdjacentHTML("afterend", parts[i]);
       const fresh = kids[i].nextElementSibling;
       kids[i].remove();
@@ -774,6 +817,7 @@ function mergeChat(box, old, parts, a, z) {
   const nodes = want.map((h, n) => {
     const i = at.get(wk[n]);
     if (i !== undefined && sameBlock(was[i], h)) { kept.add(i); return mid[i]; }
+    if (i !== undefined && patchBlock(mid[i], was[i], h)) { kept.add(i); return mid[i]; }
     const t = document.createElement("template");
     t.innerHTML = h;
     const el = t.content.firstElementChild;
@@ -1510,7 +1554,7 @@ function connectEvents() {
     else if (ev.type === "jobs") { const rows = ev.items || Jobs.patched(ev); if (rows) onPanel(rows); }
     else if (ev.type === "timeline") refreshWeek();
     else if (ev.type === "heartbeat") Heartbeat.onNew();
-    else if (ev.type === "ui") onUi(ev.v);
+    else if (ev.type === "ui") { onUi(ev.v); Modules.stamp(ev.mods); }
   };
 }
 
@@ -1544,7 +1588,7 @@ function reloadIfIdle() {
   const page = $("#page-" + S.page), still = Date.now() - (S.inputAt || 0) > UI_IDLE || (S.inputAt || 0) < (S.backAt || 0);   // or untouched since he came back
   const atEnd = S.stick && nearBottom();
   const placed = S.page === "chat" ? atEnd || !$("#chat .st.full") : document.body.scrollTop < 8 && !(page && page.querySelector("details[open]"));
-  if (!still || !placed || !$("#sheet").hidden || !$("#lightbox").hidden || Rich.viewing() || $("#say").value.trim() || Voice.active() || Incognito.active() || VoiceLog.active()) return;
+  if (!still || !placed || !$("#sheet").hidden || !$("#lightbox").hidden || Rich.viewing() || Rich.playing() || $("#say").value.trim() || Voice.active() || Incognito.active() || VoiceLog.active()) return;
   if (!Fresh.ready()) {   // the app still holds the old copy; given up for now: asked anew when he comes back
     if (Fresh.spent()) { clearInterval(S.uiTimer); S.uiTimer = 0; S.ui = null; S.uiOff = true; }
     return;
@@ -1795,6 +1839,7 @@ function bootFailed(e) {
   }
   S.via = st.via || "";
   Reach.zone(st);
+  Modules.boot(st.modules);
   if (st.authed) return start();
   // A passkey needs a host name: a fresh install opened by IP moves to localhost before its first registration.
   if (!st.enrolled && location.hostname === "127.0.0.1") return location.replace(location.href.replace("127.0.0.1", "localhost"));

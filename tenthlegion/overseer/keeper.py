@@ -599,6 +599,8 @@ def take_up(d, it, jobs, now, room) -> bool:
     """A chain that broke off is continued as it was, by rule, PLAIN_MAX times without progress; then planner.py looks
  for another way. True when continued."""
     job, idle = stuck_job(d, it, jobs), planner.idle(it)
+    if job and (job.get("liveness") or {}).get("lost") == "account":    # dispatch.account_tick resumes it
+        return False
     if not job or not room or gated(d, it, job) or len(idle) >= planner.PLAIN_MAX or planner.waiting(it, now):
         return False
     why = d.liveness.KIND_ZH.get((d.liveness.end_reason(job) or ("turn",))[0], "")
