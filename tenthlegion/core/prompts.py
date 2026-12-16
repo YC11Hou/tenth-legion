@@ -9,12 +9,13 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 try:
-    from . import home as jvhome, i18n, localtz, owner
+    from . import home as jvhome, i18n, localtz, owner, timeline_conf
 except ImportError:     # imported standalone, tenthlegion/core on sys.path (tests/7-dispatch registry_cases)
     import i18n
     import localtz
     import owner
     from core import home as jvhome      # i18n put tenthlegion/ on sys.path
+    from core import timeline_conf
 import dispatch  # project dispatch: tasks that belong to a project go to that project's agent
 
 # Workspace-relative, in OpenClaw's injection order; AGENTS.md is the root rule file, the rest is the context/ directory.
@@ -140,7 +141,8 @@ class PromptBuilder:
     @staticmethod
     def _timeline_details_block():
         return (
-            i18n.t("prompts.prompts.timeline_details"))
+            i18n.t("prompts.prompts.timeline_details",
+                   where=i18n.t("prompts.prompts.timeline_where") if timeline_conf.in_notes() else ""))
 
     @staticmethod
     def _parallel_block():

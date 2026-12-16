@@ -30,7 +30,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import i18n, onboard, privacy
+from . import i18n, onboard, privacy, timeline_conf
 
 MODEL_S = 10                # seconds the model gets before the script answers itself
 LOOK_S = 3                  # seconds one look at the usual folders may take
@@ -43,7 +43,7 @@ AI_INSTALL = {"claude": "curl -fsSL https://claude.ai/install.sh | bash", "codex
 KEYLESS = ("ollama", "lmstudio", "custom")               # running on this Mac or of one's own: a key is optional
 PLAIN_WORDS = ("nice", "la", "est", "ist", "center", "easter", "troll")   # places only when capitalised or the whole answer
 LEAD = ("channels",)        # asked before the rest of its group: it decides what the rest is
-RESTART = ("channels", "web.port", "vault_cli", "telegram.bot_token", "notes.timeline", "evidence_home")   # read once, when the service starts
+RESTART = ("channels", "web.port", "vault_cli", "telegram.bot_token", "timeline.store", "notes.timeline", "evidence_home")   # read once, when the service starts
 OPTIONAL = ("link.relay", "link.relays", "link.notify.imessage_to", "inbox_watch.enabled", "vault_cli", "web.port")
 NAMES = ("owner.name", "owner.address", "owner.formal")
 FREE = ("owner.profile", "owner.context")                        # whole sentences: only "?" makes them a question
@@ -376,10 +376,12 @@ class Talk:
         want = self.st.get("want") or []
         out = []
         for g in onboard.GROUPS:
-            qs = [q["key"] for q in onboard.QUESTIONS if q["group"] == g and q["key"] not in extra]
+            qs = [q["key"] for q in onboard.QUESTIONS if q["group"] == g and q["key"] not in extra
+                  and not q["form_only"] and onboard.applies(q, self.cfg)]
             out += sorted(qs, key=lambda k: k not in LEAD)
         skip = {"link.relays": not onboard.get(self.cfg, "link.relay"), "discord.bot_token": "discord" not in want,
-                "telegram.bot_token": "telegram" not in want, "telegram.allowed_chat_ids": "telegram" not in want}
+                "telegram.bot_token": "telegram" not in want, "telegram.allowed_chat_ids": "telegram" not in want,
+                "system.automation": not timeline_conf.in_notes(self.cfg)}      # nothing in setup needs the Notes app then
         out = [k for k in out if not skip.get(k)]
         return [k for k in out if onboard.BY_KEY[k]["group"] == self.only] if self.only else out
 

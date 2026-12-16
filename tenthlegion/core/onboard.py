@@ -40,10 +40,10 @@ HOME = str(Path.home())
 CN_ZONES = {"Asia/Shanghai", "Asia/Chongqing", "Asia/Harbin", "Asia/Urumqi", "Asia/Kashgar"}
 
 try:
-    from . import home as jvhome, i18n
+    from . import home as jvhome, i18n, timeline_conf
 except ImportError:                                        # run as a script
     sys.path.insert(0, str(ROOT))
-    from core import home as jvhome, i18n                  # noqa: E402
+    from core import home as jvhome, i18n, timeline_conf   # noqa: E402
 CONFIG = jvhome.config()
 REGISTRY = Path(os.environ.get("DISPATCH_REGISTRY") or jvhome.registry())
 
@@ -211,11 +211,13 @@ def ai_state(lang=None) -> dict:
 # ---------------------------------------------------------------- the question table
 
 def Q(key, group, kind="text", default=None, detect=None, options=None, used_by=(), apply=None, check=None,
-      store="config", optional=True, derive=None):
+      store="config", optional=True, derive=None, when=None, form_only=False):
     """One question. kind: choice / text / path / secret / number / check (a status shown with how to fix it, no
- value) / ai (the AI connection, ai_state). default may be a callable of the current config; detect suggests a value; apply runs after an answer."""
+ value) / ai (the AI connection, ai_state). default may be a callable of the current config; detect suggests a value; apply runs after an answer.
+ when(cfg): asked only while it holds; form_only: a habit with a good default, shown in "All settings" and not asked."""
     return dict(key=key, group=group, kind=kind, default=default, detect=detect, options=options or [],
-                used_by=list(used_by), apply=apply, check=check, store=store, optional=optional, derive=derive)
+                used_by=list(used_by), apply=apply, check=check, store=store, optional=optional, derive=derive,
+                when=when, form_only=form_only)
 
 
 def mkdir(value):
@@ -293,8 +295,18 @@ QUESTIONS = [
     Q("reminders_list", "folders", "text", default="Tenth Legion",
       used_by=["skills/reminders-date/*.swift, dispatch/blocked.py, pending.py, remindcheck.py: the Reminders list "
                "for dated important items"]),
-    Q("notes.timeline", "folders", "text", default="Timeline",
+    Q("timeline.store", "folders", "choice", default=lambda c: "notes" if timeline_conf.in_notes(c) else "local", options=list(timeline_conf.STORES),
+      used_by=["skills/timeline/notes_store.py: where the weekly plan and time log are kept"]),
+    Q("notes.timeline", "folders", "text", default="Timeline", when=timeline_conf.in_notes,
       used_by=["skills/timeline/tl_service.py: the Apple Notes folder of the weekly time log and plan"]),
+    Q("timeline.windows", "folders", "text", default=timeline_conf.window_list, form_only=True,
+      used_by=["skills/timeline/tl_line.py WINDOWS: the hours plans are laid into; the last one ends the day"]),
+    Q("timeline.daily_summary", "folders", "choice", default=True, options=[True, False], form_only=True,
+      used_by=["skills/timeline/tl_service.py duties: a closing summary line for every day"]),
+    Q("timeline.categories", "folders", "text", default=lambda c: [], form_only=True,
+      used_by=["skills/timeline/tl_ops.py template: what a day's summary is sorted by"]),
+    Q("timeline.record", "folders", "text", default="", form_only=True,
+      used_by=["skills/timeline/tl_ops.py template: what to record and what to leave out"]),
     Q("evidence_home", "folders", "path", default="~/Tenth Legion/Proofs", apply=mkdir,
       used_by=["dispatch/proofshot.py: where screenshots of every errand's key steps are kept, with their index"]),
     Q("vault_cli", "folders", "path", default="",
@@ -362,6 +374,10 @@ def value_of(q, cfg):
     return get(cfg, q["key"])
 
 
+def applies(q, cfg) -> bool:
+    return not q["when"] or bool(q["when"](cfg))
+
+
 def setup(cfg=None) -> dict:
     cfg = load() if cfg is None else cfg
     return cfg.get("onboarding") or {}
@@ -420,9 +436,10 @@ def state(lang=None) -> dict:
     groups = []
     for g in GROUPS:
         items = []
-        for q in (x for x in QUESTIONS if x["group"] == g):
+        for q in (x for x in QUESTIONS if x["group"] == g and applies(x, cfg)):
             item = {"key": q["key"], "kind": q["kind"], "options": q["options"],
-                    "labels": dict(i18n.LANGS) if q["key"] == "language" else {},
+                    "labels": dict(i18n.LANGS) if q["key"] == "language" else
+                    {o: i18n.t(f"onboard.chat.opt.{q['key']}.{o}", lang) for o in q["options"]} if q["key"] == "timeline.store" else {},
                     "ask": text(f"onboard.q.{q['key']}.ask", lang),
                     "why": text(f"onboard.q.{q['key']}.why", lang),
                     "skipped": q["key"] in (ob.get("skipped") or []), "answered": q["key"] in (ob.get("answered") or [])}
@@ -459,7 +476,9 @@ def parse(q, raw):
         return int(raw)
     if q["kind"] == "choice" and q["options"] and isinstance(q["options"][0], bool):
         return _yes(raw)
-    if q["key"] in ("channels", "link.relays", "inbox_watch.ignore_senders", "scan_roots",
+    if q["key"] == "timeline.windows":
+        return timeline_conf.parse_windows(raw) if raw else []
+    if q["key"] in ("timeline.categories", "channels", "link.relays", "inbox_watch.ignore_senders", "scan_roots",
                     "telegram.allowed_chat_ids"):
         items = [x.strip() for x in str(raw).split(",") if x.strip()] if isinstance(raw, str) else list(raw)
         return [tilde(os.path.expanduser(x)) for x in items] if q["kind"] == "path" else items
@@ -496,12 +515,28 @@ def answer(key, raw=None, skip=False) -> dict:
 
 def finish():
     cfg = load()
+    keep_store(cfg)                                        # decided before "done" is set: that reads as an older install
     ob = cfg.setdefault("onboarding", {})
     ob.pop("later", None)
     ob.update(done=True, version=VERSION, at=time.strftime("%Y-%m-%dT%H:%M:%S"))
     cfg.setdefault("record_timezone", cfg.get("timezone") or system_zone())
     save(cfg)
     return ob
+
+
+def keep_store(cfg) -> bool:
+    """Write down where CFG's Timeline is kept when it does not say (timeline_conf.store); True when it was added."""
+    if (cfg.get("timeline") or {}).get("store"):
+        return False
+    put(cfg, "timeline.store", timeline_conf.store(cfg))
+    return True
+
+
+def settle_timeline():
+    """At service start: an install from before the choice existed gets it written once, so nothing later can change it."""
+    cfg = load()
+    if cfg and keep_store(cfg):
+        save(cfg)
 
 
 def done() -> bool:
@@ -534,7 +569,7 @@ def bootstrap() -> bool:
         return False
     save({"workspace": tilde(WORKSPACE), "channels": ["web"], "language": system_language(),
           "timezone": system_zone(), "web": {"port": 8787}, "evidence_home": BY_KEY["evidence_home"]["default"],
-          "onboarding": {"done": False, "version": VERSION}})
+          "timeline": {"store": "local"}, "onboarding": {"done": False, "version": VERSION}})
     if not REGISTRY.exists():
         registry_put("scan_roots", ["~/Projects"])
     return True
@@ -558,6 +593,7 @@ def migrate() -> dict:
     cfg.setdefault("record_timezone", cfg.get("timezone") or system_zone())
     ob = cfg.setdefault("onboarding", {})
     ob.update(done=True, version=VERSION, migrated=True)
+    keep_store(cfg)
     save(cfg)
     return ob
 
@@ -566,7 +602,8 @@ def chat_note() -> str:
     """The chat prompt's line while a fresh install's setup is unfinished ("" once done, and for older installs)."""
     if not CONFIG.exists() or setup().get("done") is not False:
         return ""
-    missing = [q["key"] for q in QUESTIONS if q["kind"] not in ("check", "ai") and q["key"] not in progressed()]
+    missing = [q["key"] for q in QUESTIONS if q["kind"] not in ("check", "ai") and not q["form_only"] and applies(q, load())
+               and q["key"] not in progressed()]
     return ("[Runtime first-run setup: not finished. Its own conversation is on the page at /setup (or `./tenthlegionctl "
             "setup`) and continues where it stopped: say so once, in one line, then do what the user asked. If they "
             "would rather do it here, ask one thing at a time and write each answer with `python3 tenthlegion/core/onboard.py set KEY VALUE` (skip KEY to keep the "

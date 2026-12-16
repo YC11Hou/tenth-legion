@@ -11,7 +11,7 @@ import threading
 import time
 from datetime import datetime
 
-from . import i18n, localtz
+from . import i18n, localtz, timeline_conf
 from .config import STATE_DIR, WORKSPACE, log, read_json, write_json
 
 STATE_FILE = STATE_DIR / "timeline_details.json"
@@ -39,7 +39,8 @@ def changes(before, after):
 
 
 def compose(found):
-    lines = [i18n.t("prompts.timeline_watch.compose_head")]
+    lines = [i18n.t("prompts.timeline_watch.compose_head",
+                    where=i18n.t("prompts.timeline_watch.compose_where") if timeline_conf.in_notes() else "")]
     for key, details, add in found:
         day, _, stem = key.partition("|")
         lines.append(i18n.t("prompts.timeline_watch.compose_line", replace=day[5:].replace('-', '/'), stem=stem, add=add, details=details))

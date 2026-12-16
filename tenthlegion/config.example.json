@@ -28,6 +28,8 @@
   "support_email": "",
   "_support_email_doc": "shown as \"Contact the developer\" after a reply is reported (web/report_api.py); empty = hidden",
   "reminders_list": "Tenth Legion",
+  "timeline": {"store": "local", "windows": ["09:00-12:00", "13:00-18:00"], "daily_summary": true, "categories": [], "record": "", "week_prefix": ""},
+  "_timeline_doc": "core/timeline_conf.py: store = local (files in the data folder) or notes (Apple Notes, folder notes.timeline); windows = planned working hours; categories / record = what the daily summary sorts by and what to record",
   "notes": {"timeline": "Timeline"},
   "mcp_home": "~/Projects/mcps",
   "evidence_home": "~/Tenth Legion/Proofs",

@@ -532,7 +532,7 @@ class Router:
         quoted = " ".join(i18n.t("prompts.router.ask_quote", join=' '.join(q.split())) for q in asks)
         rest = ("The rest of that message was project work and was dispatched as usual; only these questions are "
                 "yours, " if dispatched else "Nothing of it was dispatched; ")
-        return (f"[Runtime router: {owner.ref()} asked Tenth Legion directly and wants the conclusion from you now: {quoted}. "
+        return (f"[Runtime router: {owner.ref} asked Tenth Legion directly and wants the conclusion from you now: {quoted}. "
                 f"{rest}answer every one in this reply: look it up first, read-only (the project's files and records, "
                 f"dispatch.py status / tail <job> for a live job, mail, notes), then state the conclusion plainly. Never "
                 f"reply only that it was passed to an agent. When a question leaves a choice that is his to make (what "

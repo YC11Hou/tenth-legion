@@ -105,8 +105,9 @@
       }
       const wasLang = st.groups[at].id === "language";
       await save();
-      at += 1;
+      const here = st.groups[at], had = here.questions.length;
       st = await api();   // a language change re-labels every following screen
+      if (st.groups[at].questions.length <= had) at += 1;   // an answer opened one more question here: show it first
       if (wasLang) document.documentElement.lang = st.language;
       render();
     } catch (e) { if (e.message !== "login") alert(e.message); } finally { btn.disabled = false; }

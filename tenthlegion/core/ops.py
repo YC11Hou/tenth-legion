@@ -21,7 +21,7 @@ from . import home as jvhome
 from . import backlog
 from . import backlog_audit
 from . import deploy
-from . import i18n, localtz
+from . import i18n, localtz, timeline_conf
 from .claude import ClaudeRunner, claude_env
 from .config import TENTHLEGION, RESTART_FILE, STATE_DIR, WORKSPACE, log, read_json, write_json
 from .heartbeat import HEARTBEAT_LOCK, broadcast
@@ -428,6 +428,13 @@ GRANT_APPLESCRIPT = [
     ("Calendar", 'tell application "Calendar" to get name of calendars'),
     ("System Events", 'tell application "System Events" to get name of first process'),
 ]
+
+
+def grant_scripts():
+    """The apps to ask for; Notes only where the Timeline is kept in it."""
+    return [x for x in GRANT_APPLESCRIPT if x[0] != "Notes" or timeline_conf.in_notes()]
+
+
 GRANT_SWIFT = """
 import EventKit
 import Foundation
@@ -445,7 +452,7 @@ print(results.joined(separator: "\\n"))
 def grant_via_claude(cfg):
     """Claude Code registers itself as the TCC responsible process for everything it spawns,
  so the same prompts must also be triggered once from inside a claude run."""
-    cmds = [f"osascript -e '{s}'" for _, s in GRANT_APPLESCRIPT if "\n" not in s]
+    cmds = [f"osascript -e '{s}'" for _, s in grant_scripts() if "\n" not in s]
     cmds += ["osascript -e 'tell application \"Calendar\" to get name of calendars'",
              "ls ~/Desktop | head -1", "head -c 16 ~/Library/Messages/chat.db | wc -c",
              "find ~/Library/Mail -maxdepth 3 -name 'Envelope Index' | head -1 | xargs -I{} head -c 16 {} | wc -c",
@@ -477,7 +484,7 @@ def grant_permissions(cfg, channels):
     # AppleScript `launch` cannot start Calendar itself (-600 when not running); `open` can.
     subprocess.run(["open", "-g", "-a", "Calendar"], capture_output=True)
     time.sleep(4)
-    for label, script in GRANT_APPLESCRIPT:
+    for label, script in grant_scripts():
         try:
             r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=180)
             lines.append(f"{label}: {'ok' if r.returncode == 0 else 'DENIED ' + r.stderr.strip()[:120]}")

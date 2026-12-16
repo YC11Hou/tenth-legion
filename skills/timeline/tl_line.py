@@ -45,6 +45,7 @@ from zoneinfo import ZoneInfo
 
 sys.path.append(str(Path(__file__).resolve().parents[2] / "tenthlegion"))
 from core import localtz  # noqa: E402 the user's local zone: the Timeline is his wall clock
+from core import timeline_conf  # noqa: E402 the user's working hours
 from core import i18n  # noqa: E402 the note format's words: written in the interface language, read in any pack's
 
 
@@ -335,9 +336,9 @@ def emit(doc):
 
 
 # Single source of the work day for every planner (tl_line reflow, timeline-plan tl_slot/tl_plan).
-# Day ends at dinner 17:30; evenings stay off.
-DAY_END = 17 * 60 + 30
-WINDOWS = ((9 * 60 + 30, 12 * 60), (13 * 60 + 30, DAY_END))
+# Config timeline.windows; the day ends with the last one.
+WINDOWS = timeline_conf.windows()
+DAY_END = WINDOWS[-1][1]
 GAP, RUN_MIN, RUN_AHEAD, MIN_FIT = 5, 30, 15, 15
 FIXED_RE = re.compile(i18n.pattern("patterns.timeline.line.fixed"))
 

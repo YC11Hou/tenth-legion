@@ -215,7 +215,7 @@ Other products put several agents on a job too. This is how Tenth Legion does it
 
 ## 10. Your data
 
-1. The repository holds code and `*.example.*` templates only. Your settings, chats, memory and preferences are written to git-ignored files on your Mac.
+1. The repository holds code and `*.example.*` templates only. Your settings, chats, memory, preferences and time log are written to git-ignored files on your Mac. The time log can be kept in Apple Notes instead; only then is access to Notes asked for.
 2. Conversations go to the AI account you connect. The relay passes ciphertext; Discord and Telegram, if you turn them on, see what passes through them.
 3. If you work on the code, `./tenthlegionctl hooks` turns on a check that refuses commits with secrets or any identifier you list in `dev/tools/secrets-local.txt`.
 

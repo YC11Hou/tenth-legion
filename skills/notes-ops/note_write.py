@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The single write path for Apple Notes bodies. Every skill that changes a note goes through here.
+"""The single write path for note bodies (Apple Notes, or the Timeline's local week files: an id starting with "local:").
+Every skill that changes a note goes through here; the two stores themselves are timeline/notes_store.py.
 
 Why this exists: Notes only supports replacing a whole body, so every change is read -> modify -> write.
 Two writers doing that independently means the later write silently erases the earlier one. This module
@@ -37,7 +38,10 @@ from pathlib import Path
 
 if str(Path(__file__).resolve().parents[2] / "tenthlegion") not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[2] / "tenthlegion"))
-from core import i18n  # noqa: E402 the retired-note prefix in the interface language
+from core import i18n, localtz  # noqa: E402 the retired-note prefix in the interface language
+if str(Path(__file__).resolve().parents[1] / "timeline") not in sys.path:
+    sys.path.append(str(Path(__file__).resolve().parents[1] / "timeline"))
+import notes_store  # noqa: E402 the stores a note id can belong to
 
 LOCK_DIR = Path.home() / "Library" / "Caches" / "notes-write-locks"
 BACKUP_DIR = LOCK_DIR / "backups"
@@ -45,26 +49,9 @@ WRITTEN_DIR = LOCK_DIR / "last-written"   # what a tool last wrote per note, so 
 MOVED_DIR = LOCK_DIR / "moved"           # old id -> id of the fresh note that replaced it
 DEAD_PREFIX = i18n.t("server.notes.dead_prefix")
 LOCK_WAIT_S = 45
-SPLIT = "@@NOTE-WRITE-SPLIT@@"
+SPLIT = notes_store.SPLIT
 
-RESOLVE = '''on run argv
-tell application "Notes" to return id of (note (item 2 of argv) of folder (item 1 of argv))
-end run'''
-LIVE_READ = '''on run argv
-tell application "Notes"
-set n to note id (item 1 of argv)
-return ((modification date of n) as string) & linefeed & "''' + SPLIT + '''" & linefeed & (body of n)
-end tell
-end run'''
-GUARDED_WRITE = '''on run argv
-set b to do shell script "/bin/cat " & quoted form of (item 3 of argv)
-tell application "Notes"
-set n to note id (item 1 of argv)
-if (item 2 of argv) is not "" and ((modification date of n) as string) is not (item 2 of argv) then return "STALE"
-set body of n to b
-return "OK"
-end tell
-end run'''
+RESOLVE, LIVE_READ, GUARDED_WRITE = notes_store.RESOLVE, notes_store.LIVE_READ, notes_store.GUARDED_WRITE
 
 
 class Refused(Exception):
@@ -104,12 +91,26 @@ def resolve(note_id=None, folder=None, name=None):
         return note_id
     if not (folder and name):
         raise Refused("give --id, or both --folder and --name")
-    return osa(RESOLVE, folder, name).strip()
+    here = notes_store.chosen(osa, Refused) if folder == timeline_folder() else notes_store.AppleNotes(osa)
+    return here.resolve(folder, name)
+
+
+def timeline_folder():
+    """The one folder whose store is the user's choice (tl_service.FOLDER); every other folder is in Apple Notes."""
+    return os.environ.get("TL_FOLDER") or localtz.setting("notes.timeline", "Timeline")
+
+
+def _store(note_id):
+    return notes_store.pick(note_id, osa, Refused)
+
+
+def _at(base, note_id):
+    """BASE (one of the *_DIR above) for this note; a local week's are below its own data root."""
+    return notes_store.tool_dir() / base.name if notes_store.is_local(note_id) else base
 
 
 def live(note_id):
-    stamp, _, body = osa(LIVE_READ, note_id).partition("\n" + SPLIT + "\n")
-    return stamp.strip(), body.rstrip("\n")
+    return _store(note_id).live(note_id)
 
 
 def norm(body):
@@ -129,7 +130,7 @@ def fingerprint(body):
 def last_written(note_id):
     """Fingerprint of the body a tool last wrote to this note through commit, or None."""
     try:
-        return (WRITTEN_DIR / (hashlib.sha1(note_id.encode()).hexdigest()[:16] + ".sha")).read_text().strip()
+        return (_at(WRITTEN_DIR, note_id) / (_key(note_id) + ".sha")).read_text().strip()
     except OSError:
         return None
 
@@ -142,8 +143,9 @@ def line_diff(a, b):
 @contextmanager
 def locked(note_id):
     # One lock per note, held only for the read -> write seconds; flock dies with the process, so no stale locks.
-    LOCK_DIR.mkdir(parents=True, exist_ok=True)
-    fh = open(LOCK_DIR / (hashlib.sha1(note_id.encode()).hexdigest()[:16] + ".lock"), "w")
+    folder = _at(LOCK_DIR, note_id)
+    folder.mkdir(parents=True, exist_ok=True)
+    fh = open(folder / (_key(note_id) + ".lock"), "w")
     deadline = time.time() + LOCK_WAIT_S
     while True:
         try:
@@ -168,13 +170,15 @@ def _key(note_id):
 def moved_to(note_id):
     """Id of the fresh note that replaced NOTE_ID after it broke, or None."""
     try:
-        return (MOVED_DIR / (_key(note_id) + ".id")).read_text().strip() or None
+        return (_at(MOVED_DIR, note_id) / (_key(note_id) + ".id")).read_text().strip() or None
     except OSError:
         return None
 
 
 def recreate(note_id, path, new):
     # The note refuses tables even on restore; put NEW into a fresh note and retire the broken one under DEAD_PREFIX.
+    if notes_store.is_local(note_id):
+        raise Refused("a local week file is never replaced by a new one")
     stamp = time.strftime("%m-%d %H:%M")
     new_id = osa(RECREATE, note_id, path, DEAD_PREFIX[:-1] + " " + stamp + DEAD_PREFIX[-1]).strip()
     MOVED_DIR.mkdir(parents=True, exist_ok=True)
@@ -195,18 +199,20 @@ def commit(note_id, stamp, cur, new):
     if sum(map(len, text_lines(new))) < 0.5 * sum(map(len, text_lines(cur))):
         raise Refused("new body is empty or less than half the current one; writing it would wipe the note")
     # Notes can silently drop tables on set body, so keep the pre-write body on disk first.
-    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-    backup = BACKUP_DIR / (hashlib.sha1(note_id.encode()).hexdigest()[:16] + time.strftime("-%Y%m%d-%H%M%S.html"))
+    _at(BACKUP_DIR, note_id).mkdir(parents=True, exist_ok=True)
+    backup = _at(BACKUP_DIR, note_id) / (_key(note_id) + time.strftime("-%Y%m%d-%H%M%S.html"))
     backup.write_text(cur, encoding="utf-8")
+    if notes_store.is_local(note_id):
+        notes_store.prune(_key(note_id))
     with tempfile.NamedTemporaryFile("w", suffix=".html", delete=False, encoding="utf-8") as tmp:
         tmp.write(new)
     try:
-        if osa(GUARDED_WRITE, note_id, stamp, tmp.name).strip() != "OK":
+        if _store(note_id).put(note_id, stamp, tmp.name) != "OK":
             raise Stale("the note was modified in the instant before writing")
         _, readback = live(note_id)
         if text_lines(readback) != text_lines(new):
             Path(tmp.name).write_text(cur, encoding="utf-8")
-            osa(GUARDED_WRITE, note_id, "", tmp.name)
+            _store(note_id).put(note_id, "", tmp.name)
             if text_lines(live(note_id)[1]) == text_lines(cur):
                 raise Refused("readback differs from what was written; previous body restored:\n  "
                               + "\n  ".join(line_diff(new, readback)[:20]))
@@ -221,8 +227,8 @@ def commit(note_id, stamp, cur, new):
             return f"written and verified in a fresh note {new_id} (the old one dropped tables; renamed {DEAD_PREFIX}…)"
     finally:
         os.unlink(tmp.name)
-    WRITTEN_DIR.mkdir(parents=True, exist_ok=True)
-    (WRITTEN_DIR / (hashlib.sha1(note_id.encode()).hexdigest()[:16] + ".sha")).write_text(fingerprint(readback))
+    _at(WRITTEN_DIR, note_id).mkdir(parents=True, exist_ok=True)
+    (_at(WRITTEN_DIR, note_id) / (_key(note_id) + ".sha")).write_text(fingerprint(readback))
     return "written and verified"
 
 

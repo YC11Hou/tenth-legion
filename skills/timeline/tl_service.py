@@ -7,7 +7,7 @@ Adapters only translate their input and format the output:
 
 Layers inside this module:
  document actions pure transforms on a parsed tl_line.Doc (start, close, drop, move, reflow, judge, summary)
- note access find week notes, read bodies (osascript)
+ note access find week notes, read bodies (notes_store.py: local week files or Apple Notes)
  transactions one action = one locked read -> transform -> guarded write -> readback (note_write.py)
  views structured snapshots of a day / week for display
 
@@ -28,11 +28,12 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "notes-ops"))
 import note_write  # noqa: E402 the single write path for note bodies (lock + freshness + readback)
+import notes_store  # noqa: E402 where the week notes are kept
 import tl_line     # noqa: E402 document model
-from core import i18n, owner  # noqa: E402 on sys.path via tl_line; note words written in the interface language, read in every pack's
+from core import i18n, owner, timeline_conf  # noqa: E402 on sys.path via tl_line; note words written in the interface language, read in every pack's
 
 TZ = tl_line.localtz.zone()   # his zone when this process loaded; live reads go through tl_line.sgt_now
-FOLDER = os.environ.get("TL_FOLDER") or tl_line.localtz.setting("notes.timeline", "Timeline")   # tests: a throwaway folder
+FOLDER = note_write.timeline_folder()   # TL_FOLDER in tests: a throwaway folder
 # (?!<bracket>): notes note_write.recreate retired (DEAD_PREFIX) keep their week title after the prefix.
 TITLE_RE = tl_line.AnyRx("patterns.timeline.svc.title", every=True)
 DAY_RE = re.compile(r"<div>((?:" + tl_line.every("patterns.timeline.line.weekday") + r") \(\d{1,2}/\d{1,2}\))(?:<br>)?</div>")
@@ -708,53 +709,30 @@ def rewrite_review(doc, day_header, dictation=None) -> str:
 
 # ---------------------------------------------------------------- note access
 
-def osa(*lines: str) -> str:
-    cmd = ["osascript"]
-    for line in lines:
-        cmd += ["-e", line]
-    r = subprocess.run(cmd, capture_output=True, text=True)
+def _run(script, *argv) -> str:
+    r = notes_store.run_script(script, *argv)
     if r.returncode:
         raise ActionError(f"osascript failed: {r.stderr.strip()}")
     return r.stdout
 
 
-FOLDER_NOTES = """on run argv
-tell application "Notes"
-set ns to name of every note of folder (item 1 of argv)
-set ids to id of every note of folder (item 1 of argv)
-end tell
-set out to ""
-repeat with i from 1 to count of ns
-set out to out & (item i of ns) & " | " & (item i of ids) & linefeed
-end repeat
-return out
-end run"""
+def _in(folder):
+    """The store of FOLDER: the user's choice for the Timeline's own, Apple Notes for any other."""
+    return notes_store.chosen(_run, ActionError) if folder == FOLDER else notes_store.AppleNotes(_run)
+
+
+def _of(nid):
+    return notes_store.pick(nid, _run, ActionError)
 
 
 def folder_notes(folder) -> list:
-    """[(name, id)] of every note in a Notes folder: two bulk property reads (~0.1 s), not one call per note."""
-    r = subprocess.run(["osascript", "-e", FOLDER_NOTES, folder], capture_output=True, text=True)
-    out = []
-    for line in r.stdout.splitlines():
-        name, _, nid = line.rpartition(" | ")
-        out.append((name.strip(), nid.strip()))
-    return out
-
-
-ENSURE_FOLDER = """on run argv
-tell application "Notes"
-if not (exists folder (item 1 of argv)) then make new folder with properties {name:item 1 of argv}
-return name of every note of folder (item 1 of argv)
-end tell
-end run"""
+    """[(name, id)] of every note in a folder."""
+    return _in(folder).notes(folder)
 
 
 def ensure_folder(folder) -> str:
-    """Make the Notes FOLDER chosen in first-run setup when it is not there; returns its notes' names, raises when Notes cannot be read."""
-    r = subprocess.run(["osascript", "-e", ENSURE_FOLDER, folder], capture_output=True, text=True)
-    if r.returncode:
-        raise ActionError(f"osascript failed: {r.stderr.strip()}")
-    return r.stdout.strip()
+    """Make FOLDER when it is not there; returns its notes' names, raises when its store cannot be read."""
+    return _in(folder).ensure(folder)
 
 
 def week_notes(folder) -> list:
@@ -781,16 +759,16 @@ def header(d: date) -> str:
 
 
 def body_of(nid: str) -> str:
-    return osa(f'tell application "Notes" to return body of note id "{nid}"')
+    return _of(nid).body(nid)
 
 
 def plaintext_of(nid: str) -> str:
-    return osa(f'tell application "Notes" to return plaintext of note id "{nid}"')
+    return _of(nid).plain(nid)
 
 
 def stamp_of(nid: str) -> str:
     """Modification date of a note: the cheap change detector the web page polls."""
-    return osa(f'tell application "Notes" to return (modification date of note id "{nid}") as string').strip()
+    return _of(nid).stamp(nid)
 
 
 def day_of(nid: str, day: str):
@@ -848,14 +826,15 @@ def duties(now=None) -> list:
     """Heartbeat housekeeping still pending (see tl_ops.py check); empty list = nothing to do."""
     now = now or tl_line.rec_now()
     today, notes, out = now.date(), list_notes(), []
-    if 4 <= now.hour < 10:
+    closing = timeline_conf.daily_summary()
+    if closing and 4 <= now.hour < 10:
         y = today - timedelta(days=1)
         n = note_for(notes, y)
         if n and summary_state(n["id"], header(y)) == "missing":
             out.append(f"NEED summary {n['id']} {header(y)}")
     if today.weekday() == 6 and now.hour >= 23:
         n = note_for(notes, today)
-        if n and summary_state(n["id"], header(today)) == "missing":
+        if closing and n and summary_state(n["id"], header(today)) == "missing":
             out.append(f"NEED summary {n['id']} {header(today)}")
         if note_for(notes, today + timedelta(days=1)) is None:
             out.append("NEED week-note next")
@@ -864,25 +843,25 @@ def duties(now=None) -> list:
     return out
 
 
-def create_week(now=None) -> str:
-    """Create the missing week note (this week, or next week on Sunday night); returns 'NAME | ID'."""
+def create_week(now=None, day=None) -> str:
+    """Create the missing week note (the one holding DAY, else this week, or next week on Sunday night); returns 'NAME | ID'."""
     now = now or tl_line.rec_now()
     today, notes = now.date(), list_notes()
     if not notes and any(TITLE_RE.match(n.strip()) for n in ensure_folder(FOLDER).split(", ")):   # the read above failed: never guess a number
         raise ActionError("no Timeline notes to derive prefix/week number from")
     target = today + timedelta(days=1) if (today.weekday() == 6 and now.hour >= 23 and note_for(notes, today)) else today
+    target = day or target
     if note_for(notes, target):
         raise ActionError(f"note already exists for {target}: {note_for(notes, target)['name']}")
     monday = target - timedelta(days=target.weekday())
     latest = notes[-1] if notes else {"week": 0, "start": monday, "prefix": i18n.t("server.timeline.week.first_prefix")}
+    prefix = timeline_conf.get("week_prefix") or latest["prefix"]
     week = latest["week"] + max(1, (monday - latest["start"]).days // 7)
     r = subprocess.run([sys.executable, str(HERE / "next_week.py"), "--week", str(week), "--start", monday.isoformat(),
-                        "--prefix", latest["prefix"]], capture_output=True, text=True)
+                        "--prefix", prefix], capture_output=True, text=True)
     if r.returncode:
         raise ActionError(r.stderr)
-    tmp = Path("/tmp/tl_ops_week.html")
-    tmp.write_text(r.stdout)
-    osa(f'set b to do shell script "/bin/cat {tmp}"', f'tell application "Notes" to make new note at folder "{FOLDER}" with properties {{body:b}}')
+    _in(FOLDER).create(FOLDER, r.stdout)
     made = note_for(list_notes(), monday)
     if not made:
         raise ActionError("VERIFY FAILED: new week note not found after creation")
@@ -906,12 +885,29 @@ ACTIONS = {
 }
 
 
+def open_week(day: date):
+    """The week note holding DAY. A local log starts by itself, for this week and the next; in Apple Notes the heartbeat
+ makes the week, after the user allowed it there."""
+    n, today = note_for(list_notes(), day), tl_line.rec_now().date()
+    if n or timeline_conf.store() != "local":
+        return n
+    this = today - timedelta(days=today.weekday())
+    for monday in (this, this + timedelta(days=7)):
+        if monday <= day and day < this + timedelta(days=14) and not note_for(list_notes(), monday):
+            try:
+                create_week(day=monday)
+            except ActionError:
+                if not note_for(list_notes(), monday):      # made by another writer in the same moment is fine
+                    raise
+    return note_for(list_notes(), day)
+
+
 def perform(action: str, day: date, args: dict, retries: int = 1) -> list:
     """Apply one named action to the week note holding DAY; returns the report lines. A STALE write
  (someone else wrote in the same instant) is retried once on the fresh body, then reported."""
     if action not in ACTIONS:
         raise ActionError(f"unknown action {action!r}")
-    n = note_for(list_notes(), day)
+    n = open_week(day)
     if not n:
         raise NoWeek()
     for attempt in range(retries + 1):

@@ -23,7 +23,7 @@ from .ops import (announce_restart, code_reloader, veil_keeper, dispatch_watcher
                   start_net_backlog)
 from . import backlog
 from . import memsync
-from . import i18n
+from . import i18n, onboard
 from .prompts import PromptBuilder
 from .sessions import Sessions
 from .timeline_auto import AutoRecord
@@ -171,6 +171,7 @@ def main():
         watchdog_tick(cfg, channels, runner, prompts)
         return
 
+    onboard.settle_timeline()
     sync_claude_bin(cfg)
     for ch in channels:
         log.info("%s, model=%s, workspace=%s", reached(ch), cfg["model"], cfg["workspace"])
