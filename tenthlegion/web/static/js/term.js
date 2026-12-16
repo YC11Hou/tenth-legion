@@ -20,7 +20,7 @@ const Term = (() => {
   // server, jobs.tty_digest). It starts from the digest's latest part and fetches the rest when the reader scrolls to its top
   // (more): the phone's way in carries 20-35 KB/s (tenthlegion/README.md 4.2.5), and a long recording kept a computer waiting
   // 4-7 s (2026-12-17).
-  const TAIL = 64 * 1024, MORE_PX = 240;
+  const TAIL = 64 * 1024, FILL = 8 * TAIL, MORE_PX = 240;
   // A stalled request on the phone's lossy link must not freeze the terminal: each fetch is cut after FETCH_MS and
   // retried with backoff; after FAILS_SHOWN misses in a row the slot says so and a tap retries at once.
   const FETCH_MS = 15000, FAILS_SHOWN = 3;
@@ -50,7 +50,7 @@ const Term = (() => {
     fl.className = "jflow";
     fl.innerHTML = "<div></div><div></div>";        // settled lines (scrollback, append-only), then the live screen
     el.appendChild(fl);
-    const c = { id, el, term, off: -1, live: false, timer: 0, busy: false, opened: false, pin: true, sizing: false,
+    const c = { id, el, term, off: -1, live: false, timer: 0, busy: false, opened: false, tail: TAIL, pin: true, sizing: false,
       marks: !!tty.marks, replay: !!tty.replay, flow: false, fl: { el: fl, fixed: 0, cols: 0, type: "", dirty: true } };
     // A cleared scrollback (CSI 3 J) or a new grid (the PTY resized) changes settled lines: the flow view rebuilds.
     term.parser.registerCsiHandler({ final: "J" }, (p) => { if (p[0] === 3) c.fl.dirty = true; return false; });
@@ -283,12 +283,13 @@ const Term = (() => {
     };
   }
 
-  // The reader reached the top of a recording cut to its tail (or the tail fills no screen): replace it by the whole
-  // digest, keeping the line they are on.
-  function more(c) {
+  // The reader reached the top of a recording cut to its tail: replace it by the whole digest, keeping the line they are
+  // on. A tail that fills no screen first takes a longer one (FILL): a whole one can keep the server busy 1-6 s.
+  function more(c, tail = 0) {
     if (!c.cut || c.busy) return;
     c.cut = false;
-    c.whole = c.redo = true;       // what is on screen stays until the whole digest is here (pull)
+    c.tail = tail;
+    c.redo = true;       // what is on screen stays until the whole digest is here (pull)
     clearTimeout(c.timer);
     c.timer = 0;
     c.off = -1;
@@ -314,7 +315,7 @@ const Term = (() => {
       const first = c.off < 0;
       const early = c.early;
       c.early = null;
-      const { r, raw } = await (early || ask(c, first ? `digest=1&tail=${c.whole ? 0 : TAIL}` : `from=${c.off}`));
+      const { r, raw } = await (early || ask(c, first ? `digest=1&tail=${c.tail}` : `from=${c.off}`));
       if (c !== cur) { c.busy = false; return; }
       c.fails = 0;
       failed(c, false);
@@ -349,7 +350,7 @@ const Term = (() => {
           const b = c.term.buffer.active;
           if (c.keepRows != null) { c.term.scrollToLine(Math.max(0, b.baseY - c.keepRows)); c.keepRows = null; }
           reveal(c);
-          if (slot && c.cut && !c.busy && (c.flow ? slot.scrollHeight < 1.5 * slot.clientHeight : b.baseY < c.term.rows / 2)) more(c);
+          if (slot && c.cut && !c.busy && (c.flow ? slot.scrollHeight < 1.5 * slot.clientHeight : b.baseY < c.term.rows / 2)) more(c, c.tail < FILL ? FILL : 0);
         };
         if (buf.length) { if (!first) c.off += buf.length; c.term.write(buf, done); } else done();
         if (c.off < size) { c.busy = false; return pull(); }

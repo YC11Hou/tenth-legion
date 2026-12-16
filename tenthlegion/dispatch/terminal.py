@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import codecs
 import fcntl
+import functools
 import json
 import os
 import pty
@@ -45,6 +46,7 @@ READ_CHUNK = 65536
 MARK_RE = re.compile(rb"\x1b\[8;(\d+);(\d+)t")   # a size mark in a recording: rows, cols
 FRAME = b"\x1b[?25l"        # Claude Code hides the cursor at the start of every redraw
 FRAME_END = b"\x1b[?25h"
+FRAME_BYTES = 4096          # a redraw longer than this is never a status line
 FRAME_MAX = 60              # printable cells above this are real output, never a status line redraw
 TOKEN_RE = re.compile(rb"\x1b\[([0-9;?]*)([ -/]*[@-~])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|[\x00-\x1f]")
 
@@ -54,6 +56,11 @@ def size_mark(cols, rows) -> bytes:
     return b"\x1b[8;%d;%dt" % (rows, cols)
 
 
+SGR_RE = re.compile(rb"\x1b\[[0-9;]*m")
+
+
+# Spinner redraws repeat but for their colours, so the colourless bytes are worked out once (3-5 times faster).
+@functools.lru_cache(maxsize=8192)
 def _frame_key(seg: bytes):
     """(cells a redraw touches, column it parks the cursor in) when SEG is a small redraw that leaves the cursor on its
  row, else None. Colours are left out: two redraws with one key overwrite exactly the same cells."""
@@ -109,7 +116,7 @@ def compact(data: bytes):
         run, park = {}, None
 
     for i, seg in enumerate(parts[1:-1]):
-        key = _frame_key(seg)
+        key = _frame_key(SGR_RE.sub(b"", seg)) if len(seg) < FRAME_BYTES and FRAME_END in seg else None
         if key and key[1] is not None and park not in (None, key[1]):
             flush()
         if key is None:
