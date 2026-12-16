@@ -114,7 +114,7 @@ The pages and panels of the app in seven groups, on invented demo data. Full siz
 
 <p><a href="docs/screenshots/tour-light.png"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/tour-dark.png">
-  <img src="docs/screenshots/tour-light.png" alt="All screens in seven groups. Chat and agents: chat, an agent at work, an approval, answers with pictures and files, the picture viewer, the file viewer. Conversations and voice: voice call, voice chat, incognito chat, search, all chats, commands. Every day: today, week, a goals page added as a module, hourly check, work done unasked, adding a to-do. Memory and self-evolution: standing preferences, adding one, project routing. Setup and settings: first run, all settings, passkey sign-in, appearance, shortcuts, the Mac out of reach. iPhone and Mac apps: devices in the Mac menu bar, letting a new device in, pairing on the iPhone. On the phone: chat, menu, an agent at work, today, hourly check, voice call." width="100%">
+  <img src="docs/screenshots/tour-light.png" alt="All screens in seven groups. Chat and agents: chat, an agent at work, an approval, answers with pictures and files, the picture viewer, the file viewer. Conversations and voice: voice call, voice chat, incognito chat, search, all chats, commands. Every day: today, week, goals with what counted towards them, hourly check, work done unasked, adding a to-do. Memory and self-evolution: standing preferences, adding one, project routing. Setup and settings: first run, all settings, passkey sign-in, appearance, shortcuts, the Mac out of reach. iPhone and Mac apps: devices in the Mac menu bar, letting a new device in, pairing on the iPhone. On the phone: chat, menu, an agent at work, today, hourly check, voice call." width="100%">
 </picture></a></p>
 
 ## 6. How it is built
@@ -137,7 +137,9 @@ The chat and every agent are [Claude Code](https://docs.claude.com/en/docs/claud
   <tr><td valign="top">Time log, preferences, reminders</td><td valign="top"><code>skills/</code></td></tr>
 </table>
 
-**Add your own pages.** A module is one folder of yours: a page in the sidebar, the data it keeps, and what the commander should know about it. Put it in, turn it on in Settings, and it appears beside Today and Week. Updates never touch it, and a broken one only stops itself. A goals page comes as a sample, off until you turn it on; how long a period is, how many goals and what counts as done are yours to say. How to make one: [docs/modules.md](docs/modules.md).
+**Goals that keep themselves up to date.** Say how long a period is and how many goals you want in it. Each goal counts days, hours or times from what you finish in your Timeline, a number you log, or your own word that it is done, and it shows the entries that counted. When the period ends you look at the results, correct what is wrong and take the goals you choose into the next one; earlier periods stay to look back on. Nothing is set beforehand, everything stays on your Mac, and you can turn it off in Settings without losing it.
+
+**Add your own pages.** A module is one folder of yours: a page in the sidebar, the data it keeps, and what the commander should know about it. Put it in, turn it on in Settings, and it appears beside Today and Week. Updates never touch it, and a broken one only stops itself. Goals is one of them, so you can read how it is made. How to make one: [docs/modules.md](docs/modules.md).
 
 ## 7. Install
 

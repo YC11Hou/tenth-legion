@@ -8,11 +8,15 @@ the ledger, the rules for such work and the earlier verdicts.
  store changed or a minute passed, and asks the model only for rows in state `pending`: no new picture, no call.
 2. The model proposes, code decides (settle): `back` stands only on a finding that quotes words he really said, names a
  listed rule, or departs from a version he approved. Taste never sends work back.
+ 2a. Beside his words every look answers the fixed list CHECKS, each with what was seen and where. Held only
+ against his words, a film with imitation screens passed twice and he turned it down at once. A check that is `bad` sends back by itself, whatever verdict stands beside
+ it; from `prerender` on so does one that could not be seen: not seen is never passed (listed).
+ 2b. Work that shows our own product is laid beside the real one (productshots.py).
 3. Back -> dispatch.follow with what was seen, his words and the change; the stage stays shut in checkpoint.py. Pass ->
  nothing is said: the agent reads it with `wait`, he is not disturbed.
 4. He hears one line only when the whole direction was off, a stage slips, or looking itself keeps failing; at night or
  in an interview the line waits (aloud), the send-back does not.
-5. Cost: at most one call per registration, DAY_CAP a day, tokens of every call kept on its row (stats).
+5. Cost: one call per registration (two when only the look itself finds our product in it), DAY_CAP a day, tokens of every call kept on its row (stats).
 """
 from __future__ import annotations
 
@@ -29,7 +33,7 @@ from pathlib import Path
 
 from core import i18n, localtz, tokens
 
-from . import keeper, ledger, view
+from . import keeper, ledger, productshots, view
 
 MODEL = os.environ.get("TENTHLEGION_LOOKS_MODEL") or "opus"
 TIMEOUT_S = 420
@@ -41,13 +45,21 @@ NUDGE_S = 1200                      # between the two reminders, and before he i
 SLIP_MIN = 30                       # an agent's own new time is worth a line from this much later
 SAID_CHARS, TASK_CHARS, RULES = 6000, 3500, 12
 QUOTE_MIN = 4                       # characters of his a finding must quote; one common word grounds nothing
+MAX_NEW = 16                        # pictures of the new work in one call, close views included
+CHECKS = ("ui_real", "same_person", "story_logic", "device", "covered", "repeated", "timeline", "data", "motion", "sound")
+MOVING = ("motion", "sound")        # asked of the finished film only
+CORE = ("ui_real", "same_person", "story_logic")    # wrong already in a draft; the others may still be rough there
+CHECK = {"type": "object", "properties": {
+    "item": {"type": "string", "enum": list(CHECKS)}, "state": {"type": "string", "enum": ["ok", "bad", "unclear", "na"]},
+    "seen": {"type": "string"}, "where": {"type": "string"}, "fix": {"type": "string"}}, "required": ["item", "state", "seen", "where", "fix"]}
 SCHEMA = {"type": "object", "properties": {
+    "checks": {"type": "array", "items": CHECK}, "product_ui": {"type": "boolean"},
     "verdict": {"type": "string", "enum": ["pass", "back"]}, "major": {"type": "boolean"}, "summary": {"type": "string"},
     "findings": {"type": "array", "items": {"type": "object", "properties": {
         "shown": {"type": "string"}, "basis": {"type": "string", "enum": ["his", "rule", "approved", "taste"]},
         "quote": {"type": "string"}, "fix": {"type": "string"}, "must": {"type": "boolean"}},
         "required": ["shown", "basis", "quote", "fix", "must"]}}},
-    "required": ["verdict", "major", "summary", "findings"]}
+    "required": ["checks", "product_ui", "verdict", "major", "summary", "findings"]}
 
 
 def enabled() -> bool:
@@ -129,10 +141,11 @@ def brief(d, row, data=None) -> dict:
             "rules": rules, "refs": refs_of(it, rows, data), "lines": {"said": keep, "task": told, "rules": [f"{r['id']}: {r['rule'][:260]}" for r in rules], "before": before}}
 
 
-def request(b, row, new, refs) -> str:
+def request(b, row, new, refs, real) -> str:
     none = i18n.t("prompts.looks.none")
     return i18n.t("prompts.looks.request", title=b["title"], project=b["job"].get("project"), stage=row["stage"], note=row.get("note") or none,
-                  new="\n".join(new), refs="\n".join(refs) or none, **{k: "\n".join(v)[-TASK_CHARS if k == "task" else 0:] or none for k, v in b["lines"].items()})
+                  new="\n".join(new), sound=row.get("sound") or none, refs="\n".join(refs) or none, real="\n".join(real) or i18n.t("prompts.looks.no_real"),
+                  **{k: "\n".join(v)[-TASK_CHARS if k == "task" else 0:] or none for k, v in b["lines"].items()})
 
 
 def media():
@@ -143,20 +156,56 @@ def media():
     return m
 
 
+def close(src, sub) -> list:
+    """SRC whole, then its four quarters when the whole view shrinks what is on it (a 2578 px sheet of small screens)."""
+    m = media()
+    got = [str(p) for p in m.prepare_images(src, sub)]
+    w, h = m.image_size(src)
+    if len(got) > 1 or max(w, h) < 1.25 * m.MODEL_EDGE:
+        return got
+    cw, ch = int(w * 0.54), int(h * 0.54)
+    for i, (x, y) in enumerate(((0, 0), (w - cw, 0), (0, h - ch), (w - cw, h - ch)), 1):
+        dst = Path(sub) / f"quarter{i}.jpg"
+        subprocess.run([m._tool("ffmpeg"), "-loglevel", "error", "-y", "-noautorotate", "-i", str(src), "-vf",
+                        f"crop={cw}:{ch}:{x}:{y},scale='min(iw,{m.MODEL_EDGE})':-2", "-q:v", "2", "-frames:v", "1", str(dst)],
+                       stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=120)
+        got.append(str(dst))
+    return got
+
+
+def real_screens(tmp, store) -> list:
+    """The lines naming our product's real pictures, put under TMP; the cut ones are kept in STORE."""
+    m, out = media(), []
+    for s in productshots.current():
+        for kept in productshots.pieces(s, store / "real", m._tool("ffmpeg"), m.image_size):
+            p = shutil.copyfile(kept, Path(tmp) / f"real-{Path(kept).name}")
+            out.append(i18n.t("prompts.looks.real", path=p, shows=s["shows"], at=ledger.now_iso(s["at"])[:16].replace("T", " ")))
+    return out
+
+
 def look(d, row, data=None, ask=None) -> dict:
     """One call over ROW's pictures; {verdict..., secs, cost, tokens}. Raises on any failure."""
-    b, t0 = brief(d, row, data), time.time()
+    b, t0, ask = brief(d, row, data), time.time(), ask or ask_default(d)
     with tempfile.TemporaryDirectory(prefix="tenthlegion-look-") as tmp:
         def put(src, label, crops):
             sub = Path(tmp) / label
             sub.mkdir()
-            got = media().prepare_images(src, sub)
-            return [str(p) for p in (got if crops else got[:1])]
-        new = [p for i, x in enumerate(row["images"], 1) for p in put(x, f"new{i}", len(row["images"]) == 1)]
+            return close(src, sub) if crops else [str(p) for p in media().prepare_images(src, sub)[:1]]
+        views, whole, new = row.get("views") or [], len(row["images"]), []
+        for i, x in enumerate(row["images"]):
+            say = views[i] if i < len(views) else ""
+            got = put(x, f"new{i + 1}", not say and len(new) + 5 + whole - i - 1 <= MAX_NEW)
+            new += [got[0] + (f" = {say}" if say else "")] + [i18n.t("prompts.looks.close", path=p, n=i + 1) for p in got[1:]]
         refs = [i18n.t("prompts.looks." + k, path=put(x, f"ref{i}", False)[0], at=(r.get("at") or "")[:16].replace("T", " "), words=r.get("words") or "")
                 for i, (x, k, r) in enumerate(b["refs"], 1)]
-        out, use = (ask or ask_default(d))(i18n.t("prompts.looks.system"), request(b, row, new, refs), SCHEMA, tmp, len(new) + len(refs))
-    return dict(settle(out, b), secs=round(time.time() - t0, 1), **use)
+        about = "\n".join([b["title"], row.get("note") or "", *b["said"]])
+        real = real_screens(tmp, d.checkpoint.store()) if productshots.named(about) else []
+        call = lambda: ask(i18n.t("prompts.looks.system"), request(b, row, new, refs, real), SCHEMA, tmp, len(new) + len(refs) + len(real))     # noqa: E731
+        out, use = call()
+        if out.get("product_ui") and not real and (real := real_screens(tmp, d.checkpoint.store())):
+            out, more = call()
+            use = {"cost": round(use["cost"] + more["cost"], 4), "turns": use["turns"] + more["turns"], "tokens": {k: v + more["tokens"][k] for k, v in use["tokens"].items()}}
+    return dict(settle(out, b, row["stage"], bool(real)), real=len(real), secs=round(time.time() - t0, 1), **use)
 
 
 def ask_default(d):
@@ -181,26 +230,50 @@ def ask_default(d):
     return ask
 
 
-def settle(out, b) -> dict:
+def listed(out, stage, real) -> tuple:
+    """(the fixed list as answered, the findings it makes binding). An item left out, or our interface judged without the
+ real one beside it, counts as not seen."""
+    got = {c.get("item"): {k: str(c.get(k) or "") for k in ("item", "state", "seen", "where", "fix")} for c in out.get("checks") or []}
+    checks = [got.get(i) or {"item": i, "state": "unclear", "seen": i18n.t("prompts.looks.unanswered"), "where": "", "fix": ""} for i in CHECKS]
+    if out.get("product_ui") and checks[0]["state"] in ("ok", "na"):
+        checks[0].update({} if real and checks[0]["state"] == "ok" else {"state": "unclear", "seen": checks[0]["seen"] or i18n.t("prompts.looks.no_real")})
+    must = [{"shown": " ".join(x for x in (c["where"], c["seen"]) if x), "basis": "check", "quote": c["item"], "fix": c["fix"], "must": True}
+            for c in checks if c["state"] == "bad" and (stage != "draft" or c["item"] in CORE)]
+    blind = [c for c in checks if c["state"] == "unclear" and stage != "draft" and (c["item"] not in MOVING or stage == "final")]
+    if blind:
+        must.append({"shown": "; ".join(f"{name_of(c['item'])}: {c['seen']}" for c in blind), "basis": "unseen", "quote": "",
+                     "fix": i18n.t("prompts.looks.show_it"), "must": True})
+    return checks, must
+
+
+def settle(out, b, stage="draft", real=False) -> dict:
     """Rule 2: a finding is binding only on a ground that exists; `back` without one becomes a pass with remarks."""
     if out.get("verdict") not in ("pass", "back"):
         raise RuntimeError("no verdict")
     words, ids = ledger.norm("\n".join(b["said"])), {r["id"] for r in b["rules"]}
+    checks, must = listed(out, stage, real)
     found = []
     for f in (out.get("findings") or [])[:6]:
         q = ledger.norm(f.get("quote"))
         ok = {"his": len(q) >= QUOTE_MIN and q in words, "rule": str(f.get("quote") or "").strip() in ids,
               "approved": any(k == "liked" for _, k, _ in b["refs"])}.get(f.get("basis"), False)
         found.append(dict({k: f.get(k) or "" for k in ("shown", "basis", "quote", "fix")}, must=bool(f.get("must")) and ok))
-    back = out["verdict"] == "back" and any(f["must"] for f in found)
-    return {"verdict": "back" if back else "pass", "said": out["verdict"], "major": back and bool(out.get("major")), "summary": out.get("summary") or "",
-            "findings": found}
+    his = out["verdict"] == "back" and any(f["must"] for f in found)
+    summary = out.get("summary") or ""
+    if must and out["verdict"] == "pass":           # its own sentence says the work holds; the list says it does not
+        summary = i18n.t("prompts.looks.by_list", items=i18n.t("prompts.looks.sep").join(name_of(f["quote"]) if f["quote"] else i18n.t("prompts.looks.basis_unseen") for f in must))
+    return {"verdict": "back" if his or must else "pass", "said": out["verdict"], "major": (his or any(f["quote"] for f in must)) and bool(out.get("major")),
+            "summary": summary, "findings": must + found, "checks": checks}
+
+
+def name_of(item) -> str:
+    return i18n.t("prompts.looks.check_" + item)
 
 
 # ---------------------------------------------------------------- the round
 
 def reason(f) -> str:
-    return i18n.t("prompts.looks.basis_" + f["basis"], quote=f["quote"])
+    return i18n.t("prompts.looks.basis_" + f["basis"], quote=name_of(f["quote"]) if f["basis"] == "check" else f["quote"])
 
 
 def back_text(cp, row) -> str:

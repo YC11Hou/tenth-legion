@@ -33,6 +33,8 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 TENTHLEGION = Path(__file__).resolve().parents[1]
@@ -64,6 +66,17 @@ class Bad(Exception):
 def need(ok, words):
     if not ok:
         raise Bad(words)
+
+
+def reachable(host) -> bool:
+    """Whether a TLS connection to HOST can be made from this Mac, over the proxy the service uses."""
+    try:
+        urllib.request.urlopen(f"https://{host}/api/v10/gateway", timeout=8).close()
+    except urllib.error.HTTPError:
+        return True
+    except OSError:
+        return False
+    return True
 
 
 class Smoke:
@@ -219,6 +232,8 @@ class Smoke:
         age, v = time.time() - (st.get("at") or 0), st.get("values") or {}
         need(age < BEAT_S * 2, T("beat_old", secs=round(age)))
         ack = v.get("discord_ack_age")
+        if not v.get("discord_ready") and not reachable("discord.com"):     # the site, not this code (2026-12-17: it took a good batch back)
+            return T("discord_away")
         need(v.get("discord_ready") and (ack is None or ack < 90), T("discord_off", ready=v.get("discord_ready"), ack=ack))
         return T("discord_ok", ms=round((v.get("discord") or 0) * 1000), ack=round(ack or 0))
 

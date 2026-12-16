@@ -39,7 +39,7 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
@@ -1790,6 +1790,13 @@ class WebApp:
         self._week_note = (n, stamp, time.monotonic(), mark)
         return n["start"].isoformat(), n["id"], stamp
 
+    def polled(self, week, nid, stamp):
+        """A poll that found no note for this week is remembered, so the week's first row is news to open pages too."""
+        if not nid:
+            today = localtz.now().date()
+            self.stamps.setdefault((today - timedelta(days=today.weekday())).isoformat(), ("", ""))
+        self.saw_note(week, nid, stamp)
+
     async def watch_timeline(self):
         """While a page is open, poll this week's note every 5 s, so a change made outside the page (Discord,
  heartbeat, Notes itself) reaches it too."""
@@ -1798,7 +1805,7 @@ class WebApp:
             if not self.subscribers:
                 continue
             try:
-                self.saw_note(*await self.background(self.this_week))
+                self.polled(*await self.background(self.this_week))
             except Exception:
                 continue
 

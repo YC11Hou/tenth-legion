@@ -4,8 +4,10 @@
  <data root>/modules/<id>/module.json what it is called, where it sits, which parts it has, what it may do
  <data root>/state/modules/<id>/data.json its data, written only here, kept when it is turned off or replaced
 
-A module counts only once the user turned it on; that pins every file outside page/ (a changed manifest, manual or program
-asks again; page files run in a sandbox without network, cookies or the rest of the app, so they may change freely).
+Modules that ship with the program (tenthlegion/modules/<id>/, Goals) run from there, so an update reaches them; ON_AT_FIRST
+names those that are on until the user turns them off. The user's own count only once turned on; that pins every file
+outside page/ (a changed manifest, manual or program asks again; page files run in a sandbox without network, cookies or
+the rest of the app, so they may change freely).
 Whatever is wrong with one module is a readable line on that module: nothing here raises into the service.
 Readers: web/modules_api.py (sidebar, page, settings), core/heartbeat.py (timed steps), core/prompts.py (manuals).
 Format and walk-through: docs/modules.md of the public repository (dev/public/overlay/docs/modules.md). Python 3.9.
@@ -13,11 +15,12 @@ Format and walk-through: docs/modules.md of the public repository (dev/public/ov
  modules.py list
  modules.py new ID [NAME] a blank module to edit, from modules/blank
  modules.py check [ID] what is wrong, exit 1 when something is
- modules.py enable ID [--yes] shows what it may do, asks, turns it on (a bundled sample is copied first)
+ modules.py enable ID [--yes] shows what it may do, asks, turns it on
  modules.py disable ID its data stays
  modules.py data ID everything it keeps, as JSON
  modules.py data ID setup KEY=VALUE... answer its setup questions (all of them at once)
  modules.py data ID add LIST KEY=VALUE... | change LIST ITEM KEY=VALUE... | remove LIST ITEM
+ modules.py data ID do ACTION KEY=VALUE... one action of the module's own program
  modules.py run ID STEP run one timed step now and print what it says
 """
 from __future__ import annotations
@@ -38,7 +41,7 @@ import tempfile
 import threading
 import time
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 TENTHLEGION = Path(__file__).resolve().parents[1]
@@ -48,19 +51,21 @@ from core import home as jvhome  # noqa: E402 (the data root)
 from core import i18n, localtz  # noqa: E402
 
 log = logging.getLogger("tenthlegion.modules")
-BUNDLED = TENTHLEGION / "modules"                # samples, and "blank": what `new` copies
+BUNDLED = TENTHLEGION / "modules"                # what ships with the program, and "blank": what `new` copies
+ON_AT_FIRST = ("goals",)                            # ids of shipped modules that are on until the user turns them off
 STATIC = TENTHLEGION / "web" / "static"
 ID = re.compile(r"[a-z][a-z0-9-]{0,30}[a-z0-9]")
 KEY = re.compile(r"[a-z][a-z0-9_]{0,31}")
 ENTRIES, ORDER = ("plan", "back"), 100
-PERMISSIONS = ("data", "manual", "run", "network")
+PERMISSIONS = ("data", "timeline", "manual", "run", "network")
 TYPES = ("text", "long", "whole", "number", "date", "choice", "yesno")
-MANIFEST_KEYS = {"name", "note", "version", "icon", "entry", "order", "page", "data", "setup", "manual", "steps", "permissions"}
+MANIFEST_KEYS = {"name", "note", "version", "icon", "entry", "order", "page", "data", "setup", "setup_in_page", "timeline", "program", "manual", "steps", "permissions"}
 FIELD_KEYS = {"key", "label", "hint", "type", "required", "min", "max", "above", "options", "when"}
 STEP_KEYS = {"key", "run", "every_hours", "timeout_s"}
 MAX_FILES, MAX_FOLDER, MAX_MANIFEST, MAX_PAGE = 300, 5 << 20, 64 << 10, 2 << 20
 MAX_DATA, MAX_ITEM, MAX_ITEMS, MAX_OPS = 2 << 20, 16 << 10, 5000, 6000
 MAX_OUTPUT, MAX_SAY, MAX_TIMEOUT = 64 << 10, 1500, 120
+MAX_VIEW, VIEW_TIMEOUT, MAX_DAYS = 2 << 20, 20, 800            # what a program may print for its page; how far back Timeline rows go
 
 
 class ModuleError(ValueError):
@@ -78,6 +83,20 @@ def folder(*parts) -> Path:
 
 def state(*parts) -> Path:
     return jvhome.state("modules", *parts)
+
+
+def shipped(mid) -> bool:
+    return mid != "blank" and (BUNDLED / mid / "module.json").is_file()
+
+
+def place(mid) -> Path:
+    """Where module MID runs from; an older copy of a shipped one in the user's folder is left alone and no longer read."""
+    return BUNDLED / mid if shipped(mid) else folder(mid)
+
+
+def some() -> bool:
+    """Whether there is anything to look at: two stats on an install without modules."""
+    return bool(ON_AT_FIRST) or folder().is_dir() or state("registry.json").is_file()
 
 
 # ---------------------------------------------------------------- files
@@ -99,8 +118,8 @@ def locked(path: Path):
 
 
 def registry() -> dict:
-    """Which modules are on (id: pin), their order, last problems and last step runs; an unreadable file turns all off."""
-    empty = {"on": {}, "order": [], "problems": {}, "ran": {}}
+    """Which modules are on (id: pin), those turned off, their order, last problems and last step runs; an unreadable file turns all off."""
+    empty = {"on": {}, "off": [], "order": [], "problems": {}, "ran": {}}
     try:
         got = json.loads(state("registry.json").read_text(encoding="utf-8"))
         if isinstance(got, dict) and all(isinstance(got.get(k, v), type(v)) for k, v in empty.items()):
@@ -110,7 +129,7 @@ def registry() -> dict:
         return empty
     except (OSError, ValueError) as e:
         log.warning("modules: registry unreadable, every module is off: %s", e)
-        return empty
+        return {**empty, "off": list(ON_AT_FIRST)}
 
 
 @contextmanager
@@ -208,7 +227,7 @@ def fields_ok(fields, where):
             if k in f and (isinstance(f[k], bool) or not isinstance(f[k], (int, float))):
                 raise ModuleError(say("field_bound", where=at, what=k))
         w = f.get("when")
-        if w is not None and not (isinstance(w, dict) and set(w) == {"field", "is"} and w["field"] in seen):
+        if w is not None and not (isinstance(w, dict) and set(w) == {"field", "is"} and w["field"] in seen and w["is"] != []):
             raise ModuleError(say("field_when", where=at))
         seen.add(f["key"])
         out.append(f)
@@ -253,6 +272,15 @@ def read_manifest(d: Path) -> dict:
     m["data"] = {k: {"fields": fields_ok(v["fields"], f"data.{k}")} for k, v in m["data"].items()}
     if "setup" in m:
         m["setup"] = fields_ok(m["setup"], "setup")
+    if not isinstance(m.setdefault("setup_in_page", False), bool) or m["setup_in_page"] and not ("setup" in m and "page" in m):
+        raise ModuleError(say("setup_in_page"))
+    if "program" in m and inside(d, m["program"], "program").suffix != ".py":
+        raise ModuleError(say("program", file=m["program"]))
+    if "timeline" in m:
+        w = m["timeline"]
+        days, since = (w.get("days"), w.get("since")) if isinstance(w, dict) and len(w) == 1 else (None, None)
+        if not (type(days) is int and 1 <= days <= MAX_DAYS or since in [f["key"] for f in m.get("setup", []) if f["type"] == "date"]):
+            raise ModuleError(say("timeline", most=MAX_DAYS))
     if "manual" in m:
         inside(d, m["manual"], "manual")
     if not isinstance(m["steps"], list) or len(m["steps"]) > 8:
@@ -267,7 +295,7 @@ def read_manifest(d: Path) -> dict:
         hours, secs = s.setdefault("every_hours", 24), s.setdefault("timeout_s", 20)
         if not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (hours, secs)) or hours < 1 or not 1 <= secs <= MAX_TIMEOUT:
             raise ModuleError(say("step_time", most=MAX_TIMEOUT))
-    needs = [p for p, want in (("data", m["data"] or "setup" in m), ("manual", "manual" in m), ("run", m["steps"])) if want]
+    needs = [p for p, want in (("data", m["data"] or "setup" in m), ("timeline", "timeline" in m), ("manual", "manual" in m), ("run", m["steps"] or "program" in m)) if want]
     missing = [p for p in needs if p not in m["permissions"]]
     if missing:
         raise ModuleError(say("not_declared", keys=", ".join(missing)))
@@ -301,16 +329,18 @@ def localized(fields, words):
 def one(mid, d: Path, reg) -> dict:
     """A module as settings show it: phase off | on | changed | broken, with the reason in words."""
     row = {"id": mid, "name": mid, "note": "", "icon": "box", "entry": "plan", "order": ORDER, "page": False, "setup": False, "permissions": [],
-           "pin": "", "sample": d.parent == BUNDLED, "phase": "off", "why": "", "dir": d, "manifest": None}
+           "pin": "", "shipped": d.parent == BUNDLED, "sample": False, "phase": "off", "why": "", "dir": d, "manifest": None}
     try:
         if not ID.fullmatch(mid):
             raise ModuleError(say("id", id=mid))
         m, words = read_manifest(d), texts(d)
         row.update(manifest=m, name=words.get(m["name"], m["name"]).strip(), note=words.get(m["note"], m["note"]), icon=m["icon"],
                    entry=m["entry"], order=m["order"], page="page" in m or "setup" in m, setup="setup" in m, pin=pin_of(d),
-                   permissions=[{"key": p, "text": say("may_" + p, files=", ".join(s["run"][0] for s in m["steps"]))}
+                   permissions=[{"key": p, "text": say("may_" + p, files=", ".join(dict.fromkeys([s["run"][0] for s in m["steps"]] + [m[k] for k in ("program",) if k in m])))}
                                 for p in PERMISSIONS if p in m["permissions"]])
-        if mid in reg["on"]:
+        if row["shipped"]:
+            row["phase"] = "on" if mid in reg["on"] or (mid in ON_AT_FIRST and mid not in reg["off"]) else "off"
+        elif mid in reg["on"]:
             row["phase"] = "on" if reg["on"][mid] == row["pin"] else "changed"
             row["why"] = say("changed") if row["phase"] == "changed" else ""
     except ModuleError as e:
@@ -325,21 +355,23 @@ def one(mid, d: Path, reg) -> dict:
 
 
 def installed() -> list:
-    """Every module folder of the user, in the order the sidebar shows them."""
-    try:
-        found = sorted(p for p in folder().iterdir() if p.is_dir() and not p.name.startswith("."))
-    except OSError:
-        return []
-    if not found:
+    """Every module folder of the user and every shipped one in use, in the order the sidebar shows them."""
+    if not some():
         return []
     reg = registry()
+    try:
+        found = [p for p in folder().iterdir() if p.is_dir() and not p.name.startswith(".") and not shipped(p.name)]
+    except OSError:
+        found = []
+    found += [BUNDLED / mid for mid in dict.fromkeys([*ON_AT_FIRST, *reg["on"]]) if ID.fullmatch(mid) and shipped(mid)]
     rank = {mid: i for i, mid in enumerate(reg["order"])}
-    return sorted((one(p.name, p, reg) for p in found), key=lambda r: (rank.get(r["id"], len(rank)), r["order"], r["name"].lower(), r["id"]))
+    return sorted((one(p.name, p, reg) for p in found), key=lambda r: (rank.get(r["id"], len(rank)), not r["shipped"], r["order"], r["name"].lower(), r["id"]))
 
 
 def samples(have=()) -> list:
-    reg = {"on": {}, "problems": {}}
-    return [one(p.name, p, reg) for p in sorted(BUNDLED.iterdir()) if p.is_dir() and p.name not in {"blank", "__pycache__", *have}]
+    """Shipped modules that are not in use yet."""
+    reg = {"on": {}, "off": list(ON_AT_FIRST), "problems": {}}
+    return [{**one(p.name, p, reg), "sample": True} for p in sorted(BUNDLED.iterdir()) if p.is_dir() and shipped(p.name) and p.name not in have]
 
 
 def live() -> list:
@@ -348,9 +380,9 @@ def live() -> list:
 
 
 def find(mid, on=False) -> dict:
-    d = folder(str(mid))
-    if not ID.fullmatch(str(mid)) or not d.is_dir():
+    if not ID.fullmatch(str(mid)) or not place(mid).is_dir():
         raise ModuleError(say("none", id=mid))
+    d = place(mid)
     row = one(mid, d, registry())
     if row["phase"] == "broken":
         raise ModuleError(row["why"])
@@ -363,26 +395,20 @@ def public(row) -> dict:
     return {k: v for k, v in row.items() if k not in ("dir", "manifest")}
 
 
-def stamp() -> str:
-    """Changes whenever what the sidebar shows may have changed; '' while no module is installed (costs one readdir)."""
-    rows = installed()
+def stamp(rows=None) -> str:
+    """Changes whenever what the sidebar shows may have changed; '' while no module is installed (costs one readdir). ROWS: installed already read."""
+    rows = installed() if rows is None else rows
     return hashlib.sha256(json.dumps([public(r) for r in rows]).encode()).hexdigest()[:12] if rows else ""
 
 
 def enable(mid, pin=None) -> dict:
     """Turn MID on as it stands now; PIN is what the user was shown, anything else is shown again first."""
-    src = BUNDLED / str(mid)
-    if ID.fullmatch(str(mid)) and mid != "blank" and src.is_dir() and not folder(mid).exists():
-        folder().mkdir(parents=True, exist_ok=True)
-        tmp = Path(tempfile.mkdtemp(prefix=".new-", dir=folder()))
-        shutil.copytree(src, tmp / mid, ignore=shutil.ignore_patterns("__pycache__", ".DS_Store"))
-        os.replace(tmp / mid, folder(mid))
-        tmp.rmdir()
     row = find(mid)
     if pin is not None and pin != row["pin"]:
         raise ModuleError(say("changed"))
     with editing() as reg:
         reg["on"][mid] = row["pin"]
+        reg["off"] = [x for x in reg["off"] if x != mid]
         reg["problems"].pop(mid, None)
         if mid not in reg["order"] and reg["order"]:
             reg["order"].append(mid)
@@ -391,9 +417,11 @@ def enable(mid, pin=None) -> dict:
 
 def disable(mid):
     with editing() as reg:
-        if mid not in reg["on"] and not folder(str(mid)).is_dir():
+        if mid not in reg["on"] and not (ID.fullmatch(str(mid)) and place(mid).is_dir()):
             raise ModuleError(say("none", id=mid))
         reg["on"].pop(mid, None)
+        if mid in ON_AT_FIRST and mid not in reg["off"]:
+            reg["off"].append(mid)
         reg["problems"].pop(mid, None)
 
 
@@ -409,7 +437,7 @@ def new(mid, name="") -> Path:
     if not ID.fullmatch(str(mid)) or mid == "blank":
         raise ModuleError(say("id", id=mid))
     to = folder(mid)
-    if to.exists() or (BUNDLED / mid).exists():
+    if to.exists() or shipped(mid):
         raise ModuleError(say("taken", id=mid))
     name = (name or mid.replace("-", " ").capitalize()).strip()[:30]
     folder().mkdir(parents=True, exist_ok=True)
@@ -480,7 +508,8 @@ def checked(fields, got, words) -> dict:
     out, missing, wrong = {}, [], []
     for f in localized(fields, words):
         called = f["label"].rstrip("?\uff1f")
-        if f.get("when") and out.get(f["when"]["field"]) != f["when"]["is"]:
+        want = (f.get("when") or {}).get("is")
+        if f.get("when") and out.get(f["when"]["field"]) not in (want if isinstance(want, list) else [want]):
             continue
         v = got.get(f["key"])
         if blank(v):
@@ -512,16 +541,93 @@ def load(mid) -> dict:
         raise ModuleError(say("data_broken", file=path))
 
 
-def view(row) -> dict:
-    """What the module's page, program and manual commands read: its lists, its setup and today."""
+def rows_for(m, setup) -> list:
+    """The user's Timeline as far back as the manifest asks: [{day, name, minutes, state}], whichever store it is kept in."""
+    today, w = localtz.now().date(), m["timeline"]
+    if "since" in w and not (setup or {}).get(w["since"]):
+        return []
+    first = date.fromisoformat(setup[w["since"]]) if "since" in w else today - timedelta(days=w["days"] - 1)
+    for p in (TENTHLEGION.parent / "skills" / "timeline", TENTHLEGION.parent / "skills" / "notes-ops"):
+        if str(p) not in sys.path:
+            sys.path.insert(0, str(p))
+    import tl_service
+    return tl_service.rows_between(max(first, today - timedelta(days=MAX_DAYS)), today)
+
+
+def given(row) -> dict:
+    """What a module's program reads on standard input: its setup, lists, today and, with the permission, the Timeline's rows."""
     m, db = row["manifest"], load(row["id"])
     now = localtz.now()
-    return {"setup": db["setup"], "ready": not m.get("setup") or db["setup"] is not None, "today": now.date().isoformat(),
-            "now": now.strftime("%Y-%m-%d %H:%M"), "lists": {k: db["lists"].get(k, []) for k in m["data"]}}
+    out = {"setup": db["setup"], "ready": not m.get("setup") or db["setup"] is not None, "today": now.date().isoformat(),
+           "now": now.strftime("%Y-%m-%d %H:%M"), "lists": {k: db["lists"].get(k, []) for k in m["data"]}}
+    if "timeline" in m:
+        out["timeline"] = rows_for(m, db["setup"])
+    return out
 
 
-def apply(mid, ops) -> dict:
-    """Run OPS on MID's data, all or none: {op: add|change|remove|setup, list, id, item}. Returns view."""
+VIEWS, VIEWING = {}, threading.Lock()
+
+
+def worked_out(row, got) -> dict:
+    """{"view": what the module's program prints for GOT} or {"view": None, "trouble": why}; run again only when something changed."""
+    key = hashlib.sha256(json.dumps([row["pin"], i18n.lang(), {k: v for k, v in got.items() if k != "now"}], sort_keys=True).encode()).hexdigest()
+    with VIEWING:
+        if VIEWS.get(row["id"], ("",))[0] != key:
+            try:
+                out = json.loads(run(row, [row["manifest"]["program"]], got, VIEW_TIMEOUT, MAX_VIEW))
+                if not isinstance(out, dict):
+                    raise ValueError("{ }")
+                VIEWS[row["id"]] = (key, {"view": out})
+            except ModuleError as e:
+                return {"view": None, "trouble": str(e)}
+            except ValueError as e:
+                return {"view": None, "trouble": say("program_json", why=e)}
+        return VIEWS[row["id"]][1]
+
+
+def view(row) -> dict:
+    """What the module's page and its data command get: given, with what its program works out in place of the raw Timeline."""
+    try:
+        got = given(row)
+    except ModuleError:
+        raise
+    except Exception as e:                     # the Timeline could not be read: the module's own data still opens
+        log.warning("module %s: no Timeline: %s", row["id"], e)
+        return {**given({**row, "manifest": {k: v for k, v in row["manifest"].items() if k != "timeline"}}), "view": None, "trouble": say("no_timeline", why=e)}
+    if "program" not in row["manifest"]:
+        return got
+    return {**{k: v for k, v in got.items() if k != "timeline"}, **worked_out(row, got)}
+
+
+def act(mid, name, args) -> dict:
+    """One action of the module's own program: it answers {"ops": [...]}, or {"error": text}; both page and assistant come here."""
+    row = find(mid, on=True)
+    if "program" not in row["manifest"] or not KEY.fullmatch(str(name)) or not isinstance(args, dict):
+        raise ModuleError(say("no_action", name=name))
+    for _ in range(3):
+        seen = digest(mid)
+        try:
+            out = json.loads(run(row, [row["manifest"]["program"]], {**given(row), "action": name, "args": args}, VIEW_TIMEOUT, MAX_VIEW))
+        except ValueError as e:
+            raise e if isinstance(e, ModuleError) else ModuleError(say("program_json", why=e))
+        if not isinstance(out, dict) or out.get("error") or not out.get("ops"):
+            raise ModuleError(str(isinstance(out, dict) and out.get("error") or say("no_action", name=name))[:500])
+        got = apply(mid, out["ops"], seen)
+        if got is not None:
+            return got
+    raise ModuleError(say("moved"))
+
+
+def digest(mid) -> str:
+    try:
+        return hashlib.sha256(state(mid, "data.json").read_bytes()).hexdigest()
+    except FileNotFoundError:
+        return ""
+
+
+def apply(mid, ops, seen=None):
+    """Run OPS on MID's data, all or none: {op: add|change|remove|setup, list, id, item}. Returns view; None, with nothing
+ written, when the data is no longer the one SEEN (its digest)."""
     row = find(mid, on=True)
     m, words = row["manifest"], texts(row["dir"])
     if "data" not in m["permissions"]:
@@ -529,6 +635,8 @@ def apply(mid, ops) -> dict:
     if not isinstance(ops, list) or not 0 < len(ops) <= MAX_OPS or not all(isinstance(o, dict) for o in ops):
         raise ModuleError(say("ops"))
     with locked(state(mid, "data.json")):
+        if seen is not None and digest(mid) != seen:
+            return None
         db = load(mid)
         for o in ops:
             if o.get("op") == "setup":
@@ -609,9 +717,9 @@ def page(mid) -> dict:
     row = find(mid, on=True)
     words = texts(row["dir"])
     m = row["manifest"]
-    return {"module": public(row), "html": document(row), "texts": words, "setup": localized(m.get("setup") or [], words),
+    return {"module": public(row), "html": document(row), "texts": words, "setup": localized(m.get("setup") or [], words), "own_start": m["setup_in_page"],
             "fields": {k: localized(v["fields"], words) for k, v in m["data"].items()},
-            "data": view(row) if "data" in m["permissions"] else {"setup": None, "ready": True, "lists": {}, "today": localtz.now().date().isoformat()}}
+            "data": view(row) if {"data", "timeline"} & set(m["permissions"]) else {"setup": None, "ready": True, "lists": {}, "today": localtz.now().date().isoformat()}}
 
 
 # ---------------------------------------------------------------- manuals and timed steps
@@ -629,19 +737,18 @@ def confined(d: Path, tmp: str, network: bool) -> str:
             f'(allow file-write* (subpath {q(tmp)}) (literal "/dev/null"))' + ("" if network else "(deny network*)"))
 
 
-def run_step(row, step) -> str:
-    """Run one timed step as a process of its own; returns what it says ('' = nothing), raises ModuleError when it fails.
- stdin: view as JSON. stdout: plain text, or on its last line {"say": text, "ops": [data operations]}."""
+def run(row, argv, stdin, secs, most) -> str:
+    """Run ARGV (a file of the module, then words) as a confined process of its own with STDIN as JSON; what it printed."""
     d, net = row["dir"], "network" in row["manifest"]["permissions"]
-    first = d / step["run"][0]
+    first = d / argv[0]
     with tempfile.TemporaryDirectory(prefix="jv-module-") as tmp:
-        argv = [sys.executable if first.suffix == ".py" else "/bin/sh", str(first), *step["run"][1:]]
+        cmd = [sys.executable if first.suffix == ".py" else "/bin/sh", str(first), *argv[1:]]
         env = {"PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8", "HOME": tmp, "TMPDIR": tmp, "PYTHONDONTWRITEBYTECODE": "1",
                "PYTHONIOENCODING": "utf-8", "MODULE_ID": row["id"], "MODULE_LANG": i18n.lang()}
-        given = tempfile.TemporaryFile(dir=tmp)
-        given.write(json.dumps(view(row) if "data" in row["manifest"]["permissions"] else {}, ensure_ascii=False).encode())
-        given.seek(0)
-        p = subprocess.Popen(["/usr/bin/sandbox-exec", "-p", confined(d, tmp, net), *argv], cwd=tmp, env=env, stdin=given,
+        told = tempfile.TemporaryFile(dir=tmp)
+        told.write(json.dumps(stdin, ensure_ascii=False).encode())
+        told.seek(0)
+        p = subprocess.Popen(["/usr/bin/sandbox-exec", "-p", confined(d, tmp, net), *cmd], cwd=tmp, env=env, stdin=told,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
         late = threading.Event()
 
@@ -650,25 +757,32 @@ def run_step(row, step) -> str:
                 os.killpg(p.pid, signal.SIGKILL)
             except OSError:
                 pass
-        timer = threading.Timer(step["timeout_s"], lambda: (late.set(), stop()))
+        timer = threading.Timer(secs, lambda: (late.set(), stop()))
         timer.start()
         try:
-            out = p.stdout.read(MAX_OUTPUT + 1)
-            if len(out) <= MAX_OUTPUT:
+            out = p.stdout.read(most + 1)
+            if len(out) <= most:
                 p.wait()
         finally:
             timer.cancel()
             stop()
             p.wait()
             p.stdout.close()
-            given.close()
+            told.close()
     text = out.decode("utf-8", "replace").strip()
     if late.is_set():
-        raise ModuleError(say("step_slow", secs=step["timeout_s"]))
-    if len(out) > MAX_OUTPUT:
-        raise ModuleError(say("step_loud", kb=MAX_OUTPUT >> 10))
+        raise ModuleError(say("step_slow", secs=secs))
+    if len(out) > most:
+        raise ModuleError(say("step_loud", kb=most >> 10))
     if p.returncode:
         raise ModuleError(say("step_failed", exit=p.returncode, text=(text.splitlines() or [""])[-1][:300]))
+    return text
+
+
+def run_step(row, step) -> str:
+    """Run one timed step; returns what it says ('' = nothing), raises ModuleError when it fails.
+ stdin: given as JSON. stdout: plain text, or on its last line {"say": text, "ops": [data operations]}."""
+    text = run(row, step["run"], given(row) if "data" in row["manifest"]["permissions"] else {}, step["timeout_s"], MAX_OUTPUT)
     try:
         told = json.loads((text.splitlines() or [""])[-1])
     except ValueError:
@@ -728,6 +842,8 @@ def data_command(mid, words):
         return view(find(mid))
     if verb == "setup":
         return apply(mid, [{"op": "setup", "item": pairs(rest)}])
+    if verb == "do" and rest:
+        return act(mid, rest[0], pairs(rest[1:]))
     if verb == "add" and rest:
         return apply(mid, [{"op": "add", "list": rest[0], "item": pairs(rest[1:])}])
     if verb == "change" and len(rest) > 1:

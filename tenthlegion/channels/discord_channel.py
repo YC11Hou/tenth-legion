@@ -239,6 +239,22 @@ class Discord(Channel):
             log.info("discord: gateway back via %s after %.0fs offline", how, time.monotonic() - self._down_since)
             self._down_since = None
 
+    async def _serve(self, client):
+        """client.run with a login that waits for the network: discord.com could not be reached, the
+ failed login ended this receiver, and with it the whole service every 12 s, web page and app included."""
+        import aiohttp
+        async with client:
+            wait = 5
+            while True:
+                try:
+                    await client.login(self.token)
+                    break
+                except (aiohttp.ClientError, OSError, asyncio.TimeoutError) as e:
+                    log.warning("discord: cannot log in (%s: %s), again in %d s; every other channel goes on", type(e).__name__, e, wait)
+                    await asyncio.sleep(wait)
+                    wait = min(wait * 2, 60)
+            await client.connect(reconnect=True)
+
     def run(self, on_message):
         import discord
         client, tree, deliver = self.client, self.tree, on_message
@@ -336,7 +352,7 @@ class Discord(Channel):
 
         for name, desc in registered_skills(self.skills):
             make_skill(name, desc)
-        client.run(self.token, log_handler=None)
+        asyncio.run(self._serve(client))
         raise RuntimeError("discord client stopped")
 
 

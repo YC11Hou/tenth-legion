@@ -3,8 +3,8 @@ frame, so no module file is ever served under this origin; the frame reaches its
 
  GET /api/modules every module and sample as settings show them
  POST /api/modules {op: enable, id, pin} | {op: disable, id} | {op: order, ids} -> the list again
- GET /api/modules/<id> its page, setup questions and data
- POST /api/modules/<id> {ops: [...]} on its data -> the data | {problem: text} what its page reported ('' = it opened)
+ GET /api/modules/<id> its page, setup questions and data (?data: the data alone)
+ POST /api/modules/<id> {ops: [...]} on its data, or {act, args} for its program -> the data | {problem: text} what its page reported ('' = it opened)
 """
 from __future__ import annotations
 
@@ -26,14 +26,14 @@ def guarded(fn, default):
 
 
 def some() -> bool:
-    """One stat: without a modules folder nothing here costs a worker thread."""
-    return modules.folder().is_dir()
+    """Without a module nothing here costs a worker thread."""
+    return modules.some()
 
 
 def boot() -> dict:
-    """What the first answer of a page load carries: {} while no module folder exists."""
+    """What the first answer of a page load carries: {} while there is no module."""
     rows = guarded(modules.installed, [])
-    return {"modules": [modules.public(r) for r in rows]} if rows else {}
+    return {"modules": [modules.public(r) for r in rows], "mods": modules.stamp(rows)} if rows else {}
 
 
 def stamp() -> dict:
@@ -43,7 +43,7 @@ def stamp() -> dict:
 
 def listed() -> dict:
     rows = modules.installed()
-    return {"items": [modules.public(r) for r in rows], "samples": [modules.public(r) for r in modules.samples([r["id"] for r in rows])]}
+    return {"items": [modules.public(r) for r in rows], "samples": [modules.public(r) for r in modules.samples([r["id"] for r in rows])], "mods": modules.stamp(rows)}
 
 
 def change(b) -> dict:
@@ -64,6 +64,8 @@ def write(mid, b) -> dict:
         modules.find(mid)
         modules.problem(mid, "page", str(b["problem"] or ""))
         return {"ok": True}
+    if "act" in b:
+        return modules.act(mid, b["act"], b.get("args") or {})
     return modules.apply(mid, b.get("ops"))
 
 
@@ -75,7 +77,8 @@ def wire(router, blocking):
         return web.json_response(await blocking(change, await request.json()))
 
     async def get_one(request):
-        return web.json_response(await blocking(modules.page, request.match_info["id"]))
+        data = "data" in request.query
+        return web.json_response(await blocking((lambda mid: modules.view(modules.find(mid, on=True))) if data else modules.page, request.match_info["id"]))
 
     async def post_one(request):
         return web.json_response(await blocking(write, request.match_info["id"], await request.json()))

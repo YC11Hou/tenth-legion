@@ -1552,7 +1552,7 @@ function connectEvents() {
     else if (ev.type === "turn") onTurn(ev);
     else if (ev.type === "job") onJob(ev);
     else if (ev.type === "jobs") { const rows = ev.items || Jobs.patched(ev); if (rows) onPanel(rows); }
-    else if (ev.type === "timeline") refreshWeek();
+    else if (ev.type === "timeline") { refreshWeek(); Modules.timeline(); }
     else if (ev.type === "heartbeat") Heartbeat.onNew();
     else if (ev.type === "ui") { onUi(ev.v); Modules.stamp(ev.mods); }
   };
@@ -1839,7 +1839,7 @@ function bootFailed(e) {
   }
   S.via = st.via || "";
   Reach.zone(st);
-  Modules.boot(st.modules);
+  Modules.boot(st.modules, st.mods);
   if (st.authed) return start();
   // A passkey needs a host name: a fresh install opened by IP moves to localhost before its first registration.
   if (!st.enrolled && location.hostname === "127.0.0.1") return location.replace(location.href.replace("127.0.0.1", "localhost"));

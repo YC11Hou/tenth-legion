@@ -5,7 +5,7 @@
 
 const Modules = (() => {
   const CALM = 8000, OPENING = "jv-module-opening", PAGE = (id) => "m-" + id, root = document.documentElement;
-  let rows = [], seen, box = null, samples = [], asking = null, failed = false, busy = false, open = null;
+  let rows = [], seen = "", box = null, samples = [], asking = null, failed = false, busy = false, open = null;
   const live = () => rows.filter((m) => m.phase === "on" && m.page);
   const mark = (v) => { try { v ? sessionStorage.setItem(OPENING, v) : sessionStorage.removeItem(OPENING); } catch { /* private storage */ } };
   const marked = () => { try { return sessionStorage.getItem(OPENING); } catch { return null; } };
@@ -24,21 +24,17 @@ const Modules = (() => {
     }
     if (open && !keep.has("page-" + PAGE(open.id))) open = null;
   }
-  function boot(list) { if (list) take(list); }
+  function boot(list, s) { if (list) take(list); seen = s || ""; }
   // The event stream names a new state of the modules (turned on in chat, on another device): read them again.
-  function stamp(s) {
-    if (s === seen) return;
-    const first = seen === undefined;
-    seen = s;
-    if (!first || (s && !rows.length)) refresh();
-  }
+  // SEEN is the state the rows on screen came with, so a change missed while loading or a read that failed is caught up by the next event.
+  function stamp(s) { if ((s || "") !== seen) refresh(); }
   async function refresh() {
     try { settle(await api("/api/modules")); failed = false; } catch { failed = true; }
     paint();
   }
   function settle(r) {
     const was = JSON.stringify(live().map((m) => [m.id, m.name, m.pin]));
-    samples = r.samples || [];
+    samples = r.samples || []; seen = r.mods || "";
     take(r.items);
     if (JSON.stringify(live().map((m) => [m.id, m.name, m.pin])) === was) return;
     const here = S.page && S.page.startsWith("m-");
@@ -70,7 +66,7 @@ const Modules = (() => {
   }
   function draw(me) {
     const el = part(me.id), { module: m, setup, data, html } = me.got;
-    if (setup.length && !data.ready) {
+    if (setup.length && !data.ready && !me.got.own_start) {
       el.innerHTML = `<form class="card mo-first" novalidate><h2>${esc(m.name)}</h2><p class="muted">${m.note ? esc(m.note) + " " : ""}${t("ui.modules.setupNote")}</p>${fieldsHtml(setup, {})}
         <p class="mo-err" role="alert" hidden></p><button class="btn primary">${t("ui.modules.save")}</button></form>`;
       wire(el.querySelector("form"), setup, async (item) => { me.got.data = await api(`/api/modules/${me.id}`, { ops: [{ op: "setup", item }] }); if (open === me) draw(me); });
@@ -80,6 +76,7 @@ const Modules = (() => {
       el.querySelector("button").onclick = () => askSetup(me); return; }
     fence();
     el.innerHTML = `<p class="mo-bad" role="alert" hidden></p>`;
+    trouble(me);
     const f = me.frame = document.createElement("iframe");
     f.className = "mo-frame"; f.title = m.name; f.setAttribute("sandbox", "allow-scripts"); f.referrerPolicy = "no-referrer";
     const look = looks(), sprite = document.querySelector("body > svg[hidden]").outerHTML;
@@ -121,6 +118,7 @@ const Modules = (() => {
       report(me, String(why).slice(0, 300));
     },
     async write(me, ops) { me.got.data = await api(`/api/modules/${me.id}`, { ops }); push(me); return me.got.data; },
+    async act(me, o) { me.got.data = await api(`/api/modules/${me.id}`, { act: o.name, args: o.args || {} }); push(me); return me.got.data; },
     toast(me, text) { toast(String(text).slice(0, 200)); },
     setup: (me) => askSetup(me),
     ask: (me, o) => ask(me, { ...o, fields: Array.isArray(o.fields) ? o.fields.slice(0, 60) : [] }, async (v) => v),
@@ -132,14 +130,26 @@ const Modules = (() => {
       return ask(me, { ...o, fields, values: item }, (v) => DO.write(me, [{ op: item.id ? "change" : "add", list: o.list, id: item.id, item: { ...blank, ...v, ...o.with } }]).then(() => v));
     },
   };
-  const push = (me) => me.frame?.contentWindow?.postMessage({ jvModule: 1, data: me.got.data }, "*");
+  const push = (me) => { trouble(me); me.frame?.contentWindow?.postMessage({ jvModule: 1, data: me.got.data }, "*"); };
+  // What the module's own program could not work out stands above its page until it can again.
+  function trouble(me) {
+    const p = part(me.id)?.querySelector(".mo-bad"), why = me.got.data.trouble;
+    if (!p || (!why && !me.trouble)) return;
+    me.trouble = !!why; p.hidden = !why; p.textContent = why || "";
+  }
+  // The Timeline changed: a page that reads it gets its data again.
+  async function timeline() {
+    const me = open;
+    if (!me?.frame || !me.got?.module.permissions.some((p) => p.key === "timeline")) return;
+    try { const data = await api(`/api/modules/${me.id}?data=1`); if (open === me) { me.got.data = data; push(me); } } catch { /* the next change reads it again */ }
+  }
   const askSetup = (me) => ask(me, { title: me.got.module.name, fields: me.got.setup, values: me.got.data.setup || {} },
     async (item) => { me.got.data = await api(`/api/modules/${me.id}`, { ops: [{ op: "setup", item }] }); push(me); return item; });
   addEventListener("message", async (e) => {
     const me = open, m = e.data;
     if (!me || !me.frame || e.source !== me.frame.contentWindow || !m || m.jvModule !== 1 || !Object.prototype.hasOwnProperty.call(DO, m.op)) return;
     const back = (x) => { if (m.n && open === me) me.frame.contentWindow.postMessage({ jvModule: 1, re: m.n, ...x }, "*"); };
-    try { back({ value: await DO[m.op](me, m.args ?? {}) }); } catch (err) { back({ error: err.message || "error" }); if (["write"].includes(m.op)) toast(err.message, true); }
+    try { back({ value: await DO[m.op](me, m.args ?? {}) }); } catch (err) { back({ error: err.message || "error" }); if (["write", "act"].includes(m.op)) toast(err.message, true); }
   });
   new MutationObserver(() => open?.frame?.contentWindow?.postMessage({ jvModule: 1, look: looks() }, "*")).observe(root, { attributes: true, attributeFilter: ["data-theme", "data-form"] });
 
@@ -163,7 +173,7 @@ const Modules = (() => {
   function wire(form, fields, save) {
     const get = (k) => { const c = [...form.querySelectorAll("[data-key]")].find((x) => x.dataset.key === k);
       return !c ? "" : c.matches(".mo-seg") ? c.querySelector('[aria-checked="true"]')?.dataset.v || "" : c.value.trim(); };
-    const shown = (f) => !f.when || (shown(fields.find((x) => x.key === f.when.field) || {}) && get(f.when.field) === String(f.when.is));
+    const shown = (f) => !f.when || (shown(fields.find((x) => x.key === f.when.field) || {}) && [].concat(f.when.is).map(String).includes(get(f.when.field)));
     const sync = () => fields.forEach((f) => { [...form.querySelectorAll(".mo-field")].find((x) => x.dataset.field === f.key).hidden = !shown(f); });
     form.addEventListener("click", (e) => { const b = e.target.closest(".mo-seg button"); if (!b) return;
       b.parentElement.querySelectorAll("button").forEach((x) => x.setAttribute("aria-checked", String(x === b))); sync(); });
@@ -233,5 +243,5 @@ const Modules = (() => {
       else { asking = asking === id ? null : id; paint(); }
     });
   }
-  return { any: () => rows.length > 0, boot, stamp, show, mount };
+  return { any: () => rows.length > 0, boot, stamp, show, mount, timeline };
 })();

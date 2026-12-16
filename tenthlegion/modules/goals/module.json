@@ -1,14 +1,18 @@
 {
   "name": "Goals",
-  "note": "Goals for a period of your own choosing.",
-  "version": "1",
+  "note": "Goals for a period of your own choosing. Progress comes from what you finish in your Timeline.",
+  "version": "2",
   "icon": "target",
   "entry": "plan",
   "page": "page/index.html",
   "manual": "SKILL.md",
-  "permissions": ["data", "manual"],
+  "program": "goals.py",
+  "timeline": {"since": "start"},
+  "steps": [{"key": "due", "run": ["goals.py", "due"], "every_hours": 1}],
+  "permissions": ["data", "timeline", "manual", "run"],
+  "setup_in_page": true,
   "setup": [
-    {"key": "length", "label": "How long is a period?", "type": "whole", "min": 1, "required": true, "hint": "A number; the unit is the next answer."},
+    {"key": "length", "label": "How long is a period?", "type": "whole", "min": 1, "max": 366, "required": true, "hint": "A number; the unit is the next answer."},
     {"key": "unit", "label": "Counted in", "type": "choice", "required": true,
      "options": [{"value": "day", "label": "Days"}, {"value": "week", "label": "Weeks"}, {"value": "month", "label": "Months"}]},
     {"key": "start", "label": "First day of the period", "type": "date", "required": true},
@@ -21,12 +25,18 @@
       "fields": [
         {"key": "name", "label": "Goal", "type": "text", "max": 200, "required": true},
         {"key": "judge", "label": "When is it done?", "type": "choice", "required": true,
-         "options": [{"value": "hand", "label": "When I say so"}, {"value": "number", "label": "At a number"}, {"value": "words", "label": "In my own words"}]},
-        {"key": "target", "label": "Number to reach", "type": "number", "above": 0, "required": true, "when": {"field": "judge", "is": "number"}},
-        {"key": "unit", "label": "Unit", "type": "text", "max": 30, "hint": "For example pages, km or hours. May stay empty.", "when": {"field": "judge", "is": "number"}},
+         "options": [{"value": "days", "label": "After a number of days I did it"}, {"value": "hours", "label": "After a number of hours"}, {"value": "times", "label": "After a number of times"},
+                     {"value": "number", "label": "At a number I log myself"}, {"value": "words", "label": "In my own words"}, {"value": "hand", "label": "When I tick it off"}]},
+        {"key": "target", "label": "Number to reach", "type": "number", "above": 0, "required": true, "when": {"field": "judge", "is": ["days", "hours", "times", "number"]}},
+        {"key": "match", "label": "Words in your Timeline that count", "type": "text", "max": 300, "required": true, "when": {"field": "judge", "is": ["days", "hours", "times"]},
+         "hint": "The way you write it there, with commas between. A finished entry with one of these words counts by itself."},
+        {"key": "unit", "label": "Unit", "type": "text", "max": 30, "hint": "For example pages or km. May stay empty.", "when": {"field": "judge", "is": "number"}},
         {"key": "words", "label": "What counts as done?", "type": "long", "max": 500, "required": true, "when": {"field": "judge", "is": "words"}},
         {"key": "done", "label": "Done", "type": "yesno"},
-        {"key": "period", "label": "Earlier period", "type": "whole", "min": 1}
+        {"key": "period", "label": "Earlier period", "type": "whole", "min": 1},
+        {"key": "reached", "label": "Reached", "type": "yesno"},
+        {"key": "value", "label": "Result", "type": "number"},
+        {"key": "proof", "label": "What counted", "type": "long", "max": 8000}
       ]
     },
     "log": {
@@ -37,12 +47,22 @@
         {"key": "day", "label": "Day", "type": "date"}
       ]
     },
+    "out": {
+      "fields": [
+        {"key": "goal", "label": "Goal", "type": "text", "required": true},
+        {"key": "day", "label": "Day", "type": "date", "required": true},
+        {"key": "name", "label": "Entry", "type": "text", "max": 500, "required": true}
+      ]
+    },
     "earlier": {
       "fields": [
         {"key": "number", "label": "Period", "type": "whole", "min": 1, "required": true},
         {"key": "start", "label": "First day", "type": "date", "required": true},
         {"key": "end", "label": "Last day", "type": "date", "required": true}
       ]
+    },
+    "told": {
+      "fields": [{"key": "number", "label": "Period", "type": "whole", "min": 1, "required": true}]
     }
   }
 }

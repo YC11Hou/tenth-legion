@@ -904,7 +904,7 @@
  "ui.modules.off": "Off",
  "ui.modules.changed": "Changed",
  "ui.modules.broken": "Cannot be used",
- "ui.modules.sample": "Sample",
+ "ui.modules.sample": "Included, off",
  "ui.modules.up": "Move up",
  "ui.modules.down": "Move down",
  "ui.modules.may": "It may:",

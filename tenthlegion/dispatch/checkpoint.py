@@ -8,13 +8,14 @@ look itself is overseer/looks.py.
  word filter; the checklist call every job makes anyway (supervise.begin) answers `visual` for those, made decides by
  rule when that call failed. A continuation keeps its chain's card. Confined and standing jobs never get one.
 2. The contract (system_note): three stages, draft -> prerender -> final; at each the agent registers frame sheets or
- screenshots with `add`, which copies them into STORE at once (the next version overwrites the file).
+ screenshots with `add`, which copies them into STORE at once (the next version overwrites the file). A film is
+ registered itself: filmsheet.py takes the frames, every shot as a strip, so movement is seen and none is left out.
 3. Code holds the order: `add` refuses a stage whose predecessor has not passed and a picture already judged; denied
  (PreToolUse, through procguard) refuses a formal render or going live before `prerender` passed; lacking keeps the
  supervisor from calling the job done before `final` passed.
 4. late: a stage whose time is up, counted only while the job really ran, is for looks.py to ask about.
 
- checkpoint.py add STAGE IMAGE... [--note T] | wait | due STAGE "YYYY-MM-DD HH:MM" --why T | show [JOB]
+ checkpoint.py add STAGE IMAGE|FILM... [--note T] | wait | due STAGE "YYYY-MM-DD HH:MM" --why T | show [JOB]
  checkpoint.py on JOB | off JOB --why T Tenth Legion only: put a live job under the contract, or take it out
 All state is STORE/index.json under one lock, changed only by edit. Python 3.9 compatible.
 """
@@ -28,6 +29,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
@@ -35,6 +37,9 @@ if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
 from core import home as jvhome  # noqa: E402 (the data root)
 from core import i18n, localtz, owner  # noqa: E402
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.append(str(Path(__file__).resolve().parent))
+import filmsheet  # noqa: E402
 
 STAGES = ("draft", "prerender", "final")
 DUE_MIN = {"draft": 45, "prerender": 60, "final": 120}     # minutes of work after the job began / the stage before passed
@@ -242,24 +247,40 @@ def is_image(p) -> bool:
 
 
 def add(job_id, stage, images, note="", now=None) -> dict:
-    """Register IMAGES as STAGE of JOB; they are copied before anything else can overwrite them. The same pictures again
- return the row that has them."""
+    """Register IMAGES (pictures, or the film itself) as STAGE of JOB; they are copied before anything else can overwrite
+ them. The same ones again return the row that has them."""
     now, files = now or time.time(), [Path(p).expanduser().resolve() for p in images]
     if not card(job_id):
         raise Refused(i18n.t("prompts.checkpoint.no_card", job=job_id))
-    bad = [str(p) for p in files if not p.is_file() or not is_image(p)]
+    films = [p for p in files if filmsheet.is_film(p)]
+    bad = [str(p) for p in files if not p.is_file() or not (p in films or is_image(p))] + [str(p) for p in films[1:]]
     if bad or not files or len(files) > MAX_IMAGES:
         raise Refused(i18n.t("prompts.checkpoint.bad_image", files=", ".join(bad) or len(files), n=MAX_IMAGES))
     sha = [hashlib.sha256(p.read_bytes()).hexdigest() for p in files]
     tag = hashlib.sha256("".join(sorted(sha)).encode()).hexdigest()[:16]
+    if not films or any(r["tag"] == tag and r["state"] != OLD for r in rows_of(key_of(job_id))):
+        return keep(job_id, stage, files, files, {}, tag, note, now)
+    with tempfile.TemporaryDirectory(prefix="tenthlegion-film-") as tmp:
+        try:
+            cut = filmsheet.sheets(films[0], tmp)
+            heard = {"sound": filmsheet.sound(films[0], tmp)} if stage == STAGES[-1] else {}
+        except (RuntimeError, OSError, ValueError, filmsheet.subprocess.SubprocessError) as e:
+            raise Refused(i18n.t("prompts.checkpoint.bad_film", film=films[0], why=str(e)[:200])) from e
+        stills = [p for p in files if p not in films]
+        return keep(job_id, stage, files, [p for p, _ in cut] + stills, dict(heard, views=[c for _, c in cut]), tag, note, now)
 
+
+def keep(job_id, stage, files, pictures, film, tag, note, now) -> dict:
+    """The row of PICTURES, made from the registered FILES; FILM says what is on each of its sheets and what is heard."""
     def go(d):
         k = key_of(job_id, d)
         same = next((r for r in reversed(rows_of(k, d)) if r["tag"] == tag and r["state"] != OLD), None)
         if same and same["stage"] == stage:
             return dict(same, again=True)
-        carried = same and stage == "final" and same["stage"] == "prerender" and passed(k, "prerender", d)
-        if same and not carried:
+        onward = same and stage == "final" and same["stage"] == "prerender" and passed(k, "prerender", d)
+        # A film's movement and sound are asked of the finished piece only, so it is looked at again there.
+        carried = onward and not film and not any(c["state"] == "unclear" for c in (same.get("verdict") or {}).get("checks") or [])
+        if same and not onward:
             raise Refused(i18n.t("prompts.checkpoint.seen_before", stage=name(same["stage"])))
         want = next((s for s in STAGES[:STAGES.index(stage)] if not passed(k, s, d)), None)
         if want:
@@ -268,7 +289,7 @@ def add(job_id, stage, images, note="", now=None) -> dict:
         folder = store() / k
         folder.mkdir(parents=True, exist_ok=True)
         kept = []
-        for i, p in enumerate(files, 1):
+        for i, p in enumerate(pictures, 1):
             dst = folder / f"{iso(now)[11:16].replace(':', '')}-{stage}-{d['n']}-{i}{p.suffix.lower()}"
             shutil.copyfile(p, dst)
             kept.append(str(dst))
@@ -276,7 +297,7 @@ def add(job_id, stage, images, note="", now=None) -> dict:
             if r["stage"] == stage and r["state"] == PENDING:
                 r["state"] = OLD
         row = {"id": f"C{d['n']}", "card": k, "job": job_id, "stage": stage, "images": kept, "src": [str(p) for p in files], "tag": tag,
-               "note": note[:400], "at": iso(now), "state": PASS if carried else PENDING, "tries": 0}
+               "note": note[:400], "at": iso(now), "state": PASS if carried else PENDING, "tries": 0, **film}
         if carried:                                 # went live exactly as it passed: no second look at one picture
             row["verdict"] = dict(same["verdict"], carried=same["id"])
         d["rows"].append(row)
@@ -386,7 +407,9 @@ def lacking(job_id) -> str:
 def row_text(r, all_=False) -> str:
     v = r.get("verdict") or {}
     return f"{r['id']} {r['stage']} {r['at'][5:16].replace('T', ' ')} {r['state']}" + (f": {v.get('summary')}" if v else "") + "".join(
-        f"\n  - {f['shown']} -> {f['fix']}" for f in v.get("findings") or [] if all_ or f.get("must"))
+        f"\n  - {f['shown']} -> {f['fix']}" for f in v.get("findings") or [] if all_ or f.get("must")) + "".join(
+        "\n  " + i18n.t("prompts.looks.row", name=i18n.t("prompts.looks.check_" + c["item"]), state=i18n.t("prompts.looks.state_" + c["state"]),
+                        where=c["where"], seen=c["seen"]).rstrip(" :\uff1a") for c in v.get("checks") or [] if all_)
 
 
 def show(job_id=None) -> str:

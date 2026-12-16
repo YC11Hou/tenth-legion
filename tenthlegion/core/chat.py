@@ -641,7 +641,7 @@ class ChatWorker(threading.Thread):
                             ch.settle(self.chat_id)
                         except Exception:
                             log.exception("%s settle failed", ch.name)
-                    compact_quiet(s, time.time() - s.last_out, "main")
+                    compact_quiet(s, s and time.time() - s.last_out, "main")
                 return
             if s.compacting:            # no turn of his: nothing to show, nothing to time out but the process itself
                 if time.time() - s.turn_started > self.cfg["chat_timeout_min"] * 60:

@@ -5,6 +5,7 @@
  "server.smoke.beat_old": "last beat {secs} s ago",
  "server.smoke.claude_ok": "the service environment can be built, a real call answered \"{text}\"",
  "server.smoke.discord_off": "not connected (ready {ready}, last acknowledged {ack} s ago)",
+ "server.smoke.discord_away": "not connected: discord.com cannot be reached from this Mac; it logs in by itself once the site answers",
  "server.smoke.discord_ok": "connected, latency {ms} ms, acknowledged {ack} s ago",
  "server.smoke.discord_unused": "not in use",
  "server.smoke.env_broken": "the service environment cannot be built: {error}",

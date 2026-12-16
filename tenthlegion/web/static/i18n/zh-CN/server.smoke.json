@@ -5,6 +5,7 @@
  "server.smoke.beat_old": "心跳停在 {secs} 秒前",
  "server.smoke.claude_ok": "服务环境能建起来，真实调用回了「{text}」",
  "server.smoke.discord_off": "没连上（就绪 {ready}，上次应答 {ack} 秒前）",
+ "server.smoke.discord_away": "没连上：这台 Mac 现在连不到 discord.com，网站恢复后会自己登录",
  "server.smoke.discord_ok": "已连接，延迟 {ms} 毫秒，上次应答 {ack} 秒前",
  "server.smoke.discord_unused": "没有启用",
  "server.smoke.env_broken": "服务环境建不起来：{error}",

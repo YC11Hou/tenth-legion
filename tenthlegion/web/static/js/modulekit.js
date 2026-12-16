@@ -5,9 +5,9 @@
 const module = (() => {
   const waits = new Map(), asks = [];
   let n = 0, words = {}, ready = false;
-  const M = { id: "", name: "", lang: "en", today: "", now: "", setup: null, lists: {} };
+  const M = { id: "", name: "", lang: "en", today: "", now: "", setup: null, lists: {}, view: null, timeline: [] };
   const send = (op, args) => new Promise((ok, no) => { waits.set(++n, { ok, no }); parent.postMessage({ jvModule: 1, n, op, args }, "*"); });
-  const take = (data) => { Object.assign(M, { setup: data.setup, lists: data.lists || {}, today: data.today, now: data.now }); for (const f of asks) f(M); };
+  const take = (data) => { Object.assign(M, { setup: data.setup, lists: data.lists || {}, today: data.today, now: data.now, view: data.view || null, timeline: data.timeline || [] }); for (const f of asks) f(M); };
   addEventListener("message", (e) => {
     const m = e.data;
     if (e.source !== parent || !m || m.jvModule !== 1) return;
@@ -37,6 +37,7 @@ const module = (() => {
     add: (list, item) => write([{ op: "add", list, item }]),
     change: (list, id, item) => write([{ op: "change", list, id, item }]),
     remove: (list, id) => write([{ op: "remove", list, id }]),
+    act: (name, args) => send("act", { name, args }),                                   // an action of the module's own program
     form: (o) => send("form", o),                                                      // the app's own form on a list: {title, list, item, only, with}
     ask: (o) => send("ask", o),                                                        // free questions: {title, text, fields, values, button} -> answers or null
     editSetup: () => send("setup"),

@@ -904,7 +904,7 @@
  "ui.modules.off": "关着",
  "ui.modules.changed": "改过",
  "ui.modules.broken": "用不了",
- "ui.modules.sample": "样例",
+ "ui.modules.sample": "自带，关着",
  "ui.modules.up": "上移",
  "ui.modules.down": "下移",
  "ui.modules.may": "它可以：",

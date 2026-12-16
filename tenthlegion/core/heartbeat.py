@@ -110,7 +110,7 @@ class Heartbeat(threading.Thread):
                     summary.append(f"{name}: error {e}")
                     self.keep(step, "error", i18n.t("server.heartbeat.step_failed", name=name, e=e))
                     self.safe_send(i18n.t("server.heartbeat.step_failed", name=name, e=e))
-            told = self.modules()
+            told = "" if quiet_now else self.modules()
             if told:
                 summary.append(f"modules: {told}")
             self.keep_report(final=True)

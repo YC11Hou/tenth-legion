@@ -9,7 +9,8 @@ agent (inbox.hook_settings) and chat lane (claude.chat_settings):
  wrote, files changed, last to-do list) to STATE/compact/<session>.md, so nothing has to be taken from the summary.
 2. SessionStart after a compaction puts back, word for word and from the records: the task, the tasks of the jobs this
  one continues, every later message of his (also one that never reached a job that stopped), the acceptance
- checklist, what the supervisor sent back, files changed, the to-do list and the agent's last notes, with the paths
+ checklist, what the supervisor sent back, files changed, the to-do list and the agent's notes (12/16: of the last five
+ alone, steps finished early were lost in three live jobs), with the paths
  of the full record and the raw transcript. The requirements and standing preferences sit in the system prompt,
  which a compaction never touches.
 The CLI cuts one hook's output to a 2 KB preview past ~10,000 characters (measured 2026-12-16), so PARTS entries each
@@ -36,9 +37,9 @@ from core import home, tokens  # noqa: E402
 
 WINDOW = {"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000"}     # the CLI compacts ~33K before it
 CHAT_WINDOW = {"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "500000"}   # ~467K, above chat.COMPACT_AT: only a turn that never pauses meets it
-PART, PARTS = 9_300, 5
-TASK_MAX, EARLIER_MAX, SAID_MAX, NOTE_MAX = 14_000, 6_000, 2_500, 1_200   # characters put back of one text of each kind
-CHAT_KEEP, NOTES_KEEP, FILES_KEEP = 12, 5, 60
+PART, PARTS = 9_300, 8
+TASK_MAX, EARLIER_MAX, SAID_MAX, NOTE_MAX = 14_000, 6_000, 2_500, 4_000   # characters put back of one text of each kind, once the whole does not fit
+CHAT_KEEP, NOTES_ALL, FILES_KEEP = 12, 24_000, 60
 ENVELOPE = re.compile(r"^Conversation info \(untrusted metadata\):\n```json\n.*?\n```\n\n", re.S)
 WRITES = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 KEEP = """Keep all of this in the summary, in the language it was written in:
@@ -132,16 +133,23 @@ def job_block(job, earlier=(), big=False) -> list:
     return out
 
 
-def work_block(w, big=False) -> list:
-    """What the transcript itself says was done."""
-    cut = (lambda t, n: t) if big else _cut
+def work_block(w, big=False, room=NOTES_ALL) -> list:
+    """What the transcript itself says was done; the agent's own notes, newest first to fit into ROOM characters."""
     out = []
     if w["files"]:
         out += ["## Files changed in this session, latest last"] + (w["files"] if big else w["files"][-FILES_KEEP:])
     if w["todo"]:
         out += ["## The to-do list as it last stood"] + w["todo"]
-    if w["notes"]:
-        out += ["## What you wrote, latest last"] + [f"- {cut(t, NOTE_MAX)}" for t in (w["notes"] if big else w["notes"][-NOTES_KEEP:])]
+    notes, left = [], min(room - sum(len(t) + 1 for t in out), NOTES_ALL)
+    for t in reversed(w["notes"]):
+        t = t if big else _cut(t, NOTE_MAX)
+        left -= len(t) + 3
+        if left < 0 and notes and not big:
+            break
+        notes.insert(0, f"- {t}")
+    if notes:
+        gone = len(w["notes"]) - len(notes)
+        out += ["## What you wrote, latest last" + (f" ({gone} earlier ones are in the full record)" if gone else "")] + notes
     return out
 
 
@@ -160,7 +168,9 @@ def gather(payload, environ, big=False) -> str:
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dispatch"))
         import dispatch                              # its reader: the record on disk holds codes
         job = dispatch.read_job(name)
-        body = job_block(job, dispatch.chain(job), big)
+        body = job_block(job, dispatch.chain(job), True)
+        if not big and len("\n".join(body)) > PART * (PARTS - 2):     # only what cannot fit whole is shortened
+            body = job_block(job, dispatch.chain(job))
     else:
         said = w["said"] if big else w["said"][-CHAT_KEEP:]
         body = ["## The latest messages of this conversation as they came in, oldest first (ones already answered need no "
@@ -170,7 +180,7 @@ def gather(payload, environ, big=False) -> str:
     head = ["From the records, word for word; it wins over the summary. Go on with the step in progress: do not start over, do not redo what is done.",
             f"Anything missing here: the full record is {record_path(payload.get('session_id'))}, the raw transcript with every "
             f"command output is {payload['transcript_path']} (grep it, do not read it whole)."]
-    return "\n".join(head + body + work_block(w))
+    return "\n".join(head + body + work_block(w, room=PART * (PARTS - 1) - sum(len(t) + 1 for t in head + body)))
 
 
 def pieces(text) -> list:

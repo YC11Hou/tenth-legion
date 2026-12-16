@@ -1055,6 +1055,23 @@ def week_view(day: date, now=None) -> dict:
             "windows": [[tl_line.fmt(a), tl_line.fmt(b)] for a, b in tl_line.WINDOWS]}
 
 
+ROWS = {}       # week note id -> (stamp, [row]): rows_between reads a week again only after it changed
+
+
+def rows_between(first: date, last: date) -> list:
+    """[{day, name, minutes, state}] of every row from FIRST to LAST, weeks without a note left out; weekday names may be in another language than now."""
+    out = []
+    for n in [n for n in list_notes() if n["end"] >= first and n["start"] <= last]:
+        stamp = stamp_of(n["id"])
+        if not stamp or ROWS.get(n["id"], ("",))[0] != stamp:
+            _, stamp, body = settled_read(n["start"])
+            days = {tl_line.day_part(header(n["start"] + timedelta(days=i))): (n["start"] + timedelta(days=i)).isoformat() for i in range(7)}
+            ROWS[n["id"]] = (stamp, [{"day": days[tl_line.day_part(d.header)], "name": tl_line.PAREN_RE.sub("", r.name).strip(), "minutes": r.minutes(), "state": r.status}
+                                     for d in tl_line.parse_body(body).days if tl_line.day_part(d.header) in days for r in d.rows if r.name != tl_line.PLACEHOLDER])
+        out += ROWS[n["id"]][1]
+    return [r for r in out if first.isoformat() <= r["day"] <= last.isoformat()]
+
+
 def row_details(view: dict) -> dict:
     """{"YYYY-MM-DD|row stem": details} for every row of a week_view; details = the row name from its first full-width bracket on."""
     out = {}
