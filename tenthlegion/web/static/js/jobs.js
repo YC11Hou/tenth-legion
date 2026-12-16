@@ -357,7 +357,8 @@ const Jobs = (() => {
     cur = { id, pending: id };
     const r = rows.find((x) => x.id === id) || S.jobs[id];
     if (r && r.task !== undefined) paint({ steps: [], ...r, task: r.task || "" });
-    show(id);
+    // The terminal's first bytes go before the folded details: asked for together, each made the other wait on the server.
+    Term.first().then(() => cur && cur.id === id && cur.pending === id && show(id));
   }
 
   // A live job changed while its sheet is open: refetch at most every 1.5 s.

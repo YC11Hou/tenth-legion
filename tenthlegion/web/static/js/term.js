@@ -298,19 +298,23 @@ const Term = (() => {
   // The grid scrolls inside xterm.js, not in the slot: reaching its first line asks for the rest too.
   const atTop = (c) => { const b = c.term.buffer.active; return c === cur && c.cut && !c.flow && b.baseY > 0 && b.viewportY === 0 && !c.el.classList.contains("loading"); };
 
+  async function ask(c, q) {
+    const ctl = new AbortController(), cut = setTimeout(() => ctl.abort(), FETCH_MS);
+    try {
+      const r = await fetch(`/api/jobs/${encodeURIComponent(c.id)}/tty?${q}`, { credentials: "same-origin", cache: "no-store", signal: ctl.signal });
+      return { r, raw: r.ok ? await r.arrayBuffer() : null };
+    } finally { clearTimeout(cut); }
+  }
+
   async function pull() {
     const c = cur;
     if (!c || c.busy) return;
     c.busy = true;
     try {
       const first = c.off < 0;
-      const q = first ? `digest=1&tail=${c.whole ? 0 : TAIL}` : `from=${c.off}`;
-      const ctl = new AbortController(), cut = setTimeout(() => ctl.abort(), FETCH_MS);
-      let r, raw;
-      try {
-        r = await fetch(`/api/jobs/${encodeURIComponent(c.id)}/tty?${q}`, { credentials: "same-origin", cache: "no-store", signal: ctl.signal });
-        raw = r.ok ? await r.arrayBuffer() : null;
-      } finally { clearTimeout(cut); }
+      const early = c.early;
+      c.early = null;
+      const { r, raw } = await (early || ask(c, first ? `digest=1&tail=${c.whole ? 0 : TAIL}` : `from=${c.off}`));
       if (c !== cur) { c.busy = false; return; }
       c.fails = 0;
       failed(c, false);
@@ -380,7 +384,12 @@ const Term = (() => {
   // Put job J's terminal into SLOT (an element of the freshly painted sheet) and keep it fed while J runs.
   function attach(slot, j) {
     if (!slot || !j.tty || typeof Terminal === "undefined") return false;
-    if (!cur || cur.id !== j.id || cur.replay !== !!j.tty.replay) { stop(); cur = make(j.id, j.tty); }
+    if (!cur || cur.id !== j.id || cur.replay !== !!j.tty.replay) {
+      stop();
+      cur = make(j.id, j.tty);
+      cur.early = ask(cur, `digest=1&tail=${TAIL}`);   // on its way while the terminal is being set up
+      cur.early.catch(() => {});                       // pull meets the failure and retries
+    }
     // The first open waits until the sheet is on screen: xterm.js adds its style sheets and measures twice, each a restyle of
     // the whole page.
     if (!cur.opened && !cur.drawn) {
@@ -425,5 +434,7 @@ const Term = (() => {
   addEventListener("resize", () => { fit(); adapt(); });
   // Another device may have resized the PTY meanwhile: coming back to this page takes it back to this window.
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { fit(); adapt(); } });
-  return { attach, stop, fit };
+  // Resolves when the terminal being opened has its first bytes: at once when there is none, 300 ms at most.
+  const first = () => (cur && cur.early ? Promise.race([cur.early.catch(() => {}), new Promise((ok) => setTimeout(ok, 300))]) : Promise.resolve());
+  return { attach, stop, fit, first };
 })();

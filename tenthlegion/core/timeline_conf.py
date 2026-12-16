@@ -21,7 +21,7 @@ from . import home as jvhome
 STORES = ("local", "notes")
 ENV = "TL_STORE"                 # tests and one-off runs override the config with this
 NEUTRAL = ("09:00-12:00", "13:00-18:00")
-IN_NOTES = ("09:30-12:00", "13:30-17:30")       # what every install used before the hours became a setting
+IN_NOTES = NEUTRAL
 WINDOW_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)$")
 
 
