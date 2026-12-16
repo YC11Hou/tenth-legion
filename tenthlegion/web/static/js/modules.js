@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The user's own modules (core/modules.py): their pages beside the app's own (js/pages.js), each in a sandboxed frame that talks
-// only to this file, the forms they ask for, and their rows in Settings (js/desk.js). With no module installed nothing here runs.
+// only to this file, the forms they ask for, and their rows in Settings (js/desk.js). With no module on, only its section in Settings runs, where one is turned on.
 // Uses app.js globals at call time: $, esc, api, toast, sheet, closeSheet, loadErr, S, go.
 "use strict";
 
@@ -244,5 +244,5 @@ const Modules = (() => {
       else { asking = asking === id ? null : id; paint(); }
     });
   }
-  return { any: () => rows.length > 0, boot, stamp, show, mount, timeline };
+  return { boot, stamp, show, mount, timeline };
 })();

@@ -265,7 +265,9 @@ BNUM = re.compile(rb"(?<![\d.])\d{1,3}\.\d{4,}(?![\d])")
 
 ESCAPES = re.compile(r"(?:\x1b|\\+(?:u001b|x1b|033))\[[0-9;?]*[A-Za-z]|\\+u[0-9a-fA-F]{4}|%[0-9A-Fa-f]{2}")
 APART = re.compile(r"(?<![A-Za-z0-9_])\d|\][^\[\],]*\w[^\[\],]*\[")      # another number, or a named second list
-NAMED = re.compile(r"(?i)(?<![a-z])(?:lat|lon|lng)[a-z]*\W*$")                 # the second number is called latitude / longitude
+OTHER = re.compile(r"(?!(?:float|double|decimal)\d*\()(?<![A-Za-z])[A-Za-z_]\w{2,}(?:[\\\"'\s]{0,6}[:=]|\()|\].*[A-Za-z]{4}", re.S)  # a field of its own
+ROW = re.compile(r"[\s,\d.+-]*")                                                # a list of bare numbers
+NAMED = re.compile(r"(?i)(?:(?<![a-z])|job|geo|start|end|dest|min|max|center)(?:lat|lon|lng|long|lot|(?:lat|lon)[a-z]*tude)(?:_[a-z]+)?\W*$")  # the second number is called latitude / longitude
 
 
 def _joined(gap) -> bool:
@@ -274,7 +276,24 @@ def _joined(gap) -> bool:
     if len(gap) > COORD_GAP:
         return False
     gap = ESCAPES.sub(" ", gap.decode("utf-8", "replace") if isinstance(gap, (bytes, bytearray)) else gap)
-    return bool(NAMED.search(gap)) or not APART.search(gap)
+    return bool(NAMED.search(gap)) or not (APART.search(gap) or OTHER.search(gap))
+
+
+def _in_row(text_, a, z) -> bool:
+    """Whether the pair at A..Z stands in a longer list of bare numbers that is no point with a height and no box of
+ two points (2026-12-17: the widths of a page's columns were zeroed)."""
+    t = text_[max(0, a - 200):z + 200]
+    t = t.decode("latin-1") if isinstance(t, (bytes, bytearray)) else t
+    at = min(a, 200)
+    left, right = t.rfind("[", 0, at), t.find("]", at + z - a)
+    if left < 0 or right < 0 or not ROW.fullmatch(t[left + 1:right]):
+        return False
+    try:
+        row = [float(x) for x in t[left + 1:right].split(",")]
+    except ValueError:
+        return False
+    box = [LAT[0] <= v <= LAT[1] or LON[0] <= v <= LON[1] for v in row]
+    return len(row) > 2 and not (all(box[:2]) if len(row) == 3 else all(box))
 
 
 def _coord_spans(matches):
@@ -285,7 +304,8 @@ def _coord_spans(matches):
         v, text_, a = float(m.group(0)), m.string, m.start()
         sign = text_[a - 1:a] in ("-", b"-") and not text_[max(0, a - 2):max(0, a - 1)].isdigit()
         kind = None if sign else "lat" if LAT[0] <= v <= LAT[1] else "lon" if LON[0] <= v <= LON[1] else None
-        if kind and prev and prev[0] != kind and _joined(text_[prev[1].end():a]):
+        if kind and prev and prev[0] != kind and _joined(text_[prev[1].end():a]) \
+                and not _in_row(text_, prev[1].start(), m.end()):
             out.update({prev[1].span(), m.span()})
         prev = (kind, m) if kind else None
     return out

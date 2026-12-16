@@ -79,8 +79,7 @@ const Desk = (() => {
   function closeSearch() { if (dlg) dlg.hidden = true; }
 
   // ---- settings: a modal with a section list on the left and rows on the right (Grok / ChatGPT settings) ----
-  const THEME = "jv.theme", SECTIONS = [["look", t("ui.desk.secLook")], ["voice", t("ui.desk.secVoice")], ["keys", t("ui.desk.secKeys")], ["link", t("ui.desk.secLink")], ["about", t("ui.desk.secAbout")]];
-  const sections = () => (Modules.any() ? [...SECTIONS.slice(0, -1), ["modules", t("ui.modules.title")], SECTIONS.at(-1)] : SECTIONS);   // js/modules.js
+  const THEME = "jv.theme", SECTIONS = [["look", t("ui.desk.secLook")], ["voice", t("ui.desk.secVoice")], ["keys", t("ui.desk.secKeys")], ["link", t("ui.desk.secLink")], ["modules", t("ui.modules.title")], ["about", t("ui.desk.secAbout")]];
   let tab = "look", about = null;
   // About: the build the Mac runs (commit, when it went live) and whether this page already loaded that front end; S.ui is
   // the front-end version this page was served with (app.js onUi), so a differing one means a newer one waits for idle.
@@ -138,8 +137,8 @@ const Desk = (() => {
   }
   function paintMenu() {
     if (!menu) return;
-    $(".dk-nav", menu).innerHTML = sections().map(([k, l]) => `<button type="button" data-tab="${k}" aria-current="${k === tab}">${l}</button>`).join("");
-    $(".dk-pane h2", menu).textContent = sections().find(([k]) => k === tab)[1];
+    $(".dk-nav", menu).innerHTML = SECTIONS.map(([k, l]) => `<button type="button" data-tab="${k}" aria-current="${k === tab}">${l}</button>`).join("");
+    $(".dk-pane h2", menu).textContent = SECTIONS.find(([k]) => k === tab)[1];
     $(".dk-rows", menu).innerHTML = pane();
     Features.mount($(".dk-rows [data-features]", menu));
     Modules.mount($(".dk-rows [data-modules]", menu));
