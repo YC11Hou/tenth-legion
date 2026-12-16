@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Interface language for the page (loaded before every other script): window.t(key, vars) over i18n/<lang>/ui.json and
 // window.I18N = {lang, set(lang)}. The server inlines the table (window.JV_I18N) so the first paint is already right.
 "use strict";

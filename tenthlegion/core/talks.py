@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Did he already agree to this time in WeChat? Used by core/inboxwatch.py before a push asks him to (rule 11).
 
 An invite mail for a time already settled in a chat is not his to handle again. Read-only, no model:

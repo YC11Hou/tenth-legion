@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Job events on a trip: an interview / written test / assessment inside a travel window is not the user's to do.
 
 Why: a reminder or a "your call" question about something the user cannot attend only disturbs the trip.

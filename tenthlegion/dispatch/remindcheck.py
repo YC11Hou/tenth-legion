@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Reminder check: the important-items reminders Tenth Legion built follow the matter, and go once it no longer applies.
 
 Two stale reminders were

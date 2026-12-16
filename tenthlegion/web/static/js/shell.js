@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Desktop shell: the sidebar folds to a column of icons and unfolds, as in the ChatGPT desktop app (css/shell.css).
 // Every visit starts folded, icons only; loaded in <head> so that is on <html> before the first paint.
 "use strict";

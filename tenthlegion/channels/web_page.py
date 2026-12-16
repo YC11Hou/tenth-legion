@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """The Tenth Legion web page as a chat channel; the HTTP server itself is web/server.py."""
 
 import sys

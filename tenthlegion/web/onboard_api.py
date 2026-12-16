@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """First-run setup over HTTP: the conversation (/setup) over core/onboard_chat.py and the form "All settings"
 (/setup/all) over core/onboard.py, two views of one question table and one progress.
 

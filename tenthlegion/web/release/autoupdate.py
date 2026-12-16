@@ -1,4 +1,5 @@
 #!/Library/Developer/CommandLineTools/usr/bin/python3
+# SPDX-License-Identifier: MIT
 """Keep every Tenth Legion end on the newest build (the user phone and computer always on the latest,
 guaranteed by the process, on any network).
 

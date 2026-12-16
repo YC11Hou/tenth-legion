@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // End-to-end test of the relay under local `wrangler dev` (workerd), plus vectors.json through the worker's crypto.
 // Run: node test/relay_test.mjs (from tenthlegion/link/relay, after npm install)
 

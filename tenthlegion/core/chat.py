@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """ChatWorker: one conversation (possibly shared by several channels) fed into one long-lived Claude stream."""
 
 import difflib

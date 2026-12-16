@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Who his words are for.
 
 Once he retold to someone nearby what a third person had said; the voice lane answered it and read on,

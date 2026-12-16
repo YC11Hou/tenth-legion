@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """The one media parser for every message channel: an image becomes a summary + verbatim text, a voice clip a transcript.
 
 Channel adapters find the file and own the cache (wechat_images.py: WeChat images, wechat_voice.py: WeChat voice,

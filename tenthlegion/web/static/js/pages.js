@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The one table of pages for every form: which pages share an entry in the sidebar / drawer, in which order, under which name
 // (DESIGN.md 4.1). An entry with several pages switches between them in the header (#page-seg); every page keeps its own #address.
 "use strict";

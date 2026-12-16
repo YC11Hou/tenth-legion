@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 /* Conversations: the Recent list for the phone drawer and the desktop sidebar, the View all panel (search, archive),
  row menus and the rename / delete dialogs. The only global is Convs; app.js wires it through init / mount / refresh. */
 const Convs = (() => {

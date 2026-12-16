@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* The user's own modules (js/modules.js): their pages, the forms they ask for, their rows in Settings, and the header's "more" menu. */
 .page-seg.fits { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; }
 :root:not([data-form="phone"]) .page-seg.fits { margin-right: 8px; }

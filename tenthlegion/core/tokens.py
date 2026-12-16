@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Token use per day, source, project and session, and the weekly pace (a day that burns
 far more than usual is noticed before he has to ask).
 

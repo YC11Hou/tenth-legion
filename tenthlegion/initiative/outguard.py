@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """PreToolUse hook for Initiative's explore front: no message leaves, no money moves, no account is made.
 
 The explore agent may search, read pages (GET) and build and run a small local prototype. Every tool call passes this

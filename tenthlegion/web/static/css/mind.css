@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* ---- Tenth Legion's live card: the Thinking box (static/js/mind.js) ----
  One fixed box as ChatGPT / Grok draw it: a header line (thinking... / thought for N s >) that folds it, a tab bar when the turn
  holds several chains of thought (lanes, subagents, dispatched agents; a live tab breathes), and the selected chain's

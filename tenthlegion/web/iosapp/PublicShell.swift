@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // App Store build only (Front.on): what the Mac says about itself before the page may use it (api_version, AI service),
 // the recorded consent to that AI service (App Review 5.1.2(i)), the demo Base, and the "update your Mac" screen.
 import UIKit

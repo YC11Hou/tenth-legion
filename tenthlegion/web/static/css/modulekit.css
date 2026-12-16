@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Inside a module's frame, after tokens.css: the same buttons, cards and fields as the app, so a module needs little css of its own. */
 * { box-sizing: border-box; }
 html { background: var(--bg); overflow: hidden; -webkit-text-size-adjust: 100%; }

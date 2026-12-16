@@ -1,7 +1,7 @@
 {
- "prompts.nightfix.background": "Automatic bisect after the nightly full test run: {names} passes on the commit before {commit} and fails on {commit}; it failed again when run alone, so it is no flake. Branch {branch}, job at the time {job}.",
- "prompts.nightfix.goal": "{names} passes on the clean latest version and what {commit} was meant to do still works; not by loosening or deleting checks.",
- "prompts.nightfix.new": "a regression found by the nightly tests, unrelated to the running jobs",
- "prompts.nightfix.problem": "Failing checks:\n{lines}",
- "prompts.nightfix.task": "Repair {names}, which failed in the nightly full test run: bisecting found commit {commit} \"{subject}\" broke it. Afterwards run python3 tests/run.py {keys} on its own, confirm it passes, then commit."
+  "prompts.nightfix.background": "Automatic bisect after the nightly full test run: {names} passes on the commit before {commit} and fails on {commit}; it failed again when run alone, so it is no flake. Branch {branch}, job at the time {job}.",
+  "prompts.nightfix.goal": "{names} passes on the clean latest version and what {commit} was meant to do still works; not by loosening or deleting checks.",
+  "prompts.nightfix.new": "a regression found by the nightly tests, unrelated to the running jobs",
+  "prompts.nightfix.problem": "Failing checks:\n{lines}",
+  "prompts.nightfix.task": "Repair {names}, which failed in the nightly full test run: bisecting found commit {commit} \"{subject}\" broke it. Afterwards run python3 tests/run.py {keys} on its own, confirm it passes, then commit."
 }

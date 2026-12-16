@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Prepare the current question's materials ahead of his asks, outside the brain (the user the brain
 must not be stuffed with everything at high frequency; prefetch short-term, in parallel, around the current question).
 

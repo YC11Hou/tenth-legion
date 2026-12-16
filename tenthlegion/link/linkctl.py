@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """`tenthlegionctl link...`: the Base connector's command line (README 9 in tenthlegion/link/README.md).
 
 run (foreground) | start / stop / restart (launchd agent ai.tenthlegion.link) | status | pair [--png FILE] | approve SID |

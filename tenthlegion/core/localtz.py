@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """The user's local time zone: the one setting every human-facing clock reads.
 
 While the user travels, every time conversion must be right; the switch back is the user's word, not a

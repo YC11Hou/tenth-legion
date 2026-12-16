@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """What our own product really looks like, for a look at pictures that show it (looks.py).
 
 Two looks had called a drawn imitation "like software in real use", with nothing real beside it. The pictures come from the one manifest of

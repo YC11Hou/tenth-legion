@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Dependency trace for tests/run.py, loaded through PYTHONPATH by every interpreter a benchmark starts.
 
 Appends to $TENTHLEGION_DEP_TRACE/<pid>.txt every repo file the process opens (modules, scripts, data, served pages) as

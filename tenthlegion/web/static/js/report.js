@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // "Report this reply" (App Store guideline 1.2): the flag beside copy under a reply of Tenth Legion opens a small dialog, a reason
 // and an optional note, saved on the owner's own Base (POST /api/report, web/report_api.py). Nothing is sent to anyone; once it is
 // saved, "Contact the developer" opens a mail he sends himself, shown only when config `support_email` is set.

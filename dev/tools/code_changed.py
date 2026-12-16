@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Exit 0 if any given staged file differs from HEAD in more than comments/blank lines, else 1.
 
 Used by dev/hooks/pre-commit so a benchmark runs only when code it measures changed (a comment-only edit must not

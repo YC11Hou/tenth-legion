@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Offscreen WebKit snapshot of the Tenth Legion page for visual review (no window is shown).
 // swift dev/tools/web_snapshot.swift URL TOKEN WIDTH HEIGHT OUT.png [WAIT_SECONDS] [dark|light]
 import Cocoa

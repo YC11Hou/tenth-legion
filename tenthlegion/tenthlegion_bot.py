@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Tenth Legion: standalone chat bot (Discord and/or Telegram) + hourly heartbeat, driven by Claude Code CLI.
 
 One process does three things:

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Outbox: every chat message the dock sends, kept on this device until the server has it (WeChat / iMessage style).
 // A message shows at once as a bubble with a spinner on its left; the send button and the box stay free, so a burst
 // typed offline is queued, not blocked. The queue lives in localStorage (files not yet uploaded in IndexedDB), so a

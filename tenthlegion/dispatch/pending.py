@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Pending tail steps: what a finished job left undone is kept, watched and brought back until it is done.
 
 Why: a job built a file the user asked to have sent over a chat app and ended with "cannot send, paste it

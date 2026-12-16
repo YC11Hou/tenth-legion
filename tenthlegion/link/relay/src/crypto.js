@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Link crypto for the relay (PROTOCOL.md 1-2): pure WebCrypto, shared by the worker and the node test.
 
 const enc = new TextEncoder();

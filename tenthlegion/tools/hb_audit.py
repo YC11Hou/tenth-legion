@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Token-free efficiency audit of heartbeat runs, used as a heartbeat `precheck`.
 
 Reads tenthlegion.log (step, session id, turns, cost, duration) and each run's Claude transcript

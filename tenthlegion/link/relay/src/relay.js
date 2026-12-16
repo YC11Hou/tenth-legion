@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // One Durable Object per host id (PROTOCOL.md 3): sockets, presence, mailbox, revocation, pairing, offline push.
 // Everything survives hibernation: socket roles live in attachments, the rest in this object's SQLite storage.
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Cross-lane outward-send ledger: the same send never goes out twice from two Tenth Legion lanes.
 
 Once the main chat turn sent 4 PDFs to a contact on a chat app (wechat_send_file, read back), and

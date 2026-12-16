@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* ---- execution traces (static/js/trace.js): actor chips, subagent and dispatched-job nesting ---- */
 .actor { display: inline-flex; align-items: center; gap: 6px; flex: none; max-width: 100%; min-width: 0; padding: 0 8px 0 8px;
   border-radius: var(--r-m); font: 500 var(--fs-note)/20px var(--sans); color: var(--text-2); background: var(--track);

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Key-step screenshots for errands: the one rule and the one machine check for "show me each step" proofs.
 
 Once the user had a private project file an arrival declaration with a screenshot at every step, then

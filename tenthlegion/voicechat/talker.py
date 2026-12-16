@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """The fast voice of the Mac conversation: its own light dialogue loop.
 
 Every turn he speaks first reaches this, not the main session: a model with a small context (the last few exchanges,

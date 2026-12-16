@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Tenth Legion for iPhone: an edge-to-edge WKWebView on the existing page plus a real UITabBar, so nothing is left blank at
 // the bottom and the bar is the system's own Liquid Glass when built with the iOS 26 SDK. No page logic lives here.
 // Two ways to reach the Mac: link mode (paired: tenthlegion://app/ through the relay, LinkShell.swift) and Funnel mode

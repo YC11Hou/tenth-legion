@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """The Heartbeat report as data: keep the newest round of step replies, and turn its text into cards for the web page.
 
 Pure functions, no I/O (core/heartbeat.py stores the round, web/server.py serves view); the text is the very reply

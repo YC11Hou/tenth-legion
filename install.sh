@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: MIT
 # Tenth Legion: install, update and uninstall in one command. No sudo, no change outside the two folders and the background job below.
 #
 #   curl -fsSL https://raw.githubusercontent.com/YC11Hou/tenth-legion/main/install.sh | bash                      install, or update

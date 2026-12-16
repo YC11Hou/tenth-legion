@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Device endpoints: every device the user talks to Tenth Legion from, what it may sense, and where the user's phone last was.
 
 Design and failure modes: dev/plan/2026-12-11-device-endpoints.md.

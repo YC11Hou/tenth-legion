@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Tenth Legion's live card, the way ChatGPT / Grok draw a turn: one fixed, foldable Thinking box, and the answer text below it.
 // A turn can hold several chains of thought at once: lanes answering in parallel (main session, spare1, spare2), the
 // subagents a lane started, the project agents it dispatched. Each chain is one tab in a bar on top of the box; the

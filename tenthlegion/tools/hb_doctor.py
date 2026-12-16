@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Heartbeat doctor: probe every local channel and MCP service, repair what a safe local action can repair, report the rest.
 
  hb_doctor.py [--no-fix] one line per check, then a summary; always exit 0 unless the doctor itself breaks

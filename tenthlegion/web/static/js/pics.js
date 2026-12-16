@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Chat images on a phone: the column shows a small copy (<= 150 KB), the original is fetched only when one is opened.
 // One image at a time, in small pieces (the next is asked for only when the last arrived), so a message he sends and its
 // receipt never wait behind a picture; kept on the device by name, so opening the page again downloads nothing.

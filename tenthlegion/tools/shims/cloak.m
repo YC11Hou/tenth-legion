@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Loaded into Playwright's WebKit (core/screen.py): `--headless` there still makes real windows, so every window is born
 // fully transparent and click-through and stays so. Pages render and screenshot as before; nothing shows on the screen.
 #import <AppKit/AppKit.h>

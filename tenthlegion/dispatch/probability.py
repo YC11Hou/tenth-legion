@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Probability / risk judgements: the one rule and the one machine check for "how likely is X" reports.
 
 A judgement that rests on one table, or that weights the cases of one question as separate dimensions, comes out

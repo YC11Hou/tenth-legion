@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """The voice chat's ear and mouth, run in the user's login session (./tenthlegionctl voice...): microphone -> wake word ->
 spoken request -> Whisper -> the Voice channel in the service; spoken briefs coming back are said with macOS `say`.
 

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Remaining-time estimate of a running dispatched job, for the web task panel and the job sheet.
 
 No model calls; two signals, both already on disk:

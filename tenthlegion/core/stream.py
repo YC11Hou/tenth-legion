@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """stream-json events from `claude -p` -> channel-agnostic progress events, plus Claude-Code-style tool labels."""
 
 import json

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Crash and abnormal-exit reports to the Base:
 // ExitLog (LinkKit) keeps the run record and the crash handlers' file, MetricKit adds Apple's own crash / hang
 // diagnostics, and every report waits on the phone until the Mac stored it (POST /api/client/crash → tenthlegion/web/crashlog.py;

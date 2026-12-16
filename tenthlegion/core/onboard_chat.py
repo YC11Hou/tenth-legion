@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """First-run setup as a conversation the assistant opens: one question at a time over onboard.QUESTIONS.
 
 The engine is a script: it looks first (detect, folders, permissions), proposes one answer, understands taps and

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """What a slow link carries: small copies of chat images, files in pieces the page asks for one by one, and a task-panel
 stream that sends only the rows that changed.
 

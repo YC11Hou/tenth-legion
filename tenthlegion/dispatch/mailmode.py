@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Mail he asked for: sent directly, or left as a draft only on his word.
 
 a reply to a notice mail: the user asked for the mail to be sent without extra words, Tenth Legion only left a draft; the user then had to say "send it

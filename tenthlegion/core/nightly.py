@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Nightly full benchmark run: commit / push gates run only the benchmarks a change touches (tests/affected.py), so
 once a day the service runs the whole suite (tests/run.py, in parallel) and pushes failures to the chat.
 

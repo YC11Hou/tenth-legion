@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Agent progress: what each dispatched agent is doing right now and how far it is, for the web page and voice.
 
 Two layers, one source (the job's own stream-json log, state/dispatch/<job>.log):

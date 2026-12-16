@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* The phone call view (call.js): full screen, the seal in the middle, what was heard and said, mute + hang-up keys. */
 .call-btn { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: transparent;
   color: var(--text-2); cursor: pointer; }

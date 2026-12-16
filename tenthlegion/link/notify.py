@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Phone notifications for new Tenth Legion messages.
 
 One place decides how a new Tenth Legion chat message reaches his phone while no paired device has the app in front:

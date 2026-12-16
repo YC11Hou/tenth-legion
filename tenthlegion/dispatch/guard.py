@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """PreToolUse hook for Tenth Legion's own chat session: project work goes to that project's agent, never to Tenth Legion.
 
 Claude Code runs this before every Edit / Write / MultiEdit / NotebookEdit / Bash call of the chat stream (installed

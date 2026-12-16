@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """the wake phrase on / off: what is really running, read from the one off mark voicectl keeps plus launchd.
 
 STATE/voicechat/stopped.json is the only switch state (written by voicectl alone). No mark = on is wanted. The mark's

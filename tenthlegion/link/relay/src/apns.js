@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // APNs token-based push from the relay (PROTOCOL.md 6.3): ES256 JWT via WebCrypto, one POST per device token.
 
 import { b64u } from "./crypto.js";

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Interface language: one setting (`language` in config.local.json) for every form and every user-visible string.
 
 Resources live once, in tenthlegion/web/static/i18n/<lang>/<namespace>.json, and are shared by the four forms (web page,

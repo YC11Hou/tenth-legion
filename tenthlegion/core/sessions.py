@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """One resumable Claude Code session per chat key, renewed daily at session_reset_hour (state/sessions.json); a web
 conversation's own key (`c_…`, core/convs.py) is never renewed: an old conversation picks up where it left off."""
 

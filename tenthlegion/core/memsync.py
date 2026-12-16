@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Shared long-term memory across conversations: what changed in the memory files since a chat last heard.
 
 Every Tenth Legion conversation (core/convs.py) loads the same memory files when its Claude session starts (prompts.build). A

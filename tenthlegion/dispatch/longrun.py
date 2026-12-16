@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Long-running background tasks a dispatched agent leaves behind: registered, watched, reported.
 
 Once a job left an unattended GPU queue (a waiter daemon polling a cloud GPU rental for a card). It grabbed a

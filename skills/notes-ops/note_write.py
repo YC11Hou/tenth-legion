@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """The single write path for note bodies (Apple Notes, or the Timeline's local week files: an id starting with "local:").
 Every skill that changes a note goes through here; the two stores themselves are timeline/notes_store.py.
 

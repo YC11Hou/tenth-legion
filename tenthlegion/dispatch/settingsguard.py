@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """No agent opens System Settings on the user's Mac.
 
 Called by procguard.py on every Bash call, so every dispatched job has it, and the chat lanes and duty runs through

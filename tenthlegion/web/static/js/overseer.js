@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Ledger panel (general ledger): what the user handed over and how each matter stands, one line on top of the Agent panel and a sheet
 // behind it (GET /api/overseer, overseer/page.py; a matter's words, requirements and proofs on unfolding it).
 // No polling: read at start, on return to the foreground and when the job list changes, at most every GAP ms.

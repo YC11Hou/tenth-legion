@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Independent audit of the network backlog: reads the raw records and takes into core.backlog what
 the live paths failed to register (a registration that is never made, on a
 new channel, a new error text or a process that died halfway, would otherwise be lost for good).

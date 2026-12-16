@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Single entry for the benchmarks: `tests/run.py [-j N] all | N [N...] | list`. All are free: no model calls, no live service.
 
 Each benchmark is tests/<N>-<name>/run.py and picks its own interpreter (service python 3.9, Playwright python);

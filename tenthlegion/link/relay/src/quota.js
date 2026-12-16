@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Optional abuse limits for a public trial relay (README 2.9). Every limit is off unless its var is a positive number,
 // so a relay deployed without QUOTA_* vars behaves exactly as before.
 

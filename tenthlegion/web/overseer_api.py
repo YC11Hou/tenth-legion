@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Routes of the ledger panel: GET /api/overseer (index) and /api/overseer/{id} (one matter), see overseer/page.py."""
 from __future__ import annotations
 

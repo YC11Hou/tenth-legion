@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """This Mac's public egress IPs, current and recent: the address a site sees when Tenth Legion or an agent signs in.
 
 An account-security notice that names a source IP may name this Mac's own egress while an agent worked on that account. core/inboxwatch.py holds a notice's IPs against this record before it calls anything foreign.

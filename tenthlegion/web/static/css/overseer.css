@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Ledger panel (general ledger, js/overseer.js): a line on top of the Agent panel and the sheet behind it; colours from app.css tokens. */
 .ov-bar { display: flex; align-items: baseline; gap: 8px; width: 100%; min-height: 36px; padding: 8px 12px; border: 0; border-bottom: 1px solid var(--hair); background: none;
   font: inherit; font-size: var(--fs-sub); line-height: 1.5; text-align: left; color: var(--text-2); cursor: pointer; -webkit-tap-highlight-color: transparent; }

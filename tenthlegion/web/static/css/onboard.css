@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* The first-run settings page on the shared tokens; its few names of its own are aliases. */
 :root { --fg: var(--text); --mute: var(--text-2); --line: var(--hair-2); --card: var(--surface); }
 * { box-sizing: border-box; }

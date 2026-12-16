@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Voice log (js/voicelog.js): a full-screen window over the app (above sheets, under the incognito chat, the image viewer,
  toasts and the call). Same column, bubbles and header rhythm as the incognito chat, so it reads as the same Tenth Legion. */
 .vl-btn { position: relative; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%;

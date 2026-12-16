@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // First-run setup as a conversation: draws what core/onboard_chat.py says and sends back one tap or one line at a time.
 (() => {
   const $ = (id) => document.getElementById(id);

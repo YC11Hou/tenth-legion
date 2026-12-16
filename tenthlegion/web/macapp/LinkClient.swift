@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // LinkClient.swift: the Base manager's view of the local link daemon (tenthlegion/link) over its control socket,
 // one JSON line per request and per reply (tenthlegion/link/PROTOCOL.md 4, dev/plan/2026-12-07-tenthlegion-app-design.md 7.2).
 import Cocoa

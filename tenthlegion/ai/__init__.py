@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Which AI runs each part of Tenth Legion: one setting, one interface, one adapter per runtime.
 
 Every caller in Tenth Legion speaks one protocol: the argv and the stream-json lines of `claude -p`. bin(role, default)

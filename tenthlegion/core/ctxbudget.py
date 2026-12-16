@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """What a compaction must never lose (no tokens wasted, and not the smallest loss of function:
 an agent that cannot see its context will not do).
 

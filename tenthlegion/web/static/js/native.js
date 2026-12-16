@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The page inside a native shell (TenthLegion.app, the iPhone app) or as a home-screen web app: tab sync with the shell,
 // one viewport report per load (the only view of iOS layout without a cable) and the stale-icon notice. README 4.2.9.
 "use strict";

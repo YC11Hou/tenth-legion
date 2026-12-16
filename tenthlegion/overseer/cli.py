@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Tenth Legion's own hands on the ledger of what the user handed over (overseer/ledger.py).
 
  cli.py list [--all] the index, one line per matter

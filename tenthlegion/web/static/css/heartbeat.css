@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Heartbeat tab: a report of separate cards (js/heartbeat.js). Every colour and the card material come from app.css tokens. */
 #page-heartbeat .section-title { margin: 24px 0 10px; font-size: var(--fs-ui); color: var(--text-2); }
 .hb-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0 12px; }

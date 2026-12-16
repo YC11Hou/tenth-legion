@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """A reference Circle device in Python (PROTOCOL.md 3.2, 3.3, 5): pairs from a pair URL, then sends page requests.
 
 Used by tests/32-link and by `python3 link/device.py probe <pair-url>` to check a live relay end to end without a phone.

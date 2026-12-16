@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: MIT
 # Build the iPhone shell and install it on the connected iPhone. Needs Xcode with an Apple ID added; a free Apple ID
 # signs for 7 days, so run this again (./tenthlegionctl ios) to renew. Exit 2 = a one-time setup step is missing, and it says which.
 # build.sh device build; without TENTHLEGION_IOS_ENTITLEMENTS=1 it drops push / App Group / keychain-group

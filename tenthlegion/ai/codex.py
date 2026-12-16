@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Adapter: OpenAI Codex CLI (`codex app-server`), signed in with a ChatGPT plan or an API key.
 
 1. Codex keeps its own login; Tenth Legion never reads ~/.codex/auth.json. A key goes in through the environment as a provider of

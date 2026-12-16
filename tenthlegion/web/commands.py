@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Slash commands offered by the web composer: exactly the set Discord registers, from the same two sources.
 
  built-ins -> channels.SLASH_COMMANDS (+ /restart's compact choice, channels.RESTART_MODE_DESC)

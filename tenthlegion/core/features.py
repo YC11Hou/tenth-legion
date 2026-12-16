@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Feature switches: heavy parts of Tenth Legion the user turns on and off with one tap (the wake phrase,
 ). Off ends everything that serves only that part; nothing is deleted.
 

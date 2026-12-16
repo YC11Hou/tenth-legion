@@ -1,7 +1,7 @@
 {
- "prompts.nightfix.background": "夜间全量测试后自动二分：{names} 在 {commit} 的上一个提交上通过，在 {commit} 上失败，单独重跑仍失败，不是偶发。分支 {branch}，当时的任务 {job}。",
- "prompts.nightfix.goal": "{names} 在干净的最新版本上通过，{commit} 原本要做的功能保留；不靠放宽或删除检查来通过。",
- "prompts.nightfix.new": "夜间测试查出的回归，和在跑的任务无关",
- "prompts.nightfix.problem": "失败的检查：\n{lines}",
- "prompts.nightfix.task": "修好夜间全量测试里没过的 {names}：二分查出是提交 {commit}「{subject}」弄坏的。改完单独跑 python3 tests/run.py {keys} 确认通过，再提交。"
+  "prompts.nightfix.background": "夜间全量测试后自动二分：{names} 在 {commit} 的上一个提交上通过，在 {commit} 上失败，单独重跑仍失败，不是偶发。分支 {branch}，当时的任务 {job}。",
+  "prompts.nightfix.goal": "{names} 在干净的最新版本上通过，{commit} 原本要做的功能保留；不靠放宽或删除检查来通过。",
+  "prompts.nightfix.new": "夜间测试查出的回归，和在跑的任务无关",
+  "prompts.nightfix.problem": "失败的检查：\n{lines}",
+  "prompts.nightfix.task": "修好夜间全量测试里没过的 {names}：二分查出是提交 {commit}「{subject}」弄坏的。改完单独跑 python3 tests/run.py {keys} 确认通过，再提交。"
 }

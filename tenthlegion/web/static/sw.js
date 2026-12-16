@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Service worker (README 4.2.16): only for opening the page. When Tenth Legion's Mac is out of reach the page itself cannot
 // load (it is served by the Mac), so a navigation that fails, hangs or gets the relay's error page is answered with the
 // cached offline.html, which shows the offline banner and keeps a queue on the device. Nothing else is intercepted or

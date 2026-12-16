@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Travel windows: while the user is away on a trip, timeline-plan plans no ○ rows and carries none forward.
 
 the user away on a trip, saying many things cannot be done there and nothing should be planned in the timeline -

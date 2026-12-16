@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Paths, config loading, logging, small JSON state helpers and the fixed-path claude binary."""
 
 import filecmp

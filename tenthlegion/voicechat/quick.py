@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """The fast half of a spoken turn: a small model answers within ~3 s, before the main session (Opus, tools) has started.
 
 Voice cannot go silent while the slow model works, so every spoken request first goes through first: one claude -p

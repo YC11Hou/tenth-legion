@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Live execution traces of dispatched project agents, for the web chat.
 
 A job is tracked once Tenth Legion's trace links a `dispatch.py run` step to it, or when a running job with origin web

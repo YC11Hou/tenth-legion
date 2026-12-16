@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Pairing screen (design 4.2): scan the Mac's QR or paste its link, show the 4-digit code, wait for allow.
 import AVFoundation
 import UIKit

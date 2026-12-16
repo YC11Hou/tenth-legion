@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Initiative tab (js/initiative.js).
  Headers, KPI tiles and section titles reuse heartbeat.css; every colour comes from app.css tokens. */
 #page-initiative .section-title { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 24px 0 10px; font-size: var(--fs-ui); color: var(--text-2); }

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Veil: configured place and network words in Tenth Legion's own records are masked with same-shape codes, so the
 records never state them plainly.
 

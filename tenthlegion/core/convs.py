@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Conversations (Recent chats): the index of Tenth Legion chats on the web page, iPhone app and TenthLegion.app, and their message logs.
 
 Design:

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Fake link daemon for testing the Base manager in TenthLegion.app without the real tenthlegion/link service.
 
 Serves the control-socket API (status / pair / approve / deny / devices / revoke, one JSON line each way) with

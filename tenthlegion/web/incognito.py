@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Incognito chat: a conversation with Tenth Legion that leaves nothing behind (README 4.3 item 16).
 
 Each room is one `claude -p --no-session-persistence` stream of its own, never the shared Discord / web session: no

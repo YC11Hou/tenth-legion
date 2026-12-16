@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Timeline document model (v2 table format, from week 2026-09-21): the single parser/renderer every Timeline script imports.
 
 A day is one native Notes table, one task per row, four fixed columns:

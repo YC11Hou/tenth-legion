@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """The system prompt: workspace bootstrap files + skills index + Tenth Legion-runtime rules, rebuilt on every session."""
 
 import contextlib

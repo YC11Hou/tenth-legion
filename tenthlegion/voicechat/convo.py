@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """One spoken conversation, the same on every ear: once started it keeps listening after
 each answer and only ends when the user dismisses Tenth Legion ("you may go", "dismissed", "end"...). Used by the Siri
 Shortcut loop (channels/voice_channel.py), the phone call (web/call.py) and the Mac listener (listener.py).

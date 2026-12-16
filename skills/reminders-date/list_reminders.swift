@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // list_reminders.swift — READ-ONLY listing of one Reminders list via EventKit (~1 s; AppleScript
 // `whose completed is false` stalls for minutes when Reminders is busy).
 //

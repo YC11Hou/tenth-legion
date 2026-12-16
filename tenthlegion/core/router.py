@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Intent router: every chat message is sorted before it reaches the Tenth Legion chat session.
 
  duty -> the chat session (Timeline, reminders, message digests, preferences, quick answers)

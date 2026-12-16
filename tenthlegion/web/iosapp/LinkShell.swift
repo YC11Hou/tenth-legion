@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Link mode (design 3.2): the page is served as tenthlegion://app/ through the relay, sealed end to end to the Mac.
 import QuickLook
 import UIKit

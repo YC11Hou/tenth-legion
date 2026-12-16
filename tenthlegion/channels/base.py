@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """The Channel interface and transport-neutral helpers (proxy-aware urlopen, fence-safe message splitting, multipart)."""
 
 import json

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // On-device text recognition (Apple Vision) for screenshots used as completion proofs: no network, no model call.
 // Usage: ocr <image> -> one JSON object {"w","h","lines":[{"t","x","y","h"}]} (x / y / h are fractions, y from top).
 // Compiled once by tenthlegion/dispatch/donecheck.py into tenthlegion/state/bin/ocr (a swift script takes ~25 s to start).

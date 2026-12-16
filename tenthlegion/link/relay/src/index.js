@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Worker entry (PROTOCOL.md 3): route each host id to its own Durable Object.
 
 export { Relay } from "./relay.js";

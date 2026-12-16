@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // First-run setup wizard: one group per screen, every question skippable, an editable summary (core/onboard.py).
 (() => {
   const $ = (id) => document.getElementById(id);

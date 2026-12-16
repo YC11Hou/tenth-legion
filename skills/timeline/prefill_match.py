@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Timeline prefill helper.
 
 the user sometimes writes tomorrow's (or the whole week's) tasks into the Timeline

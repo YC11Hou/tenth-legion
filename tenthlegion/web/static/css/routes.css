@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Routing overview (routes.js): the project routing table on the Memory page */
 .routes summary { cursor: pointer; font-weight: 600; font-size: var(--fs-ui); list-style: none; display: flex; align-items: center; gap: 8px; height: 48px; }
 .routes summary::-webkit-details-marker { display: none; }

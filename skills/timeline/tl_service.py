@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Timeline application service: every Timeline action and view is implemented once, here.
 
 Adapters only translate their input and format the output:

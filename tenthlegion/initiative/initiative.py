@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Initiative: what Tenth Legion does unasked in its free time. This file is the orchestrator; three modules hold the laws.
 
  planner.py what: survey everything under way, derive each front's missing pieces (gaps), rank them

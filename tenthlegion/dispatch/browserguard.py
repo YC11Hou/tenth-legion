@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """No agent shows a browser window on the user's screen.
 
 Called by procguard.py on every Bash call (dispatched agents) and through guard.py (chat lanes). Denied, typed directly or

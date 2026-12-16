@@ -1,10 +1,10 @@
 {
- "server.nightfix.culprit": "{name}: broken by {commit} \"{subject}\" (branch {branch}, job {job}); {repair} is repairing it",
- "server.nightfix.culprit_only": "{name}: broken by {commit} \"{subject}\" (branch {branch}, job {job}); the repair job could not be dispatched",
- "server.nightfix.dirty": "{name}: fine on the clean version, the problem is in uncommitted edits",
- "server.nightfix.flake": "{name}: passed when run again alone, a flake, no commit is blamed",
- "server.nightfix.old": "{name}: already broken on the oldest version checked, the commit was not found",
- "server.nightfix.range": "{name}: broken after {since}, by {commit} at the latest; not narrowed to one commit",
- "server.nightfix.unsure": "{name}: running it again gave no verdict, the commit was not found",
- "server.nightfix.window": "{name}: the night window ended before this was settled"
+  "server.nightfix.culprit": "{name}: broken by {commit} \"{subject}\" (branch {branch}, job {job}); {repair} is repairing it",
+  "server.nightfix.culprit_only": "{name}: broken by {commit} \"{subject}\" (branch {branch}, job {job}); the repair job could not be dispatched",
+  "server.nightfix.dirty": "{name}: fine on the clean version, the problem is in uncommitted edits",
+  "server.nightfix.flake": "{name}: passed when run again alone, a flake, no commit is blamed",
+  "server.nightfix.old": "{name}: already broken on the oldest version checked, the commit was not found",
+  "server.nightfix.range": "{name}: broken after {since}, by {commit} at the latest; not narrowed to one commit",
+  "server.nightfix.unsure": "{name}: running it again gave no verdict, the commit was not found",
+  "server.nightfix.window": "{name}: the night window ended before this was settled"
 }

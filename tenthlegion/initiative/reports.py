@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """The Initiative page's "Recent reports": the reports of the latest two days that have any.
 
 A report is a dated.md /.pdf a run left in a topic folder (`<topic>/<YYYY-MM-DD>-<subject>.md`, home.py RULES 1.4),

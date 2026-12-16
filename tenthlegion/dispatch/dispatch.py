@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Project dispatch: hand a task to the Claude Code agent of the project it belongs to, instead of Tenth Legion doing it.
 
 Tenth Legion owns its own duties (Timeline, reminders, message digests, preferences). Anything that belongs to

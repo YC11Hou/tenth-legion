@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Who holds this Mac's memory: every process's physical footprint (top's MEM, compressed pages included,
 which RSS leaves out) grouped by owner, so the governor's verdict can be read against what is not an agent.
 

@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Modules: the user's own features, one folder each, read by every part of Tenth Legion from this one registry.
 
  <data root>/modules/<id>/module.json what it is called, where it sits, which parts it has, what it may do
  <data root>/state/modules/<id>/data.json its data, written only here, kept when it is turned off or replaced
 
-Modules that ship with the program (tenthlegion/modules/<id>/, Goals) run from there, so an update reaches them; ON_AT_FIRST
-names those that are on until the user turns them off. The user's own count only once turned on; that pins every file
-outside page/ (a changed manifest, manual or program asks again; page files run in a sandbox without network, cookies or
+Modules that ship with the program (tenthlegion/modules/<id>/, Goals) run from there, so an update reaches them; each is off
+until the user turns it on, and one that already holds data stays on until turned off (a version of 2026-12-17 had Goals
+on by itself). The user's own count only once turned on; that pins every file outside page/ (a changed manifest, manual or program asks again; page files run in a sandbox without network, cookies or
 the rest of the app, so they may change freely).
 Whatever is wrong with one module is a readable line on that module: nothing here raises into the service.
 Readers: web/modules_api.py (sidebar, page, settings), core/heartbeat.py (timed steps), core/prompts.py (manuals).
@@ -52,7 +53,6 @@ from core import i18n, localtz  # noqa: E402
 
 log = logging.getLogger("tenthlegion.modules")
 BUNDLED = TENTHLEGION / "modules"                # what ships with the program, and "blank": what `new` copies
-ON_AT_FIRST = ("goals",)                            # ids of shipped modules that are on until the user turns them off
 STATIC = TENTHLEGION / "web" / "static"
 ID = re.compile(r"[a-z][a-z0-9-]{0,30}[a-z0-9]")
 KEY = re.compile(r"[a-z][a-z0-9_]{0,31}")
@@ -94,9 +94,18 @@ def place(mid) -> Path:
     return BUNDLED / mid if shipped(mid) else folder(mid)
 
 
+def bundled() -> list:
+    return sorted(p.name for p in BUNDLED.iterdir() if shipped(p.name))
+
+
+def in_use(mid, reg) -> bool:
+    """Whether shipped module MID is on: turned on, or holding the user's data without having been turned off."""
+    return mid in reg["on"] or (mid not in reg["off"] and state(mid, "data.json").is_file())
+
+
 def some() -> bool:
     """Whether there is anything to look at: two stats on an install without modules."""
-    return bool(ON_AT_FIRST) or folder().is_dir() or state("registry.json").is_file()
+    return folder().is_dir() or state().is_dir()
 
 
 # ---------------------------------------------------------------- files
@@ -129,7 +138,7 @@ def registry() -> dict:
         return empty
     except (OSError, ValueError) as e:
         log.warning("modules: registry unreadable, every module is off: %s", e)
-        return {**empty, "off": list(ON_AT_FIRST)}
+        return {**empty, "off": bundled()}
 
 
 @contextmanager
@@ -339,7 +348,7 @@ def one(mid, d: Path, reg) -> dict:
                    permissions=[{"key": p, "text": say("may_" + p, files=", ".join(dict.fromkeys([s["run"][0] for s in m["steps"]] + [m[k] for k in ("program",) if k in m])))}
                                 for p in PERMISSIONS if p in m["permissions"]])
         if row["shipped"]:
-            row["phase"] = "on" if mid in reg["on"] or (mid in ON_AT_FIRST and mid not in reg["off"]) else "off"
+            row["phase"] = "on" if in_use(mid, reg) else "off"
         elif mid in reg["on"]:
             row["phase"] = "on" if reg["on"][mid] == row["pin"] else "changed"
             row["why"] = say("changed") if row["phase"] == "changed" else ""
@@ -363,15 +372,15 @@ def installed() -> list:
         found = [p for p in folder().iterdir() if p.is_dir() and not p.name.startswith(".") and not shipped(p.name)]
     except OSError:
         found = []
-    found += [BUNDLED / mid for mid in dict.fromkeys([*ON_AT_FIRST, *reg["on"]]) if ID.fullmatch(mid) and shipped(mid)]
+    found += [BUNDLED / mid for mid in bundled() if in_use(mid, reg)]
     rank = {mid: i for i, mid in enumerate(reg["order"])}
     return sorted((one(p.name, p, reg) for p in found), key=lambda r: (rank.get(r["id"], len(rank)), not r["shipped"], r["order"], r["name"].lower(), r["id"]))
 
 
 def samples(have=()) -> list:
     """Shipped modules that are not in use yet."""
-    reg = {"on": {}, "off": list(ON_AT_FIRST), "problems": {}}
-    return [{**one(p.name, p, reg), "sample": True} for p in sorted(BUNDLED.iterdir()) if p.is_dir() and shipped(p.name) and p.name not in have]
+    reg = {"on": {}, "off": bundled(), "problems": {}}
+    return [{**one(p.name, p, reg), "sample": True} for p in map(BUNDLED.joinpath, bundled()) if p.name not in have]
 
 
 def live() -> list:
@@ -420,7 +429,7 @@ def disable(mid):
         if mid not in reg["on"] and not (ID.fullmatch(str(mid)) and place(mid).is_dir()):
             raise ModuleError(say("none", id=mid))
         reg["on"].pop(mid, None)
-        if mid in ON_AT_FIRST and mid not in reg["off"]:
+        if shipped(mid) and mid not in reg["off"]:
             reg["off"].append(mid)
         reg["problems"].pop(mid, None)
 

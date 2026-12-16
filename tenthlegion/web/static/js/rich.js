@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Rich replies (tenthlegion/core/rich.py): a Tenth Legion message's `![caption](rich:N)` placeholders become the stored media
 // in m.rich[N] — images (tap to enlarge), rendered pages in a sandboxed frame, audio / video players, file cards and
 // entity cards (poster beside title / facts / link chips, like Grok's and ChatGPT's knowledge panels).

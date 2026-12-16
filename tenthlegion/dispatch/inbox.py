@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Follow-ups to a running dispatch job: the user's supplements and corrections reach the agent already doing the
 task, inside its own session, instead of starting another agent.
 

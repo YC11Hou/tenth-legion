@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: MIT
 # Build TenthLegion.app (native window around the local Tenth Legion page) into ~/Applications.
 # The workspace path and port are written into Info.plist at build time; nothing personal lives in the source.
 set -euo pipefail

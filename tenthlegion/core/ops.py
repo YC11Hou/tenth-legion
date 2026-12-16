@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Process-level duties outside the chat: dispatch result relay, macOS privacy grants, restart notice, code reload."""
 
 import logging

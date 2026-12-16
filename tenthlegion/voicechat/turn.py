@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """End of turn: when has he finished saying what he wants (README.md 2.7, RESEARCH.md 0 and 3).
 
 Two signals, as the cascaded voice agents do it (Pipecat smart-turn after Silero, LiveKit's turn detector over the

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Which Tenth Legion pages are in front right now (visible and focused): desktop web, TenthLegion.app, phone web, the iPhone app.
 
 Pages report through POST /api/presence (static/js/presence.js); the Base asks GET /api/presence before a phone

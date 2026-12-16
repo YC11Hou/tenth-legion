@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Front gate: while the user works at the Mac, no dispatched agent takes the foreground.
 
 Why: the user was starting focused work at the Mac while agents opened Chrome

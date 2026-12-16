@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Keep high-churn machine-record folders of this repo out of Spotlight.
 
 Spotlight privacy exclusions live in the data volume's VolumeConfiguration.plist

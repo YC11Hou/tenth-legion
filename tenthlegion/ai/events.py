@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Writes the stream-json lines of `claude -p` for an adapter, so every reader in Tenth Legion stays the same."""
 from __future__ import annotations
 

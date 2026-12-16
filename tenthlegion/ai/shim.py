@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """`claude`, spoken by any AI: entry/<role> runs this with Claude Code's own arguments.
 
 A Claude Code runtime is exec'd with the provider's address and key in its environment (never in argv). The other

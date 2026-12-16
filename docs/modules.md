@@ -59,7 +59,7 @@ Modules live in `modules/<id>/` inside your data folder (`TENTHLEGION_HOME`, or 
    ./tenthlegionctl module enable water-log
    ```
 
-The page appears in the sidebar under Schedule, after Today and This week, also in pages that are already open. Goals, the page beside This week, is built the same way and ships with the program: read it in `tenthlegion/modules/goals/`. It runs from there, so updates reach it. To make your own version, copy that folder to `modules/my-goals/`, change it, and turn Goals off in Settings.
+The page appears in the sidebar under Schedule, after Today and This week, also in pages that are already open. Goals is built the same way and ships with the program, off until you turn it on in Settings > Modules or with `./tenthlegionctl module enable goals`: read it in `tenthlegion/modules/goals/`. It runs from there, so updates reach it. To make your own version, copy that folder to `modules/my-goals/`, change it, and turn that one on instead.
 
 ## 2. module.json
 

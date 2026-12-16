@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Command line + service main loop: one receiver thread per channel, chat workers, dispatch watcher, heartbeat."""
 
 import argparse

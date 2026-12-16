@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // add_reminder.swift — canonical way to create an Apple Reminder for the user.
 //
 // WHY THIS EXISTS

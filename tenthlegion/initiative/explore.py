@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """The explore front: every night one early, high-value direction, researched and built into a small prototype.
 
 The brief: find what is early now, explore it and build something, sending no message and spending no money. Light-asset only (a person with little money and

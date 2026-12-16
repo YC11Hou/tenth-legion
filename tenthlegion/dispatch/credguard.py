@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Credential-trial wording gate: no account-login dispatch asks an agent to try credentials.
 
 Once Tenth Legion told an account-login job to list candidate passcodes built a few ways and try them one by

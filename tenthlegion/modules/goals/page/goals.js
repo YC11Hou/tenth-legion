@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Goals: shows what goals.py worked out (module.view) and sends back what the user decides. No progress is computed here.
 const { t, esc, icon, date, number } = module;
 const $ = (id) => document.getElementById(id);

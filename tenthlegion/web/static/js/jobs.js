@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Task panel (subagent panel): a tray pinned above the chat composer listing the dispatched agents still running - project . number N,
 // one-line task, status, elapsed — fed by GET /api/chat `panel`, /api/jobs and SSE {"type": "jobs"} (dispatch's own
 // records, see web/jobs.py). A row, a job card or a job mentioned in a reply opens that job's sheet (task, result or

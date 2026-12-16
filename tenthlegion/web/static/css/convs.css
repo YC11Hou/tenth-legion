@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Conversations (js/convs.js): the Recent list in the phone drawer (.cv-phone, rows like.md-item) and the desktop sidebar
  (.cv-desk, rows like ChatGPT's chat list), the "view all" panel, row menus and dialogs. Every selector is under cv-. */
 .cv-list { --cv-hover: var(--side-hover, var(--track)); --cv-on: var(--side-on, var(--track)); display: block; min-width: 0; }

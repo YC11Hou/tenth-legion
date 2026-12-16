@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # Refuse to commit personal data or secrets: checks staged paths and every line the commit ADDS (existing
 # lines are left alone). Your own identifiers go in
 # dev/tools/secrets-local.txt, one extended regex per line, matched case-insensitively and git-ignored, so the list

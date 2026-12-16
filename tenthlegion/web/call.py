@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """A phone call with Tenth Legion (the user the phone is only a microphone and a speaker, everything else
 runs on the Mac, and it must be a real conversation: the user can cut in while Tenth Legion talks, Tenth Legion backchannels while the user speaks).
 

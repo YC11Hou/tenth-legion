@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Where week notes are kept: one interface, two stores. Every other module knows only these methods and note ids.
 
  LocalFiles one HTML file per week below <data root>/state/timeline/<folder>/ (the default; no app, no permission)

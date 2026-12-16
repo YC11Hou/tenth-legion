@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Timeline details watch: text the user writes into a Timeline row's details reaches Tenth Legion, who judges whether it is a request.
 
 Every POLL_S seconds the week note's modification stamp is checked (cheap). On a change the week is read; if the body is

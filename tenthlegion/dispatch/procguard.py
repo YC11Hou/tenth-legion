@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """PreToolUse hook: no agent kills processes it does not own by a broad match.
 
 Once an agent ran `pkill -f "cat" -P $$` to stop one stuck `cat`. macOS (BSD) pkill stops reading options

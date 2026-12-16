@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The record clock: the zone the server writes naive stamps in (chat.jsonl, job records; <meta name="jv-record-tz">,
 // core/localtz.STORE). Clock.parse(naive) -> ms, Clock.now -> naive stamp, Clock.label(zone) -> short zone name.
 "use strict";

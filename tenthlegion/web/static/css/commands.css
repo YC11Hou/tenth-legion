@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* ---- slash-command palette (commands.js): a Liquid Glass panel floating 8px above the composer, same width and material ---- */
 /* Same rim, sheen and shadow as the dock glass; the tint is denser because a list of text must stay legible over the busy Today dial. */
 .cmd-pal { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); z-index: 1; padding: 6px; border-radius: var(--r-xl);

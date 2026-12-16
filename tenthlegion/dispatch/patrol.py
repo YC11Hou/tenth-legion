@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Patrol: every few minutes Tenth Legion looks over all dispatched work by itself, finds where each piece is stuck
 and pushes it on, without the user having to ask.
 

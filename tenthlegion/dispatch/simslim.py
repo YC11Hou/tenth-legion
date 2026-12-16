@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Boot iOS simulators without the system services no test or screenshot of ours uses (widgets, wallpaper posters, Siri,
 iCloud, Health, Photos analysis,...). A stock boot starts ~200 processes at once and took the Mac's load to 143-155
 (09:53); launchd_sim reads per-device overrides from disabled.plist at its start, so they are written while

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Shared bits for the benchmarks: paths, interpreters, PASS/FAIL bookkeeping, free ports. Never touches live state."""
 import importlib.util
 import os

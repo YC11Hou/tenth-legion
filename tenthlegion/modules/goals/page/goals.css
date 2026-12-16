@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 [hidden] { display: none !important; }
 header.row > .grow { min-width: 180px; }
 .keys { gap: 8px; }

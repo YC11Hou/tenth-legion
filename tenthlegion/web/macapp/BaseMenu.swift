@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // BaseMenu.swift: the Base manager in the menu bar (design 7.2): link status, add a device by QR + 4-digit code,
 // the device list with removal, and opening the chat window. All socket I/O runs on a background queue.
 import Cocoa

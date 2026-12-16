@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Terminal of a dispatched job: the agent runs in the real Claude Code terminal (dispatch/terminal.py) and this plays
 // that terminal's raw bytes (GET /api/jobs/<id>/tty) in xterm.js as they were printed, with nothing parsed or restyled.
 // One terminal lives at a time (the open job sheet); its element survives the sheet's re-renders. Global: Terminal (vendor).

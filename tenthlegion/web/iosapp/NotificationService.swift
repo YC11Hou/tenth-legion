@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // TenthLegionNotify: opens the sealed `e` box of a push (PROTOCOL.md 6.2) with this device's key from the shared keychain,
 // so APNs and the relay only ever carry ciphertext; host_offline / host_back get the time in the phone's zone.
 import UserNotifications

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Global push-to-talk key for the Mac listener (listener.py, trigger "hotkey"): Carbon RegisterEventHotKey via ctypes.
 
 The system hot key service delivers both key-down and key-up to the registering process, needs no Accessibility or

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Heartbeat tab: the newest heartbeat round as a report of separate cards, from GET /api/heartbeat (core/hb_report.py).
 // No polling: read on opening the tab and on the refresh button; a new round arrives as one SSE event (app.js).
 // Uses app.js globals at call time: $, esc, api, toast, md, cjk, S, WD.

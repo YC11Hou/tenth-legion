@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """The bridge between the fast voice (Doubao's realtime model, the "cerebellum") and the slow brain (Tenth Legion's Claude
 main session) in the Mac conversation.
 

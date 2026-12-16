@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Iron law 1, what: the algorithm that works out everything Tenth Legion could usefully do for the user right now.
 
  survey everything under way or coming up, from every source, not just the last conversation: dispatched jobs, the

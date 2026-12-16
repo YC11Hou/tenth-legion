@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Where evidence lives beyond Tenth Legion's own records: mail and WeChat, read-only, text only, no model calls.
 
 Two uses, one reader each:

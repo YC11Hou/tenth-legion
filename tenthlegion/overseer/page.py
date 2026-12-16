@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """The ledger for the web page (GET /api/overseer, js/overseer.js): the generated index plus one matter's details on
 demand. Read only; runs in the web server's worker thread."""
 from __future__ import annotations

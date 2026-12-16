@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Heavy native lock: iOS simulators, xcodebuild and XCUITest run for one agent at a time on this Mac.
 
 load 165 / 182 on 10 cores, swap 5.4 / 6.0 GB. Two UI agents (desk-ui

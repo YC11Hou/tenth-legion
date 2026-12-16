@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Adapter: the official programs of three subscriptions that speak the Agent Client Protocol over stdio.
 
  copilot GitHub Copilot CLI grok Grok CLI (SuperGrok / X Premium) muse Muse Code (Meta)

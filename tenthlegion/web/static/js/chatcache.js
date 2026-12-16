@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Chat store on the device: the last state this device synced, kept in localStorage and written as every message lands (a
 // short debounce, flushed at once when the app goes to the background or the page is left, since iOS may then reclaim it).
 // A cold start paints it at once as the real chat and app.js catches up from its newest message by sequence

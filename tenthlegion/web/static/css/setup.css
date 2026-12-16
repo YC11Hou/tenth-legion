@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* First-run setup as a conversation (setup.html): the chat's own tokens and shapes (app.css) on a page without the app shell. */
 body.su { display: flex; flex-direction: column; height: var(--su-h, 100dvh); overflow: hidden; }
 .su-in { width: 100%; max-width: 680px; margin: 0 auto; padding: 0 20px; }

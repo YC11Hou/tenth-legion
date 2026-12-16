@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """No agent kills or replaces the Tenth Legion app on the user's own iPhone while he is using it.
 
 Once the phone held no Tenth Legion crash report at all; the "crashes" were agents' own commands: a cold-start

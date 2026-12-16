@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Copies the page's own files into the iPhone app bundle (build.sh stage), so a public build never runs code fetched from a Mac.
 
  bundle_front.py STATIC OUT the legal pages only (every build: readable before pairing)

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """The one privacy gate of everything that becomes public: GitHub repositories, the personal site, releases, gists,
 packages, store materials. Nothing goes out on a hit, and nothing goes out on a check that did not finish.
 

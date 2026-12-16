@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Supervision of dispatch jobs: Tenth Legion checks, on the user's behalf, that a dispatched agent really finished
 what he asked, and keeps it working until it has.
 

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Base-side state of the Link (PROTOCOL.md 2, 4): host key, paired devices, revocation list, pairing tokens.
 
 Everything lives in tenthlegion/state/link/ (git-ignored). One JSON file, written atomically under a lock; the daemon and

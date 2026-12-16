@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """First-run setup: every value Tenth Legion needs from its user, asked once, each with why it is asked, each skippable.
 
 One table, QUESTIONS, lists everything the running system reads about its user (language, who they are, where they

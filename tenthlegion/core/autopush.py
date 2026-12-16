@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Periodic GitHub push: since a patch
 script truncated an uncommitted file to 0 bytes, every so often the service backs the code up to GitHub.
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Settled decisions (🔒 entries in context/MEMORY.md) that end a matter: plan rows for it are dropped, never carried.
 
  tl_locks.py list every ending lock: heading, anchors, activity families, banned phrases

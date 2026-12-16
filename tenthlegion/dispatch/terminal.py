@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Terminal bridge for dispatch jobs: the agent runs in the real Claude Code terminal UI, and what that terminal
 prints is kept byte for byte.
 

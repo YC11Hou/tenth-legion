@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Feature switches in Settings (core/features.py: GET /api/features, POST /api/features/<key>): one row per heavy feature
 // with a true state (off / opening / on / closing / did not open + why). desk.js mounts them into the section each names.
 "use strict";

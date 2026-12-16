@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """MCP scoping for dispatched agents: each job loads only the MCP servers its task needs.
 
 Without this every dispatched claude starts every MCP the user configured: the per-session stdio servers

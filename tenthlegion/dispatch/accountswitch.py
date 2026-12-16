@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Going on with a session after the user signed in to another Claude account: only the switch he spoke of.
 
 On switching to another account: every agent's session belonged to the old account. Claude Code's terminal then stops on

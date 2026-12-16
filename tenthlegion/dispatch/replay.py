@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """A job's run drawn as terminal output from its stream log, for a round that has no recording of its own.
 
 Every job's sheet is one terminal. A

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Execution traces for the chat: every step is attributed to its actor - Tenth Legion, a subagent it started
 // (Tenth Legion > subtask n / opus) or a dispatched project agent (daily-review / agent 7), each with its own chip colour.
 // Tool calls read as in Claude Code's transcript (Name(argument), ⎿ result); a file edit shows its diff (diff.js), open;

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Iron law 2, where: Initiative works in one folder of its own, one subfolder per topic, and can write nowhere else.
 
 The boundary is enforced by the OS, not by asking nicely: an Initiative job runs under macOS Seatbelt, which refuses every

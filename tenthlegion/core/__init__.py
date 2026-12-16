@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Tenth Legion runtime, channel-agnostic. Modules import only towards the left of this chain:
 
  config -> stream -> claude -> prompts / sessions / router -> heartbeat -> chat -> ops -> main

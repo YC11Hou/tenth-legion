@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """The AI settings over HTTP, over ai/setup.py: which AI runs Tenth Legion, how to connect one, a real test, the choice.
 
 GET /api/ai[?lang=] -> state: options found on this Mac, what each lacks, what is in use (never a key)

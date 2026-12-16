@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Voice log: the header's voice button opens a full-screen window that shows only the voice conversation (the wake phrase on
 // the Mac, Hey Siri / the call on the phone). Purely a view: the messages are the same chat.jsonl items (marked m.voice by
 // web_page.mark), sent and dispatched exactly as before. One switch decides where they show: split (default) keeps them

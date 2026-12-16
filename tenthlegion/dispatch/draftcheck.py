@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Draft check: drafts Tenth Legion wrote follow the matter, and go once they are sent, replaced or settled.
 
 (the reminder check's rule applied to

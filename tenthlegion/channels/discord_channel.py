@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Discord: gateway receive (discord.py, fast reconnect, backfill), REST send, slash commands, one-time setup."""
 
 import asyncio

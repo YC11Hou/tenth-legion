@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* ---- task panel (static/js/jobs.js): a glass tray above the chat composer listing running dispatched agents, and a job's sheet ---- */
 .jobs-dock { margin: 0 0 12px; border-radius: var(--r-xl); overflow: hidden; color: var(--text);
   background: var(--glass); box-shadow: var(--glass-shadow); -webkit-backdrop-filter: var(--glass-fx); backdrop-filter: var(--glass-fx); }

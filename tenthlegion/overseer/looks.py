@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """The look itself: pictures registered at a checkpoint (dispatch/checkpoint.py) are opened and judged within minutes.
 
 The overseer knew a job was running, not what it made. Here a

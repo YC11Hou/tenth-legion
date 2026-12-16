@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* ---- router notices (static/js/reroute.js): where a message was dispatched, with one-tap reroute ---- */
 .rr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: var(--fs-sub); }
 .rr-q { color: var(--text-3); }

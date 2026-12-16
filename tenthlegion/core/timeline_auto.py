@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Timeline auto-record: matters that pop up beside his own work and get handled land in the Timeline by themselves.
 
 The user records his own tasks by hand, but what suddenly comes up while he works (one

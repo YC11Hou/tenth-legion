@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Replace or append: a newer brain reply arrives while an older one is still being said.
 
 Until now the newer reply cut the older at once (brain.newest,). He lost the rest of the first answer when

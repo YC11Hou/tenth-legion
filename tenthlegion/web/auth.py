@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Passkey (WebAuthn) login for the Tenth Legion web page, plus cookie sessions.
 
 The page is public on the internet (Tailscale Funnel), so every API call needs a session. A session is

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* ---- phone form (js/phone.js sets <html data-form="phone">: phone browser and the iPhone app) ----
  Laid out as the ChatGPT / Grok iOS apps are: a plain 52 pt header (menu, title, two icons), the chat as home, a side
  drawer for every other page and the running agents, and a solid bottom band holding the agent strip and the composer,

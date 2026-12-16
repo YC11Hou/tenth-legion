@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // "Which AI runs Tenth Legion" in All settings (/setup/all#ai): every way in by kind, connect one, a real test message, choose it
 // per role. Over /api/ai (web/ai_api.py); a key goes from its field straight there and is never shown again.
 "use strict";

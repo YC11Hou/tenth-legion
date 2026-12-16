@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Hold to talk in the composer, as in WeChat: on a phone press and hold the empty input box, on a computer hold the mic
 // button (or click it once to start and once to stop). Sliding up cancels. The microphone goes up in numbered 100 ms
 // mu-law pieces over plain POSTs (/api/chat/voice/rec/*, any route: the app's relay, Funnel, LAN) to the Mac, which

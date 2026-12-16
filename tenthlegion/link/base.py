@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """The Base connector (design 3, PROTOCOL.md 3-6): one outbound socket to the relay, pairing, per-device web sessions,
 request forwarding to the local web page, revocation, and push for new replies.
 

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Do it yourself: the one rule for what may be handed to the user, shared by every layer that could leak it.
 
 Three results in a row handed the user work an agent could do: jobhunt held a step "wait for the user to log in to a job portal",

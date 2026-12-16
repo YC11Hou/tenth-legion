@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Project registry: the one routing table that says which project owns what.
 
 One row per project in projects.local.json (git-ignored; template projects.example.json):

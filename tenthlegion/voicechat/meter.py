@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """The live meter the voice window draws (web/voicemeter.py -> js/voicelog.js): what the ear is doing and how loud the mic is.
 
 listener -> service: one datagram per mic frame on a unix socket beside link.sock, {"s": phase, "l": level 0..1, "t": epoch}.

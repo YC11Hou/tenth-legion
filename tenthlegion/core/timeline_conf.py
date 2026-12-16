@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """The Timeline's settings (config `timeline`): where the log is kept and the user's own habits. Every part reads them here.
 
  timeline.store "local" (files in the data folder) or "notes" (Apple Notes, folder notes.timeline)

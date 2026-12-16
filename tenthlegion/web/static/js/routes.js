@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Routing overview on the Memory page: the project routing table from GET /api/projects (dispatch/registry.py), one row per
 // project — name, one-line purpose, keywords / aliases, folder. Loaded when the panel opens; read-only.
 // Uses app.js globals at call time: $, esc, api, toast.

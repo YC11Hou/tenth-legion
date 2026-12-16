@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Network backlog: everything the network kept from being done is collected here and finished in order
 once the API answers again. Before it only chat messages whose turn ended on the CLI's connection-failure text were kept, and one outage showed what that missed: six heartbeat rounds whose claude calls all ended on `API Error` (HTTP 403 /
 ENOTFOUND) were recorded `ok` and never run again; their Discord sends failed 12 times and nothing was resent; four

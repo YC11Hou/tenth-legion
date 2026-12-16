@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Recent-work index: what was researched, dispatched and concluded, in tiers (today, yesterday, last 7 / 100 days).
 
  worklog_service.py refresh rebuild the index and context/RECENT.md (the prompt builder calls it)

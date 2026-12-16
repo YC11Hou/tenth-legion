@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Second stage of the wake word: the Doubao IME's online ASR (doubao.py) must hear a call in the last seconds of audio.
 
 openWakeWord's hey_jarvis model is trained on English; Mandarin chatter in the room can score as high as a real call

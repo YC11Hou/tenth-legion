@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """The link between the listener (mic + speaker) and the Voice channel in the service: JSON lines on a unix socket.
 
 listener -> service: {"type": "say", "id": str, "text": str, "date": epoch}

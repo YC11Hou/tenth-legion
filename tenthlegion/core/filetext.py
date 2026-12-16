@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Everything a stranger could read in a file, as text: the reader behind the public gate (core/publicgate.py).
 
 read(data, name) -> (texts, gaps): texts = [(part, text)], gaps = [(part, why)] for whatever could not be read. A file with

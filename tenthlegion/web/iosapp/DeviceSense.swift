@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The phone as a device endpoint (tenthlegion/core/endpoints.py): system permissions the page may use, starting with
 // location. Each sense hands its readings to the page (`Device.native`, static/js/device.js), which posts them to the
 // Mac with this device's own session; nothing is stored or sent from here. Another permission is one more sense

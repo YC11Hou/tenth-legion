@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Preference store: the user's long-term inclinations as structured, versioned records.
 
 The store (skills/preferences/state/preferences.json, git-ignored) is the single source of truth.

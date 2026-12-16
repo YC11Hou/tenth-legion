@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """APNs sender for the Base (PROTOCOL.md 6): token-based (.p8) JWT, HTTP/2 through the system curl, sealed body.
 
 Config (tenthlegion/config.local.json → link.apns): key_path (.p8, outside the repo), key_id, team_id, topic (app bundle id).

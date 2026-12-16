@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """After a failed night pass (core/nightly.py): which commit broke each benchmark, and one repair job per such commit.
 
 A detached process started by nightly inside its night window, so a service restart does not end it. Per failed benchmark:

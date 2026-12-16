@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Live smoke check: does the service that is running right now really work? Run it after a deploy.
 
  python3 tenthlegion/tools/smoke.py [--json] [--head SHA] [--only web,claude] [--no-model]

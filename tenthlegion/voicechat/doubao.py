@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Streaming speech recognition backend (optional, not included in this repository).
 
 The private build talks to a third-party streaming ASR service here. This public build ships only the interface: every

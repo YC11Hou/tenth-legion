@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // mouth: one long-lived speech synthesizer for the the wake phrase listener (voicechat/README.md 2.7). `say` starts a new
 // process and loads the voice for every line (measured 5.7-6.5 s for two characters on a busy Mac); this keeps the
 // voice loaded and speaks a line the moment it arrives. stdin: JSON lines {"say": text, "id": n} | {"play": path,

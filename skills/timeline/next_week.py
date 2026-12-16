@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Generate next week's Timeline note skeleton.
 
 One note per week, seven day sections, each seeded with a single placeholder

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Checkpoints of visual work: its draft is looked at while it is a draft.
 
 A draft in a look he had already turned down once stood finished until he asked for it. This module is the agent's side of the rule; the

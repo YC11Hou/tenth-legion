@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Echo-cancelling mic + speaker in one AVAudioEngine with Apple's voice processing (the FaceTime AEC):
 // stdin = framed messages: 'A' + uint32 LE length + 24 kHz s16le mono PCM to play; 'F' + 0 = flush (barge-in)
 // stdout = 16 kHz s16le mono mic audio with Tenth Legion's own voice removed, 1280-sample frames (80 ms)

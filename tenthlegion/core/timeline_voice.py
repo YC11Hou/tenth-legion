@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Timeline voice record: work he does by voice on one of the day's plan rows opens and pauses that row by itself.
 
 Why: practice problems worked through with the wake phrase for a whole evening were never recorded, and the

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Standing dispatch: a project's work lines kept running all day as dispatched agents, shown on the panel.
 
 Once the user asked for a private project to be running around the clock and visible. That project is an "open it and it

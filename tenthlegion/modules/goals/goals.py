@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Goals: everything the page, the assistant and the hourly check say about a period is worked out here, once.
 
  goals.py data on stdin -> the view as JSON; with {"action": "close", "args": {...}} -> {"ops": [...]} or {"error": text}

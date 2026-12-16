@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Live check: what a matter's own sources say NOW, read right before anything asks the user to act on it.
 
 Why: blocked.py opened an app QR-login step; the user scanned it and confirmed the authorization, the running

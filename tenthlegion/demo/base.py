@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """The demo Base process: link/base.py with its own keys, its own page (app.py) and nobody to ask for approval.
 
 Started by democtl.py with TENTHLEGION_HOME at the demo's own folder; refuses to run anywhere else.

@@ -1,4 +1,5 @@
 // swift-tools-version:5.9
+// SPDX-License-Identifier: MIT
 // LinkKit: the Circle (device) side of the Tenth Legion Link protocol (tenthlegion/link/PROTOCOL.md), shared by the iPhone app,
 // its notification extension and TenthLegion.app. The same Sources/LinkKit files are compiled straight into those targets.
 import PackageDescription

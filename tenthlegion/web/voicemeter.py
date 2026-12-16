@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """GET /api/voice/meter: the Mac ear's live phase and mic level (voicechat/meter.py) as server-sent events, for the
 voice window's orb (js/voicelog.js). The page opens the stream only while the window is open.
 

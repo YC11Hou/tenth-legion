@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Resource governor: how many dispatched agents run at once is decided by this Mac's live headroom, not
 by a fixed number; when the machine is struggling some agents are paused (frozen, not cancelled) and brought back
 by themselves once it has room again.

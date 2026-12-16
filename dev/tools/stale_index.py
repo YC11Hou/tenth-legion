@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Refuse a commit whose index would undo recent commits (pre-commit gate).
 
 Agents commit their own hunks through a temporary GIT_INDEX_FILE built from HEAD (`read-tree HEAD`). When that index

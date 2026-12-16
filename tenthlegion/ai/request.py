@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """One `claude` command line, parsed: what a caller wants, independent of which AI answers it."""
 from __future__ import annotations
 

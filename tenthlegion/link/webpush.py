@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Web Push (RFC 8030 / 8291 / 8292) to the home-screen web app: Tenth Legion's own system notifications without a developer account.
 
 Until the

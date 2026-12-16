@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Inbox watch: new SMS / iMessage and mail that carry a deadline or ask the user to act reach the chat within a minute or two.
 
 The hourly heartbeat alone is too slow for a message with a deadline.

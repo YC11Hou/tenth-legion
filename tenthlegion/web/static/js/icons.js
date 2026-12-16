@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Interface icons: every shape is drawn once, as <symbol id="i-NAME"> at the top of index.html (grid and rules: DESIGN.md 6).
 // Pages and scripts only name them, so one icon looks the same in the sidebar, the phone drawer, dialogs and empty states.
 "use strict";

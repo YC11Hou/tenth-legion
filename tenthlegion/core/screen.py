@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """No browser an agent or a test starts ever shows on the user's screen.
 
 On eight test pages covered a film he was watching. Every one was launched headless: Playwright's WebKit

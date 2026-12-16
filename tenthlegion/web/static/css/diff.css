@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* ---- file-change diffs (static/js/diff.js): open +/− lines under an edit step, folded by its +N −M bar; ```diff in replies ---- */
 .d-add { color: var(--diff-add); font-weight: 600; font-variant-numeric: tabular-nums; }
 .d-del { color: var(--diff-del); font-weight: 600; font-variant-numeric: tabular-nums; }

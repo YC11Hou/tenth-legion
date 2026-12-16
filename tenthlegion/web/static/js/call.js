@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // A phone call with Tenth Legion (web/call.py): the phone is only a microphone and a speaker. The mic streams as 8 kHz mu-law
 // (8 KB/s: the phone-to-Mac leg can be as slow as 9 KB/s) over one WebSocket; the Mac cuts utterances, runs Whisper, talks to Tenth Legion and sends its voice back as AAC.
 // Barge-in is decided here, on the phone's own level meter, so playback stops the instant he speaks (no round trip).

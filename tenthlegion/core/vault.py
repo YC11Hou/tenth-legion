@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Credential intake: a password / PIN the user types into a chat goes to the vault before any record is written.
 
 The vault is the password-vault project's `bin/vault` (Secure Enclave encrypted, one entry per site, audited);

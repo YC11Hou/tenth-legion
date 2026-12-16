@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* The page inside a native shell. data-native is set before the page loads by TenthLegion.app ("mac") or the iPhone app ("ios"). */
 
 /* iPhone: the shell draws a real tab bar; the page only leaves room for it. */

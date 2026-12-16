@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Iron law 3, how much: the user is the main user; Initiative only spends what he provably will not need, and stops itself.
 
 Six layers: thresholds (never start below a remaining percentage), pace (budget from what stays spare after his own

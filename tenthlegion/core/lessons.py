@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Corrections backstop: when the user corrects Tenth Legion, the lesson must land in context/LESSONS.md in the same turn.
 
 The prompt (core/prompts.py) asks for it on every correction; this module is the runtime check behind that:

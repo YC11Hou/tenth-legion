@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* ---- rich replies (static/js/rich.js): images, rendered pages, players and files inside a Tenth Legion message ---- */
 .msg .rich { margin: 8px 0; }
 .msg figure.rich { display: block; }

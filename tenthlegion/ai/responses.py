@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """OpenAI's own Responses API spoken from, and back into, chat/completions terms, so builtin.py keeps one loop.
 
 api.openai.com refuses function tools on chat/completions for its reasoning models (400, seen with a real key

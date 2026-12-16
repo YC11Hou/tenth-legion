@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Irreversible outward actions: the one gate between the user's leaning and a send that cannot be taken back.
 
 Once a passing remark of the user's (a leaning, not an instruction) made Tenth Legion dispatch a project

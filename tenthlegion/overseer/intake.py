@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Put every message of his and every job he caused into the matter it belongs to.
 
 run looks at his chat messages and the dispatched chains newer than the marks in meta.json. Once he has been quiet

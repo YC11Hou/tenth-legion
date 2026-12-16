@@ -1,123 +1,459 @@
 {
   "chat": [
-    {"ago": 5400, "role": "tenthlegion", "text": "**Good morning. Three things today.**\n\n1. The workshop slides are due **at 18:00**.\n2. The venue offers a larger room for Friday at the same price and needs an answer by noon.\n3. The new website menu is ready to check."},
-    {"ago": 400, "role": "user", "text": "I'm in Edinburgh for a meeting on Thursday. Plan flights and a hotel, back Friday night. And put the receipts in Downloads into one sheet."},
-    {"ago": 380, "role": "tenthlegion", "text": "Both are under way, side by side:\n\n1. **travel**: direct flights and a hotel near Queen Street. It plans only; nothing is booked without your word.\n2. **home-budget**: every receipt in Downloads into one sheet, total checked against the originals.",
-     "steps": [
-       {"kind": "think", "text": "Two separate matters: the trip belongs to travel, the receipts to home-budget. They do not depend on each other, so both can start now."},
-       {"kind": "tool", "label": "Dispatch to travel", "arg": "Plan the Edinburgh trip", "out": "travel · agent {seq} started", "job": "travel"},
-       {"kind": "tool", "label": "Dispatch to home-budget", "arg": "Receipts into one sheet", "out": "home-budget · agent {seq} started", "job": "budget"}]},
-    {"ago": 40, "role": "tenthlegion", "job": "budget", "text": "📦 **home-budget: done**\n\n12 receipts are in one sheet, total **1,284.50 GBP**.\n\nReceipt 7 did not add up at first: the scan read 18.00 as 13.00. I re-read the original and corrected it."},
-    {"ago": 5, "role": "tenthlegion", "text": "**Welcome to the demo.** This is a sample Tenth Legion running on our Mac, with invented data and prepared answers. No AI service reads what you type, and nothing is kept.\n\nThings to try:\n\n1. Tap a running agent to watch it work, or allow the step that waits for you.\n2. Send **start a task** to see an agent go to work.\n3. Send **go offline** to see the app while the Mac is away for 45 seconds.\n4. Ask **what can you do** or **what happens to my data**."}
+    {
+      "ago": 5400,
+      "role": "tenthlegion",
+      "text": "**Good morning. Three things today.**\n\n1. The workshop slides are due **at 18:00**.\n2. The venue offers a larger room for Friday at the same price and needs an answer by noon.\n3. The new website menu is ready to check."
+    },
+    {
+      "ago": 400,
+      "role": "user",
+      "text": "I'm in Edinburgh for a meeting on Thursday. Plan flights and a hotel, back Friday night. And put the receipts in Downloads into one sheet."
+    },
+    {
+      "ago": 380,
+      "role": "tenthlegion",
+      "text": "Both are under way, side by side:\n\n1. **travel**: direct flights and a hotel near Queen Street. It plans only; nothing is booked without your word.\n2. **home-budget**: every receipt in Downloads into one sheet, total checked against the originals.",
+      "steps": [
+        {
+          "kind": "think",
+          "text": "Two separate matters: the trip belongs to travel, the receipts to home-budget. They do not depend on each other, so both can start now."
+        },
+        {
+          "kind": "tool",
+          "label": "Dispatch to travel",
+          "arg": "Plan the Edinburgh trip",
+          "out": "travel · agent {seq} started",
+          "job": "travel"
+        },
+        {
+          "kind": "tool",
+          "label": "Dispatch to home-budget",
+          "arg": "Receipts into one sheet",
+          "out": "home-budget · agent {seq} started",
+          "job": "budget"
+        }
+      ]
+    },
+    {
+      "ago": 40,
+      "role": "tenthlegion",
+      "job": "budget",
+      "text": "📦 **home-budget: done**\n\n12 receipts are in one sheet, total **1,284.50 GBP**.\n\nReceipt 7 did not add up at first: the scan read 18.00 as 13.00. I re-read the original and corrected it."
+    },
+    {
+      "ago": 5,
+      "role": "tenthlegion",
+      "text": "**Welcome to the demo.** This is a sample Tenth Legion running on our Mac, with invented data and prepared answers. No AI service reads what you type, and nothing is kept.\n\nThings to try:\n\n1. Tap a running agent to watch it work, or allow the step that waits for you.\n2. Send **start a task** to see an agent go to work.\n3. Send **go offline** to see the app while the Mac is away for 45 seconds.\n4. Ask **what can you do** or **what happens to my data**."
+    }
   ],
   "jobs": {
     "website": {
-      "project": "website", "seq": 2, "ago": 2200, "task": "Fix the accessibility report on the new menu.",
-      "items": ["Menu works by keyboard", "Contrast passes on every page", "Preview link ready to check"],
+      "project": "website",
+      "seq": 2,
+      "ago": 2200,
+      "task": "Fix the accessibility report on the new menu.",
+      "items": [
+        "Menu works by keyboard",
+        "Contrast passes on every page",
+        "Preview link ready to check"
+      ],
       "tty": [
         "\u001b[38;5;246m> \u001b[0mFix the accessibility report on the new menu.",
         "",
-        "\u001b[32m\u23fa\u001b[0m \u001b[1mUpdate\u001b[0m(src/menu.js)",
+        "\u001b[32m⏺\u001b[0m \u001b[1mUpdate\u001b[0m(src/menu.js)",
         "      \u001b[48;5;22m 41 +  if (e.key === 'Escape') closeMenu();\u001b[0m",
         "",
-        "\u001b[32m\u23fa\u001b[0m \u001b[1mBash\u001b[0m(npm run test:a11y)",
+        "\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(npm run test:a11y)",
         "     24 pages checked, 0 violations",
         "",
-        "\u001b[32m\u23fa\u001b[0m Both checks pass. The preview branch was rebased, so pushing it needs a force push.",
+        "\u001b[32m⏺\u001b[0m Both checks pass. The preview branch was rebased, so pushing it needs a force push.",
         "",
-        "\u001b[32m\u23fa\u001b[0m \u001b[1mBash\u001b[0m(git push --force origin new-menu)",
+        "\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(git push --force origin new-menu)",
         "     \u001b[38;5;246mWaiting for permission\u001b[0m",
-        ""],
-      "tty_yes": ["     new-menu -> new-menu (forced update)", "", "\u001b[32m\u23fa\u001b[0m The preview is up.", ""],
-      "tty_no": ["     \u001b[38;5;246mDenied\u001b[0m", "", "\u001b[32m\u23fa\u001b[0m Nothing was pushed. The branch stays on this Mac.", ""],
-      "ask": {"tool": "Bash", "detail": "git push --force origin new-menu", "question": "Rewrites the history of a remote branch"},
+        ""
+      ],
+      "tty_yes": [
+        "     new-menu -> new-menu (forced update)",
+        "",
+        "\u001b[32m⏺\u001b[0m The preview is up.",
+        ""
+      ],
+      "tty_no": [
+        "     \u001b[38;5;246mDenied\u001b[0m",
+        "",
+        "\u001b[32m⏺\u001b[0m Nothing was pushed. The branch stays on this Mac.",
+        ""
+      ],
+      "ask": {
+        "tool": "Bash",
+        "detail": "git push --force origin new-menu",
+        "question": "Rewrites the history of a remote branch"
+      },
       "stages": [
-        {"at": 0, "done": 2, "doing": "Publishing the preview branch", "steps": [
-          {"kind": "tool", "label": "Read", "arg": "src/menu.js", "out": "212 lines"},
-          {"kind": "tool", "label": "Edit", "arg": "src/menu.js", "out": "Updated src/menu.js with 1 addition"},
-          {"kind": "tool", "label": "Bash", "arg": "npm run test:a11y", "out": "24 pages checked, 0 violations"},
-          {"kind": "text", "text": "Both checks pass. The preview branch was rebased, so pushing it needs a force push."},
-          {"kind": "tool", "label": "Bash", "arg": "git push --force origin new-menu", "run": true}]}],
-      "yes": {"after": 8, "cost": 0.55, "result": "The preview is up. The menu works by keyboard on all 24 pages and contrast passes everywhere."},
-      "no": {"after": 2, "cost": 0.48, "result": "Nothing was pushed. The fixed menu stays on this Mac, in the branch new-menu."}
+        {
+          "at": 0,
+          "done": 2,
+          "doing": "Publishing the preview branch",
+          "steps": [
+            {
+              "kind": "tool",
+              "label": "Read",
+              "arg": "src/menu.js",
+              "out": "212 lines"
+            },
+            {
+              "kind": "tool",
+              "label": "Edit",
+              "arg": "src/menu.js",
+              "out": "Updated src/menu.js with 1 addition"
+            },
+            {
+              "kind": "tool",
+              "label": "Bash",
+              "arg": "npm run test:a11y",
+              "out": "24 pages checked, 0 violations"
+            },
+            {
+              "kind": "text",
+              "text": "Both checks pass. The preview branch was rebased, so pushing it needs a force push."
+            },
+            {
+              "kind": "tool",
+              "label": "Bash",
+              "arg": "git push --force origin new-menu",
+              "run": true
+            }
+          ]
+        }
+      ],
+      "yes": {
+        "after": 8,
+        "cost": 0.55,
+        "result": "The preview is up. The menu works by keyboard on all 24 pages and contrast passes everywhere."
+      },
+      "no": {
+        "after": 2,
+        "cost": 0.48,
+        "result": "Nothing was pushed. The fixed menu stays on this Mac, in the branch new-menu."
+      }
     },
     "travel": {
-      "project": "travel", "seq": 3, "ago": 380, "task": "Plan the Edinburgh trip: out Thursday morning, back Friday night.",
-      "items": ["Out Thursday morning, back Friday night", "Direct flights only, fares from the airline's own page", "Hotel within 15 minutes' walk of the meeting", "One-page plan with times and prices", "Nothing booked or paid"],
+      "project": "travel",
+      "seq": 3,
+      "ago": 380,
+      "task": "Plan the Edinburgh trip: out Thursday morning, back Friday night.",
+      "items": [
+        "Out Thursday morning, back Friday night",
+        "Direct flights only, fares from the airline's own page",
+        "Hotel within 15 minutes' walk of the meeting",
+        "One-page plan with times and prices",
+        "Nothing booked or paid"
+      ],
       "stages": [
-        {"at": 0, "done": 2, "doing": "Comparing three hotels near the meeting", "steps": [
-          {"kind": "tool", "label": "Read", "arg": "calendar/this-week.md", "out": "Thursday 14:00  Queen Street, second floor"},
-          {"kind": "tool", "label": "Fetch", "arg": "https://example.com/fares/edinburgh", "out": "7 fares, 3 of them direct"},
-          {"kind": "text", "text": "Three direct flights fit. The 08:40 is the cheapest and lands at 10:05."},
-          {"kind": "tool", "label": "Fetch", "arg": "https://example.com/hotels/new-town", "out": "3 hotels within 15 minutes on foot"}]},
-        {"at": 60, "done": 3, "doing": "Writing the one-page plan", "steps": [
-          {"kind": "text", "text": "The hotel nine minutes away has the best rating and free cancellation. Writing the plan now."},
-          {"kind": "tool", "label": "Write", "arg": "edinburgh/plan.md", "out": "Wrote 31 lines"}]},
-        {"at": 130, "done": 4, "doing": "Checking every time and price once more", "steps": [
-          {"kind": "tool", "label": "Read", "arg": "edinburgh/plan.md", "out": "31 lines"}]}],
-      "end": {"after": 180, "cost": 0.61, "result": "Out Thursday 08:40, back Friday 20:15, hotel nine minutes from the meeting. The plan is one page; nothing is booked."}
+        {
+          "at": 0,
+          "done": 2,
+          "doing": "Comparing three hotels near the meeting",
+          "steps": [
+            {
+              "kind": "tool",
+              "label": "Read",
+              "arg": "calendar/this-week.md",
+              "out": "Thursday 14:00  Queen Street, second floor"
+            },
+            {
+              "kind": "tool",
+              "label": "Fetch",
+              "arg": "https://example.com/fares/edinburgh",
+              "out": "7 fares, 3 of them direct"
+            },
+            {
+              "kind": "text",
+              "text": "Three direct flights fit. The 08:40 is the cheapest and lands at 10:05."
+            },
+            {
+              "kind": "tool",
+              "label": "Fetch",
+              "arg": "https://example.com/hotels/new-town",
+              "out": "3 hotels within 15 minutes on foot"
+            }
+          ]
+        },
+        {
+          "at": 60,
+          "done": 3,
+          "doing": "Writing the one-page plan",
+          "steps": [
+            {
+              "kind": "text",
+              "text": "The hotel nine minutes away has the best rating and free cancellation. Writing the plan now."
+            },
+            {
+              "kind": "tool",
+              "label": "Write",
+              "arg": "edinburgh/plan.md",
+              "out": "Wrote 31 lines"
+            }
+          ]
+        },
+        {
+          "at": 130,
+          "done": 4,
+          "doing": "Checking every time and price once more",
+          "steps": [
+            {
+              "kind": "tool",
+              "label": "Read",
+              "arg": "edinburgh/plan.md",
+              "out": "31 lines"
+            }
+          ]
+        }
+      ],
+      "end": {
+        "after": 180,
+        "cost": 0.61,
+        "result": "Out Thursday 08:40, back Friday 20:15, hotel nine minutes from the meeting. The plan is one page; nothing is booked."
+      }
     },
     "budget": {
-      "project": "home-budget", "seq": 5, "ago": 380, "task": "Put the receipts from Downloads into one sheet.",
-      "items": ["Every receipt read", "One sheet, sorted by date", "Total checked against the originals"],
-      "stages": [{"at": 0, "done": 3, "doing": "", "steps": [
-        {"kind": "tool", "label": "Read", "arg": "Downloads/ (12 receipts)", "out": "12 files"},
-        {"kind": "tool", "label": "Write", "arg": "Expenses/receipts.xlsx", "out": "12 rows"},
-        {"kind": "text", "text": "Receipt 7 did not add up. Re-read the original: 18.00, not 13.00."}]}],
-      "end": {"after": -40, "cost": 0.42, "quiet": true, "result": "12 receipts are in one sheet, total **1,284.50 GBP**."}
+      "project": "home-budget",
+      "seq": 5,
+      "ago": 380,
+      "task": "Put the receipts from Downloads into one sheet.",
+      "items": [
+        "Every receipt read",
+        "One sheet, sorted by date",
+        "Total checked against the originals"
+      ],
+      "stages": [
+        {
+          "at": 0,
+          "done": 3,
+          "doing": "",
+          "steps": [
+            {
+              "kind": "tool",
+              "label": "Read",
+              "arg": "Downloads/ (12 receipts)",
+              "out": "12 files"
+            },
+            {
+              "kind": "tool",
+              "label": "Write",
+              "arg": "Expenses/receipts.xlsx",
+              "out": "12 rows"
+            },
+            {
+              "kind": "text",
+              "text": "Receipt 7 did not add up. Re-read the original: 18.00, not 13.00."
+            }
+          ]
+        }
+      ],
+      "end": {
+        "after": -40,
+        "cost": 0.42,
+        "quiet": true,
+        "result": "12 receipts are in one sheet, total **1,284.50 GBP**."
+      }
     },
     "reading": {
-      "project": "reading-list", "seq": 1, "ago": 0, "task": "Compare three note-taking apps and recommend one.",
-      "items": ["Three apps, same five questions", "Prices from each vendor's own page", "One recommendation with its reason"],
+      "project": "reading-list",
+      "seq": 1,
+      "ago": 0,
+      "task": "Compare three note-taking apps and recommend one.",
+      "items": [
+        "Three apps, same five questions",
+        "Prices from each vendor's own page",
+        "One recommendation with its reason"
+      ],
       "stages": [
-        {"at": 0, "done": 0, "doing": "Reading the three product pages", "steps": [
-          {"kind": "tool", "label": "Fetch", "arg": "https://example.com/notes-a", "out": "Read 2 pages"},
-          {"kind": "tool", "label": "Fetch", "arg": "https://example.com/notes-b", "out": "Read 3 pages"}]},
-        {"at": 12, "done": 1, "doing": "Comparing prices", "steps": [
-          {"kind": "text", "text": "All three export plain text. They differ in price and in how they sync."},
-          {"kind": "tool", "label": "Fetch", "arg": "https://example.com/pricing", "out": "3 prices"}]},
-        {"at": 26, "done": 2, "doing": "Writing the recommendation", "steps": [
-          {"kind": "tool", "label": "Write", "arg": "notes/recommendation.md", "out": "Wrote 18 lines"}]}],
-      "end": {"after": 40, "cost": 0.18, "result": "App B fits best: plain text files, sync without an account, and the lowest price of the three."}
+        {
+          "at": 0,
+          "done": 0,
+          "doing": "Reading the three product pages",
+          "steps": [
+            {
+              "kind": "tool",
+              "label": "Fetch",
+              "arg": "https://example.com/notes-a",
+              "out": "Read 2 pages"
+            },
+            {
+              "kind": "tool",
+              "label": "Fetch",
+              "arg": "https://example.com/notes-b",
+              "out": "Read 3 pages"
+            }
+          ]
+        },
+        {
+          "at": 12,
+          "done": 1,
+          "doing": "Comparing prices",
+          "steps": [
+            {
+              "kind": "text",
+              "text": "All three export plain text. They differ in price and in how they sync."
+            },
+            {
+              "kind": "tool",
+              "label": "Fetch",
+              "arg": "https://example.com/pricing",
+              "out": "3 prices"
+            }
+          ]
+        },
+        {
+          "at": 26,
+          "done": 2,
+          "doing": "Writing the recommendation",
+          "steps": [
+            {
+              "kind": "tool",
+              "label": "Write",
+              "arg": "notes/recommendation.md",
+              "out": "Wrote 18 lines"
+            }
+          ]
+        }
+      ],
+      "end": {
+        "after": 40,
+        "cost": 0.18,
+        "result": "App B fits best: plain text files, sync without an account, and the lowest price of the three."
+      }
     }
   },
   "say": [
-    {"match": "\\b(offline|disconnect)", "offline": 45, "reply": "Going offline for 45 seconds now. Send a message while I am away: it waits on your phone and arrives by itself once I am back."},
-    {"match": "\\b(start|task|agent|dispatch|compare|research|plan)\\b", "job": "reading",
-     "steps": [{"kind": "think", "text": "A comparison is a job of its own. I hand it to an agent and check the result before I report it."},
-               {"kind": "tool", "label": "Dispatch to reading-list", "arg": "Compare three note-taking apps", "out": "reading-list · agent {seq} started", "job": "reading"}],
-     "reply": "An agent is on it: it compares three note-taking apps and recommends one. Tap it in the agent list to watch. It takes about 40 seconds, then it reports here."},
-    {"match": "\\b(data|privacy|private|store|stored|keep|kept|delete)\\b",
-     "reply": "In this demo, what you type is held in memory only, is sent to no AI service, and is gone when the demo restarts.\n\nOn your own Mac, your messages stay on that Mac and go to the AI service you choose there. The relay between phone and Mac only passes encrypted data.\n\nTo remove this phone: **Settings, Devices and connection, Unpair**. The Mac then forgets it too."},
-    {"match": "\\b(today|schedule|calendar|timeline|day|week|meeting)\\b",
-     "steps": [{"kind": "tool", "label": "Read", "arg": "this week's timeline", "out": "5 rows today"}],
-     "reply": "Today:\n\n1. **09:30** Finish the workshop slides (due 18:00)\n2. **13:30** Call the venue about Friday\n3. **15:00** Check the new website menu\n4. **17:30** Run in the park\n\nThe Timeline page shows the whole week."},
-    {"match": "\\b(mail|email|write|draft|reply)\\b",
-     "steps": [{"kind": "tool", "label": "Read", "arg": "the venue's last message", "out": "1 message"}],
-     "reply": "Here is a draft. Nothing is sent from the demo.\n\n> Dear Ms Reid,\n>\n> Thank you for the offer. The larger room suits us well, please move Friday's workshop there at the same price.\n>\n> Kind regards"},
-    {"match": "\\b(help|what can you|who are you|what are you|how do)",
-     "reply": "I am Tenth Legion, a personal assistant that runs on your own Mac. From this app you can:\n\n1. **Talk to me** about anything on your plate.\n2. **Hand over work.** I give it to agents on the Mac, check what they deliver, and send it back if something is missing.\n3. **Watch and decide.** Every agent shows its steps, and asks you before a risky one.\n4. **See your day** on the Timeline page.\n\nThis demo gives prepared answers, so try **start a task** or **what's on today**."},
-    {"match": "^\\W*(hi|hey|hello|good (morning|afternoon|evening))\\b", "reply": "Hello. Two agents are at work and one waits for your yes. Shall I start another? Send **start a task**."},
-    {"match": "\\b(thanks|thank you|great|nice|ok|okay)\\b", "reply": "You're welcome."}
+    {
+      "match": "\\b(offline|disconnect)",
+      "offline": 45,
+      "reply": "Going offline for 45 seconds now. Send a message while I am away: it waits on your phone and arrives by itself once I am back."
+    },
+    {
+      "match": "\\b(start|task|agent|dispatch|compare|research|plan)\\b",
+      "job": "reading",
+      "steps": [
+        {
+          "kind": "think",
+          "text": "A comparison is a job of its own. I hand it to an agent and check the result before I report it."
+        },
+        {
+          "kind": "tool",
+          "label": "Dispatch to reading-list",
+          "arg": "Compare three note-taking apps",
+          "out": "reading-list · agent {seq} started",
+          "job": "reading"
+        }
+      ],
+      "reply": "An agent is on it: it compares three note-taking apps and recommends one. Tap it in the agent list to watch. It takes about 40 seconds, then it reports here."
+    },
+    {
+      "match": "\\b(data|privacy|private|store|stored|keep|kept|delete)\\b",
+      "reply": "In this demo, what you type is held in memory only, is sent to no AI service, and is gone when the demo restarts.\n\nOn your own Mac, your messages stay on that Mac and go to the AI service you choose there. The relay between phone and Mac only passes encrypted data.\n\nTo remove this phone: **Settings, Devices and connection, Unpair**. The Mac then forgets it too."
+    },
+    {
+      "match": "\\b(today|schedule|calendar|timeline|day|week|meeting)\\b",
+      "steps": [
+        {
+          "kind": "tool",
+          "label": "Read",
+          "arg": "this week's timeline",
+          "out": "5 rows today"
+        }
+      ],
+      "reply": "Today:\n\n1. **09:30** Finish the workshop slides (due 18:00)\n2. **13:30** Call the venue about Friday\n3. **15:00** Check the new website menu\n4. **17:30** Run in the park\n\nThe Timeline page shows the whole week."
+    },
+    {
+      "match": "\\b(mail|email|write|draft|reply)\\b",
+      "steps": [
+        {
+          "kind": "tool",
+          "label": "Read",
+          "arg": "the venue's last message",
+          "out": "1 message"
+        }
+      ],
+      "reply": "Here is a draft. Nothing is sent from the demo.\n\n> Dear Ms Reid,\n>\n> Thank you for the offer. The larger room suits us well, please move Friday's workshop there at the same price.\n>\n> Kind regards"
+    },
+    {
+      "match": "\\b(help|what can you|who are you|what are you|how do)",
+      "reply": "I am Tenth Legion, a personal assistant that runs on your own Mac. From this app you can:\n\n1. **Talk to me** about anything on your plate.\n2. **Hand over work.** I give it to agents on the Mac, check what they deliver, and send it back if something is missing.\n3. **Watch and decide.** Every agent shows its steps, and asks you before a risky one.\n4. **See your day** on the Timeline page.\n\nThis demo gives prepared answers, so try **start a task** or **what's on today**."
+    },
+    {
+      "match": "^\\W*(hi|hey|hello|good (morning|afternoon|evening))\\b",
+      "reply": "Hello. Two agents are at work and one waits for your yes. Shall I start another? Send **start a task**."
+    },
+    {
+      "match": "\\b(thanks|thank you|great|nice|ok|okay)\\b",
+      "reply": "You're welcome."
+    }
   ],
   "default": "This demo gives prepared answers, so I cannot answer that one freely. On your own Mac, this message would go to the AI service you set up there.\n\nTry **start a task**, **what's on today**, **write a mail** or **go offline**.",
   "day": [
-    {"start": "07:30", "end": "08:00", "name": "Breakfast and news"},
-    {"start": "09:30", "end": "11:30", "name": "Workshop slides"},
-    {"start": "13:30", "end": "14:00", "name": "Call the venue about Friday"},
-    {"start": "15:00", "end": "15:45", "name": "Check the new website menu"},
-    {"start": "17:30", "end": "18:15", "name": "Run in the park"}
+    {
+      "start": "07:30",
+      "end": "08:00",
+      "name": "Breakfast and news"
+    },
+    {
+      "start": "09:30",
+      "end": "11:30",
+      "name": "Workshop slides"
+    },
+    {
+      "start": "13:30",
+      "end": "14:00",
+      "name": "Call the venue about Friday"
+    },
+    {
+      "start": "15:00",
+      "end": "15:45",
+      "name": "Check the new website menu"
+    },
+    {
+      "start": "17:30",
+      "end": "18:15",
+      "name": "Run in the park"
+    }
   ],
   "prefs": [
-    ["priority", "Book direct flights when the detour saves less than 60 GBP."],
-    ["gating", "Show me any mail to the accountant before it is sent."],
-    ["habits", "Reports start with the conclusion, then the figures behind it."],
-    ["scope", "Website changes go live only after the preview link has been checked."]
+    [
+      "priority",
+      "Book direct flights when the detour saves less than 60 GBP."
+    ],
+    [
+      "gating",
+      "Show me any mail to the accountant before it is sent."
+    ],
+    [
+      "habits",
+      "Reports start with the conclusion, then the figures behind it."
+    ],
+    [
+      "scope",
+      "Website changes go live only after the preview link has been checked."
+    ]
   ],
   "projects": [
-    ["travel", "Trips: flights, hotels, one-page plans"],
-    ["home-budget", "Receipts, bills and the monthly sheet"],
-    ["website", "The small website and its preview"],
-    ["reading-list", "Comparisons and short reports"]
+    [
+      "travel",
+      "Trips: flights, hotels, one-page plans"
+    ],
+    [
+      "home-budget",
+      "Receipts, bills and the monthly sheet"
+    ],
+    [
+      "website",
+      "The small website and its preview"
+    ],
+    [
+      "reading-list",
+      "Comparisons and short reports"
+    ]
   ]
 }

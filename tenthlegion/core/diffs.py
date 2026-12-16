@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """File-change diffs for the execution trace, Claude-Code style: + lines (green) and - lines (red) with line numbers.
 
 One place builds them: core.stream.StreamMapper calls diff when an Edit / MultiEdit / Write / NotebookEdit call

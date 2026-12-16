@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Execution traces: progress events folded into a step list, every step attributed to its actor.
 
 An actor is who took the step: "Tenth Legion" (the chat agent), "Tenth Legion > subtask 2 . opus" (an Agent-tool subagent,

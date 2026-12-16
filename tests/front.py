@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Front-end changes: run only the WebKit page tests of the modules touched, side by side on one WebKit, never a backend part.
 
  python3 tests/front.py FILE... the page tests covering these files (+ node --check on touched JS)

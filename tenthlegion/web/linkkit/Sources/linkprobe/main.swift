@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // linkprobe: a command-line Circle device for end-to-end tests of the relay and the Base.
 // linkprobe pair '<tenthlegion-pair://v1?...>' [--state DIR] [--name NAME]
 // linkprobe get [PATH] [--state DIR] [--method M] [--body TEXT] [--wait SECONDS]

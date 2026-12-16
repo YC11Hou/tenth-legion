@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """The demo's web page and API: the real front end over invented data (sample.json) and fixed answers.
 
 Standalone on purpose: it imports nothing that can reach a model, a project, a note, a message or a file of the user.

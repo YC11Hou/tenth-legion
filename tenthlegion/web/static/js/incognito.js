@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Incognito chat (web/incognito.py): the header's mask button opens a full-screen conversation that is never saved.
 // The room id lives only in this closure (no storage), so a refresh or a closed tab cannot find it again; closing ends
 // the room on the Mac at once (sendBeacon when the page goes away) and its messages are dropped there too.

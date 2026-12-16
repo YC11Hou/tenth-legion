@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Crash and abnormal-exit reports from the native apps.
 
 The iPhone app keeps a run record (start, every foreground / background switch, its bundle path) and a crash file its

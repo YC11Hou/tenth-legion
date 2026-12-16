@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Report delivery: a job that wrote a report hands the report itself back to chat, never a pointer to it.
 
 a research job wrote its PDF and gave the real summary, then a wait timer it

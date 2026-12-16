@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Echo of a matter in hand: a message that answers work a project is doing goes back to that project.
 
 Why: a vendor's support answered two open cases, but no message was handed back to the project that owned them, so nobody answered for days while a stale held step kept the matter looking "in hand".

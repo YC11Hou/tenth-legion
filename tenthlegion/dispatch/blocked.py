@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Blocked channels: a channel only the user can unblock is told to the user at once, then kept in the important-items reminder list.
 
 Why: a project hit risk control on a login and quietly switched to other sources; the user

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """`tenthlegionctl erase-all`: delete all of this install's Tenth Legion data from this Mac and its relay. Cannot be undone.
 
  erase.py [--dry-run] [--confirm DELETE] [--without-relay] erase.py --check {"ok", "why"} for TenthLegion.app

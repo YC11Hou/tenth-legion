@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // reminder_ids.swift — read or delete reminders by their EventKit id (calendarItemIdentifier). Never completes anything.
 //
 // swift reminder_ids.swift state <list> ID... one line per id: ID<TAB>live|completed|gone|elsewhere<TAB>title<TAB>notes

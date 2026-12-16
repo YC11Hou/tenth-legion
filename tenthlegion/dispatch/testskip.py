@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Skipping tests: only on the user's own words, only for the matter he said it about.
 
 This module is the one place that defines the rule: tests are skipped only when skipping is explicitly authorized, and otherwise the default behavior applies:

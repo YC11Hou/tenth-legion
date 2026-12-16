@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 import Foundation
 #if canImport(Darwin)
 import Darwin

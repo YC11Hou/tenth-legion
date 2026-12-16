@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Wipe one leaked secret from Tenth Legion's own records, touching only the lines that hold it.
 
  python3 tenthlegion/tools/scrub_secret.py --service <keychain service> [--dry] [--skip-before REGEX] FILE...

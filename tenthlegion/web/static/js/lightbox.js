@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Image viewer (#lightbox), laid out like ChatGPT's: the image fitted between a top bar (counter 2 / 4, save, close) and a
 // footer (caption, thumbnails), arrows on the sides. All images of the reply that was tapped form one set: arrows, ← / →,
 // a swipe or a trackpad sideways swipe move through them, also while zoomed. Pinch / double tap /

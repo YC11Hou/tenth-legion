@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Speech to text for the web page and the voice chat.
 
 1. Hold to talk in the composer: `dictate` bridges the page's WebSocket

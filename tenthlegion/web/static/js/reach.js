@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Reach: can this device get to Tenth Legion's Mac? The page (web, iPhone app, TenthLegion.app) is served by the Mac itself, so when
 // the Mac drops off the net nothing the Mac does can tell the user: this side has to.
 // A failed send (outbox.js) or a broken event stream starts probing /api/auth/state; failing for cfg.confirm marks the

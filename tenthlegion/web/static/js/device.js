@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // This page as a device endpoint (core/endpoints.py): which device and form it is (iPhone App, phone web, Mac App,
 // desktop web) and, on a phone, its system location. The iPhone app's LocationSense hands fixes in through
 // Device.native; phone web uses the browser's geolocation only once he has allowed it for this site. Every chat

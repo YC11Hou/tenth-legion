@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Connecting an AI: find what this Mac has, sign in or take a key, prove it with a real message, then choose it.
 
 First-run setup (its chat and its page), the settings page (/api/ai) and the terminal all call these functions; a

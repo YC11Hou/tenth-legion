@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Native side of wincap.py: capture one app's window and read its accessibility text without bringing it to the front.
 // Usage (one JSON object on stdout each):
 // wincap list <app> windows of the app + whether screen capture is allowed

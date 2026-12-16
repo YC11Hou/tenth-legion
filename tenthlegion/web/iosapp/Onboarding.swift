@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // First open of the App Store build (design 5.2): three welcome pages, the AI data notice (5.3), then scan / demo.
 // A paired phone never gets here; the dev build (Front.on == false) goes straight to PairingView as before.
 import UIKit

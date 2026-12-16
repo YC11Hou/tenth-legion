@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """The safety gate in front of every tool call an adapter runs: the caller's own hooks and deny rules, fail closed.
 
 Tenth Legion hands its guards to Claude Code as --settings (PreToolUse / PostToolUse / Stop hooks, permission deny rules).

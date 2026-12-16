@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* "Report this reply" (js/report.js): the flag after the time, quieter than copy; the dialog is the.cv-dlg card of convs.css. */
 .act-report { display: inline-grid; place-items: center; width: 32px; height: 32px; margin: 0 0 0 2px; padding: 0; border: 0; border-radius: var(--r-m); background: none;
   color: var(--text-3); opacity: .55; cursor: pointer; transition: background var(--t-fast), color var(--t-fast), opacity var(--t-fast); -webkit-tap-highlight-color: transparent; }

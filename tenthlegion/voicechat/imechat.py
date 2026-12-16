@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """the wake phrase on the Mac, a full-duplex spoken conversation (trigger "ime", README.md 2.7).
 
 The wake word (openWakeWord, wake.py) opens a conversation and Tenth Legion answers at once (a short "I'm here" reply). From then on the

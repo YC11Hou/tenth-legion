@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """macOS privacy permissions: granted from the command line, and the one place that may open System Settings.
 
 On 06 local a setup test run by an agent really executed `open x-apple.systempreferences:...` and put

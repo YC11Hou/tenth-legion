@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // audit_reminders.swift — READ-ONLY. Lists every incomplete reminder with its
 // dueDateComponents.timeZone, so wrong-timezone items can be spotted.
 //

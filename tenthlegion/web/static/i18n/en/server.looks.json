@@ -1,8 +1,8 @@
 {
- "server.looks.major": "🖼️ {title}: I looked at the pictures of \"{stage}\"; the direction is off and it went back: {summary}",
- "server.looks.again": "🖼️ {title}: \"{stage}\" was sent back {n} times and still has not passed, so it will be later than planned. Last problem: {summary}",
- "server.looks.moved": "🖼️ {title}: \"{stage}\" now comes at {at} ({min} min later). Reason: {why}",
- "server.looks.silent": "🖼️ {title}: \"{stage}\" was due at {at}; asked twice and still no picture, so it will be later than planned.",
- "server.looks.broken": "🖼️ {title}: looking at the pictures of \"{stage}\" failed {n} times ({why}); it stays held and I keep trying.",
- "server.looks.cap": "🖼️ Today's {n} looks are used up; the remaining pictures are looked at tomorrow, and those jobs neither render nor go live before that."
+  "server.looks.major": "🖼️ {title}: I looked at the pictures of \"{stage}\"; the direction is off and it went back: {summary}",
+  "server.looks.again": "🖼️ {title}: \"{stage}\" was sent back {n} times and still has not passed, so it will be later than planned. Last problem: {summary}",
+  "server.looks.moved": "🖼️ {title}: \"{stage}\" now comes at {at} ({min} min later). Reason: {why}",
+  "server.looks.silent": "🖼️ {title}: \"{stage}\" was due at {at}; asked twice and still no picture, so it will be later than planned.",
+  "server.looks.broken": "🖼️ {title}: looking at the pictures of \"{stage}\" failed {n} times ({why}); it stays held and I keep trying.",
+  "server.looks.cap": "🖼️ Today's {n} looks are used up; the remaining pictures are looked at tomorrow, and those jobs neither render nor go live before that."
 }

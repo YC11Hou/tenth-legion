@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Tenth Legion web page: an HTTP adapter over the same services the CLI and Discord use.
 
  /api/timeline/* -> skills/timeline/tl_service.py (views, button actions, typed shorthand)

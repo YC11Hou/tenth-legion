@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Multi-item matters: one checklist per affair such as a background check, onboarding papers or a visa,
 drawn from every message that asked for something (SMS, mail, WeChat) and from pages read back, each item with its
 source, ticked off only with a proof that donecheck.py verified.

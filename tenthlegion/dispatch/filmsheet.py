@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Sheets of a film for a checkpoint: every shot as a strip of consecutive frames, then every shot once, larger.
 
 A hand-picked still hides what moves wrong, so the film itself is registered and the frames are taken here, the same way every time.

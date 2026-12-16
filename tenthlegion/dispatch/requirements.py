@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Requirements roll-up: before any work starts, gather everything the user has ever required of this matter and of matters like it.
 
 Why: an agent once re-issued a

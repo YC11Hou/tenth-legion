@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Desktop interaction (browser ≥768 px and TenthLegion.app), after the ChatGPT / Grok desktop apps (tenthlegion/web/DESIGN.md 11):
 // Cmd+K search over every conversation (convs.js), New chat (Cmd+Shift+O) and Recent in the sidebar, its search row and footer (connection state + settings dialog:
 // appearance, voice-log placement, shortcuts, connection). The phone form has its own drawer (phone.js) with the same search and items.

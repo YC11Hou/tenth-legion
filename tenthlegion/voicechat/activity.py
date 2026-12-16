@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Voice activity: is a spoken exchange in flight right now, or is this a gap between sentences?
 
 On a redeploy restarted the service, and an agent restarted the listener, while the user was mid

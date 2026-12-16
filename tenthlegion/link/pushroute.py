@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Which way a phone notification may take, and which asks about it are never the user's (push routing).
 
 On an important-items reminder "please enable Tenth Legion system push on the phone (entry: open ... in the phone browser ->

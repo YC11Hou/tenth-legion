@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """What a dispatch worker becomes while its job is held or parked (dispatch.step_aside): same pid, about 10 MB instead of
 100-143. Standard library only, run with -I -S. Arguments: the job's record, the governor's state file, how old that may
 be, then the command to turn back into once the job is let go or no service ticks any more (the worker then judges itself)."""

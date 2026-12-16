@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Shared by the app and its notification extension: where the link keys live and how a time is shown to him.
 import Foundation
 

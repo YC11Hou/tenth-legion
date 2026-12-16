@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // File-change diffs in execution traces (built by tenthlegion/core/diffs.py), shown open like Claude Code's terminal: line
 // number, +/− sign, green / red rows, the changed words of a replaced line marked darker; the "+N −M" bar folds it.
 // Folded diffs stay folded across re-renders. Used by trace.js for Tenth Legion's turns, folded traces and dispatched jobs

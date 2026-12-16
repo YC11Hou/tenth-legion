@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: MIT
 # `open` for agents and tests (core/privacy.py guarded): System Settings and browser windows are logged and refused, the rest goes to macOS.
 shopt -s nocasematch
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

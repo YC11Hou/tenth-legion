@@ -137,7 +137,7 @@ The chat and every agent are [Claude Code](https://docs.claude.com/en/docs/claud
   <tr><td valign="top">Time log, preferences, reminders</td><td valign="top"><code>skills/</code></td></tr>
 </table>
 
-**Goals that keep themselves up to date.** Say how long a period is and how many goals you want in it. Each goal counts days, hours or times from what you finish in your Timeline, a number you log, or your own word that it is done, and it shows the entries that counted. When the period ends you look at the results, correct what is wrong and take the goals you choose into the next one; earlier periods stay to look back on. Nothing is set beforehand, everything stays on your Mac, and you can turn it off in Settings without losing it.
+**Goals that keep themselves up to date.** Optional, and off until you turn it on in Settings > Modules. Say how long a period is and how many goals you want in it. Each goal counts days, hours or times from what you finish in your Timeline, a number you log, or your own word that it is done, and it shows the entries that counted. When the period ends you look at the results, correct what is wrong and take the goals you choose into the next one; earlier periods stay to look back on. Nothing is set beforehand, everything stays on your Mac, and turning it off again loses nothing.
 
 **Add your own pages.** A module is one folder of yours: a page in the sidebar, the data it keeps, and what the commander should know about it. Put it in, turn it on in Settings, and it appears beside Today and Week. Updates never touch it, and a broken one only stops itself. Goals is one of them, so you can read how it is made. How to make one: [docs/modules.md](docs/modules.md).
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Which benchmarks a change touches, from what each benchmark really imports and runs (not from path patterns).
 
  python3 tests/affected.py --staged benchmarks for the staged code changes (dev/hooks/pre-commit)

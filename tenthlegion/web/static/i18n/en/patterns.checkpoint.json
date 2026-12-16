@@ -1,8 +1,8 @@
 {
- "patterns.checkpoint.noun": "\\b(?:videos?|films?|posters?|covers?|banners?|interface|UI|page layout|layouts?|decks?|slides|icons?|avatars?|logos?|illustrations?|storyboards?|landing page|thumbnails?)\\b",
- "patterns.checkpoint.made": "\\b(?:make|redo|redraw|design|redesign|draw|edit|cut|render|create|produce|restyle|polish|change|build)\\b[^.;!?\\n]{0,40}\\b(?:videos?|films?|posters?|covers?|banners?|interface|UI|page layout|layouts?|decks?|slides|icons?|avatars?|logos?|illustrations?|storyboards?|landing page|thumbnails?)\\b",
- "patterns.checkpoint.not_made": "\\b(?:download|subtitles?|transcribe|read)\\b[^.;\\n]{0,30}|\\b(?:do not|don't|never|without)\\b[^.;\\n]{0,40}|[^.;\\n]{0,40}\\b(?:crash(?:es)?|slow|error|broken)\\b[^.;\\n]{0,20}",
- "patterns.checkpoint.lead": "^\\s*\\((?:continuing|supplement)[^\\n]*?\\)\\s*",
- "patterns.checkpoint.meta": "\\b(?:overseer|supervisor|acceptance checklist|dispatch rules?|review gate|hook)\\b",
- "patterns.checkpoint.formal_path": "(?:deliver|release|dist|final|master)"
+  "patterns.checkpoint.noun": "\\b(?:videos?|films?|posters?|covers?|banners?|interface|UI|page layout|layouts?|decks?|slides|icons?|avatars?|logos?|illustrations?|storyboards?|landing page|thumbnails?)\\b",
+  "patterns.checkpoint.made": "\\b(?:make|redo|redraw|design|redesign|draw|edit|cut|render|create|produce|restyle|polish|change|build)\\b[^.;!?\\n]{0,40}\\b(?:videos?|films?|posters?|covers?|banners?|interface|UI|page layout|layouts?|decks?|slides|icons?|avatars?|logos?|illustrations?|storyboards?|landing page|thumbnails?)\\b",
+  "patterns.checkpoint.not_made": "\\b(?:download|subtitles?|transcribe|read)\\b[^.;\\n]{0,30}|\\b(?:do not|don't|never|without)\\b[^.;\\n]{0,40}|[^.;\\n]{0,40}\\b(?:crash(?:es)?|slow|error|broken)\\b[^.;\\n]{0,20}",
+  "patterns.checkpoint.lead": "^\\s*\\((?:continuing|supplement)[^\\n]*?\\)\\s*",
+  "patterns.checkpoint.meta": "\\b(?:overseer|supervisor|acceptance checklist|dispatch rules?|review gate|hook)\\b",
+  "patterns.checkpoint.formal_path": "(?:deliver|release|dist|final|master)"
 }

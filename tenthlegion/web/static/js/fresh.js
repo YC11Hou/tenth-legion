@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Which front end this page is, said to the Mac once per load, and the move off an old one (the user the send key
 // was fixed on the Mac, nothing told whether his iPhone ran it). The iPhone app answers "/" from its own copy and fetches the
 // new one behind it, so a page can be old from its first second and a plain reload can bring the same old page back. README 4.2.10.

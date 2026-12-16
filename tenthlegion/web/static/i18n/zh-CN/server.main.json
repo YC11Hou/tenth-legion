@@ -1,3 +1,3 @@
 {
- "server.main.enroll": "🔑 网页通行密钥注册码：{pin}（15 分钟内有效，只能注册一台设备）\n打开 {origin} → 注册通行密钥"
+  "server.main.enroll": "🔑 网页通行密钥注册码：{pin}（15 分钟内有效，只能注册一台设备）\n打开 {origin} → 注册通行密钥"
 }

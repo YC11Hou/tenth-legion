@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* ---- desktop shell: sidebar + main column, modelled on the Claude desktop app (js/shell.js folds the sidebar) ----
  From 768 px (TenthLegion.app, a desktop browser) the seven tabs become a sidebar (--panel-w, shared with the agent rail); the header, the page and the
  composer live in the main column beside it and never reach under it. Folded, it is a thin column of icons (--side-mini,

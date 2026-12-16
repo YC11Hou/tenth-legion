@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Completion check: the one function that decides whether "it is done" is proven, used by every place
 that can turn a claim into a closed record or a sentence to the user.
 

@@ -1,3 +1,3 @@
 {
- "server.main.enroll": "🔑 Web passkey enrollment code: {pin} (valid 15 minutes, one device only)\nOpen {origin} → Register a passkey"
+  "server.main.enroll": "🔑 Web passkey enrollment code: {pin} (valid 15 minutes, one device only)\nOpen {origin} → Register a passkey"
 }

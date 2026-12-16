@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Mac-wide test run lock: one tests/run.py at a time on this whole Mac, every worktree included.
 
 five tests/run.py from four agents ran at once (their machine slots let up to 8 benchmarks

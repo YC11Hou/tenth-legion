@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """The web page's Initiative view (GET /api/initiative): what it is doing now, why, the quota it may use, its
 fronts and backlog, every task it ran, its recent decisions and the reports of its latest two days (reports.py).
 Read-only: it never takes the tick lock or writes state.

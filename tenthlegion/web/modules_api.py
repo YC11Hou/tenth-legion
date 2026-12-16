@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Routes of the user's own modules (core/modules.py). The app fetches a module's page as text and shows it in a sandboxed
 frame, so no module file is ever served under this origin; the frame reaches its data only through the app (js/modules.js).
 

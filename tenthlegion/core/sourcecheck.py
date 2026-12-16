@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Source check before a chat reply is sent.
 
 A reply that tells the user how an outward matter stands (what customer service / HR / the other side said, how far it

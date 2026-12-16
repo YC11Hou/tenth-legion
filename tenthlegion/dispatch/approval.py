@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Permission approval for terminal jobs: an agent's permission dialog reaches the user, who answers it from
 the web page instead of the request sitting in a terminal nobody is watching.
 

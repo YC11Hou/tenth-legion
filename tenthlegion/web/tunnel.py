@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Upload side door: a free Cloudflare Quick Tunnel (no account, no domain) that carries only upload pieces.
 
 The page still opens and logs in on the Tailscale name (Funnel); its pieces go through the tunnel, several times faster on a

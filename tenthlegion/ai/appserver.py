@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """One program driven over stdio, JSON lines both ways: `codex app-server`, and (acp.Peer) any Agent Client Protocol program."""
 from __future__ import annotations
 

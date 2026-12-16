@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Running Claude Code: one-shot `claude -p` runs (heartbeat, compact) and the long-lived chat stream."""
 
 import json

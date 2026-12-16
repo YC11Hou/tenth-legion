@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Spoken brief: the few words Tenth Legion says aloud for a reply on the voice channel; the full text goes to the screen.
 
 Three inputs, one rule: say progress only (who the work went to, how far it is, how long is left), never read

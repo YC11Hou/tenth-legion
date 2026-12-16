@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Delete incomplete reminders whose title contains a given substring. Never marks anything complete.
 // Usage: swift delete_reminder.swift <list> <title-substring> [--yes]
 import EventKit

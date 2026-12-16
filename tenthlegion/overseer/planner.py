@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Planning again: after a dispatch is handed back, or whenever nobody is on a matter that is not finished, Tenth Legion
 decides the next step and gives it to someone.
 

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """The hourly heartbeat (config heartbeat.steps), its read-only dry run, and the debugging watchdog tick."""
 
 import os

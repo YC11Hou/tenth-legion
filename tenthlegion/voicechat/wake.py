@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Wake word the wake phrase: openWakeWord's pretrained hey_jarvis model (ONNX, runs on CPU in about 1 ms per frame).
 
 openWakeWord turns 80 ms frames of 16 kHz audio into mel features, a shared speech embedding, then a small classifier

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Interface strings of TenthLegion.app from i18n/<lang>/native.json (copied into Resources by build.sh, else read from the
 // repo): the language the page last reported (native.js `lang`), else config.local.json `language`, else English.
 import Foundation

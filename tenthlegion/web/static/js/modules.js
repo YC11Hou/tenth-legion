@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The user's own modules (core/modules.py): their pages beside the app's own (js/pages.js), each in a sandboxed frame that talks
 // only to this file, the forms they ask for, and their rows in Settings (js/desk.js). With no module installed nothing here runs.
 // Uses app.js globals at call time: $, esc, api, toast, sheet, closeSheet, loadErr, S, go.

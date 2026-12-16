@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Small helpers an Agent Client Protocol program starts by itself (acp.py); standard library only.
 
  bridge.py tools SOCKET an MCP server over stdio whose answers come from the Tenth Legion run behind SOCKET

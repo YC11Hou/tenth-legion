@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """The iPhone's ear: "Hey Siri, Tenth Legion" runs an iOS Shortcut that dictates, posts the words to /api/voice/say and has
 Siri say the brief that comes back. This module owns the one secret that Shortcut carries and builds the Shortcut file.
 

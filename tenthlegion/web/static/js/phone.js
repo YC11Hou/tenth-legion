@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Phone form (phone browser and the iPhone app), laid out the way the ChatGPT / Grok iOS apps are: the chat is home, every
 // other page and the running agents live in a side drawer that follows the finger, the composer sits on the bottom edge
 // with send always at its right end; the voice call is a row of the drawer. <html data-form> is "phone" or "desktop" (set here in

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Liveness of dispatch jobs: notice when a dispatched agent has silently stopped, and bring it back.
 
 Once a job's API connection dropped mid-response. Claude Code ended the turn with a

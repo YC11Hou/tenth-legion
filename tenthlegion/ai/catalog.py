@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Every AI Tenth Legion can use and what each way of running it can do. Adding a compatible provider = one row here.
 
 runtime "claude-code" the Claude Code program (also drives a provider with an Anthropic-compatible address)

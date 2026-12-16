@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Rich replies: images, rendered pages and files in a Tenth Legion reply, turned into channel-neutral media parts.
 
 The model writes plain markdown: `![caption](source)` shows an image / page / file (source = http(s) URL or local

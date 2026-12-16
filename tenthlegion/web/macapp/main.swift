@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // TenthLegion.app: a native window around the local Tenth Legion web page (http://127.0.0.1:<port>).
 // On the Mac no passkey is needed: the app asks the local service for a session (tenthlegionctl web-session),
 // which only works for someone already logged in to this account, and sets it as a cookie.

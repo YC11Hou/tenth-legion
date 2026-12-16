@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Full duplex: when the microphone may count speech while Tenth Legion itself is talking (pure Python, no audio library).
 
 Whether Tenth Legion's voice can reach the microphone decides everything. Into headphones it cannot, so his speech over

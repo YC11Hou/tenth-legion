@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Read-only view of recent Apple Mail straight from Mail.app's on-disk index. No AppleScript, no Mail process.
 
 Why: `every message... whose date received > cutoff` makes Mail walk every mailbox over Apple Events and

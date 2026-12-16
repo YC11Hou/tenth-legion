@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """One chat worker per conversation (multi-conversation): the web page's conversations besides the main one (core/convs.py).
 
 The main conversation keeps its worker from core/main.py (Discord, voice and the page share it). Every other

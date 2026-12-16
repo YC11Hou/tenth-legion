@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Merge queue: finished branches go to main together, tested once, live with one restart.
 
 Every agent used to queue for the Mac's one test lane with its own change: the same cases ran over and over, and one

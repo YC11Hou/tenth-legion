@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Listener hand-over: the new listener is up and checked before the old one leaves, and it leaves in a gap.
 
 An update must switch over verified and with no gap, not wait for him to fall silent (he talks

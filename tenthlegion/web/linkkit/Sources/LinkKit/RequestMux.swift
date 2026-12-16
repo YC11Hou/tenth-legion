@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 import Foundation
 
 /// Anything that carries ops to the Base (RelayClient; a fake in tests).

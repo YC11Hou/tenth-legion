@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* The design language as numbers (tenthlegion/web/DESIGN.md 2): every size, corner, line, colour, shadow and duration of the interface is
  named here once. The other stylesheets and the scripts refer to these names; tests/4-ui/style.py reports a number that does not. */
 :root {

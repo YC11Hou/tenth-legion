@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Privacy policy and terms (legal/*.html): readable without login, in the app and on the web; same values as css/tokens.css (DESIGN.md 2), not linked so they open alone. */
 :root { color-scheme: light dark; --bg: light-dark(#f9f8f7, #1e1d1d); --ink: light-dark(rgba(25, 25, 24, .84), rgba(236, 236, 236, .84));
   --mute: light-dark(#7a7976, #a3a19c); --line: light-dark(#e4e2de, #3a3938); --accent: light-dark(#c15f3c, #e08a6d); }

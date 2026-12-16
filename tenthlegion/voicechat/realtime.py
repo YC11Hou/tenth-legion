@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """the wake phrase through Doubao's end-to-end realtime voice model.
 
 Fast tier only (the "good enough" version): the wake word opens one realtime session, microphone audio streams to it, its

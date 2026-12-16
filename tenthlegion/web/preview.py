@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """File cards in the chat (static/js/rich.js): what a file is, and a signed link that opens it in the system viewer.
 
 A PDF Tenth Legion sends is shown by the system's own PDF viewer (zoom, links, text selection), never by a viewer of ours.

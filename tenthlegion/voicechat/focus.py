@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """What he is working on right now, kept in one place for both voice layers.
 
 One small JSON file (state/voicechat/focus.json): the task (his Timeline ◐ row), the files he works from, the

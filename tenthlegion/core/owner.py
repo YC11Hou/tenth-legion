@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """The owner's own words: his name and how Tenth Legion addresses him, for every user-visible string (interface, passkey, sender label).
 
 One place, `owner` in tenthlegion/config.local.json (dev/plan/2026-12-14-tenthlegion-app-store-design.md 3.5): the code carries no

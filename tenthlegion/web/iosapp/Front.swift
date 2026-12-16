@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // The App Store build's own front end (App Review 2.5.2): page files come from the app bundle (front/static, staged by
 // bundle_front.py), the Mac only supplies data. Foundation only, so tests/38-release compiles it for the Mac and
 // compares the rendered page with the server's. The dev build (Front.on == false) never asks here.

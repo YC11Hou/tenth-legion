@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Telegram: getUpdates long polling (the original channel, kept optional)."""
 
 import json

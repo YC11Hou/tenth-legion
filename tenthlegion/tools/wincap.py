@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Read-only window screenshot of one native app, also with the Mac's lid closed, without bringing it to the front.
 
  wincap.py <App> [--view NAME] [--find TEXT] [--ocr] [--quit | --keep] [--out PATH] [--json]

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """The ledger's store: one JSON file per matter the user handed over, nothing that another module already records.
 
 Design: dev/plan/2026-12-15-tenthlegion-overseer-design.md. Dispatch status, resume chains, freezes and held steps are never

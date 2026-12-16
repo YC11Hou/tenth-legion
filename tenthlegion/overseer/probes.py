@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Read the real result of a requirement instead of believing a report: one small read-only check per kind.
 
 A requirement may carry `probe`; when it does, only the probe decides. Each returns (ok, what it read, reference);

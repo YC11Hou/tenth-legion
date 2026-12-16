@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Initiative tab: what free-time work is doing, why it runs or waits, the reports of its latest two days, the
 // quota it may use, its fronts, every task and its recent decisions, from GET /api/initiative (initiative/dashboard.py).
 // Read on opening and on refresh; while the view is visible it rereads every 60 s (a job's progress moves).

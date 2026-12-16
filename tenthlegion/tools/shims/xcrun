@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: MIT
 # `xcrun` for agents and what they start (core/privacy.py guarded): a simulator boots only under the Mac's one simulator lock (dispatch/heavylock.py).
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 lock="$here/../../dispatch/heavylock.py"

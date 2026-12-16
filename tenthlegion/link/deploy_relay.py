@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """`tenthlegionctl link deploy-relay`: put the relay (relay/, a Cloudflare Worker) on the user's own free Cloudflare account.
 
  deploy-relay [--dry-run] [--replace]

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* ---- tab bar (liquid glass) ---- */
 /* Liquid Glass for the two bottom bars (tab bar + composer capsule) and the tab bar's draggable lens pill; driven by tabbar.js.
  The rim is two offset inset highlights (top-left catch light, bottom-right bounce) so no pseudo-element is needed on either bar. */

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Link crypto (PROTOCOL.md 2): P-256 identities, raw r||s signatures, sealed boxes, certificates, pairing proof.
 
 Pure functions over bytes, no I/O, so the Swift (CryptoKit) and relay (WebCrypto) sides can be checked against

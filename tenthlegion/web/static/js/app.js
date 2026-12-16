@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Tenth Legion web page: one view layer over /api (Timeline, memory, chat). No build step, no framework.
 "use strict";
 

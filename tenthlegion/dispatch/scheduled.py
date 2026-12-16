@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Scheduled dispatch: `dispatch.py run... --at "YYYY-MM-DD HH:MM"` (the user's local
 time, tenthlegion/core/localtz.py; stored on the record clock) keeps the whole job on disk and the Tenth Legion
 service starts it at that time.

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """POST /api/report: "Report this reply" from the page (static/js/report.js), kept on this Mac and sent to nobody.
 
 One line per report in state/web/reply_reports.jsonl: {"ts", "id" (the message), "reason", "note"}; the file keeps its newest

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """App Store Connect API helper for the TestFlight path (tenthlegion/web/release/README.md).
 
 Config: tenthlegion/config.local.json → "apple": {team_id, bundle_prefix, asc_key_id, asc_issuer_id, asc_key_path,

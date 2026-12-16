@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: MIT
 # Archive the iPhone app (with its notification extension), sign it automatically with the App Store Connect API key,
 # and upload it to TestFlight (README.md 4). Needs the paid developer account and the "apple" block of config.local.json.
 # release.sh archive + export + upload

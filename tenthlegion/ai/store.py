@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Settings, keys and session ownership of the AI module.
 
 config.local.json "ai": {"roles": {"chat" | "dispatch" | "judge": {"provider", "model"?}},

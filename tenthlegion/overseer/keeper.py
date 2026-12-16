@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """What Tenth Legion does about the ledger without being asked: verify, take up again, unfreeze, remind, report.
 
 tick(d) is run by the service's overseer-keeper thread (core/ops.py) when poked (a message came in, a job ended) and

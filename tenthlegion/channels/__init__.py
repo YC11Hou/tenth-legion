@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Chat transports for Tenth Legion. Each channel turns inbound messages into one common dict and
 offers send / typing / download; everything in core/ is channel-agnostic.
 

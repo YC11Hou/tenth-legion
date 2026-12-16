@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Starvation watchdog: notices when the Tenth Legion service itself is starved of CPU / GIL and acts at once.
 
 Incident load 434 on 10 cores, web posts retried 10 times, Discord's gateway "stopped

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """What every matter looks like right now: the ledger's requirements read together with the live dispatch records.
 
 status: one word per matter, computed, never stored. index: the one-line-per-matter list, written to index.json

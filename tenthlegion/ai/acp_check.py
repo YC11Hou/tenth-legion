@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """The free safety check of an Agent Client Protocol program (acp.prove): the adapter's own setup against a stand-in model.
 
 The stand-in asks for the program's own shell, then for a command through Tenth Legion's connector that the gate forbids, then

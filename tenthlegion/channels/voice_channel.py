@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """The voice chat as a chat channel. Two ears feed it: "Hey Siri" on the iPhone (a Shortcut posting to the web server's
 /api/voice/say, answered by ask) and the Mac listener (voicechat/listener.py, over a unix socket). Like the web page it
 has no session of its own: spoken messages join the conversation of the channel it shares with (Discord by default).

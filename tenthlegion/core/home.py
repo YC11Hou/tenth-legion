@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """The one data root: where everything that belongs to the user lives (state, context files, configuration, skill caches).
 
 TENTHLEGION_HOME unset: the places inside this checkout, exactly as before. TENTHLEGION_HOME set (a packaged install, the demo

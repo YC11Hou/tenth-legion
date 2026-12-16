@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Slash-command palette for the dock composer (#say): the same commands Discord registers, from GET /api/chat/commands.
 // Self-contained: builds its own listbox inside #dock and takes keys in the capture phase before app.js's Enter-to-send.
 "use strict";

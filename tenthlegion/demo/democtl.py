@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """`tenthlegionctl demo...`: the demo Base for App Review (README.md). Off unless started here, never started at login.
 
 start [--relay URL] run it (launchd job ai.tenthlegion.demo, its file inside the demo's own folder, so a restart of the Mac leaves it off)

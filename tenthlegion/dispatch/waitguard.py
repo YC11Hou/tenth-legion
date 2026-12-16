@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """PreToolUse hook: no dispatched agent sits idle on one long foreground Bash call.
 
 That evening several agents spent 7-12 minutes on a single foreground call (a whole test suite, an `until` poll with

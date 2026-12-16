@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Runs first inside a module's sandboxed frame: `module`, the only way out of it (js/modules.js answers). The frame has no
 // cookies, no network and no access to the app around it; everything below is a message to the app, which checks it.
 "use strict";

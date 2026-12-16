@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Feature switches in Settings (js/features.js): the row is shell.css.dk-set, this adds only the state line. */
 .ft-row .dk-switch { flex: none; }
 .ft-row .dk-switch:disabled { opacity: var(--off); cursor: default; }
