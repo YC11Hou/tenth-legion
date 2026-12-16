@@ -81,6 +81,7 @@ import probability
 import proofshot
 import requirements
 import selfdo
+import testskip
 import sys
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
@@ -149,9 +150,11 @@ HELD_ITEM = (i18n.t("prompts.supervise.held_item"))
 
 
 def req_text(job, limit=5000) -> str:
-    """The job's "full requirements list for this matter" (requirements.for_job, kept on the job record) as checklist / verdict input."""
+    """The job's "complete requirements list for this item" (requirements.for_job, kept on the job record) as checklist / verdict input, and whether
+ its tests may be skipped (testskip.py): the same line its agent reads."""
     rows = [f"[{i['id']}] {i['text']}" for i in (job.get("requirements") or {}).get("items") or []]
-    return (i18n.t("prompts.supervise.req_head") + "\n".join(rows))[:limit] if rows else ""
+    text = (i18n.t("prompts.supervise.req_head") + "\n".join(rows))[:limit] if rows else ""
+    return (text + "\n\n" if text else "") + testskip.system_note(job)
 
 
 def self_reqs(job, out, log) -> dict:

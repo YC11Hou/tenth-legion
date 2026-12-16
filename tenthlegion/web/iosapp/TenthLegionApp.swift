@@ -13,10 +13,13 @@ private let simOrigin = UserDefaults.standard.string(forKey: "TenthLegionSimOrig
 private let simSession = UserDefaults.standard.string(forKey: "TenthLegionSimSession")
 // `-TenthLegionKbTrace <tag>`: keyboard numbers (native frames + the page's viewport) appended to Documents/kbtrace.log (tests/33-native).
 private let kbTraceTag = UserDefaults.standard.string(forKey: "TenthLegionKbTrace")
+// `-TenthLegionKbNoBar 1`: once the keyboard is up, its frame is announced again without the form bar, the fault test11 stages.
+private let kbNoBar = UserDefaults.standard.bool(forKey: "TenthLegionKbNoBar")
 #else
 private let simOrigin: URL? = nil
 private let simSession: String? = nil
 private let kbTraceTag: String? = nil
+private let kbNoBar = false
 #endif
 private let kbTraceStart = Date()
 
@@ -149,6 +152,8 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
     private let schemes = LinkSchemeHandler()
     private var web: WKWebView!
     private var keyboardUp = false
+    private var keyboardCovered: CGFloat = 0    // height of the web view the last keyboard notification said is covered
+    private var keyboardSeq = 0
     private var tabsWanted = true      // the page's phone form navigates by its own drawer and turns the bar off
     private var lastHeight: CGFloat = -1
     private var mode = Mode.none
@@ -232,6 +237,7 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
         if kbTraceTag != nil {
             center.addObserver(forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main) { [weak self] in self?.traceKeyboard($0) }
         }
+        if kbNoBar { center.addObserver(self, selector: #selector(announceWithoutBar), name: UIResponder.keyboardDidShowNotification, object: nil) }
         center.addObserver(self, selector: #selector(linkChanged), name: .linkState, object: nil)
         center.addObserver(self, selector: #selector(linkGone), name: .linkBye, object: nil)
         center.addObserver(self, selector: #selector(pageMoved), name: PageCache.indexChanged, object: nil)
@@ -505,9 +511,41 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
     @objc private func keyboardFrame(_ note: Notification) {
         guard let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue, web != nil else { return }
         let local = web.convert(end, from: nil)
-        let covered = local.minY >= web.bounds.maxY ? 0 : web.bounds.maxY - max(local.minY, web.bounds.minY)
-        traceKeyboard(note, covered: covered)
+        keyboardCovered = local.minY >= web.bounds.maxY ? 0 : web.bounds.maxY - max(local.minY, web.bounds.minY)
+        traceKeyboard(note, covered: keyboardCovered)
+        keyboardSeq += 1
+        let seq = keyboardSeq
+        reportKeyboard()
+        guard keyboardCovered > 0 else { return }
+        for wait in [0.15, 0.4, 0.8, 1.5, 3] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in if self?.keyboardSeq == seq { self?.reportKeyboard() } }
+        }
+    }
+
+    // What the page is told is the larger of the announced frame and where the form bar really sits: the announced frame can leave
+    // the bar out, and WebKit's viewport follows the same announcement, so neither can correct the other (12/16 test6Keyboard).
+    private func reportKeyboard() {
+        var covered = keyboardCovered
+        let top = formBarTop()
+        if covered > 0, let top, top > web.bounds.midY / 2, top < web.bounds.maxY { covered = max(covered, web.bounds.maxY - top) }
+        kbTrace("native report announced=\(keyboardCovered) bar.top=\(top.map { "\($0)" } ?? "-") covered=\(covered)")
         web.evaluateJavaScript("typeof Phone !== 'undefined' && Phone.nativeKb && Phone.nativeKb(\(Int(covered.rounded())), \(Int(web.bounds.height.rounded())))")
+    }
+
+    /// Top of WebKit's form accessory bar (Previous / Next / Done) in the web view's coordinates, nil while it is not on screen.
+    private func formBarTop() -> CGFloat? {
+        guard let bar = web.scrollView.subviews.lazy.compactMap({ $0.isFirstResponder ? $0.inputAccessoryView : nil }).first,
+              let window = bar.window, let own = web.window, !bar.isHidden, bar.bounds.height > 0 else { return nil }
+        return web.convert(own.convert(bar.convert(bar.bounds, to: window), from: window), from: own).minY
+    }
+
+    @objc private func announceWithoutBar(_ note: Notification) {
+        guard var info = note.userInfo, let end = (info[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue, let top = formBarTop(),
+              let height = web.scrollView.subviews.first(where: { $0.isFirstResponder })?.inputAccessoryView?.bounds.height, web.convert(end, from: nil).minY <= top + 1 else { return }
+        info[UIResponder.keyboardFrameEndUserInfoKey] = NSValue(cgRect: CGRect(x: end.minX, y: end.minY + height, width: end.width, height: end.height - height))
+        for name in [UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardDidChangeFrameNotification] {
+            NotificationCenter.default.post(name: name, object: note.object, userInfo: info)
+        }
     }
 
     private func traceKeyboard(_ note: Notification, covered: CGFloat? = nil) {

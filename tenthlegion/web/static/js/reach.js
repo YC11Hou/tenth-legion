@@ -125,7 +125,9 @@ const Reach = (() => {
     const out = { down: st.since, up: Date.now(), kind: st.kind };
     st.down = false;
     remember();
-    st.sent = st.held || [];   // what waited out the outage on this device (also what the outbox already sent on reopening)
+    // What waited out the outage here (also what the outbox already sent on reopening), after what a drop just before it left unreported.
+    const left = st.sent || [], known = new Set(left.map((e) => e.cid));
+    st.sent = left.concat((st.held || []).filter((e) => !known.has(e.cid)));
     st.held = [];
     save();
     paint();

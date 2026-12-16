@@ -273,7 +273,7 @@ const Phone = (() => {
     // The iPhone shell also reports the keyboard's own frame, accessory bar included, and its web view's height (Phone.nativeKb).
     // Newer WKWebViews shrink the layout viewport for the keyboard themselves, but now and then only by the keyboard, leaving the
     // form accessory bar out (innerHeight 546 instead of 478 on an iPhone Pro: the box 68 pt under the bar, 12/10-12/14 test6Keyboard
-    // failures; inferred from their frames, not caught in a log): the band is lifted by what the reported frame still covers of the layout viewport, or by the visual viewport's gap.
+    // failures; staged with the same numbers by tests/33-native test11): the band is lifted by what the reported frame still covers of the layout viewport, or by the visual viewport's gap.
     let lift0 = -1;
     const kb = (why) => {
       const up = isPhone() && (innerHeight - vv.height > 120 || nativeKb > 120);

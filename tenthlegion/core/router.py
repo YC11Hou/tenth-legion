@@ -892,6 +892,7 @@ class Router:
         """Dispatch one project part: follow the live job it continues, else a new job. Returns the hop record."""
         images = [path for kind, path in attachments if kind == "Image"]
         extra = [i18n.t("prompts.router.attachment_line", path=path) for kind, path in attachments if kind != "Image"]
+        extra += dispatch.testskip.routed(part["task"], whole, msg, bool(others))
         text = self.prompt(part, msg, whole, extra, images, others)
         if part.get("follow"):
             r = dispatch.follow(part["follow"], text, origin, urgent=True)   # his own words: green light

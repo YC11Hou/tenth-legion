@@ -84,6 +84,8 @@ withdraws, messages HR / a company or clicks a portal's reject button goes out o
 turn in --said; a leaning or no --said is refused before anything is
 dispatched, telling Tenth Legion to ask him first; --no-outward "why" marks a task that sends nothing. Agents get the same
 rule in SYSTEM_NOTE.
+Skipping tests: every job is told whether it may; only --skip-tests with the user's own words grants it,
+for that one matter. Words in --said that say it need a choice: --skip-tests or --tests-as-usual.
 Credential-trial gate (credguard.py): a `run` / `follow` whose prompt or three points ask an agent to try, enumerate,
 guess or construct credentials for an account login is refused before anything is dispatched (that wording trips the
 model's cyber safeguard and once kept three sessions on the fallback model); logins go only through his own
@@ -140,6 +142,7 @@ import proofshot  # noqa: E402
 import requirements  # noqa: E402 (requirements roll-up: this matter's and like matters' earlier requirements, in the prompt and checked)
 import donecheck  # noqa: E402 (completion check: a done claim needs a verified proof; its RULE goes into SYSTEM_NOTE)
 import credguard  # noqa: E402 (account login: no dispatch asks an agent to try credentials; cyber safeguard)
+import testskip  # noqa: E402 
 import standing  # noqa: E402 (standing dispatch: a project kept running all day as a dispatched agent, shown on the panel)
 import registry  # noqa: E402 (the routing table)
 from registry import (DispatchError, REGISTRY, _key, _mentions, project, projects, route,  # noqa: E402,F401
@@ -262,7 +265,11 @@ def handed_brief(a, follow=False) -> str:
     why = outward.refusal(f"{a.text if follow else a.prompt}\n{a.goal}", a.said, a.no_outward, asked)
     if why:
         raise DispatchError(why)
-    request = "\n".join([(a.text if follow else a.prompt).strip()] + outward.lines(a.said, a.no_outward, asked))
+    try:
+        tests = testskip.handed(task, a.said, a.skip_tests, a.tests_as_usual, jobs=[a.job] if follow else ())
+    except ValueError as e:
+        raise DispatchError(str(e))
+    request = "\n".join([(a.text if follow else a.prompt).strip()] + outward.lines(a.said, a.no_outward, asked) + tests)
     return brief(request, a.background, a.problem, a.goal, follow=follow, images=a.image)
 
 
@@ -866,6 +873,7 @@ def submit(project_name, prompt, resume=None, cont=False, origin=None, new=None,
         if hold:
             job["paused"] = hold         # created making way: the worker waits (governor.wait_admitted) until it ends
         write_job(job)
+    testskip.link(prompt, job["id"])
     log = open(STATE / f"{job['id']}.log", "ab")
     # agents run clamped to utility QoS (children inherit it): the service is Interactive (launchd ProcessType) and
     # always wins the CPU over agents and their tests (starvation)
@@ -1221,7 +1229,7 @@ def worker_note(job) -> str:
         from_prefs = pref_service.context(["dispatch"])
     with contextlib.suppress(Exception):
         reqs = requirements.for_job(job)["block"]
-    return "\n\n".join(x for x in (system_note(), deploy_note(job), inbox.system_note(job), supervise.system_note(job) if job.get("supervise")
+    return "\n\n".join(x for x in (system_note(), testskip.system_note(job), deploy_note(job), inbox.system_note(job), supervise.system_note(job) if job.get("supervise")
                                    else "", longrun.system_note(Path(__file__).resolve()),
                                    blocked.system_note(Path(blocked.__file__).resolve()), sibling_note(job),
                                    toolset.system_note(job["mcp"]), localtz.note(), reqs, from_prefs) if x)
@@ -1719,6 +1727,8 @@ def main():
     q.add_argument("--urgent", action="store_true", help=f"what {owner.ref()} is doing now: starts even when tight, never auto-paused")
     q.add_argument("--said", help=f"{owner.ref}'s own words this turn, verbatim: required for an irreversible outward action")
     q.add_argument("--no-outward", dest="no_outward", default="", help="why the task sends nothing outward")
+    q.add_argument("--skip-tests", dest="skip_tests", default="", help=f"{owner.ref}'s own words that skip the tests of this very task, verbatim")
+    q.add_argument("--tests-as-usual", dest="tests_as_usual", action="store_true", help="his words in --said skip the tests of another matter, not of this one")
     q.add_argument("--at", help=f"dispatch at this time on {owner.ref()}'s local clock (localtz), \"YYYY-MM-DD HH:MM\": kept on disk, started by the service (scheduled.py)")
     q = sub.add_parser("follow"); q.add_argument("job"); q.add_argument("text"); q.add_argument("--origin")
     for key, label in BRIEF:
@@ -1728,6 +1738,8 @@ def main():
     q.add_argument("--urgent", action="store_true", help=f"{owner.ref()} asked for it himself: green-light the job (default from the chat session)")
     q.add_argument("--said", help=f"{owner.ref}'s own words this turn, verbatim: required for an irreversible outward action")
     q.add_argument("--no-outward", dest="no_outward", default="", help="why the task sends nothing outward")
+    q.add_argument("--skip-tests", dest="skip_tests", default="", help=f"{owner.ref}'s own words that skip the tests of this very task, verbatim")
+    q.add_argument("--tests-as-usual", dest="tests_as_usual", action="store_true", help="his words in --said skip the tests of another matter, not of this one")
     q = sub.add_parser("status"); q.add_argument("job", nargs="?"); q.add_argument("--all", action="store_true")
     q = sub.add_parser("tail"); q.add_argument("job")
     q = sub.add_parser("abort"); q.add_argument("job"); q.add_argument("--reason", default=i18n.t("server.dispatch.abort_default"))

@@ -47,6 +47,11 @@ def _install():
             if p:
                 emit(p)
 
+    def once(code, offset):
+        """Python 3.12 on: told of a function's first call only, so every later one costs nothing."""
+        tracer(sys._getframe(1), "call", None)
+        return sys.monitoring.DISABLE
+
     def tracer(frame, event, arg):
         code = frame.f_code
         if code not in codes:
@@ -77,10 +82,24 @@ def _install():
             pass
         return None
 
+    def move(to):
+        """Go on in folder TO, starting with all seen so far (a server forked from a warm one, tests/warmserver.py)."""
+        nonlocal out_dir
+        lines, out_dir, state["fh"] = list(seen), to, None
+        seen.clear()
+        [emit(x) for x in lines]
+
+    sys._tenthlegion_trace_to = move
     sys.addaudithook(hook)
     if sys.argv and sys.argv[0] and sys.argv[0] not in ("-c", "-m"):
         hook("open", (sys.argv[0],))
     import threading
+    mon = getattr(sys, "monitoring", None)
+    if mon and not mon.get_tool(mon.PROFILER_ID):
+        mon.use_tool_id(mon.PROFILER_ID, "tenthlegion-deptrace")
+        mon.register_callback(mon.PROFILER_ID, mon.events.PY_START, once)
+        mon.set_events(mon.PROFILER_ID, mon.events.PY_START)
+        return
     sys.settrace(tracer)
     threading.settrace(tracer)
 

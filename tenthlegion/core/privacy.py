@@ -4,7 +4,10 @@
 On 06 local a setup test run by an agent really executed `open x-apple.systempreferences:...` and put
 System Settings in front of the user. So:
  open_settings(anchor) the only call in this repository that opens System Settings; it refuses wherever
- TENTHLEGION_NO_SETTINGS is set: every agent, chat lane and test (guarded, tests/common.py)
+ TENTHLEGION_NO_SETTINGS is set: every agent, chat lane and test (guarded, tests/common.py), and
+ on a Mac whose config says "open_system_settings": false, the service included (an agent
+ that taps through the setup page acts inside the service). A refusal is one line in
+ state/settings-opens.log, nothing on the screen
  guarded(env) ENV for a process that must never open it: that flag, and tools/shims/open first in PATH, which
  also stops an `open` made by a script or a subprocess (dispatch/settingsguard.py reads only
  the Bash command)
@@ -17,6 +20,7 @@ Standard library only, Python 3.9: tenthlegionctl runs it before anything is ins
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -30,6 +34,7 @@ if str(TENTHLEGION) not in sys.path:
 from core import home as jvhome  # noqa: E402 (the data root)
 SHIMS = TENTHLEGION / "tools" / "shims"
 FLAG = "TENTHLEGION_NO_SETTINGS"
+LOG = Path(os.environ.get("TENTHLEGION_SETTINGS_LOG") or jvhome.own_state("settings-opens.log"))
 TCC = Path("/Library/Application Support/com.apple.TCC/TCC.db")
 FULL_DISK = "kTCCServiceSystemPolicyAllFiles"
 
@@ -48,11 +53,27 @@ def guarded(env) -> dict:
     return {**env, **screen.offscreen(env), FLAG: "1", "PATH": os.pathsep.join([str(SHIMS), *rest])}
 
 
-def open_settings(anchor: str) -> bool:
-    """Open the Privacy & Security pane ANCHOR (Privacy_AllFiles,...); False when refused or failed."""
+def may_open() -> bool:
+    """Whether this process may put System Settings on the screen: not under the flag, nor where the config says never."""
     if os.environ.get(FLAG):
         return False
+    try:
+        return json.loads(jvhome.config().read_text(encoding="utf-8")).get("open_system_settings") is not False
+    except (OSError, ValueError, AttributeError):
+        return True
+
+
+def open_settings(anchor: str) -> bool:
+    """Open the Privacy & Security pane ANCHOR (Privacy_AllFiles,...); False when refused (and logged) or failed."""
     url = f"x-apple.systempreferences:com.apple.preference.security?{anchor}"
+    if not may_open():
+        try:
+            LOG.parent.mkdir(parents=True, exist_ok=True)
+            with LOG.open("a", encoding="utf-8") as f:
+                f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} job={os.environ.get('DISPATCH_JOB', '-')} not opened {url}\n")
+        except OSError:
+            pass
+        return False
     return subprocess.run(["open", url], capture_output=True).returncode == 0
 
 

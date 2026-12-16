@@ -760,8 +760,11 @@ function padChat(add = 0) {
 }
 
 // A block minus what the 1 s ticker rewrites anyway (job elapsed text, start jitter), so ticking never replaces blocks.
-const chatKey = (h) => h.replace(/(data-(?:jel|t0)=")(-?[\d.]+)/g, (_, a, v) => a + Math.round(+v)).replace(/(data-jel="[^"]*">)[^<]*/g, "$1");
-const sameBlock = (x, y) => x === y || chatKey(x) === chatKey(y);
+// A start within a second of the last one is the same start: rounded, one near.5 flipped with every few ms of jitter.
+const CLOCK_AT = /(data-(?:jel|t0)=")(-?[\d.]+)/g;
+const chatKey = (h) => h.replace(CLOCK_AT, "$1").replace(/(data-jel="[^"]*">)[^<]*/g, "$1");
+const clocksAt = (h) => [...h.matchAll(CLOCK_AT)].map((m) => +m[2]);
+const sameBlock = (x, y) => { if (x === y) return true; if (chatKey(x) !== chatKey(y)) return false; const was = clocksAt(x); return clocksAt(y).every((v, i) => Math.abs(v - was[i]) < 1); };
 
 // One block per message; only the blocks that changed are replaced. Unchanged ones keep their DOM, so nothing reparses,
 // no image reloads and the page height never collapses under a reader.

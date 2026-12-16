@@ -153,29 +153,34 @@ def can_read(path: str) -> bool:
 
 TCC_USER = Path.home() / "Library/Application Support/com.apple.TCC/TCC.db"
 TCC_SYSTEM = Path("/Library/Application Support/com.apple.TCC/TCC.db")
+TCC_IN_SYSTEM = {"kTCCServiceAccessibility", "kTCCServiceScreenCapture", "kTCCServiceSystemPolicyAllFiles"}
 
 
-def tcc_granted(service: str) -> str:
-    """'yes' / 'no' / 'unknown' for a TCC service (kTCCService...), read from the TCC databases when readable."""
-    seen = False
-    for db in (TCC_SYSTEM, TCC_USER):
-        if not can_read(str(db)):
-            continue
-        seen = True
-        out = sh("sqlite3", str(db), f"select count(*) from access where service='{service}' and auth_value=2")
-        if out.isdigit() and int(out) > 0:
-            return "yes"
-    return "no" if seen else "unknown"
+def tcc_user() -> Path:
+    """This user's TCC.db: in ~/Library up to macOS 26; from 27 in a protected container only its open file names."""
+    if TCC_USER.exists():
+        return TCC_USER
+    names = [x[1:] for x in sh("lsof", "-a", "-u", str(os.getuid()), "-c", "tccd", "-Fn").split("\n") if x.startswith("n/")]
+    return next((Path(x) for x in names if x.endswith("/com.apple.TCC/TCC.db") and x != str(TCC_SYSTEM)), TCC_USER)
 
 
 def tcc_clients(service: str):
-    """Who holds a TCC service (bundle ids / program names), or None when the databases cannot be read."""
-    found, seen = set(), False
-    for db in (TCC_SYSTEM, TCC_USER):
+    """Who holds a TCC service (bundle ids / program names), or None when the database that decides it cannot be read."""
+    user = tcc_user()
+    if not can_read(str(TCC_SYSTEM if service in TCC_IN_SYSTEM else user)):
+        return None
+    found = set()
+    for db in (TCC_SYSTEM, user):
         if can_read(str(db)):
-            seen = True
-            found.update(sh("sqlite3", str(db), f"select client from access where service='{service}' and auth_value=2").split("\n"))
-    return sorted(os.path.basename(x) for x in found if x) if seen else None
+            found.update(sh("sqlite3", "-readonly", str(db),
+                            f"select client from access where service='{service}' and auth_value=2").split("\n"))
+    return sorted(os.path.basename(x) for x in found if x)
+
+
+def tcc_granted(service: str) -> str:
+    """'yes' / 'no' / 'unknown' for a TCC service (kTCCService...)."""
+    who = tcc_clients(service)
+    return "unknown" if who is None else "yes" if who else "no"
 
 
 def claude_path() -> str:
