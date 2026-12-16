@@ -34,7 +34,7 @@ for a while instead of dispatching less, and when the computer gets bigger the l
  is paused last, and a frozen holder never keeps the queue waiting (item 13: resumed with room, else revoked).
  13. Freeze until enough, recognise outside stops, never let a frozen holder stall a lock (five tests/run.py, load 434, the service starved while the governor froze one agent per 45 s, and jobs
  stopped from a terminal still showed "running"): tight freezes down to capacity in one tick; severe (severe_why:
- load per core at LOAD_MAX, pressure critical, paging at PAGING_FULL, the service starving per core/starve.py)
+ load per core at LOAD_SEVERE, pressure critical, paging at PAGING_FULL, the service starving per core/starve.py)
  freezes every agent that may be frozen at once (pinned ones and MIN_ACTIVE excepted); a job whose claude is
  SIGSTOPped with no pause record (stopped_ext) is shown as paused (external SIGSTOP), not counted running, never
  resumed by the governor. Locks (held_locks: heavy = heavylock.py, testrun = runlock.py): a holder frozen (by
@@ -65,6 +65,7 @@ for a while instead of dispatching less, and when the computer gets bigger the l
  work already begun before new work; oldest first), also when the Mac is merely not tight. The long wait of rule 4
  never overcommits: overdue needs the Mac not tight after one more. On CPU load alone agents are lowered first,
  and then only those that really burn CPU are frozen. place = where each waiting job stands, for the panel.
+ retell judges the reason shown beside it again once a minute (2026-12-16: "a priority job runs" stood for hours).
  15. A cap on agents open at once, running and frozen together (open_cap / full;; room alone let one more in whenever the Mac had a quiet minute, and everything begun stayed
  open). At the cap a new or closed one waits in the line of 14 and starts by itself when a place is free; one already
  open goes on as before; nothing is ended for the cap. One more place for a job he is waiting on at hand or a relief job.
@@ -119,7 +120,10 @@ DISPATCH_GOVERNOR=0 turns it off. Python 3.9 compatible (imported by the Tenth L
 """
 from __future__ import annotations
 
+import ctypes
+import functools
 import json
+import math
 import os
 import re
 import signal
@@ -142,19 +146,27 @@ from core import localtz  # noqa: E402 record clock (config record_timezone)
 TZ = localtz.STORE
 GB = 1 << 30
 RESERVE_FRAC, RESERVE_MIN = 0.12, 2 * GB     # memory kept free for the user's own apps: 12% of RAM, at least 2 GB
+# Where these lines come from (tenthlegion/state/media/load/samples-20261216.jsonl, one merge batch on
+# 10 cores, every 5 s): under load 20 the web page answered within 18 ms; past it, with the CPU 0% idle for 2 min, up to 7160 ms.
+# With 10% or more idle it always answered within 25 ms. Batch work stops starting at 1.5 x cores, agents are lowered at 2 x.
+# The same 164 units again under these lines (09:33:55-09:38:00): load at most 17.3, web at most 20 ms, 125 units done in the
+# time in which the old gate did 35 at load 102.
 LOAD_HIGH = float(os.environ.get("DISPATCH_LOAD_HIGH") or 1.5)   # x cores: past this his foreground lags
 LOAD_OK = float(os.environ.get("DISPATCH_LOAD_OK") or 0.9)       # x cores: below this another agent fits
 # Pages/s to and from the swap file. A 16 KB page read takes about 0.1 ms on this SSD: 2000/s keeps a waiting app off the
 # CPU a fifth of the time. This Mac's mean over 35 h was 100/s, a busy evening 0-1400 (2026-12-15).
 PAGING_TIGHT = float(os.environ.get("DISPATCH_PAGING_TIGHT") or 2000)
 PAGING_FULL = 4 * PAGING_TIGHT
-LOAD_MAX = float(os.environ.get("DISPATCH_LOAD_MAX") or 3.0)     # x cores: past this tight even with idle CPU
+LOAD_MAX = float(os.environ.get("DISPATCH_LOAD_MAX") or 2.0)     # x cores: past this tight even with idle CPU, and no test run starts
+LOAD_SEVERE = float(os.environ.get("DISPATCH_LOAD_SEVERE") or 3.0)   # x cores: past this every agent that may be frozen is, at once
 PIN_FULL = int(os.environ.get("DISPATCH_PIN_FULL") or 2)   # never-freeze jobs kept at full speed while tight; the rest wait
 RUNAWAY_SEC = float(os.environ.get("DISPATCH_RUNAWAY_SEC") or 300)   # a scan an agent left running this long is lowered
 RUNAWAY_CPU = 50.0
 SCAN_RE = re.compile(r"(^|/)(grep|egrep|rg|ugrep|ag|ack|find|fd|du|mdfind|locate)$")
 PRIO_DARWIN_PROCESS, PRIO_DARWIN_BG = 4, 0x1000
 IDLE_MIN = float(os.environ.get("DISPATCH_IDLE_MIN") or 10)    # % CPU idle: above this a high load is niced agents queued, not lag
+IDLE_ROOM = float(os.environ.get("DISPATCH_IDLE_ROOM") or 25)  # % CPU idle: over LOAD_OK another agent (hours) starts only above this
+IDLE_BATCH = float(os.environ.get("DISPATCH_IDLE_BATCH") or 15)   # % CPU idle: a test unit (seconds, niced) starts only above this
 ACT_GAP_SEC = float(os.environ.get("DISPATCH_GOV_GAP") or 45)
 MIN_PAUSE_SEC = float(os.environ.get("DISPATCH_GOV_MIN_PAUSE") or 120)
 HOLD_MAX_SEC = float(os.environ.get("DISPATCH_GOV_HOLD_MAX") or 600)   # the user's held start never waits longer
@@ -174,6 +186,7 @@ OPEN_FRAC = 0.20             # of RAM: what agents can have beside his apps, Ten
 OPEN_MAX = int(os.environ.get("DISPATCH_OPEN_MAX") or 0)    # agents open at once, 0 = OPEN_FRAC of RAM / START_NEED (16 GB: 5)
 BUSY_CPU = 30.0              # % CPU of a tree that is worth freezing when only the CPU is short
 PAUSE_LOG = 10
+RETELL_SEC = 60               # how often a held start's reason is judged again
 STALE_SEC = 90               # no governor tick for this long = no service running: a held start re-judges itself
 CARRY_GRACE = 180            # a --for target that stopped unfinished this recently may still be resumed (liveness)
 PRESSURE = {1: "normal", 2: "warn", 4: "critical"}
@@ -569,9 +582,94 @@ def judge(snap, need=JOB_DEFAULT):
         return "tight", i18n.t("server.gov.cpu_over", cpu=cpu, max=f"{LOAD_MAX:g}")
     if lagging(snap):
         return "tight", cpu
-    if snap["level"] < 4 and avail >= 1.5 * r + need and (load_x <= LOAD_OK or (snap.get("idle") or 0) >= 2 * IDLE_MIN):
+    if snap["level"] < 4 and avail >= 1.5 * r + need and (load_x <= LOAD_OK or (snap.get("idle") or 0) >= IDLE_ROOM and load_x < LOAD_HIGH):
         return "room", mem
     return "hold", mem
+
+
+def over(snap) -> str:
+    """Why no further batch work (a test unit, a benchmark) may start beside what runs now, '' when it may: one line for
+ the merge queue's gate, the night run and the test lane (and load 72 and 163, both from a
+ gate that never looked). QUEUE = processes wanting the CPU in the last 5 s, so a burst shows before load1 follows."""
+    n, idle = max(1, snap["ncpu"]), snap.get("idle")
+    if snap.get("level", 1) >= 4:
+        return "memory pressure critical"
+    if paging_of(snap) >= PAGING_TIGHT:
+        return f"paging {paging_of(snap):.0f} pages/s (line {PAGING_TIGHT:.0f})"
+    # load1 lags a minute (held 45 s at load 16 with the CPU 55-70% idle): up to LOAD_MAX a calm "now" goes on
+    calm = snap.get("queue") is not None and snap["queue"] <= LOAD_OK * n and (idle or 0) >= IDLE_ROOM
+    line = (LOAD_MAX if calm else LOAD_HIGH) * n
+    if snap["load1"] >= line:
+        return f"load {snap['load1']:.1f} on {n} cores (line {line:.0f})"
+    if (snap.get("queue") or 0) >= LOAD_MAX * n:
+        return f"{snap['queue']:.0f} processes want the {n} cores (line {LOAD_MAX * n:.0f})"
+    if idle is not None and idle < IDLE_BATCH:
+        return f"CPU {idle:.0f}% idle (line {IDLE_BATCH:.0f}%)"
+    return ""
+
+
+@functools.lru_cache(None)
+def _libc():
+    return ctypes.CDLL(None)
+
+
+@functools.lru_cache(None)
+def _host(lib):
+    return lib.mach_host_self()               # one send right for the process, not one per reading
+
+
+def cpu_ticks():
+    """[user, system, idle, nice] ticks of all cores since boot (host_statistics), None if unreadable."""
+    try:
+        lib = _libc()
+        lib.mach_host_self.restype = ctypes.c_uint
+        got, n = (ctypes.c_uint * 4)(), ctypes.c_uint(4)
+        return list(got) if lib.host_statistics(_host(lib), 3, got, ctypes.byref(n)) == 0 else None
+    except (OSError, AttributeError, ctypes.ArgumentError):
+        return None
+
+
+UNIT_CORES = 2        # a page unit is a server, a browser and its helpers: about two cores at its start
+
+
+class Pace:
+    """What a batch runner asks before each start: room -> (how many may start now, why none). Readings are at least
+ EVERY s apart and cover the time since the last one, so what was just started is seen before the next start."""
+    EVERY = 1.0
+
+    def __init__(self, read=None):
+        self.read, self.at, self.got = read or self.measure, time.time() - self.EVERY / 2, (0, "")
+        self.ticks, self.load, self.pages, self.snap = cpu_ticks(), None, None, {}
+
+    def measure(self) -> dict:
+        now, ticks, load1 = time.time(), cpu_ticks(), os.getloadavg()[0]
+        s = dict(self.snap, load1=load1, ncpu=os.cpu_count() or 1, at=now)
+        if ticks and self.ticks:
+            d = [(b - a) & 0xffffffff for a, b in zip(self.ticks, ticks)]
+            if sum(d):                                   # the kernel hands out one reading for up to a second
+                s["idle"], self.ticks = 100.0 * d[2] / sum(d), ticks
+        self.ticks = self.ticks or ticks
+        if self.load is None or load1 != self.load:      # the kernel folds in a new count every 5 s: undo the average
+            decay = math.exp(-5 / 60)
+            s["queue"] = load1 if self.load is None else max(0.0, (load1 - self.load * decay) / (1 - decay))
+            self.load = load1
+        if self.pages is None or now - self.pages[0] >= 5:
+            pages = swap_pages(_vm_stat())
+            s["paging"] = (pages - self.pages[1]) / (now - self.pages[0]) if self.pages else 0.0
+            s["level"], self.pages = int(_sysctl("kern.memorystatus_vm_pressure_level", "1") or 1), (now, pages)
+        self.snap = s
+        return s
+
+    def room(self) -> tuple:
+        now = time.time()
+        if now - self.at < self.EVERY:
+            return (0, self.got[1])
+        s = self.read()
+        why, n = over(s), max(1, s["ncpu"])
+        cores = ((s["idle"] - IDLE_BATCH) / 100 * n) if s.get("idle") is not None else 1
+        spare = min(cores, LOAD_HIGH * n - max(s["load1"], s.get("queue") or 0)) / UNIT_CORES
+        self.at, self.got = now, (0 if why else max(1, int(spare)), why)
+        return self.got
 
 
 def capacity(snap, active, need) -> int:
@@ -1143,6 +1241,20 @@ def admit(d, job_id, measure=snapshot, table=None) -> bool:
     return ok
 
 
+def retell(d, snap, table, now):
+    """Why each held start waits, judged again once a minute: the job it made way for may have ended long ago."""
+    for j in d.all_jobs():
+        p = j.get("paused") or {}
+        if not waiting(j) or p.get("kind") != "start" or now - p.get("judged_ts", 0) < RETELL_SEC:
+            continue
+        ok, why = fits(d, j["id"], lambda: snap, table)
+        with d.locked():                              # let go meanwhile: left alone
+            job = d.read_job(j["id"])
+            if (job.get("paused") or {}).get("since_ts") == p.get("since_ts"):
+                job["paused"].update({"judged_ts": now}, **({} if ok else {"why": why}))
+                d.write_job(job)
+
+
 def overdue(job, snap, now=None) -> bool:
     """A wait of the user's past HOLD_MAX_SEC: it goes on without full room, as long as one more does not make the Mac
  tight (2026-12-15: let through whatever the Mac said, every job ran ten minutes and was frozen again)."""
@@ -1159,7 +1271,7 @@ def lagging(snap) -> bool:
 
 
 def severe_why(snap) -> str:
-    """Why this Mac is past freezing one at a time ('' if not): load per core at LOAD_MAX, memory pressure critical or
+    """Why this Mac is past freezing one at a time ('' if not): load per core at LOAD_SEVERE, memory pressure critical or
  paging at PAGING_FULL, or the service itself starving (core/starve.py). Every agent that may be frozen is, at once."""
     load_x = snap["load1"] / max(1, snap["ncpu"])
     if snap.get("starve"):
@@ -1168,8 +1280,8 @@ def severe_why(snap) -> str:
         return i18n.t("server.gov.severe_pressure")
     if paging_of(snap) >= PAGING_FULL:
         return i18n.t("server.gov.severe_swap", swap=paging_text(snap))
-    if load_x >= LOAD_MAX:
-        return i18n.t("server.gov.severe_cpu", load=f"{snap['load1']:.0f}", ncpu=snap['ncpu'], max=f"{LOAD_MAX:g}")
+    if load_x >= LOAD_SEVERE:
+        return i18n.t("server.gov.severe_cpu", load=f"{snap['load1']:.0f}", ncpu=snap['ncpu'], max=f"{LOAD_SEVERE:g}")
     return ""
 
 
@@ -1752,6 +1864,7 @@ def tick(d, measure=snapshot, table=None, now=None, dry=False) -> list:
             elif p.get("kind") == "start" and not p.get("told") and job["status"] in ("queued", "running"):
                 lines.append((job.get("origin"), i18n.t("server.gov.held_start", why=p.get('why'), label=_label(job))))
                 _mark(d, job["id"], paused=dict(p, told=True))
+        retell(d, snap, tbl, now)
         st.update(snap=snap, verdict=verdict, why=why, at=now)
         write_state(d, st)
     return lines

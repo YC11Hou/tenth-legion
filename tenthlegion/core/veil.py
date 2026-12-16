@@ -227,6 +227,35 @@ class Book:
         bp = sorted(btab, key=len, reverse=True)
         raw = {p.encode() for p in self.table}       # JSON-escaped variants end in hex digits: never word-bounded
         self.brx = re.compile(b"|".join(_bounded(x.decode()).encode() if x in raw else re.escape(x) for x in bp)) if bp else None
+        self.hunt = [p for p, c in self.table.items() if p != c]      # what a text must hold before rx is worth running
+        self.bhunt = [p for p, c in btab.items() if p != c]
+
+    def coded(self, s: str) -> str:
+        """S with its phrases replaced. rx tries every phrase at every character (0.8 MB/s); a plain search rules
+ most texts out first at a small part of that (2026-12-16: a sweep never finished within its 30 min)."""
+        return self.rx.sub(lambda m: self.table[m.group(0)], s) if any(p in s for p in self.hunt) else s
+
+    def spots(self, data: bytes):
+        """(start, end) of each stretch of DATA covered by phrases and kept names, touching ones joined, in order: brx
+ can match nowhere else, and not across two of them. END is one byte past, for brx's look at what follows."""
+        hits = [(at, at + len(p)) for p in self.bhunt for at in _finds(data, p)]
+        if not hits:
+            return []
+        hits += [(at, at + len(p)) for p, c in self.btab.items() if p == c for at in _finds(data, p)]
+        out = []
+        for a, z in sorted(hits):
+            if out and a <= out[-1][1]:
+                out[-1][1] = max(out[-1][1], z)
+            else:
+                out.append([a, z])
+        return [(a, z + 1) for a, z in out]
+
+
+def _finds(data, p):
+    at = data.find(p)
+    while at >= 0:
+        yield at
+        at = data.find(p, at + 1)
 
 
 NUM = re.compile(r"(?<![\d.])\d{1,3}\.\d{4,}(?![\d])")
@@ -309,7 +338,7 @@ def text(s, wait=False):
     if b is None:
         return s
     if b.rx:
-        s = b.rx.sub(lambda m: b.table[m.group(0)], s)
+        s = b.coded(s)
     spans = _coord_spans(NUM.finditer(s))
     if spans:
         chars = list(s)
@@ -323,7 +352,7 @@ def patches(data: bytes, b: Book):
     """(offset, old, new) for every phrase (raw or JSON-escaped) and coordinate pair in DATA."""
     out = []
     if b.brx:
-        out += [(m.start(), m.group(0), b.btab[m.group(0)]) for m in b.brx.finditer(data) if b.btab[m.group(0)] != m.group(0)]
+        out += [(m.start(), m.group(0), b.btab[m.group(0)]) for a, z in b.spots(data) for m in b.brx.finditer(data, a, z) if b.btab[m.group(0)] != m.group(0)]
     out += [(a, data[a:z], _mask(data[a:z])) for a, z in _coord_spans(BNUM.finditer(data))]
     return sorted(out)
 
@@ -337,7 +366,7 @@ def keep_names(names) -> int:
     have, new = set(b.table), []
     for n in names:
         stem = n.rsplit(".", 1)[0] if "." in n[1:] else n
-        if stem and stem not in have and any(b.table.get(m.group(0)) != m.group(0) for m in b.rx.finditer(stem)):
+        if stem and stem not in have and any(p in stem for p in b.hunt) and any(b.table.get(m.group(0)) != m.group(0) for m in b.rx.finditer(stem)):
             new.append({"plain": stem, "code": stem, "kind": "keep", "meaning": i18n.t("server.veil.keep_meaning"), "added": time.time()})
             have.add(stem)
     if new:
@@ -415,14 +444,19 @@ def _rel(p: Path) -> str:
     return str(p).lstrip("/")
 
 
-def patch_file(path: Path, b: Book, backup: Path = None) -> int:
-    """Patch PATH in place (same inode, same offsets, each patch re-checked right before it is written)."""
+def patch_file(path: Path, b: Book, backup: Path = None, start=0) -> int:
+    """Patch PATH in place (same inode, same offsets, each patch re-checked right before it is written); with START only
+ what follows it, beginning past a number that START may cut in two."""
     try:
         if path.stat().st_size > MAX_BYTES:
             return 0
         with open(path, "r+b") as f:
+            f.seek(start)
             data = f.read()
-            todo = patches(data, b)
+            if start:
+                cut = len(data) - len(data.lstrip(b"0123456789."))
+                start, data = start + cut, data[cut:]
+            todo = [(start + off, old, new) for off, old, new in patches(data, b)]
             if not todo:
                 return 0
             if backup is not None:
@@ -446,6 +480,58 @@ def patch_file(path: Path, b: Book, backup: Path = None) -> int:
 
 PACE_MB_S = float(os.environ.get("TENTHLEGION_VEIL_PACE_MB_S") or 8)   # read budget: a pass never hogs disk or CPU
 DUTY = float(os.environ.get("TENTHLEGION_VEIL_DUTY") or 0.25)          # CPU share a paced pass may take (one core at most)
+
+
+TAIL_MIN = 1 << 20          # a record at least this big is remembered, and read on from its last end
+TAIL_OVER = 1 << 16         # read again before that end: a phrase or a pair of coordinates may straddle it
+TAIL_FULL_S = 86400.0       # and read whole once a day all the same
+
+
+class Seen:
+    """How far each big growing record (a log, a stream) was read, kept beside the mark. 2026-12-16: every pass read
+ 49 MB of log again for the few KB added since the last one."""
+
+    def __init__(self, path: Path, now=None):
+        self.path, self.now = path, now or time.time()
+        self.book = (home() / "index.enc").stat().st_mtime_ns if (home() / "index.enc").exists() else 0
+        try:
+            self.rows = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            self.rows = {}
+
+    @staticmethod
+    def _edge(path, size) -> str:
+        with open(path, "rb") as f:
+            f.seek(max(0, size - 4096))
+            return hashlib.sha1(f.read(min(size, 4096))).hexdigest()
+
+    def start(self, p: Path, st) -> int:
+        """Where to begin in P: 0 unless it only grew since it was last read, under the same codebook, within the day."""
+        r = self.rows.get(str(p))
+        try:
+            if r and r["ino"] == st.st_ino and r["size"] <= st.st_size and r["book"] == self.book \
+                    and 0 <= self.now - r["full"] < TAIL_FULL_S and r["edge"] == self._edge(p, r["size"]):
+                return max(0, r["size"] - TAIL_OVER)
+        except (OSError, KeyError, TypeError):
+            pass
+        return 0
+
+    def note(self, p: Path, st, start):
+        """P was read from START up to the size it had in ST (what came after is read next time)."""
+        if st.st_size < TAIL_MIN:
+            self.rows.pop(str(p), None)
+            return
+        try:
+            full = self.rows[str(p)]["full"] if start else self.now
+            self.rows[str(p)] = {"ino": st.st_ino, "size": st.st_size, "edge": self._edge(p, st.st_size), "book": self.book, "full": full}
+        except (OSError, KeyError):
+            self.rows.pop(str(p), None)
+
+    def save(self):
+        self.rows = {k: r for k, r in self.rows.items() if self.now - r.get("full", 0) < TAIL_FULL_S}
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.rows), encoding="utf-8")
+        tmp.replace(self.path)
 
 
 def background():
@@ -486,21 +572,29 @@ def sweep(paths=None, since=0.0, backup: Path = None, pace=0.0, mark: Path = Non
             continue
         if not (since and st.st_mtime < since):
             todo.append((st.st_mtime, p, st))
+    seen = Seen(mark.with_name("sweep-seen.json")) if mark and not backup else None
     if mark:
         todo.sort(key=lambda t: t[0])
     for mtime, p, st in todo:
         if mark and time.monotonic() - kept >= mark_every:
             mark.write_text(json.dumps({"since": mtime}))
+            if seen:
+                seen.save()
             kept = time.monotonic()
         t0 = time.monotonic()
-        n = patch_file(p, b, backup)
+        at = seen.start(p, st) if seen else 0
+        n = patch_file(p, b, backup, at)
+        if seen:
+            seen.note(p, st, at)
         if n:
             done[_rel(p)] = n
         if pace:               # read budget and CPU duty: work t seconds, rest t * (1 - DUTY) / DUTY
             used = time.monotonic() - t0
-            time.sleep(max(st.st_size / (pace * (1 << 20)), used * (1 - DUTY) / DUTY))
+            time.sleep(max((st.st_size - at) / (pace * (1 << 20)), used * (1 - DUTY) / DUTY))
     if mark:
         mark.write_text(json.dumps({"since": start}))
+        if seen:
+            seen.save()
     if lock:
         lock.close()
     return done

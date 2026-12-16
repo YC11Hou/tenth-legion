@@ -5,7 +5,7 @@
 
 window.ReportReply = (() => {
   const REASONS = ["harmful", "wrong", "privacy", "other"], NOTE_MAX = 1000;
-  const btn = `<button type="button" class="act-report" aria-label="${t("ui.report.title")}" title="${t("ui.report.title")}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4.5M6 5h11.5l-2.6 4 2.6 4H6"/></svg></button>`;
+  const btn = `<button type="button" class="act-report" aria-label="${t("ui.report.title")}" title="${t("ui.report.title")}">${Icon("flag")}</button>`;
   let box = null, back = null;
 
   function close() {

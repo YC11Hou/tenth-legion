@@ -25,5 +25,5 @@ The Notes folder named in `notes.timeline` of `tenthlegion/config.local.json`: o
 
 1. Run `python3 skills/timeline/tl_ops.py check` and handle each NEED line.
 2. **summary**: read the day with `tl_ops.py section NOTE_ID "<day header>"`, then write one line with `tl_ops.py write-summary`: what got done, most important first, with the number of finished items in brackets. The review line is computed by the script.
-3. **week-note**: `tl_ops.py create-week`.
+3. **week-note**: `tl_ops.py create-week` (the first time it also makes the Notes folder).
 4. Run `check` again; it must print SKIP.

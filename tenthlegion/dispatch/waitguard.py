@@ -28,6 +28,10 @@ exit), when:
  worktree's 4-ui ran beside the lane's run); `python3 tests/run.py --skip-fresh 4` runs the same benchmark.
  8. it rewrites a file with `open(P, "w").write(… open(P).read …)`: the "w" open truncates P before it is read,
  so any failure leaves it empty.
+ 9. it opens, refreshes or waits on a login code only the user's live approval passes (a GovID / QR keeper script, a
+ fetch of a qrlogin link, a longrun watcher for his scan; a browser navigation to such a page too) while he has not
+ said he is at hand (selfdo.at_hand): denied in the background too (a keeper
+ refreshed GovID codes while he slept). The job ends on his step, pending.py makes it one reminder.
 Quoted strings and heredoc bodies are ignored (a commit message saying "until" is not a loop). Calls already in the
 background pass. Any internal error allows the call (never wedge an agent). Every denial is appended to
 tenthlegion/state/waitguard.log. Python 3.9 compatible.
@@ -156,6 +160,45 @@ def heavy_unlocked(command) -> str | None:
     return f"`{hit.strip()}` starts simulator / xcodebuild work outside the Mac-wide heavy lock"
 
 
+KEEPER = re.compile(r"^\S*(?:singpass|qr)\w*\.(?:py|sh|js|mjs)\b", re.I)
+FETCH = re.compile(r"^(?:\S*/)?(?:curl|wget|open)\b")
+LIVE_PAGE = re.compile(r"\bqrlogin\b|swk_qr_ref|\b(?:app|login|id|stg-id)\.singpass\.gov\.sg", re.I)
+WATCH = re.compile(r"\blongrun\s+add\b")
+
+
+def live_code(command="", url="") -> str | None:
+    """Rule 9: what in COMMAND (or a browser navigation to URL) opens, refreshes or waits on a login code of his, or None;
+ None as well once this job's own request or a follow-up says he is at hand."""
+    hit = "this page" if LIVE_PAGE.search(url) else None
+    for seg in (x.strip() for x in SEGMENT.split(code(command))):
+        bare = PREFIX.sub("", seg)
+        run = RUNNER.sub("", bare, count=1)
+        if KEEPER.match(run) and (run != bare or bare.startswith(("./", "/"))):
+            hit = f"`{run.split()[0]}`"
+        elif FETCH.match(bare) and LIVE_PAGE.search(command) or WATCH.search(bare) and _live_login(command):
+            hit = f"`{bare[:60]}`"
+    return None if not hit or _at_hand() else hit
+
+
+def _live_login(text) -> bool:
+    sys.path.insert(0, str(HERE))
+    import selfdo
+    return selfdo.live_login(text)
+
+
+def _at_hand() -> bool:
+    jid = os.environ.get("DISPATCH_JOB") or ""
+    if not jid:
+        return False
+    sys.path.insert(0, str(HERE))
+    import blocked
+    import selfdo
+    try:
+        return selfdo.at_hand(json.loads((blocked.default_state() / f"{jid}.json").read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return False
+
+
 def follows(command) -> bool:
     """True when COMMAND runs `tail -f` / `-F`, at top level or inside a `sh -c "…"` script."""
     if TAIL_FOLLOW.search(code(command)):
@@ -193,6 +236,9 @@ def verdict(tool_input) -> str | None:
     unlocked = heavy_unlocked(command)
     if unlocked:
         return (i18n.t("prompts.waitguard.heavy", unlocked=unlocked, v2=HERE / 'heavylock.py'))
+    live = live_code(command)
+    if live:
+        return i18n.t("prompts.waitguard.live_code", what=live)
     if tool_input.get("run_in_background"):
         return None
     why = None
@@ -234,13 +280,17 @@ def log_denial(command, reason):
 def main():
     try:
         event = json.load(sys.stdin)
-        tool_input = (event.get("tool_input") or {}) if event.get("tool_name") == "Bash" else {}
-        reason = verdict(tool_input) if tool_input.get("command") else None
+        tool_input, reason = event.get("tool_input") or {}, None
+        if event.get("tool_name") == "Bash" and tool_input.get("command"):
+            reason = verdict(tool_input)
+        elif str(event.get("tool_name") or "").startswith("mcp__") and tool_input.get("url"):
+            live = live_code(url=str(tool_input["url"]))
+            reason = i18n.t("prompts.waitguard.live_code", what=live) if live else None
     except Exception as e:                      # noqa: BLE001 (fail open: never wedge an agent)
         print(f"tenthlegion waitguard error (allowing): {e!r}", file=sys.stderr)
         return 0
     if reason:
-        log_denial(str(tool_input.get("command")), reason)
+        log_denial(str(tool_input.get("command") or tool_input.get("url")), reason)
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                                  "permissionDecisionReason": reason}}, ensure_ascii=False))
     return 0

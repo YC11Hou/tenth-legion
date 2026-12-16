@@ -1,0 +1,100 @@
+/* The design language as numbers (tenthlegion/web/DESIGN.md 2): every size, corner, line, colour, shadow and duration of the interface is
+ named here once. The other stylesheets and the scripts refer to these names; tests/4-ui/style.py reports a number that does not. */
+:root {
+  color-scheme: light dark;
+  /* page / raised / card: Grok's warm neutrals, sampled from grok.com 12/8 (light #f9f8f7 page, #fefefc composer; dark #1e1d1d) */
+  --bg: light-dark(#f9f8f7, #1e1d1d); --bg-raise: light-dark(#fcfcfb, #232222);
+  --surface: light-dark(#fefefc, #2a2929); --surface-2: light-dark(#f2f1ef, #302f2e); --sunken: light-dark(#eeedea, #171616);
+  --hair: light-dark(rgba(0, 0, 0, .08), rgba(255, 255, 255, .08)); --hair-2: light-dark(rgba(0, 0, 0, .15), rgba(255, 255, 255, .16));
+  --text: light-dark(#2c2c2b, #e6e5e3); --text-2: light-dark(#52514f, #b8b7b4); --text-3: light-dark(#7a7976, #8f8e8b);
+  --accent: light-dark(#c15f3c, #e08a6d); --accent-strong: light-dark(#9a4528, #f2b29b);
+  --accent-wash: light-dark(rgba(193, 95, 60, .08), rgba(224, 138, 109, .13)); --accent-line: light-dark(rgba(193, 95, 60, .34), rgba(224, 138, 109, .4));
+  --on-accent: light-dark(#ffffff, #1a1a1a);
+  --bubble: light-dark(#edebe8, #2a2a2a);
+  --warm: light-dark(#9a5b00, #e5a84b); --warm-wash: light-dark(rgba(154, 91, 0, .09), rgba(229, 168, 75, .14));
+  --ink: light-dark(rgba(25, 25, 24, .84), rgba(236, 236, 236, .84));
+  --idle: light-dark(#9a9a95, #74746f); --good: light-dark(#4d4d4a, #c4c4c0); --bad: light-dark(#b42318, #f28b82);
+  --seg-on: light-dark(var(--surface), color-mix(in srgb, var(--text) 18%, var(--surface-2)));
+  --track: light-dark(rgba(0, 0, 0, .06), rgba(255, 255, 255, .08));
+  --off-track: light-dark(rgba(0, 0, 0, .16), rgba(255, 255, 255, .22));
+  --plan: light-dark(rgba(0, 0, 0, .26), rgba(255, 255, 255, .34));
+  --edge-hi: light-dark(rgba(255, 255, 255, 0), rgba(255, 255, 255, .03));
+  --shadow-1: light-dark(rgba(0, 0, 0, .04), rgba(0, 0, 0, .24)); --shadow-2: light-dark(rgba(0, 0, 0, .03), rgba(0, 0, 0, .18));
+  --shadow-3: light-dark(rgba(0, 0, 0, .16), rgba(0, 0, 0, .55)); --shadow-4: light-dark(rgba(0, 0, 0, .3), rgba(0, 0, 0, .7));
+  --focus: light-dark(rgba(0, 0, 0, .2), rgba(255, 255, 255, .22));
+  --shadow: 0 1px 0 var(--edge-hi) inset, 0 1px 2px var(--shadow-1), 0 2px 8px var(--shadow-2);
+  /* always the same in light and dark: the picture viewer, the terminal, white paper and knobs */
+  --white: #fff; --night: #0d0d0d; --night-2: rgba(40, 40, 40, .8); --night-3: rgba(70, 70, 70, .85); --night-fade: rgba(0, 0, 0, .45);
+  --on-night: #fff; --on-night-2: rgba(255, 255, 255, .8); --night-wash: rgba(255, 255, 255, .14);
+  --term: #1c1c1e; --term-text: #e5e5e7; --term-note: #8e8e93; --term-warn: #f2c55c;
+  /* state: done, voice phases, hang up */
+  --ok: light-dark(#2f8a4a, #6fcf8e); --ok-wash: light-dark(rgba(47, 138, 74, .14), rgba(111, 207, 142, .18));
+  --hang: #ff3b30;
+  /* the three states: green = at work or done, amber (--warm) = needs a look, red (--bad) = failed; every status dot is one size */
+  --live: var(--ok); --live-wash: var(--ok-wash); --dot: 6px;
+  /* file changes */
+  --diff-add: light-dark(#1f7a3a, #6fcf8a); --diff-add-bg: light-dark(rgba(46, 160, 67, .13), rgba(63, 185, 80, .16));
+  --diff-del: light-dark(#b42318, #f28b82); --diff-del-bg: light-dark(rgba(218, 54, 51, .11), rgba(248, 81, 73, .15));
+  --diff-add-mark: light-dark(rgba(46, 160, 67, .34), rgba(63, 185, 80, .42));
+  --diff-del-mark: light-dark(rgba(218, 54, 51, .28), rgba(248, 81, 73, .4));
+  --diff-hunk: light-dark(#3b62a8, #8fb0ea);
+  /* file kinds */
+  --file: #6f6f6b; --file-pdf: #e5484d; --file-word: #2f6fde; --file-sheet: #1f9d55; --file-slide: #e8743b; --file-zip: #8a7f72;
+  /* sidebar */
+  --side-hover: light-dark(rgba(0, 0, 0, .045), rgba(255, 255, 255, .06)); --side-on: light-dark(rgba(0, 0, 0, .06), rgba(255, 255, 255, .09));
+  --side-glass: light-dark(rgba(242, 241, 238, .78), rgba(27, 26, 26, .82)); --page: light-dark(#f9f8f7, #1e1d1d);
+  --page-glass: light-dark(rgba(247, 247, 245, .82), rgba(26, 26, 26, .8));
+  /* glass material */
+  --glass: light-dark(rgba(250, 250, 249, .76), rgba(30, 30, 30, .74));
+  --glass-strong: light-dark(rgba(255, 255, 255, .94), rgba(40, 40, 40, .94));
+  --glass-solid: light-dark(#fafaf9, #232323);
+  --glass-edge: light-dark(rgba(0, 0, 0, .08), rgba(255, 255, 255, .1));
+  --glass-hi: light-dark(rgba(255, 255, 255, .9), rgba(255, 255, 255, .22));
+  --glass-pill: light-dark(rgba(0, 0, 0, .06), rgba(255, 255, 255, .1));
+  --glass-drop: light-dark(rgba(0, 0, 0, .12), rgba(0, 0, 0, .5));
+  --hud-hi: light-dark(rgba(255, 255, 255, .9), rgba(255, 255, 255, .04));
+  --scrim: light-dark(rgba(0, 0, 0, .2), rgba(0, 0, 0, .5));
+  --glass-fx: blur(26px) saturate(1.6);
+  --glass-shadow: inset 0 1.5px 1px -.5px var(--glass-hi), inset 0 -1px 1px rgba(0, 0, 0, .04), inset 0 0 0 .5px var(--glass-edge), 0 0 0 .5px var(--glass-edge), 0 8px 28px var(--glass-drop);
+  /* liquid glass of the two floating bars (tabbar.js) */
+  --lg-tint: light-dark(rgba(255, 255, 255, .72), rgba(38, 38, 38, .68));
+  --lg-sheen: light-dark(rgba(255, 255, 255, .3), rgba(255, 255, 255, .02));
+  --lg-edge: light-dark(rgba(0, 0, 0, .09), rgba(255, 255, 255, .1));
+  --lg-hi: light-dark(rgba(255, 255, 255, .8), rgba(255, 255, 255, .1));
+  --lg-hi-2: light-dark(rgba(255, 255, 255, .4), rgba(255, 255, 255, .04));
+  --lg-glow: light-dark(rgba(255, 255, 255, .2), rgba(255, 255, 255, 0));
+  --lg-drop: light-dark(rgba(0, 0, 0, .08), rgba(0, 0, 0, .4));
+  --lg-drop-near: light-dark(rgba(0, 0, 0, .04), rgba(0, 0, 0, .24));
+  --lg-pill: light-dark(rgba(0, 0, 0, .085), rgba(255, 255, 255, .12));
+  --lg-pill-up: light-dark(rgba(255, 255, 255, .16), rgba(255, 255, 255, .06));
+  --lg-fx: blur(26px) saturate(1.9);
+  --lg-rim: inset 1px 1.5px 0 -.5px var(--lg-hi), inset -1px -1px 0 -.5px var(--lg-hi-2), inset 0 0 0 .5px var(--lg-edge), inset 0 0 16px -4px var(--lg-glow);
+  --lg-shadow: var(--lg-rim), 0 0 0 .5px var(--lg-edge), 0 2px 6px var(--lg-drop-near), 0 14px 34px -6px var(--lg-drop);
+  --lg-bg: linear-gradient(180deg, var(--lg-sheen), transparent 46%), var(--lg-tint);
+  /* type: eight sizes, three weights (400 text, 500 labels, 600 titles) */
+  --fs-tag: 11px; --fs-note: 12px; --fs-sub: 13px; --fs-ui: 14px; --fs-body: 16px; --fs-title: 18px; --fs-head: 22px; --fs-hero: 28px; --fs-mark: 48px;
+  --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+  /* corners: five steps, the composer (half of its 52 px) and the full round; a corner inside another one is the outer minus the gap */
+  --r-xs: 4px; --r-s: 6px; --r-m: 10px; --r-l: 16px; --r-xl: 22px; --r-box: 26px; --r-full: 999px;
+  /* icons: three sizes and one for empty states, each with the line that shows 1.5 px on screen */
+  --icon-s: 16px; --line-s: 2.25; --icon-m: 20px; --line-m: 1.8; --icon-l: 24px; --line-l: 1.5; --icon-xl: 36px; --line-xl: 1;
+  --line-rule: 1; --line-data: 2;   /* charts: axis and grid, data */
+  /* depth: an edge, a raised bit, a floating menu, a dialog */
+  --ring: 0 0 0 .5px var(--hair-2); --ring-in: inset 0 0 0 .5px var(--hair-2);
+  --sh-1: var(--ring), 0 1px 2px var(--shadow-1); --sh-2: var(--ring), 0 2px 6px var(--shadow-1), 0 12px 30px -12px var(--shadow-3);
+  --sh-3: var(--ring), 0 24px 60px -18px var(--shadow-4);
+  --sh-side: .5px 0 0 var(--hair), 8px 0 28px -12px var(--shadow-3);
+  --sh-focus: 0 0 0 1px var(--focus), 0 2px 6px var(--shadow-1), 0 12px 30px -12px var(--shadow-3); --sh-knob: 0 1px 2px var(--night-fade);
+  /* motion: an answer to a touch, something that moves or opens, and three loops */
+  --t-fast: .15s; --t-move: .24s; --t-spin: .8s; --t-pulse: 1.4s; --t-slow: 2.4s; --t-orbit: 14s; --t-live: 60ms; --ease: cubic-bezier(.2, .8, .2, 1);
+  /* states: pressed (a button or row, a round key), not available, reached by the keyboard */
+  --press: .97; --press-key: .9; --off: .45; --focus-line: 2px solid color-mix(in srgb, var(--text) 45%, transparent);
+  /* metrics */
+  --gutter: 22px; --maxw: 720px;
+  --chrome-l: 0px;   /* left strip a native window keeps for its own controls (TenthLegion.app traffic lights); css/native.css sets it */
+  --sbw: 0px;   /* the page scrollbar's width (classic scrollbars, shell.js measures it): fixed bars centre on the column's axis */
+  --tabh: 62px; --tabs-b: max(16px, calc(env(safe-area-inset-bottom, 0px) - 14px)); --dockh: 52px; --chev: 7px; --barw: min(560px, calc(100% - 2 * var(--gutter)));
+}
+:root[data-theme="dark"] { color-scheme: dark; }
+:root[data-theme="light"] { color-scheme: light; }

@@ -63,5 +63,15 @@
  "server.overseer.act_own": "Tenth Legion itself",
  "server.overseer.act_wait": "Waiting",
  "server.overseer.act_him": "Asked you",
- "server.overseer.act_told": "Stopped and told you"
+ "server.overseer.act_told": "Stopped and told you",
+ "server.overseer.pushed": "{repo} main pushed to GitHub: {head} ({at})",
+ "server.overseer.reread": "the result changed, opened and compared again",
+ "server.overseer.by_words": "his own words decide it",
+ "server.overseer.check_method": "Open what is produced and check it",
+ "server.overseer.check_text": "Open the result of each of requirements {reqs} and compare it with his words; record met where it fits, open with what differs where it does not.",
+ "server.overseer.brief_read": " (read back at {at})",
+ "server.overseer.brief_unread": "⚠️ Not read back {n}: {names}",
+ "server.overseer.answered": "answered in the chat, both quotes checked",
+ "server.overseer.sendlog": "record of outward sends",
+ "server.overseer.unsent": "nothing sent out between {at} and {to}"
 }

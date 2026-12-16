@@ -47,6 +47,15 @@ The hourly heartbeat alone is too slow for a message with a deadline.
  its superseded held steps are dropped (pending rule 22) and the push carries one line naming who took it
  (a message not pushed gets that line alone). A duplicate that matches is queued as not-to-push, so it is still
  handed over. No match, or several projects: behaviour unchanged.
+10. The whole body, once per mail (a recruiter's invite: the text/plain part was only "New interview", the HTML
+ beside it had and the link; both mailbox copies were pushed as "Could not read the specific interview time"): mail_text takes
+ the part that says the most (mail_recent.best_text); a body Mail.app has not downloaded is read from the other
+ mailbox's copy, else from Outlook itself through the mail MCP (outlook_text), else waited for (BODY_WAIT_S) and then
+ pushed saying it was not read. Copies in two mailboxes share Mail's global message id and are one message; a second
+ mail naming the same time and link within the hour adds nothing, the same subject with another time is a change.
+ The event's own time and link are read from the text in code (event_of) and always stand in the push.
+11. Already agreed (core/talks.py): when his own WeChat words settle that very time, the judge is told, the push says so
+ and is a notice, unless the mail asks for something besides attending, confirming or replying.
 
 Python 3.9 compatible (imported by the Tenth Legion service).
 """
@@ -70,7 +79,7 @@ import threading
 import time
 from datetime import date, datetime
 
-from . import backlog, egress, i18n, localtz, owner
+from . import backlog, egress, i18n, localtz, owner, talks
 import ai  # noqa: E402
 import tripjob  # noqa: E402 
 from .config import STATE_DIR, WORKSPACE, log, read_json, write_json
@@ -85,6 +94,8 @@ KEEP_DAYS = 7
 MAX_AGE_H = 48              # catching up after a long stop: older arrivals are left to the heartbeat
 MAX_TRIES = 3               # non-network judge failures before an item is left to the heartbeat
 MAIL_BATCH = 40
+BODY_WAIT_S = 180           # a mail whose body is not on this Mac yet is retried this long, then pushed as unread
+BODY_MAX = 4000             # characters of a mail body kept and judged
 _LOCK = threading.RLock()
 
 def _chars(key):
@@ -104,15 +115,22 @@ STRONG = re.compile(i18n.pattern("patterns.inboxwatch.strong"), re.I)
 SYSTEM = (i18n.t("prompts.inboxwatch.system"))
 SCHEMA = {"type": "object", "additionalProperties": False,
           "required": ["push", "action", "point", "deadline_phrase", "deadline_iso", "deadline_zone", "next_step",
-                       "quote"],
+                       "quote", "event_iso", "link"],
           "properties": {"push": {"type": "boolean"}, "action": {"type": "boolean"}, "point": {"type": "string"},
                          "deadline_phrase": {"type": "string"}, "deadline_iso": {"type": "string"},
                          "deadline_zone": {"type": "string"}, "next_step": {"type": "string"},
-                         "quote": {"type": "string"}}}
+                         "quote": {"type": "string"}, "event_iso": {"type": "string"}, "link": {"type": "string"}}}
 _STOPS = _chars("patterns.inboxwatch.stops")
 PUNT = re.compile(rf"[^{_STOPS};]*(" + i18n.pattern("patterns.inboxwatch.punt") + rf")[^{_STOPS};]*[{_STOPS};]?", re.I)
 SELFCHECK = re.compile(rf"[^{_STOPS};]*(" + i18n.pattern("patterns.inboxwatch.selfcheck") + rf")[^{_STOPS};]*[{_STOPS};]?",
                        re.I)
+EVENT = re.compile(i18n.pattern("patterns.inboxwatch.event"), re.I)          # what an event's own time is the time of
+BEFORE = re.compile(r"^\W{0,3}(?:" + i18n.pattern("patterns.inboxwatch.before") + r")", re.I)      # that clock is a deadline
+MOVED = re.compile(i18n.pattern("patterns.inboxwatch.moved"), re.I)
+ATTEND = re.compile(i18n.pattern("patterns.inboxwatch.attend"), re.I)        # a next step his agreement already covers
+URL = re.compile(r"https?://[^\s<>\"'\u3000-\u303f\uff00-\uffef\u4e00-\u9fff]+")
+MEETING = re.compile(r"vc\.feishu|larksuite|meeting\.tencent|voovmeeting|zoom\.us|teams\.(?:microsoft|live)|meet\.google|"
+                     r"dingtalk|webex", re.I)
 OWN_WINDOW_H = 2                     # jobs ended / chat this long before an account notice can explain it
 CHAT_LOG = STATE_DIR / "web" / "chat.jsonl"
 NOTICE_KIND = (("password", re.compile(i18n.pattern("patterns.inboxwatch.password"), re.I)),
@@ -248,16 +266,17 @@ def mail_rows(after, index=None):
         return []
     con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
     try:
+        gid = "m.global_message_id" if "global_message_id" in {c[1] for c in con.execute("pragma table_info(messages)")} else "0"
         rows = con.execute(
             "select m.ROWID, m.date_received, mb.url, coalesce(a.address,''), coalesce(a.comment,''), "
-            "coalesce(s.subject,''), m.deleted from messages m left join labels l on l.message_id = m.ROWID "
+            f"coalesce(s.subject,''), m.deleted, {gid} from messages m left join labels l on l.message_id = m.ROWID "
             "join mailboxes mb on mb.ROWID in (m.mailbox, l.mailbox_id) join subjects s on s.ROWID = m.subject "
             "left join addresses a on a.ROWID = m.sender where m.ROWID > ? order by m.ROWID limit ?",
             (after, MAIL_BATCH * 4)).fetchall()
     finally:
         con.close()
     names, best = mr.account_names(), {}
-    for rid, ts, url, addr, comment, subject, deleted in rows:
+    for rid, ts, url, addr, comment, subject, deleted, same in rows:
         keep = not deleted and not mr.SKIP_BOX.search(url) and not mr.SENT_BOX.search(url) and \
             (mr.INBOX_BOX.search(url) or mr.JUNK_BOX.search(url))
         cur = best.get(rid)
@@ -266,7 +285,7 @@ def mail_rows(after, index=None):
             best[rid] = {"key": f"mail:{rid}", "source": "mail", "rowid": rid,
                          "sender": f"{comment} <{addr}>" if comment else addr, "address": addr, "subject": subject,
                          "text": "", "arrived": ts or 0, "account": names.get(uuid, uuid[:8]),
-                         "junk": bool(mr.JUNK_BOX.search(url))}
+                         "junk": bool(mr.JUNK_BOX.search(url)), "gid": same or 0}
         else:
             best.setdefault(rid, None)
     return sorted(best.items())[:MAIL_BATCH]
@@ -284,21 +303,42 @@ def _mail_message(rid):
     return email.message_from_bytes(rest[:int(head.strip())], policy=email.policy.default), found
 
 
-def mail_text(rid, limit=1500):
+def mail_text(rid, limit=BODY_MAX):
     """Plain text of one mail from its local.emlx (attachments are read later by mail_media)."""
-    import html
     try:
         msg, _ = _mail_message(rid)
-        if msg is None:
-            return ""
-        part = msg.get_body(preferencelist=("plain", "html"))
-        text = part.get_content() if part else ""
+        text = _mail_mod().best_text(msg) if msg is not None else ""
     except Exception:
         return ""
-    if part is not None and part.get_content_type() == "text/html":
-        text = re.sub(r"(?is)<(script|style).*?</\1>", "", text)
-        text = html.unescape(re.sub(r"(?s)<[^>]+>", " ", text))
     return re.sub(r"\s+", " ", text).strip()[:limit]
+
+
+def mail_whole(rid):
+    """True when this Mac holds the mail's body (a short one is then really short, not a stub)."""
+    try:
+        msg, _ = _mail_message(rid)
+        return msg is not None and not _mail_mod().missing_body(msg)
+    except Exception:
+        return False
+
+
+def outlook_text(item, limit=BODY_MAX, timeout=60):
+    """The same mail's body from Outlook through the mail MCP ("" when Outlook does not hold it); raises when unreadable."""
+    import draftcheck
+    mail = draftcheck.Mail()
+    cut = threading.Timer(timeout, lambda: mail.p.kill())       # its reads block: a hung server must not stop the watch
+    cut.daemon = True
+    cut.start()
+    try:
+        for m in mail.call("mail_find_messages", top=25).get("messages") or []:
+            got = datetime.fromisoformat(str(m.get("received") or "1970-01-01T00:00:00Z").replace("Z", "+00:00")).timestamp()
+            if (m.get("subject") or "").strip() == (item.get("subject") or "").strip() and abs(got - item["arrived"]) < 900:
+                doc = mail.call("mail_get_message", message_id=m["id"]).get("body_html") or ""
+                return re.sub(r"\s+", " ", _mail_mod().html_text(doc)).strip()[:limit]
+        return ""
+    finally:
+        cut.cancel()
+        mail.close()
 
 
 def mail_media(rid):
@@ -328,7 +368,7 @@ def rule(item, ignore=()):
         return "skip:self"
     if item["source"] == "mail" and SECURITY.search(item.get("subject") or ""):
         return "judge"                   # account security alerts are never filtered as newsletters; the model checks them
-    if OTP.search(text):
+    if OTP.search(text) and not event_of(item):         # an interview's meeting passcode is no login code
         return "skip:otp"
     strong = bool(STRONG.search(text))
     if item["source"] == "mail" and MAIL_NOISE.search(who) and not strong:
@@ -551,9 +591,13 @@ def judge(item, cfg):
     arrived = datetime.fromtimestamp(item["arrived"], localtz.resolve(zone_of(item)))
     request = (f"Arrival: {arrived:%Y-%m-%d %H:%M} ({zone_of(item)}, {i18n.t('prompts.inboxwatch.week_prefix') + localtz.WEEK[arrived.weekday()]})\n"
                f"Channel: {item['source']}\nFrom: {item.get('sender', '')}\nSubject: {item.get('subject', '')}\n"
-               f"Text:\n{(item.get('text') or '')[:2500]}")
+               f"Text:\n{(item.get('text') or '')[:BODY_MAX]}")
     if item.get("media"):
         request += "\nAttachments (already read into text for you):\n" + "\n".join(item["media"])[:3000]
+    if item.get("unread"):
+        request += i18n.t("prompts.inboxwatch.unread")
+    if item.get("agreed"):
+        request += i18n.t("prompts.inboxwatch.agreed", said=item["agreed"]["text"])
     trip = tripjob.note()
     if trip:                    #: never put a trip interview / test to the user as a choice
         request += ("\n" + trip + i18n.t("prompts.inboxwatch.trip_rule"))
@@ -586,6 +630,61 @@ def judge(item, cfg):
         out = json.loads(res[res.find("{"):res.rfind("}") + 1])
     log.info("inbox watch judge %s push=%s cost=%s", item["key"], out.get("push"), data.get("total_cost_usd"))
     return out
+
+
+def event_of(item, verdict=None):
+    """{"iso", "zone", "link"} of the interview / test this message sets, its time standing in the message itself, or None."""
+    if item.get("security") or not item.get("arrived"):
+        return None
+    v = verdict or {}
+    zone = (v.get("deadline_zone") or "").strip() or "Asia/Shanghai"
+    text = "\n".join([item.get("subject") or "", item.get("text") or "", *(item.get("media") or [])])
+    try:
+        base = datetime.fromtimestamp(item["arrived"], localtz.resolve(zone))
+    except Exception:
+        zone, base = "Asia/Shanghai", datetime.fromtimestamp(item["arrived"], localtz.resolve("Asia/Shanghai"))
+    if not EVENT.search(text):
+        return None
+    ahead = [(t, at) for t, at in talks.spans(text, base) if t > base]
+    said = (v.get("event_iso") or "").strip()[:16]
+    when = next((t for t, _ in ahead if f"{t:%Y-%m-%d %H:%M}" == said), None) or next(
+        (t for t, (lo, hi) in ahead if EVENT.search(text[max(0, lo - 30):hi]) and not BEFORE.search(text[hi:hi + 8])), None)
+    if when is None:
+        return None
+    urls = URL.findall(text)
+    link = next((u for u in urls if u == (v.get("link") or "").strip()), None) or next((u for u in urls if MEETING.search(u)), "")
+    return {"iso": f"{when:%Y-%m-%d %H:%M}", "zone": zone, "link": link.rstrip(".,;)")}
+
+
+def event_at(ev):
+    return localtz.parse(ev["iso"], ev["zone"])
+
+
+def event_when(ev):
+    """The event's time in its own zone and on his clock, his written out also when both read the same (K-time-1)."""
+    text, here = localtz.both(ev["iso"], ev["zone"]), localtz.to_local(event_at(ev))
+    if localtz.cn() in text:
+        return text
+    return i18n.t("server.localtz.both", head=text, cn=localtz.cn(), md=localtz.md(here))
+
+
+def settled_step(item, step):
+    """STEP when it still stands once he has agreed to the time; "" when it only says attend / confirm / reply."""
+    return "" if item.get("agreed") and ATTEND.search(step or "") else step
+
+
+def event_lines(item, verdict):
+    """The event's time (both zones), its link and, when he already agreed, his own words."""
+    ev = event_of(item, verdict)
+    lines = [i18n.t("server.inboxwatch.event", when=event_when(ev))] if ev else []
+    if ev and ev["link"]:
+        lines.append(i18n.t("server.inboxwatch.link", link=ev["link"]))
+    if item.get("agreed"):
+        at = localtz.to_local(datetime.fromtimestamp(item["agreed"]["at"], localtz.STORE))
+        lines.append(i18n.t("server.inboxwatch.agreed", at=f"{localtz.md(at)} {localtz.abbr()}", text=item["agreed"]["text"]))
+    if item.get("unread"):
+        lines.append(i18n.t("server.inboxwatch.unread"))
+    return lines
 
 
 def deadline_line(v):
@@ -645,15 +744,21 @@ def compose(item, verdict=None):
     if tag and item["source"] != "mail":
         who = i18n.t("server.inboxwatch.sms_who", tag=tag.group(1), who=who)
     trip = trip_job(item, verdict)
-    notice = bool(verdict) and verdict.get("action") is False and not item.get("security")
+    clean = lambda x: SELFCHECK.sub("", PUNT.sub("", x or "")).strip()
+    step = "" if item.get("security") else settled_step(item, clean((verdict or {}).get("next_step")))
+    notice = not item.get("security") and (bool(verdict) and verdict.get("action") is False or bool(item.get("agreed")) and not step)
     title = i18n.t("server.inboxwatch.title_security") if item.get("security") else i18n.t("server.inboxwatch.title_trip") if trip else \
         i18n.t("server.inboxwatch.title_notice") if notice else i18n.t("server.inboxwatch.title_action")
     head = i18n.t("server.inboxwatch.head", icon='⚠️' if item.get('security') else '📩', title=title, label=LABEL.get(item['source'], item['source']), who=who)
     if item["source"] == "mail":
         head += i18n.t("server.inboxwatch.mail_account", account=item.get('account', ''),
                        junk=i18n.t("server.inboxwatch.junk") if item.get('junk') else '')
-    clean = lambda x: SELFCHECK.sub("", PUNT.sub("", x or "")).strip()
     point = clean((verdict or {}).get("point"))
+    if item.get("agreed"):
+        point = DECIDE.sub("", point).strip(" ," + _chars("patterns.inboxwatch.trim"))
+    if item.get("unread") and not item.get("media"):     # judged from the subject alone: nothing said about the body holds
+        point = item.get("subject") or ""
+    facts = event_lines(item, verdict)
     quote = quoted(item, (verdict or {}).get("quote"))
     if trip:                    #: one conclusion, never "you need to do this", a decision deadline or a choice for the user
         fact = two_zones(DECIDE.sub("", point).strip(" ," + _chars("patterns.inboxwatch.trim")), item, verdict) or item.get("subject") or i18n.t("server.inboxwatch.trip_fallback")
@@ -673,7 +778,7 @@ def compose(item, verdict=None):
                 lines.insert(2, i18n.t("server.inboxwatch.session", slot=two_zones(m.group(0), item, verdict)))
         return "\n".join(lines)
     if notice:                  # a notice is one conclusion line, no next step and no original dump
-        lines = [head, i18n.t("server.inboxwatch.point", point=point or item.get('subject', ''))]
+        lines = [head, i18n.t("server.inboxwatch.point", point=point or item.get('subject', ''))] + facts
         if quote:
             lines.append(i18n.t("server.inboxwatch.quote", quote=quote))
         return "\n".join(lines)
@@ -681,18 +786,18 @@ def compose(item, verdict=None):
     if verdict:
         if point:
             lines.append(i18n.t("server.inboxwatch.point", point=point))
+        lines += facts
         dl = deadline_line(verdict)
-        if dl:
+        if dl and (verdict.get("deadline_iso") or "").strip() != ((event_of(item, verdict) or {}).get("iso") or "-"):
             lines.append(i18n.t("server.inboxwatch.deadline", dl=dl))
         if quote:
             lines.append(i18n.t("server.inboxwatch.quote", quote=quote))
-        step = "" if item.get("security") else clean(verdict.get("next_step"))
         if step:
             lines.append(i18n.t("server.inboxwatch.todo", step=step))
     else:
         hits = rule_lines(item)
         lines.append(i18n.t("server.inboxwatch.point", point=item.get('subject') or i18n.t("server.inboxwatch.no_model")))
-        lines += [i18n.t("server.inboxwatch.quote_rule", h=h) for h in hits]
+        lines += facts + [i18n.t("server.inboxwatch.quote_rule", h=h) for h in hits]
     if item.get("security"):
         ips = i18n.t("server.inboxwatch.list_sep").join(notice_ips(item)[:2])
         lines.append(i18n.t("server.inboxwatch.checked", ip=i18n.t("server.inboxwatch.checked_ip", ips=ips) if ips else '',
@@ -718,6 +823,8 @@ def save(st, path=None):
     cut = time.time() - KEEP_DAYS * 86400
     st["seen"] = {k: v for k, v in st["seen"].items() if v.get("at", 0) >= cut}
     st["sigs"] = {k: v for k, v in st.get("sigs", {}).items() if v >= time.time() - DUP_S}
+    st["sig_event"] = {k: v for k, v in st.get("sig_event", {}).items() if k in st["sigs"]}
+    st["mails"] = {k: v for k, v in st.get("mails", {}).items() if v.get("at", 0) >= cut}
     st["pushed"] = [p for p in st["pushed"] if p.get("pushed_at", 0) >= cut][-300:]
     # kept by when we recorded it, not by the mail's age: a late or replayed mail judged ours must still reach the
     # heartbeat note, or the daily check reports it again (12/15: a 12/7 mail was dropped on the save that recorded it)
@@ -753,7 +860,8 @@ def heartbeat_note(hours=36, path=None):
 
 class InboxWatch(threading.Thread):
     def __init__(self, cfg, channels, note=None, state_file=None, chat_db=None, mail_index=None, judge_fn=None,
-                 online_fn=None, clock=time.time, media_fn=None, own_fn=None, egress_fn=None, echo=None):
+                 online_fn=None, clock=time.time, media_fn=None, own_fn=None, egress_fn=None, echo=None,
+                 original_fn=None, agreed_fn=None):
         super().__init__(name="inbox-watch", daemon=True)
         conf = cfg.get("inbox_watch") or {}
         self.cfg, self.note = cfg, note
@@ -763,6 +871,9 @@ class InboxWatch(threading.Thread):
         self.media_fn = media_fn or mail_media
         self.own_fn = own_fn or own_action
         self.egress_fn = egress_fn or (egress.refresh if state_file is None else (lambda max_age: None))  # tests: offline
+        live = state_file is None                # tests read neither his Outlook nor his WeChat unless they ask for it
+        self.original_fn = original_fn or (outlook_text if live else None)
+        self.agreed_fn = agreed_fn or ((lambda item, when: talks.agreed(item, when, now=self.clock())) if live else None)
         self.egress_at = 0.0
         self.online_fn = online_fn or (backlog.is_up if _bl("is_up") else backlog.online)
         self.drain_lock = threading.Lock()      # the backlog keeper's handler and this thread never push twice
@@ -822,7 +933,15 @@ class InboxWatch(threading.Thread):
                 continue
             sig = f"{item.get('address', '')}|{item.get('subject', '')}".lower() if item["source"] == "mail" else ""
             sigs = st.setdefault("sigs", {})
-            if sig and now - sigs.get(sig, 0) < DUP_S:
+            if item.get("gid"):                 # rule 10: the same mail in another mailbox
+                first = st.setdefault("mails", {}).setdefault(str(item["gid"]), {"at": now, "key": item["key"]})
+                if first["key"] != item["key"]:
+                    st["seen"][item["key"]] = {"at": now, "verdict": "skip:copy", "of": first["key"]}
+                    for p in st["pending"]:
+                        if p["key"] == first["key"]:
+                            p["copies"] = [*p.get("copies", []), item["rowid"]]
+                    continue
+            if sig and now - sigs.get(sig, 0) < DUP_S and not self.moved(st, sig, item):
                 self.body(item)
                 if now - item["arrived"] > MAX_AGE_H * 3600 or not self.echo_of(item):
                     st["seen"][item["key"]] = {"at": now, "verdict": "skip:dup"}
@@ -837,6 +956,8 @@ class InboxWatch(threading.Thread):
                 st["seen"][item["key"]] = {"at": now, "verdict": "skip:old"}
                 continue
             self.body(item)
+            if sig:
+                st.setdefault("sig_event", {})[sig] = (event_of(item) or {}).get("iso")
             verdict = rule(item, self.ignore)
             st["seen"][item["key"]] = {"at": now, "verdict": verdict}
             if verdict.startswith("skip"):
@@ -844,6 +965,59 @@ class InboxWatch(threading.Thread):
             item.update(rule_hit=verdict, queued=now, tries=0, delivered={})
             st["pending"].append(item)
             log.info("inbox watch: %s from %s queued (%s)", item["key"], item.get("sender"), verdict)
+
+    def moved(self, st, sig, item):
+        """The same sender + subject again, but naming another time: a change, never a duplicate."""
+        self.body(item)
+        was, now = st.get("sig_event", {}).get(sig), (event_of(item) or {}).get("iso")
+        return bool(was and now and was != now)
+
+    def fill(self, it):
+        """Rule 10: IT's body when this Mac has only a stub of it. False while it is still worth waiting for."""
+        if it["source"] != "mail" or not it.get("rowid") or it.get("filled") or not self.original_fn:
+            return True
+        best = it.get("text") or ""
+        for rid in [it["rowid"], *it.get("copies", [])]:
+            text = mail_text(rid)
+            best = text if len(text) > len(best) else best
+            if mail_whole(rid):
+                it["filled"] = True
+                break
+        else:
+            try:
+                text = self.original_fn(it) or ""
+            except Exception as e:
+                log.warning("inbox watch: Outlook original of %s unreadable: %s", it["key"], e)
+                text = ""
+            it["filled"] = bool(text)
+            best = text if len(text) > len(best) else best
+        it["text"] = best
+        if not it["filled"]:
+            if self.clock() - it.get("queued", 0) < BODY_WAIT_S:
+                return False
+            it["filled"] = it["unread"] = True
+        if it.get("rule_hit") == "judge" and rule(it, self.ignore) == "strong":
+            it["rule_hit"] = "strong"
+        return True
+
+    def settle_time(self, it, verdict=None):
+        """Rule 11: note on IT that he already agreed to this very time. True when that is new."""
+        ev = event_of(it, verdict)
+        if it.get("agreed") or not ev or not self.agreed_fn or it.get("agreed_asked") == ev["iso"] or \
+                MOVED.search(f"{it.get('subject') or ''} {(verdict or {}).get('point') or ''}"):
+            return False
+        it["agreed_asked"] = ev["iso"]
+        try:
+            it["agreed"] = self.agreed_fn(it, event_at(ev))
+        except Exception as e:
+            log.warning("inbox watch: WeChat unreadable for %s: %s", it["key"], e)
+        return bool(it.get("agreed"))
+
+    def told(self, it, ev):
+        """This very event (time and link) was pushed from another mail of the same subject within the hour."""
+        with _LOCK:
+            return any(p.get("event") == ev and p.get("subject") == it.get("subject") and
+                       self.clock() - p.get("pushed_at", 0) < DUP_S for p in load(self.state_file)["pushed"])
 
     @staticmethod
     def body(item):
@@ -923,6 +1097,10 @@ class InboxWatch(threading.Thread):
                     continue
                 if self.ours(it):
                     continue
+                if not self.fill(it):
+                    self.update(it)
+                    continue
+                self.settle_time(it)
                 try:
                     self.last_real = self.clock()
                     if it["source"] == "mail" and "media" not in it and it.get("rowid"):
@@ -933,7 +1111,12 @@ class InboxWatch(threading.Thread):
                         except Exception:
                             log.exception("inbox watch: attachments of %s unreadable", it["key"])
                             it["media"] = []
-                    it["verdict"] = self.judge_fn(it)
+                    verdict = self.judge_fn(it)
+                    if self.settle_time(it, verdict):        # only the judge could read the time: ask again, knowing it
+                        verdict = self.judge_fn(it)
+                    if it.get("agreed") and MOVED.search(str((verdict or {}).get("point") or "")):
+                        it.pop("agreed")
+                    it["verdict"] = verdict
                     if it.pop("net_wait", None) and _bl("mark_up"):
                         backlog.mark_up("call")
                 except NetDown as e:
@@ -957,6 +1140,10 @@ class InboxWatch(threading.Thread):
             if v is not None and not v.get("push"):
                 if line:
                     self.tell(line)
+                self.finish(it, pushed=False)
+                continue
+            it["event"] = event_of(it, v)
+            if it["event"] and it["event"]["link"] and not it["delivered"] and self.told(it, it["event"]):
                 self.finish(it, pushed=False)
                 continue
             text = compose(it, v) + (f"\n{line}" if line else "")
@@ -1037,7 +1224,7 @@ class InboxWatch(threading.Thread):
                 seen["handed"] = {k: it["handed"].get(k) for k in ("project", "job", "dropped")}
             if pushed:
                 st["pushed"].append({k: it.get(k) for k in ("key", "source", "sender", "subject", "arrived",
-                                                            "pushed_at", "delivered")}
+                                                            "pushed_at", "delivered", "event")}
                                     | {"text": (it.get("text") or "")[:200]})
             save(st, self.state_file)
         if it.get("backlogged"):
@@ -1066,7 +1253,8 @@ def replay(rowid, cfg, channels, db=None, mail=False):
         raise SystemExit(f"{'Mail' if mail else 'chat.db'} ROWID {rowid} not found or not an incoming message")
     item = dict(rows[0], arrived=time.time(), key=f"replay:{rowid}:{int(time.time())}")
     tmp = Path(tempfile.mkdtemp(prefix="inboxwatch-replay-")) / "state.json"
-    w = InboxWatch(cfg, channels, state_file=tmp)
+    w = InboxWatch(cfg, channels, state_file=tmp, original_fn=outlook_text,
+                   agreed_fn=lambda it, when: talks.agreed(it, when, now=time.time()))
     item.update(rule_hit=rule(item, w.ignore), queued=time.time(), tries=0, delivered={})
     write_json(tmp, {"seen": {}, "pending": [item], "pushed": [], "chat_rowid": 1 << 62, "mail_rowid": 1 << 62})
     w.use_mail = False

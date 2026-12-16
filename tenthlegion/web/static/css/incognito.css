@@ -3,42 +3,42 @@
 .inc-btn { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: transparent;
   color: var(--text-2); cursor: pointer; }
 .inc-btn[hidden] { display: none; }
-.inc-btn:hover { color: var(--text); background: var(--glass-pill); }
-.inc-btn svg, .inc svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.inc-btn svg { width: 18px; height: 18px; }
+.inc-btn:hover { color: var(--text); background: var(--track); }
+.inc-btn svg, .inc svg { fill: none; stroke: currentColor; stroke-width: var(--line-m); stroke-linecap: round; stroke-linejoin: round; }
+.inc-btn svg { width: var(--icon-m); height: var(--icon-m); stroke-width: var(--line-m); }
 :root[data-incognito="on"] .inc-btn { color: var(--bg); background: var(--text); }
 
-.inc { position: fixed; inset: 0; z-index: 22; display: flex; flex-direction: column; background: var(--sunken); animation: inc-in .18s ease; }
+.inc { position: fixed; inset: 0; z-index: 22; display: flex; flex-direction: column; background: var(--sunken); animation: inc-in var(--t-move) var(--ease); }
 .inc[hidden] { display: none; }
 @keyframes inc-in { from { opacity: 0; } to { opacity: 1; } }
 .inc-top { flex: none; padding: env(safe-area-inset-top, 0px) 16px 0 calc(16px + var(--chrome-l)); background: var(--surface-2);
   border-bottom: 1px solid var(--hair-2); }
 .inc-bar { display: flex; align-items: center; gap: 8px; width: min(768px, 100%); min-height: 56px; margin: 0 auto; }
-.inc-back { flex: none; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 10px; background: transparent;
-  color: var(--text); cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background .15s; }
+.inc-back { flex: none; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: var(--r-m); background: transparent;
+  color: var(--text); cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background var(--t-fast); }
 .inc-back:hover { background: var(--track); }
-.inc-back svg { width: 22px; height: 22px; stroke-width: 2; }
-.inc-back:active { transform: scale(.92); }
+.inc-back svg { width: var(--icon-l); height: var(--icon-l); stroke-width: var(--line-l); }
+.inc-back:active { transform: scale(var(--press-key)); }
 .inc-title { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.inc-title b { display: block; font-size: 15px; line-height: 1.3; font-weight: 600; }
-.inc-title span { display: block; font-size: 12px; line-height: 1.3; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.inc-title b { display: block; font-size: var(--fs-body); line-height: 1.4; font-weight: 600; }
+.inc-title span { display: block; font-size: var(--fs-note); line-height: 1.4; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .inc-pad { display: none; }
 .inc-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 16px; }
-.inc-list { display: flex; flex-direction: column; gap: 18px; width: min(768px, 100%); margin: 0 auto; padding: 16px 0 24px; min-height: 100%; box-sizing: border-box; }
+.inc-list { display: flex; flex-direction: column; gap: 16px; width: min(768px, 100%); margin: 0 auto; padding: 16px 0 24px; min-height: 100%; box-sizing: border-box; }
 .inc .msg { content-visibility: visible; }
-.inc-empty { margin: auto; max-width: 30em; text-align: center; color: var(--text-2); font-size: 14px; line-height: 1.65; }
+.inc-empty { margin: auto; max-width: 30em; text-align: center; color: var(--text-2); font-size: var(--fs-ui); line-height: 1.6; }
 #incognito .inc-mark { display: inline-grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--surface-2);
-  box-shadow: 0 0 0 .5px var(--hair-2); color: var(--text); }
-#incognito .inc-mark svg { width: 24px; height: 24px; color: inherit; }
-.inc-empty h2 { margin: 12px 0 6px; font-size: 20px; color: var(--text); }
+  box-shadow: var(--ring); color: var(--text); }
+#incognito .inc-mark svg { width: var(--icon-l); height: var(--icon-l); stroke-width: var(--line-l); color: inherit; }
+.inc-empty h2 { margin: 12px 0 6px; font-size: var(--fs-title); color: var(--text); }
 .inc-empty p { margin: 0 0 6px; text-wrap: balance; }
-.inc-live { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-3); }
-.inc-live i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: inc-pulse 1s ease-in-out infinite alternate; }
+.inc-live { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sub); color: var(--text-3); }
+.inc-live i { width: var(--dot); height: var(--dot); border-radius: 50%; background: var(--live); animation: inc-pulse var(--t-pulse) ease-in-out infinite alternate; }
 .inc-live span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @keyframes inc-pulse { from { opacity: .35; } to { opacity: 1; } }
 .inc-dock { flex: none; width: min(768px, calc(100% - 32px)); margin: 0 auto calc(16px + env(safe-area-inset-bottom, 0px)); }
 .inc-dock .composer { height: auto; }
-.inc-dock textarea { padding-left: 18px; }
+.inc-dock textarea { padding-left: 16px; }
 .inc-dock .composer:has(textarea:placeholder-shown) .send { opacity: .4; }
 @media (prefers-reduced-motion: reduce) { .inc, .inc-live i { animation: none; } }
 
@@ -49,10 +49,10 @@
   :root:not([data-form="phone"]) .inc-bar { min-height: 52px; }
   :root:not([data-form="phone"]) .inc-live i { background: var(--text-3); }
   /* its composer is the main one: same solid pill, ring and neutral send key (grey while empty), not the old clay disc */
-  :root:not([data-form="phone"]) .inc-dock .composer { border-radius: 28px; background: light-dark(var(--surface), var(--surface-2));
-    box-shadow: 0 0 0 .5px var(--hair-2), 0 2px 6px var(--shadow-1), 0 12px 30px -12px light-dark(rgba(0, 0, 0, .16), rgba(0, 0, 0, .55)); }
+  :root:not([data-form="phone"]) .inc-dock .composer { border-radius: var(--r-box); background: light-dark(var(--surface), var(--surface-2));
+    box-shadow: var(--sh-2); }
   :root:not([data-form="phone"]) .inc-dock .compose-row { min-height: 56px; align-items: center; padding: 0 10px 0 6px; }
-  :root:not([data-form="phone"]) .inc-dock textarea { height: auto; min-height: 24px; padding: 16px 6px 16px 14px; font-size: 16px; line-height: 24px; }
+  :root:not([data-form="phone"]) .inc-dock textarea { height: auto; min-height: 24px; padding: 16px 6px 16px 12px; font-size: var(--fs-body); line-height: 24px; }
   :root:not([data-form="phone"]) .inc-dock .composer .send { width: 36px; height: 36px; margin: 0; background: var(--text); opacity: 1; }
   :root:not([data-form="phone"]) .inc-dock .composer .send svg { stroke: var(--bg); }
   :root:not([data-form="phone"]) .inc-dock .composer:has(textarea:placeholder-shown) .send { background: var(--track); opacity: 1; }
@@ -62,6 +62,6 @@
 
 /* phone: a 40 px round back key like the chat header's, the title centred between it and a matching blank */
 :root[data-form="phone"] .inc-back { width: 40px; height: 40px; border-radius: 50%; background: var(--m-btn); box-shadow: var(--m-btn-edge); }
-:root[data-form="phone"] .inc-back svg { width: 20px; height: 20px; }
+:root[data-form="phone"] .inc-back svg { width: var(--icon-m); height: var(--icon-m); stroke-width: var(--line-m); }
 :root[data-form="phone"] .inc-pad { display: block; flex: none; width: 40px; }
 :root[data-form="phone"] .inc-title { align-items: center; }

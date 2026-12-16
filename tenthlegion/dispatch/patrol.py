@@ -18,10 +18,10 @@ supervise / liveness / pending each watch one moment of one job; this module is 
  message saying where it stopped and to do everything except the step only he can do. At most MAX_PUSH pushes per
  item and MAX_PUSH_ROUND per round; never into a project that has a live job (that job may be on it). What needs
  him is collected into one digest per chat; each thing is put to him once (the user: ask in the
- chat, not as reminders): a digest goes out only with something new and lists only what he was not yet asked.
+ chat; kept as one reminder by pending.ask since): a digest goes out only with something new and lists only what he was not yet asked.
 4. Only what an agent will take up again is held: a held step judged "user" is asked through pending.ask and
  leaves the hold; a job whose step for him was already asked is still patrolled (a tool may make it doable) but is
- not repeated in the digest. No reminder is made here (only a dated step may be one, pending.dated_reminder).
+ not repeated in the digest. Its reminder is made there too (pending rule 7).
 5. Backstop for questions to him: every round first runs pending.migrate (a held step that waits
  on the user is asked) and ends by folding every not-yet-asked question (pending.take_asks) into that chat's digest,
  so a step for him that the watcher missed is still asked, once, in the same message as the rest.
@@ -29,13 +29,13 @@ supervise / liveness / pending each watch one moment of one job; this module is 
  round by itself, so a continuation would be a second agent on the same line. A step for him is still asked.
 7. Self-do: what is put to him is checked against selfdo.py. A "user" item whose
  todo is a login, a code, a lookup or a test he would run (selfdo.agent_can) is pushed instead; once its pushes are used up the digest
- says the agent could not get past it, never "please log in". A step only the user can do by law (face verification, payment,
- signing) goes through pending.ask, which schedules it in his Timeline instead of a chat line (pending rule 12).
+ says the agent could not get past it, never "Qing ni denglu" (please log in). A step that is his (a payment, a signature, a decision)
+ goes through pending.ask, which puts it into "Zhongyao Shixiang" (Important Items) (pending rule 7).
 8. A job whose liveness resumes ran out (liveness.exhausted) makes the watcher call kick: the round runs at the next
  tick instead of up to EVERY_MIN later, so such a job is judged and pushed on at once.
 9. A channel only he can unblock: an item whose step for him is a login that needs his own
- phone or face (blocked.needs_him) goes to blocked.py (told at once, an important-matters reminder after 30 minutes, deleted
- on recovery) instead of a push (rule 7 would loop the agent on it) or the digest.
+ phone or face (blocked.needs_him) goes to blocked.py (told once, a "Zhongyao Shixiang" (Important Items) reminder at once, deleted on
+ recovery) instead of a push (rule 7 would loop the agent on it) or the digest.
 10. Only his word starts a send or a paused line: a held step
  that is a real outward send or resumes a line he paused, or one waiting for his answer to a question on the same
  matter, is not surveyed (pending.hold_back asks him / keeps it until he answers); an ended job whose push would make
@@ -55,6 +55,10 @@ supervise / liveness / pending each watch one moment of one job; this module is 
  and not pushed, because rule 3 leaves a project with a live job alone and tenthlegion-workspace always has one. An ended
  job of an open matter in his ledger is continued by the overseer (overseer/keeper.py), which knows whether anyone
  is on that very matter; the patrol takes it back when the overseer is not running or must not go on without his word.
+15. A job left with only his own steps is never pushed (at 01:06 the
+ round pushed a phone-bill project, whose bill was checked and whose payment is due 12/31, and it held an urgent place until
+ 09:13). his_alone keeps it out of the survey (its step is one reminder of pending.py), and "user_and_push" on a job
+ that ended on his step only tells him.
 State: state/dispatch/patrol/state.json. `dispatch.py patrol [--dry]` runs one round by hand.
 Python 3.9 compatible (imported by the Tenth Legion service).
 """
@@ -205,6 +209,8 @@ def survey(d, now=None) -> list:
         lv, sup = j.get("liveness") or {}, j.get("supervise") or {}
         if lv.get("resumed_as") or j.get("net_held"):     # net_held: the network backlog resumes it (core.backlog)
             continue
+        if sup.get("verdict") == "need_user" and his_alone(d, j):      # rule 15
+            continue
         rounds = sup.get("rounds") or []
         need = (rounds[-1].get("need") if rounds else "") or ""
         if sup.get("verdict") == "need_user":
@@ -223,6 +229,15 @@ def survey(d, now=None) -> list:
                     "stopped": stopped, "blocked": _one(need or (j.get("result") or "")[-300:], 300), "who": who,
                     "fp": f"{j['status']}|{sup.get('verdict')}", "prompt": j.get("prompt") or ""})
     return out
+
+
+def his_alone(d, j) -> bool:
+    """Rule 15: whether all that job J left is his to do; it is (or already was) put to him with its reminder."""
+    left = [x for x in d.pending.leftovers(j) if x["who"] != "done"]
+    if not left or any(x["who"] not in ("user", "block") or selfdo.CAPTCHA.search(x["step"]) for x in left):
+        return False
+    d.pending.capture(d.STATE, j)               # nothing when the watcher took it: every record is deduplicated
+    return True
 
 
 def stale(st, c, newest_end, now) -> bool:
@@ -313,7 +328,9 @@ def tick(d, judge=None, force=False, dry=False, now=None) -> list:
                 it = d.pending.load(d.STATE, c["item"])
                 it.update(status="dropped", closed=d.now_iso(), closed_by="blocked")
                 d.pending.save(d.STATE, it)
-            act = "push" if act == "user_and_push" else None
+            act = None
+        if act == "user_and_push" and c["who"] == "user":            # rule 15: it ended on his step, nobody pushes it
+            act = "user"
         if act in ("user", "user_and_push") and c["kind"] != "ask" and rec.get("todo") \
                 and selfdo.agent_can({"step": rec["todo"]}):         # rule 7: a login / code / lookup is the agent's
             act = rec["action"] = "push"
@@ -358,9 +375,8 @@ def tick(d, judge=None, force=False, dry=False, now=None) -> list:
         if act == "user":
             todo_text = rec.get("todo") or (i18n.t("server.patrol.answer_ask", what=c['blocked']) if c["kind"] == "ask"
                                             else c["blocked"] or c["stopped"])
-            if c["kind"] == "job" and selfdo.personal({"step": todo_text}):    # rule 7: into his Timeline
-                line = schedule_job_step(d, c, todo_text)
-                out += [(c.get("origin"), line)] if line else []
+            if c["kind"] == "job" and i18n.t("server.patrol.pushed_marker") not in todo_text:
+                remind_job_step(d, c, todo_text)         # rule 7: one reminder of his, sent with take_asks below
                 continue
             users.append((c, todo_text))
     if pushed and any(c["kind"] == "pending" for c in cands):
@@ -385,8 +401,8 @@ def live_rows(d, users) -> list:
     return keep
 
 
-def schedule_job_step(d, c, todo_text) -> str:
-    """A step only he can do by law that an ended job stopped on: pending.ask schedules it in his Timeline."""
+def remind_job_step(d, c, todo_text) -> str:
+    """A step of his that an ended job stopped on: pending.ask makes it a reminder (pending rule 7)."""
     try:
         job = d.read_job(c["job"])
     except (OSError, ValueError, KeyError, d.DispatchError):
@@ -399,8 +415,6 @@ def ask_held(d, c, rec):
     """A held step judged his alone: asked in the chat instead of held; the question goes out in this round's
  digest (pending.take_asks)."""
     it = d.pending.load(d.STATE, c["item"])
-    if it.get("kind") == "entry":           # pending rule 12: his step waits for the entry, never asked without it
-        return
     try:
         job = d.read_job(c["job"])
     except (OSError, ValueError, KeyError):

@@ -31,16 +31,12 @@ job on its own turn; the step one job could not finish and another job unblocked
  verdict stored the step as who=agent with blocked_on "waiting for the user to provide a value", so it only sat on the panel.
  Now a step whose step / blocked_on waits on the user himself is "user"
  whatever the verdict said (leftovers, and migrate for items already held).
-7. Ask in chat, once, never a reminder (the user: only time-bound items are important reminders; questions for the user
- you may ask proactively"): once every step for the user had become a next-day reminder, dozens of them, the same
- question two or three times. Now a question or manual step for him is only asked in the chat: ask records it in
- asks.json unless the same step was already asked (same normalized question / step text within ASK_DEDUPE_DAYS,
- or the same job / session and step; old reminders.json records that were asked count too), and asks puts every
- not-yet-asked one to him at once, one merged message per chat (the patrol folds them into its digest). His reply
- reaches the job's own session the usual way (the router follows the job named in the message). Only a step with a
- real time node (interview, exam, deadline) may become a reminder: dated_reminder is that single place, off
- (DATED_REMINDERS) since leftovers carry no due time yet. reminders.json is kept as history and no longer written,
- retried or deleted from.
+7. Ask in chat, once, and remind: a step only he can do (a payment, a
+ face check, a signature, a login he approves, a decision) ends its job at once. ask records it in asks.json; take_asks
+ puts the records of one job into one "Zhongyao Shixiang" (Important Items) reminder (remind_him: what, where, the deadline, ringing ahead of it and by
+ day, blocked.plan_due) unless one on the same matter stands already (same_matter), and tells the chat once, in the
+ morning when it is night. A write that fails is tried again; one the reminder gates refuse (a trip's interview, agent
+ paperwork) is not. Once he did it or answered, closed_reminders tells remindcheck.py, which deletes it.
 8. A standing round's own steps are not held: jobhunt's application line /
  standing-line rounds left retry / chase / re-check items, each already written into the project's own
  deferred-tasks ledger and taken up by the line's next round (it restarts within minutes, standing.py), so holding them
@@ -75,29 +71,18 @@ job on its own turn; the step one job could not finish and another job unblocked
  at onboarding / formal signing (labour contract, NDA, non-compete, onboarding papers), or for onboarding itself
  (onboard_doc), is time-only too: not held, never a reminder duty, and its line says nobody asks the company for it;
  at most the project notes it in its own ledger (supervise VERDICT_SYSTEM says the same to the verdict).
-12. Self-do, and the user's own steps scheduled: jobhunt held "wait for the user to log in to a job portal" and RESEARCH
- asked the user to log in to third-party sites. A step marked as the user's that an agent can do itself (a login, a code, a lookup:
- selfdo.agent_can) is never his: leftovers keeps it the agent's with nothing to wait on, so it goes straight back
- into its session, migrate clears such a held item the same way, and waits_on_him no longer counts it. A step
- only he can do by law (face verification, payment, signing: selfdo.personal) is not only told to him either: ask
- turns it into a Tenth Legion duty (kind "schedule") that writes a ○ row into his Timeline at his next working slot
- (where, how long, deadline) and, with a deadline, an important-items reminder;
- the chat gets one line saying where it was scheduled. Questions and decisions are still asked (rule 7).
- Entry first: a face-verification row only said
- a bare app path to face verification, and the user had nothing to act on. Now ask first makes an agent item (kind "entry") that
- goes back into the step's own job session (dispatch.follow, entry_text): open the entry and end with one
- `ENTRY: <...>` line, a QR-page screenshot (absolute PNG path) for a scan / face step (SCAN), the page's https link
- for any other. settle_entry reads it from the continuation's result (entry_of: the screenshot must exist, the link
- must be https): with one, the chat gets the entry (the screenshot as an image) and only then the "schedule" duty is
- made, carrying the entry, so the Timeline row and the 📅 line both say where it is. Without one nothing is
- scheduled and he is not told to do it: the item goes back once more, then stops stuck (one line saying the agent
- could not open it, nothing put on him). A "schedule" duty without an entry (made before this) is turned back into
- an entry item first (claim_duties).
+12. Self-do: jobhunt held "Deng ta denglu Guopin" (wait for him to log in to Guopin) and RESEARCH asked him to log in to two lookup sites. A step
+ marked as his that an agent can do itself (a login, a code, a lookup: selfdo.agent_can) is never his: leftovers keeps
+ it the agent's with nothing to wait on, so it goes straight back into its session, migrate clears such a held item the
+ same way, and waits_on_him no longer counts it. What used to follow here, opening the entry to his own step first and a
+ row in his Timeline (2026-11-21), ended with rule 7: codes opened for him at night were dead before he saw them
+ (a phone-bill project). migrate turns such an old item into his reminder.
 13. A channel only he can unblock: a step that is a login the agent already tried
  and that needs his own phone or face (scan a QR with his app, approve on his phone, re-link a device:
  blocked.needs_him) is neither held nor sent back to the agent (rule 12 would loop it) nor asked: leftovers marks
- it who="block", capture / settle / migrate report it to blocked.py, which tells him at once and makes a
- reminder if the user has not acted in 30 minutes (deleted once the channel works again).
+ it who="block", capture / settle / migrate report it to blocked.py, which tells him once and makes a
+ "Zhongyao Shixiang" (Important Items) reminder (deleted once the channel works again). When the same job also leaves a step of his, the login he
+ approves is written into that one reminder instead: it is opened only when he says he does it now.
 14. Never bring back what only his word may start:
  a project's held step "after sending is enabled, resume the outreach line and run one real send" (another project's checklist's
  wording) was judged unblocked and went back into the project's session while another project was asking the user whether to resume
@@ -141,8 +126,7 @@ job on its own turn; the step one job could not finish and another job unblocked
 19. Read live before asking (see blocked.py rule 12): a step for the user is put to the user only after
  the matter's live sources are read again at that moment (take_asks -> still_his -> livecheck.settled): his own words
  or a later agent of the same session saying it was done mark it settled and it is not sent. A question still waits
- for his answer. A dated reminder (dated_reminder, switched off by DATED_REMINDERS) reads the same sources since its
- job started before it is made.
+ for his answer. Its reminder is made after the same reading, so a step already done gets none.
 20. No trip interview put to the user: a step that asks the user to decide an interview /
  test inside a travel window (tripjob.asks) is never asked; ask returns the rule as the report line instead.
 21. No wait for the user to try it (a step was held waiting for the user to tap a PDF on the phone): a step that waits for the user to tap, open, try or test
@@ -177,6 +161,7 @@ import donecheck
 import later
 import livecheck
 import outward
+import remindcheck
 import selfdo
 import tripjob
 from blocked import localtz  # the user's local zone (core/localtz.py), one import path
@@ -186,7 +171,6 @@ TZ = localtz.STORE
 MAX_TRIES = int(os.environ.get("PENDING_MAX_TRIES") or 2)
 RETRY_SEC = 300             # a failed unblock check is retried at most this often (the judge may be down)
 REMIND_LIST = localtz.setting("reminders_list", "Tenth Legion")   # the Reminders list (config `reminders_list`)
-DATED_REMINDERS = False     # only a step with an explicit due time may become a reminder; none carries one yet
 ASK_DEDUPE_DAYS = 7         # the same question is not asked again within this many days
 ANSWER_HOURS = 12           # a follow of the user's into a job asked within this many hours answers that question
 REMIND_DIR = Path(__file__).resolve().parents[2] / "skills" / "reminders-date"
@@ -231,10 +215,11 @@ ASSIGN = re.compile(i18n.pattern("patterns.pending.assign"), re.I)   # his words
 RUN_CHARS = 2               # shared run that puts his words on the step's matter
 AUTH_HOURS = 12             # his words this long before a job ended still count as tonight's (rule 16)
 DUTY_STALE_SEC = 1200       # a duty claimed this long ago with no result (the service restarted) is run again
-# Rule 12 entry: a step done by scanning (QR / face) needs a QR-page screenshot, any other step its page's link.
-SCAN = re.compile(i18n.pattern("patterns.pending.scan"), re.I)
-ENTRY_LINE = re.compile(r"^[\s>*`-]*ENTRY\s*[:\uff1a]\s*(.+?)\s*$", re.M | re.I)
-IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".heic"}
+GATED_EXIT = (3, 4)         # add_reminder.swift refused it by a rule (abandoned company, agent paperwork, a trip's interview)
+DONE_DAYS = 7               # a reminder he ticked off or removed this lately answers the same matter
+AMOUNT = re.compile(r"(?:[$\uffe5\u00a5]|USD|SGD|RMB|CNY)\s*\d[\d,]*(?:\.\d+)?|\d[\d,]*\.\d{2}(?!\d)", re.I)
+BRACKET = re.compile(r"\s*[\uff08(][^\uff08\uff09()]*[\uff09)]")
+SAME_RUN, SAME_PAIRS = 8, 0.6   # shared run / share of word pairs at which two texts are one matter
 DUTY_SCHEMA = {
     "type": "object",
     "properties": {"outcome": {"type": "string", "enum": ["done", "needs_him", "failed"]}, "result": {"type": "string"},
@@ -287,17 +272,22 @@ def items(state, statuses=OPEN) -> list:
     """Items whose status is in STATUSES; unchanged files come from a stat-keyed cache, each call gets fresh copies."""
     import marshal
     out = []
-    for p in sorted(home(state).glob("P*.json")) if home(state).exists() else []:
+    try:
+        with os.scandir(home(state)) as d:
+            ents = sorted((e for e in d if e.name.startswith("P") and e.name.endswith(".json")), key=lambda e: e.name)
+    except OSError:
+        ents = []
+    for e in ents:
         try:
-            st = p.stat()
-            sig, hit = (st.st_mtime_ns, st.st_size), _ITEMS_CACHE.get(str(p))
+            st = e.stat()
+            sig, hit = (st.st_mtime_ns, st.st_size), _ITEMS_CACHE.get(e.path)
             if hit is None or hit[0] != sig:
-                hit = _ITEMS_CACHE[str(p)] = (sig, marshal.dumps(json.loads(p.read_text(encoding="utf-8"))))
-            it = marshal.loads(hit[1])
+                it = json.loads(Path(e.path).read_text(encoding="utf-8"))
+                hit = _ITEMS_CACHE[e.path] = (sig, marshal.dumps(it), it.get("status"))
+            if statuses is None or hit[2] in statuses:
+                out.append(marshal.loads(hit[1]))
         except (OSError, ValueError):
             continue
-        if statuses is None or it.get("status") in statuses:
-            out.append(it)
     return out
 
 
@@ -317,10 +307,7 @@ def retry(state, add=None, every=None) -> list:
 
 
 def waits_on_him(x) -> bool:
-    """Whether a step (its text or what it is blocked on) waits on the user himself; a login / code / lookup never does,
- nor opening the entry to his own step (rule 12)."""
-    if x.get("kind") == "entry":
-        return False
+    """Whether a step (its text or what it is blocked on) waits on the user himself; a login / code / lookup never does."""
     return bool(WAITS_ON_HIM.search(f"{x.get('step') or ''} {x.get('blocked_on') or ''}")) and not selfdo.agent_can(x)
 
 
@@ -357,7 +344,7 @@ def external_wait(x) -> bool:
     """Rule 15: a step that waits on a reply or an act from someone outside (HR, a company, a landlord, support), not on
  the user (asked, rule 7) nor on another agent / job (held)."""
     b, step = x.get("blocked_on") or "", x.get("step") or ""
-    if x.get("kind") == "entry" or WAITS_ON_HIM.search(f"{step} {b}"):
+    if WAITS_ON_HIM.search(f"{step} {b}"):
         return False
     if not b and not EXT_STEP.search(step):     # no blocker: only a step that itself says it waits
         return False
@@ -388,7 +375,7 @@ def agent_wait(x) -> bool:
 def outside(x) -> bool:
     """Rule 18: a step an agent / Tenth Legion would hold that waits on the outside world (an event, a date, the other side's
  act, a document not issued yet), not on another agent, the user or a step of his own."""
-    if x.get("who") in ("user", "block", "done") or x.get("kind") in ("entry", "schedule", "authorized"):
+    if x.get("who") in ("user", "block", "done") or x.get("kind") == "authorized":
         return False
     if HUMAN.search(x.get("blocked_on") or "") or selfdo.agent_can(x):
         return False
@@ -427,7 +414,7 @@ def authorized(x, job) -> list:
     """Rule 16: his words that hand step X to Tenth Legion, when X names Tenth Legion as its doer, cites them, is not code work and
  waits on nothing of his; [] otherwise. A send rule 14 gates needs one of them to be an explicit instruction."""
     step = x.get("step") or ""
-    if x.get("kind") == "entry" or NOT_DUTY.search(step) or waits_on_him(x):
+    if NOT_DUTY.search(step) or waits_on_him(x):
         return []
     if not (TENTHLEGION_DOER.search(step) and CITES.search(step)):
         return []
@@ -474,8 +461,9 @@ def leftovers(job) -> list:
     """The leftover steps of a job's final verdict, normalised; [] when it left nothing (or was not judged). A step
  the verdict gave to an agent but that waits on the user himself is his (who=user)."""
     rounds = (job.get("supervise") or {}).get("rounds") or []
-    out = []
-    for x in (rounds[-1].get("leftover") if rounds else None) or []:
+    last, out = rounds[-1] if rounds else {}, []
+    need = str(last.get("need") or "") if (job.get("supervise") or {}).get("verdict") == "need_user" else ""
+    for x in last.get("leftover") or ([{"step": need, "who": "user"}] if need and not tripjob.asks(need) else []):
         step = " ".join(str((x or {}).get("step") or "").split())
         if not step:
             continue
@@ -487,6 +475,8 @@ def leftovers(job) -> list:
             it.update(self_test(it))
         elif blocked.needs_him(i18n.t("server.pending.step_dot", step=it['step'], blocked_on=it['blocked_on'])) or blocked.not_his(
                 {"subject": it["step"], "reason": it["blocked_on"]}):     # rule 13; blocked rule 14 drops a native-push ask
+            it["who"] = "block"
+        elif selfdo.live_login(f"{it['step']} {it['blocked_on']}") and (it["who"] == "user" or waits_on_him(it)):
             it["who"] = "block"
         elif it["who"] == "user" and selfdo.agent_can(it):    # rule 12: his login / lookup is the agent's own step
             it.update(who="agent", blocked_on="")
@@ -511,7 +501,7 @@ def ready(it) -> bool:
 
 def gated(it) -> list:
     """Rule 14 (a): what in an agent's step only the user's explicit word may start (outward.gated labels)."""
-    if it.get("kind") == "entry" or it.get("who") not in ("agent", None):
+    if it.get("who") not in ("agent", None):
         return []
     return outward.gated(it.get("step"))
 
@@ -547,7 +537,7 @@ def gate(state, it, job=None) -> str:
     ask(state, job, {"step": it["step"], "blocked_on": i18n.t("server.pending.gate_blocked", what=what),
                      "question": i18n.t("server.pending.gate_question", step=it['step'][:80], what=what,
                                         project=it['project']),
-                     "options": [], "gate": True}, schedule=False)
+                     "options": [], "gate": True})
     it.update(status="asked", who="user", closed=now_iso(), closed_by="", gated=labels)
     save(state, it)
     return i18n.t("server.pending.gate_line", project=it['project'], step=it['step'][:80], what=what)
@@ -561,8 +551,8 @@ def hold_back(state) -> list:
         if gated(it) and (it["status"] == "stuck" or not it.get("blocked_on")):
             out.append((it.get("origin"), gate(state, it)))
             continue
-        if it["status"] != "open" or it.get("who") != "agent" or it.get("kind") == "entry":
-            continue                # opening the entry to his own step (rule 12) is what his record waits for
+        if it["status"] != "open" or it.get("who") != "agent":
+            continue
         rec = awaiting(state, it, recs)
         q = (rec.get("question") or rec.get("step") or "")[:120] if rec else ""
         if q and it.get("waits_answer") != q:
@@ -576,11 +566,11 @@ def hold_back(state) -> list:
     return out
 
 
-def held_for(state, job) -> list:
+def held_for(state, job, rows=None) -> list:
     """Items brought back into JOB and not yet settled by it: named on the job (pending_items, or the older single
  pending_item) or pointing at it (resumed_as)."""
     ids = set(job.get("pending_items") or []) | ({job["pending_item"]} if job.get("pending_item") else set())
-    return [it for it in items(state, OPEN) if (it["id"] in ids or it.get("resumed_as") == job["id"])
+    return [it for it in (items(state, OPEN) if rows is None else rows) if it.get("status") in OPEN and (it["id"] in ids or it.get("resumed_as") == job["id"])
             and job["id"] not in (it.get("from_jobs") or [])]
 
 
@@ -593,8 +583,6 @@ def match(it, left):
 
 def settle(state, job, it, ok, left) -> list:
     """Close, reopen, hand to the user or stop one item after the job it went back into ended; returns chat lines."""
-    if it.get("kind") == "entry":
-        return settle_entry(state, job, it)
     lines = []
     it["from_jobs"] = (it.get("from_jobs") or []) + [job["id"]]
     why = unproven(it, job) if (ok and not left) or (left and all(x["who"] == "done" for x in left)) else ""
@@ -653,61 +641,6 @@ def unproven(it, job) -> str:
     return "" if res["ok"] else i18n.t("server.pending.sep").join(res["problems"][:3])
 
 
-def entry_kind(x) -> str:
-    """Rule 12: "scan" for a step done by scanning a code / the face (needs a QR-page screenshot), else "link"."""
-    return "scan" if SCAN.search(f"{x.get('personal_step') or x.get('step') or ''}") else "link"
-
-
-def entry_of(it, result):
-    """Rule 12: the entry the agent handed over in RESULT (its last `ENTRY:` line): an existing screenshot for a scan
- step, an https link for any other; None when there is none usable."""
-    scan = entry_kind(it) == "scan"
-    for raw in reversed(ENTRY_LINE.findall(str(result or ""))):
-        v = raw.strip().rstrip("\u3002.\uff0c,\uff1b;").strip("`<>*\"' ")
-        m = re.match(r"!?\[[^\]]*\]\(\s*<?([^)>\s]+)>?\s*\)", v)
-        v = (m.group(1) if m else v).rstrip("\u3002.\uff0c,\uff1b;")
-        if scan:
-            f = Path(v[7:] if v.startswith("file://") else v).expanduser()
-            if f.is_absolute() and f.suffix.lower() in IMAGE_EXT and f.is_file() and f.stat().st_size > 0:
-                return str(f)
-        elif re.fullmatch(r"https://\S+", v):
-            return v
-    return None
-
-
-def entry_line(it) -> str:
-    """The chat line that hands the user the entry (a screenshot is shown as an image, rich.py)."""
-    head = i18n.t("server.pending.entry_head", project=it['project'], step=it.get('personal_step'))
-    if entry_kind(it) == "scan":
-        return i18n.t("server.pending.entry_scan", head=head, step=it.get('personal_step'), entry=it['entry'])
-    return i18n.t("server.pending.entry_link", head=head, entry=it['entry'])
-
-
-def settle_entry(state, job, it) -> list:
-    """Rule 12: after the session asked to open the entry ended: with an entry, hand it over and make the schedule duty
- (carrying it); without one, back once more, then stuck. Never scheduled or put on him without an entry."""
-    it["from_jobs"] = (it.get("from_jobs") or []) + [job["id"]]
-    entry = entry_of(it, job.get("result"))
-    if entry:
-        it.update(status="done", closed=now_iso(), closed_by=job["id"], entry=entry)
-        save(state, it)
-        src = {"id": it["job"], "project": it["project"], "seq": it.get("seq"), "origin": it.get("origin")}
-        new_item(state, src, {"step": i18n.t("server.pending.to_timeline", personal_step=it['personal_step'])[:300], "who": "tenthlegion",
-                              "blocked_on": "", "kind": "schedule", "personal_step": it["personal_step"],
-                              "personal_why": it.get("personal_why") or "", "entry": entry,
-                              "entry_kind": entry_kind(it), "entry_from": job["id"]}, "duty")
-        return [entry_line(it)]
-    why = i18n.t("server.pending.no_entry_scan" if entry_kind(it) == "scan" else "server.pending.no_entry_link")
-    if it.get("tries", 0) >= MAX_TRIES:
-        it.update(status="stuck", blocked_on=why)
-        save(state, it)
-        return [i18n.t("server.pending.entry_stuck", project=it['project'], step=it['personal_step'], tries=it['tries'],
-                       why=why)]
-    it.update(status="open", blocked_on="")
-    save(state, it)
-    return [i18n.t("server.pending.entry_retry", project=it['project'], step=it['personal_step'], why=why)]
-
-
 def capture(state, job) -> tuple:
     """On a job's end: settle the items it was working on, store its new leftovers. Returns (items touched, chat lines).
  Idempotent per job (job id recorded on every item it created or settled)."""
@@ -726,13 +659,17 @@ def capture(state, job) -> tuple:
         lines += settle(state, job, it, ok, [m] if m else [])
     if seen:
         return touched, [x for x in lines if x]
+    approve = [x["step"] for x in left if x["who"] == "block"]
+    if approve and any(x["who"] == "user" for x in left):       # rule 13: one reminder for the job, the approval named in it
+        left = [dict(x, approve=approve) if x["who"] == "user" else x for x in left if x["who"] != "block"]
     line = job.get("standing")     # the mark standing.tick stamps on every round its line owns
     for x in left:
         if x["who"] == "done":
             lines.append(i18n.t("server.pending.checked", step=x['step']))
             continue
         if x["who"] == "block":         # rule 13: blocked.py tells him and keeps the reminder
-            blocked.report_step(state, job, x)
+            if not blocked.report_step(state, job, x):
+                lines.append(ask(state, job, x))
             continue
         if x["who"] == "user":
             lines.append(ask(state, job, x))
@@ -792,12 +729,8 @@ def claim_duties(state) -> tuple:
  lost is retried, stuck after MAX_TRIES). Returns (items to run, [(origin, chat line)] for the stuck)."""
     run, out, now = [], [], time.time()
     for it in items(state, ("duty", "doing", "open")):
-        if it["status"] == "open" and (it.get("who") != "tenthlegion" or it.get("blocked_on")):
-            continue
-        if it.get("kind") == "schedule" and not it.get("entry"):     # rule 12: no entry yet, open it first
-            it.update(status="open", who="agent", kind="entry", blocked_on="", tries=0,
-                      step=i18n.t("server.pending.open_entry", personal_step=it.get('personal_step'))[:300])
-            save(state, it)
+        if it["status"] == "open" and (it.get("who") != "tenthlegion" or it.get("blocked_on")) \
+                or it.get("kind") in ("entry", "schedule"):       # former rule 12 items: migrate makes them his reminder
             continue
         if it["status"] == "doing":
             try:
@@ -821,8 +754,6 @@ def claim_duties(state) -> tuple:
 def duty_request(it, job=None) -> str:
     """The prompt Tenth Legion gets in its own workspace for one duty step."""
     job = job or {}
-    if it.get("kind") == "schedule":
-        return schedule_request(it, job)
     if it.get("kind") == "authorized":
         return authorized_request(it, job)
     why = i18n.t("prompts.pending.why_then", cleared_from=it['cleared_from'] or it.get('blocked_on')) if it.get("cleared_from") else ""
@@ -836,33 +767,20 @@ def authorized_request(it, job) -> str:
     return (i18n.t("prompts.pending.authorized_request", project=it['project'], job=it['job'], step=it['step'], said=said, prompt=(job.get('prompt') or '')[:2000], ups=ups or i18n.t("prompts.pending.none_paren"), result=(job.get('result') or '')[:3000]) + i18n.t("server.pending.one_sentence") + i18n.t("prompts.pending.authorized_tail"))
 
 
-def schedule_request(it, job) -> str:
-    """Rule 12: the duty prompt that puts a step only the user can do into his Timeline (and a reminder with a deadline),
- with the entry the agent already opened written in the row."""
-    why = i18n.t("prompts.pending.personal_why", personal_why=it['personal_why']) if it.get("personal_why") else ""
-    where = (i18n.t("prompts.pending.entry_qr", entry=it.get('entry')) if it.get("entry_kind") == "scan" else
-             i18n.t("prompts.pending.entry_link", entry=it.get('entry')))
-    return (i18n.t("prompts.pending.schedule_request", project=it['project'], job=it['job'], personal_step=it.get('personal_step'), why=why) + where + i18n.t("prompts.pending.schedule_tail", name=localtz.name(), abbr=localtz.abbr(), prompt=(job.get('prompt') or '')[:2000], result=(job.get('result') or '')[:2000], t=i18n.t('server.pending.one_sentence')))
-
-
 def finish_duty(state, it, ans, job=None):
     """Store what Tenth Legion did on a duty item (ANS: DUTY_SCHEMA, None when the run itself failed) and the one chat line
  duty_notices posts."""
     ans = ans or {"outcome": "failed", "result": i18n.t("server.pending.duty_no_result")}
     res = " ".join(str(ans.get("result") or "").split())[:200]
     it["history"] = (it.get("history") or []) + [{"at": now_iso(), "state": ans.get("outcome"), "why": res}]
-    sched = it.get("kind") == "schedule"
     if ans.get("outcome") == "done":
         it.update(status="done", closed=now_iso(), closed_by="tenthlegion", result=res,
-                  notice=i18n.t("server.pending.scheduled", project=it['project'], step=it.get('personal_step'),
-                                result=res or i18n.t("server.pending.scheduled_default"))
-                         + (i18n.t("server.pending.entry_above") if it.get("entry_kind") == "scan" else str(it.get("entry")))
-                         if sched else i18n.t("server.pending.duty_done", project=it['project'], result=res or it['step']))
+                  notice=i18n.t("server.pending.duty_done", project=it['project'], result=res or it['step']))
     elif ans.get("outcome") == "needs_him":
         it.update(status="asked", who="user", closed=now_iso(), closed_by="tenthlegion", result=res, notice="")
         ask(state, job or {"id": it["job"], "project": it["project"], "seq": it.get("seq"), "origin": it.get("origin")},
-            {"step": it.get("personal_step") or it["step"], "blocked_on": res, "question": ans.get("question") or "",
-             "options": ans.get("options") or []}, schedule=False)
+            {"step": it["step"], "blocked_on": res, "question": ans.get("question") or "",
+             "options": ans.get("options") or []})
     else:
         it.update(status="stuck", blocked_on=res, result=res,
                   notice=i18n.t("server.pending.duty_failed", project=it['project'], step=it['step'], result=res))
@@ -965,61 +883,132 @@ def answering(state, jobs, mark=True) -> list:
 
 
 def ask(state, job, x, schedule=True) -> str:
-    """A step only the user can do: never held, asked once in the chat (asks sends it); returns the report line, ''
- when the same step was already asked. A step only he can do by law (rule 12) first goes back into its job's
- session to open its entry, and is scheduled in his Timeline only once that entry is in hand (settle_entry), unless
- SCHEDULE is off (that duty itself needed him)."""
+    """A step only the user can do: never held, recorded once (take_asks makes its reminder and sends it); returns the
+ report line, '' when the same step was already recorded. SCHEDULE is kept for callers and unused."""
     trip = tripjob.asks("\n".join(str(x.get(k) or "") for k in ("step", "question", "blocked_on"))
                         + " " + " ".join(map(str, x.get("options") or [])))
     if trip:                    # rule 20: a trip interview is not the user's decision
         return i18n.t("server.pending.trip", what=trip[0][:60])
     recs = ask_records(state)
-    if _asked_before(state, job, x, recs if schedule else [r for r in recs if not r.get("scheduled")]):
-        return ""
-    if schedule and selfdo.personal(x):
-        recs.append({"job": job.get("id"), "session": job.get("session") or job.get("resume"),
-                     "project": job.get("project"), "seq": job.get("seq"), "origin": job.get("origin"),
-                     "step": x["step"], "blocked_on": x.get("blocked_on") or "", "question": "", "options": [],
-                     "created": now_iso(), "asked": now_iso(), "scheduled": True})
-        _save_asks(state, recs)
-        new_item(state, job, {"step": i18n.t("server.pending.open_entry_step", step=x['step'])[:300], "who": "agent",
-                              "blocked_on": "", "kind": "entry", "personal_step": x["step"],
-                              "personal_why": x.get("blocked_on") or ""}, "open")
+    if _asked_before(state, job, x, recs):
         return ""
     recs.append({"job": job.get("id"), "session": job.get("session") or job.get("resume"), "project": job.get("project"),
                  "seq": job.get("seq"), "origin": job.get("origin"), "step": x["step"],
                  "blocked_on": x.get("blocked_on") or "", "question": x.get("question") or "",
-                 "options": list(x.get("options") or []), "created": now_iso(), "asked": "", "gate": bool(x.get("gate"))})
+                 "options": list(x.get("options") or []), "created": now_iso(), "since": job.get("created") or "",
+                 "asked": "", "gate": bool(x.get("gate")),
+                 "approve": list(x.get("approve") or []), "remind": True})
     _save_asks(state, recs)
-    dated = dated_reminder(state, job, x)
-    return i18n.t("server.pending.ask_you", step=x['step']) + (i18n.t("server.pending.ask_dated", note=dated) if dated else "")
+    return i18n.t("server.pending.ask_you", step=x['step'])
 
 
-def dated_reminder(state, job, x) -> str:
-    """The single place a step with a real time node
- may become an important-matters reminder. Off (DATED_REMINDERS) and fed no due time yet, so it makes none; returns a note."""
-    if not DATED_REMINDERS or not x.get("due"):
-        return ""
-    try:                        # rule 19: read live first; a step already done gets no reminder
-        since = datetime.fromisoformat(job.get("created") or "").replace(tzinfo=TZ).timestamp()
-    except ValueError:
-        since = time.time() - 3600
-    done = livecheck.settled(state, x["step"], since, job.get("session") or job.get("resume") or "",
-                             chat=blocked.CHAT_FILE)
-    if done:
-        return i18n.t("server.pending.reminder_skip", step=x['step'][:40], done=done[:60])
-    cmd = _tool("REMIND", "add_reminder.swift")
-    title = f"{x['step'][:40]} local {x['due'][5:]}"
-    if cmd:
+# ---------------------------------------------------------------- rule 7: his step as one reminder
+
+def same_matter(a, b) -> bool:
+    """Whether texts A and B are one thing for him to do: other amounts or another deadline are never the same."""
+    now = blocked.local_now()
+    da, db = blocked.deadline_of(a, now), blocked.deadline_of(b, now)
+    if da and db and da.date() != db.date():
+        return False
+    num = lambda t: {re.sub(r"[^\d.]", "", m) for m in AMOUNT.findall(t)}
+    if num(a) and num(b) and not num(a) & num(b):
+        return False
+    pa, pb = remindcheck.bigrams(a), remindcheck.bigrams(b)
+    words = lambda t: {w.lower() for w in remindcheck.WORD.findall(t) if w.upper() not in remindcheck.ASCII_STOP}
+    if num(a) & num(b) and (words(a) & words(b) or pa & pb):
+        return True
+    na, nb = norm(a), norm(b)
+    if SequenceMatcher(None, na, nb, autojunk=False).find_longest_match(0, len(na), 0, len(nb)).size >= SAME_RUN:
+        return True
+    return min(len(pa), len(pb)) >= 4 and len(pa & pb) >= SAME_PAIRS * min(len(pa), len(pb))
+
+
+def standing_reminder(recs, text):
+    """A live "Zhongyao Shixiang" (Important Items) reminder on the matter of TEXT (the ledger of remindcheck.py, then the ones made here): {id, title}."""
+    lately = blocked.now_ts() - DONE_DAYS * 86400
+    known = [(e["id"], e["title"], e.get("status") == "live" or e.get("status") in remindcheck.HIS.values()
+              and (e.get("seen_at") or 0) > lately) for e in remindcheck.load()["entries"].values()]
+    ids = {i for i, _, _ in known}
+    known += [(m["id"], m["title"], not r.get("settled") and not r.get("answered")) for r in recs
+              for m in [r.get("reminder") or {}] if m.get("id") and m["id"] not in ids]
+    return next(({"id": i, "title": t} for i, t, live in known if live and same_matter(text, t)), None)
+
+
+def reminder_command(recs) -> list:
+    """The add_reminder.swift arguments for one job's steps RECS (the one with the nearest deadline gives the title)."""
+    now, far = blocked.local_now(), datetime.max.replace(tzinfo=TZ)
+    when = lambda r: blocked.deadline_of(f"{r['step']} {r.get('question') or ''} {r.get('blocked_on') or ''}", now)
+    recs = sorted(recs, key=lambda r: when(r) or far)
+    end = when(recs[0])
+    due = blocked.plan_due(end, now)
+    head = recs[0]["question"] if recs[0]["options"] and recs[0]["question"] else recs[0]["step"]
+    label = i18n.t("server.pending.remind_deadline" if end else "server.pending.remind_at", abbr=localtz.abbr(due), at=end or due)
+    rows = []
+    for r in recs:
+        rows += [f"{i}. {o}" if i else o for i, o in enumerate([r["step"]] + r["options"])]
+        rows += [r["question"]] if r["question"] and r["question"] != head else []
+        rows += [i18n.t("server.pending.remind_why", why=r["blocked_on"])] if r["blocked_on"] else []
+        rows += [i18n.t("server.pending.remind_approve", step=s) for s in r.get("approve") or []]
+    notes = "\n".join(rows + [i18n.t("server.pending.remind_from", project=recs[0].get("project"), job=recs[0].get("job"))])
+    many = i18n.t("server.pending.remind_more", n=len(recs)) if len(recs) > 1 else ""
+    return ["--title", blocked.no_code(f"{BRACKET.sub('', head)[:60]}{many} \u2014 {label}"), "--due", f"{due:%Y-%m-%d %H:%M}", "--notes",
+            blocked.no_code(notes), "--list", REMIND_LIST, "--tz", localtz.name()]
+
+
+def remind_him(recs, group) -> None:
+    """Give the records GROUP of one job their one reminder: the one that stands on that matter, else a new one."""
+    text = " ".join(f"{r['step']} {r['question']}" for r in group)
+    had = standing_reminder([r for r in recs if r not in group], text)
+    at = blocked.now_ts()
+    if had:
+        rem = dict(had, shared=True)
+    else:
+        args, cmd = reminder_command(group), _tool("REMIND", "add_reminder.swift")
+        rem = {"title": args[1], "due": args[3], "tried_at": at}
         try:
-            ok = subprocess.run(cmd + ["--title", title, "--due", x["due"], "--notes", i18n.t("server.pending.reminder_source", job=job.get('id')),
-                                       "--list", REMIND_LIST, "--tz", localtz.STORE_NAME],
-                                capture_output=True, text=True, timeout=90).returncode == 0
-        except (OSError, subprocess.SubprocessError):
-            ok = False
-        if not ok:
-            return i18n.t("server.pending.reminder_failed", zone=localtz.STORE_ABBR, due=x['due'][5:], list=REMIND_LIST)
-    return i18n.t("server.pending.reminder_made", zone=localtz.STORE_ABBR, due=x['due'][5:], list=REMIND_LIST)
+            r = subprocess.run(cmd + args, capture_output=True, text=True, timeout=90) if cmd else None
+            m = re.search(r"^id\s*:\s*(\S+)", r.stdout, re.M) if r else None
+            if r and r.returncode == 0:
+                rem["id"] = m.group(1) if m else rem["title"]
+            elif r:
+                rem.update(error=(r.stdout + r.stderr)[-200:], refused=r.returncode in GATED_EXIT)
+        except (OSError, subprocess.SubprocessError) as e:
+            rem["error"] = str(e)[:200]
+    for r in group:
+        r["reminder"] = rem
+
+
+def remind_all(state) -> None:
+    """Every record of his not yet in "Zhongyao Shixiang" (Important Items) gets its reminder; a failed write is tried again after RETRY_SEC."""
+    recs, now, groups = ask_records(state), blocked.now_ts(), {}
+    for r in recs:
+        rem = r.get("reminder") or {}
+        if r.get("remind") and not r.get("settled") and not r.get("answered") and not rem.get("id") \
+                and not rem.get("refused") and now - rem.get("tried_at", 0) >= RETRY_SEC:
+            for k, v in (("question", ""), ("options", []), ("blocked_on", "")):     # a record of an older version
+                r.setdefault(k, v)
+            groups.setdefault(r.get("job"), []).append(r)
+    for g in groups.values():
+        remind_him(recs, g)
+    if groups:
+        _save_asks(state, recs)
+
+
+def closed_reminders(state) -> dict:
+    """{reminder id: why} of the reminders whose steps he all did or answered (remindcheck.py deletes them): read live."""
+    recs, out, dirty = ask_records(state), {}, False
+    for r in recs:
+        if (r.get("reminder") or {}).get("id") and not r.get("settled") and not r.get("answered"):
+            why = still_his(state, r)
+            if why:
+                r["settled"], dirty = why, True
+    if dirty:
+        _save_asks(state, recs)
+    for r in recs:
+        rid = (r.get("reminder") or {}).get("id")
+        if rid:
+            out.setdefault(rid, []).append(r.get("settled") or (r.get("answered") and i18n.t("server.pending.remind_answered")))
+    return {k: v[0] for k, v in out.items() if all(v)}
 
 
 def ask_lines(rec) -> list:
@@ -1027,15 +1016,17 @@ def ask_lines(rec) -> list:
     seq = i18n.t("server.pending.seq", seq=rec.get('seq')) if rec.get("seq") else ""
     src = f"[{rec.get('project')}]{seq}"
     q = rec.get("question") or (rec.get("blocked_on") if ASKING.search(rec.get("blocked_on") or "") else "")
-    if q or rec.get("options"):
+    rem = rec.get("reminder") or {}
+    kept = [i18n.t("server.pending.remind_kept", list=REMIND_LIST, due=rem["due"][5:])] if rem.get("id") and rem.get("due") else []
+    if rec.get("options") or q and selfdo.decision(dict(rec, question=q)):
         rows = [i18n.t("server.pending.answer", src=src, question=q or rec['step'])]
         if rec.get("options"):
             rows += [i18n.t("server.pending.options")] + [f"{i}. {o}" for i, o in enumerate(rec["options"], 1)]
         else:
             rows.append(i18n.t("server.pending.no_options"))
-        return rows + [i18n.t("server.pending.for", step=rec['step'])]
+        return rows + [i18n.t("server.pending.for", step=rec['step'])] + kept
     return [i18n.t("server.pending.do", src=src, step=rec['step'])] + (
-        [i18n.t("server.pending.why_you", why=rec['blocked_on'])] if rec.get("blocked_on") else [])
+        [i18n.t("server.pending.why_you", why=rec['blocked_on'])] if rec.get("blocked_on") else []) + kept
 
 
 def numbered(blocks, start=1) -> list:
@@ -1056,10 +1047,10 @@ def ask_text(recs) -> str:
 def still_his(state, r) -> str:
     """Rule 19: why ask record R is no longer on him, read live right before it goes out ("" = ask it). Only a step
  to do (a question waits for his answer): his own words or a later agent of the same session say it was done."""
-    if r.get("question") or r.get("options"):
+    if selfdo.decision(r):
         return ""
     try:
-        since = datetime.fromisoformat(r.get("created") or "").replace(tzinfo=TZ).timestamp()
+        since = datetime.fromisoformat(r.get("since") or r.get("created") or "").replace(tzinfo=TZ).timestamp()
     except ValueError:
         return ""
     return livecheck.settled(state, r.get("step") or "", since, r.get("session") or "", chat=blocked.CHAT_FILE)
@@ -1071,13 +1062,21 @@ def take_asks(state) -> list:
     recs = ask_records(state)
     new = [r for r in recs if not r.get("asked")]
     for r in new:
-        r["asked"] = now_iso()
         why = still_his(state, r)
         if why:
-            r["settled"] = why
+            r.update(settled=why, asked=now_iso())
     if new:
         _save_asks(state, recs)
-    return [r for r in new if not r.get("settled")]
+    remind_all(state)                       # rule 7: the reminder stands at once, the chat line waits for the morning
+    if blocked.quiet():
+        return []
+    recs = ask_records(state)
+    new = [r for r in recs if not r.get("asked")]
+    for r in new:
+        r["asked"] = now_iso()
+    if new:
+        _save_asks(state, recs)
+    return [r for r in new if selfdo.decision(r) or not (r.get("reminder") or {}).get("shared")]
 
 
 def by_chat(recs) -> dict:
@@ -1100,6 +1099,12 @@ def migrate(state) -> list:
  that only wait for a date (rule 11) or on someone outside (rule 15) are released, one line each; a held step that
  waits on the outside world (rule 18) becomes a timed dispatch or a start condition (later.route)."""
     out = []
+    for it in items(state, ("open", "stuck", "resumed", "duty", "doing")):
+        if it.get("kind") in ("entry", "schedule"):           # rule 12: the former "open the entry first" items
+            ask(state, {"id": it["job"], "project": it["project"], "seq": it.get("seq"), "origin": it.get("origin")},
+                {"step": it.get("personal_step") or it["step"], "blocked_on": it.get("personal_why") or ""})
+            it.update(status="asked", who="user", closed=now_iso(), closed_by="")
+            save(state, it)
     for it in items(state, ("open", "stuck", "resumed")):
         if it.get("who") != "user" and external_wait(it):     # rule 15: the project's own line follows it
             it.update(status="dropped", closed=now_iso(), closed_by="external")
@@ -1112,8 +1117,6 @@ def migrate(state) -> list:
             out.append((it.get("origin"), defer(state, {"id": it["job"], "project": it["project"],
                                                         "origin": it.get("origin")}, it, it["id"])))
     for it in items(state, ("open", "stuck")):
-        if it.get("kind") == "entry":           # rule 12: opening his entry is the agent's, it waits on nothing
-            continue
         if blocked.needs_him(i18n.t("server.pending.step_dot", step=it['step'], blocked_on=it.get('blocked_on') or '')):     # rule 13
             blocked.report_step(state, {"id": it["job"], "project": it["project"], "origin": it.get("origin")}, it)
             it.update(status="dropped", closed=now_iso(), closed_by="blocked")
@@ -1195,18 +1198,8 @@ def supersede(state, project, jobs, words, by="", why="") -> list:
 
 
 def resume_text(it) -> str:
-    if it.get("kind") == "entry":
-        return entry_text(it)
     why = (i18n.t("prompts.pending.cleared", cleared_from=it.get('cleared_from') or i18n.t("prompts.pending.some_condition"), cleared_why=it.get('cleared_why'), cleared_by=it.get('cleared_by')) if it.get("cleared_by") else i18n.t("prompts.pending.no_condition"))
     return (i18n.t("prompts.pending.resume_text", step=it['step'], why=why, tries=it.get('tries', 0), MAX_TRIES=MAX_TRIES))
-
-
-def entry_text(it) -> str:
-    """Rule 12: what the step's own session is told: open the entry to his step and hand it over, not do the step."""
-    why = i18n.t("prompts.pending.paren", personal_why=it['personal_why']) if it.get("personal_why") else ""
-    how = (i18n.t("prompts.pending.how_scan") if entry_kind(it) == "scan" else
-           i18n.t("prompts.pending.how_link"))
-    return (i18n.t("prompts.pending.entry_text", personal_step=it.get('personal_step'), why=why, how=how, tries=it.get('tries', 0), MAX_TRIES=MAX_TRIES))
 
 
 def notice_resumed(it, nxt_id) -> str:
@@ -1239,9 +1232,9 @@ def sweep(state, read, cont, ended) -> list:
  that ran before every return was settled): when a continuation took that session over the item follows it, else
  the item is settled from that job's end once its report is out. READ(id) -> job record, CONT(job) -> id of the job
  that continued it or None, ENDED = ended job statuses. Returns [(origin, chat line)]."""
-    out = []
+    out, rows = [], None            # rows: one reading of every item for the jobs with nothing left to settle
     for it in items(state, ("open",)):
-        if it.get("who") == "tenthlegion" or it.get("kind") == "entry":   # rule 9 / 12: never silently into a session
+        if it.get("who") == "tenthlegion":           # rule 9: never silently into a session
             continue
         nxt = latest(it["job"], read, cont)
         if nxt:
@@ -1258,8 +1251,13 @@ def sweep(state, read, cont, ended) -> list:
         if nxt:
             it["resumed_as"] = nxt
             save(state, it)
+            rows = None
             continue
         if job.get("notified"):
+            rows = items(state, None) if rows is None else rows
+            if not held_for(state, job, rows) and any(job["id"] in (x.get("from_jobs") or []) for x in rows):
+                continue                     # settled before (capture would find nothing): 44 such a round, 2026-12-16
+            rows = None
             out += [(it.get("origin"), x) for x in capture(state, job)[1]]
     return out
 

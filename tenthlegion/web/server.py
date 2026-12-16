@@ -849,6 +849,8 @@ class WebApp:
                 resp.headers["Cache-Control"] = "public, max-age=31536000, immutable" if request.query.get("v") else "no-cache"
             self.squeeze(request, resp)
             return resp
+        except tl_service.NoWeek as e:
+            return web.json_response({"error": str(e), "empty": True}, status=404)
         except (tl_service.ActionError, cycle_service.ActionError, pref_service.PrefError, PermissionError,
                 ValueError, KeyError) as e:
             return web.json_response({"error": str(e)}, status=400)

@@ -4,9 +4,12 @@ tick(d) is run by the service's overseer-keeper thread (core/ops.py) when poked 
 every few minutes as a backstop. Rules decide; a model is asked only to place new messages (intake.py) and to compare
 the result of a finished job with his requirements (judge). For every open matter:
 
-1. settle: a probe decides its requirement; a finished job's result is compared with each open requirement once. What
- the report proves to exist is only "produced, to be checked"; code then opens the cited file / commit / page and a
+1. settle: a probe decides its requirement; the result of a job that came back, also one that broke off, is compared
+ with each open requirement once; a result that landed or changed without any job ending is read again (reread);
+ what stands as waiting for him although his words decide it goes on, with his words as proof (decide). What the report proves to exist is only "produced, to be checked"; code then opens the cited file / commit / page and a
  second look compares it with how he asked for it (review), his words and the result both quoted and checked.
+ A question answered in the chat after it was placed is crossed off from the answer itself (answered), and "send
+ nothing" from the record of outward sends (nothing_sent): neither waits for an own step.
 2. take up: a chain that broke off is continued (dispatch.follow) with his own words and what is missing. Whether
  other matters have agents in the same project does not matter: that rule of patrol.tick kept both jobs judged
  "push" at from being pushed.
@@ -17,12 +20,14 @@ the result of a finished job with his requirements (judge). For every open matte
 4. nudge: a live agent that only waits for the test lane for WAIT_S is told once to go on with the rest meanwhile.
 5. own step: the plan is Tenth Legion's own work (verify a claim, look something up): Tenth Legion itself is run on it in its
  workspace (dispatch.run_duty, the channel pending.py uses for its duties), never an agent overseeing for it.
+ Checking what is produced has its own daily number, outside the hourly share, and no held step stops it (verify).
 6. tell him only when a matter is really finished, late, stuck beyond Tenth Legion, or his step never reached him; in
- SPEAK hours; each once.
+ SPEAK hours; each once. The 8:30 brief is written after every unsettled matter was read back, within READBACK_S.
 Sends to the outside and paused lines are never started here: those stay with patrol.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import subprocess
@@ -46,6 +51,11 @@ SPEAK = (8, 23)
 WEB = {"channel": "web", "chat_id": "web"}      # a line with no chat of its own goes to the main conversation
 BRIEF_AT = 8.5                  # his local clock
 JUDGE_DAY, INTAKE_DAY = 96, 60   # model calls a day: comparing and planning; placing his words, never short of the others
+CHECK_DAY = 40                  # Tenth Legion's own steps that only check what is produced: outside OWN_DAY's hourly share
+READ_DAY, READ_ROUND = 160, 6   # opening results and comparing them: calls a day (not by the hour) and per round
+READ_BATCH, READ_CHARS = 6, 40000        # results opened in one call
+REREAD_S = 900                  # a result that keeps changing is read again after this, then twice, four times... as long
+READBACK_S, READBACK_CALLS, READBACK_LEAD_H = 480, 30, 0.14      # before the brief: every unsettled matter, at most this long
 DONE_DAY = 80                   # comparing a job that came back and the next step after it (two waited 33 min)
 ALIVE_S = 30 * 60               # no tick for this long: patrol takes its jobs back (owns)
 POKE = threading.Event()
@@ -63,10 +73,22 @@ SHOWN_MIN = 20                  # a quote shorter than this, or a heading, shows
 LOOKS = re.compile(r"(?i)readme|\.(html?|css|svg|md)$|^url:")     # judged by how it looks: text alone never settles it
 SCHEMA = {"type": "object", "properties": {"reqs": {"type": "array", "items": {"type": "object", "properties": {
     "n": {"type": "integer"}, "state": {"type": "string", "enum": ["met", "claimed", "open", "him", "void"]},
-    "how": {"type": "string"}, "result": {"type": "string"}, "ref": {"type": "string"}},
+    "how": {"type": "string"}, "result": {"type": "string"}, "ref": {"type": "string"}, "quote": {"type": "string"}},
     "required": ["n", "state", "how", "result", "ref"]}},
     "next_who": {"type": "string", "enum": ["tenthlegion", "agent", "him", "none"]}, "next": {"type": "string"}},
     "required": ["reqs", "next_who", "next"]}
+DECIDE = {"type": "object", "properties": {"reqs": {"type": "array", "items": {"type": "object", "properties": {
+    "n": {"type": "integer"}, "decided": {"type": "boolean"}, "state": {"type": "string", "enum": ["void", "open"]},
+    "quote": {"type": "string"}, "what": {"type": "string"}}, "required": ["n", "decided", "state", "quote", "what"]}}}, "required": ["reqs"]}
+QUOTE_MIN, WORDS_DAYS, WORDS_CHARS = 5, 3, 6000
+ANSWERS = {"type": "object", "properties": {"reqs": {"type": "array", "items": {"type": "object", "properties": {
+    "n": {"type": "integer"}, "kind": {"type": "string", "enum": ["answer", "no_send", "work"]}, "answered": {"type": "boolean"},
+    "asked": {"type": "string"}, "reply": {"type": "string"}, "shown": {"type": "string"}},
+    "required": ["n", "kind", "answered", "asked", "reply", "shown"]}}}, "required": ["reqs"]}
+ANSWER_ROUND = 12               # matters whose new replies are compared in one round
+ANSWER_S, ANSWER_N, ANSWER_ROWS, ANSWER_CHARS, ANSWER_MIN = 7200, 8, 40, 2500, 4      # replies read after each message of his
+TESTS = re.compile(r"(^|/)(tests?|fixtures|snapshots?)/|\.(lock|svg|png|jpe?g|pdf)$|(^|/)i18n/|\.md$")
+DIFF_MIN = 1500
 
 
 def poke():
@@ -85,8 +107,8 @@ def share(cap, now) -> float:
 
 
 def budget(now, kind="judge") -> bool:
-    """Take one model call from today's allowance for KIND: "judge", "intake" or "done"."""
-    day, cap = ledger.now_iso(now)[:10], share(JUDGE_DAY, now) if kind == "judge" else DONE_DAY if kind == "done" else INTAKE_DAY
+    """Take one model call from today's allowance for KIND: "judge", "intake", "done" or "read"."""
+    day, cap = ledger.now_iso(now)[:10], share(JUDGE_DAY, now) if kind == "judge" else {"done": DONE_DAY, "read": READ_DAY}.get(kind, INTAKE_DAY)
 
     def go(m):
         j = m.get(kind) or {}
@@ -152,19 +174,37 @@ def ask_default(d):
                                                             **({"model": "opus"} if schema is planner.PLAN else {}))
 
 
+def commit_text(h, cwd) -> str:
+    """Commit H as its message and its changes, program files before tests and data, each file with its share of the
+ room: the list of 300 files of one commit hid its code and four requirements stayed unchecked."""
+    git = lambda *a: subprocess.run(["git", "-C", cwd, "show", "-m", "--first-parent", *a, h], capture_output=True, text=True,        # noqa: E731
+                                    errors="replace", timeout=30).stdout
+    text = git("-s", "--format=%s%n%b").strip()[:OPEN_MAX // 3]
+    parts = [p for p in re.split(r"(?m)^(?=diff --git )", git("-p", "--format=")) if p.strip()]
+    name = lambda p: p.split("\n", 1)[0].rpartition(" b/")[2]        # noqa: E731
+    parts.sort(key=lambda p: bool(TESTS.search(name(p))))
+    each = max(DIFF_MIN, (OPEN_MAX - len(text)) // max(1, len(parts)))
+    for i, p in enumerate(parts):
+        if len(text) + min(len(p), each) > OPEN_MAX - 200:
+            return f"{text}\n\n({len(parts) - i} more files: {', '.join(name(x) for x in parts[i:])})"[:OPEN_MAX]
+        text += "\n\n" + (p if len(p) <= each else p[:each - 8] + "\n(cut)")
+    return text
+
+
 def open_result(ref, cwd) -> str:
-    """The text of what REF points at (a file, a commit's change, a page); '' when there is nothing to read as text."""
+    """The text of what REF points at (a file, a log from its end, a commit's change, a page); '' when there is nothing
+ to read as text."""
     kind, _, what = (ref or "").partition(":")
     try:
         if kind == "file" and ledger.ref_ok(ref):
             p = Path(os.path.expanduser(what))
+            if p.suffix in (".jsonl", ".log") and p.is_file():
+                return probes.tail(p, OPEN_MAX * 4)[-OPEN_MAX:]
             raw = p.read_bytes()[:OPEN_MAX * 4] if p.is_file() else b""
             return "" if b"\0" in raw else raw.decode("utf-8", "replace")[:OPEN_MAX]
         if kind == "commit" and ledger.ref_ok(ref, cwd):
             h, _, repo = what.partition("@")
-            r = subprocess.run(["git", "-C", os.path.expanduser(repo) or cwd or str(ledger.ROOT), "show", "--stat", "-p", "--format=%s%n%b", h],
-                               capture_output=True, text=True, errors="replace", timeout=30)
-            return r.stdout[:OPEN_MAX]
+            return commit_text(h, os.path.expanduser(repo) or cwd or str(ledger.ROOT))
         if kind == "url":
             return probes.page_text(what)[:OPEN_MAX]
     except (OSError, subprocess.TimeoutExpired):
@@ -172,13 +212,14 @@ def open_result(ref, cwd) -> str:
     return ""
 
 
-def review(it, rows, cwd, ask, now) -> dict:
+def review(it, rows, cwd, ask, now, opened=None) -> dict:
     """{n: (state, his words, what is shown, why)} for the requirements a report claims met: the results are opened and
- compared with how he asked for them; both quotes must really stand there, else it stays "produced, to be checked"."""
+ compared with how he asked for them; both quotes must really stand there, else it stays "produced, to be checked".
+ OPENED collects the requirements that really were looked at."""
     texts = {x["n"]: open_result(x.get("ref"), cwd) for x in rows}
     out = {x["n"]: ("claimed", "", "", "") for x in rows}
     todo = [x for x in rows if texts[x["n"]].strip()]
-    if not todo or not budget(now):
+    if not todo or not budget(now, "read"):
         return out
     req, ref = {r["n"]: r["text"] for r in it["reqs"]}, {x["n"]: x.get("ref") or "" for x in rows}
     words = "\n".join(f"- {s['words']}" for s in it["said"])
@@ -195,12 +236,14 @@ def review(it, rows, cwd, ask, now) -> dict:
         n = a.get("n")
         if n not in texts or not texts[n]:
             continue
+        if opened is not None:
+            opened.add(n)
         parts = a.get("parts") or []
         asked, shown = (" / ".join(p.get(k) or "" for p in parts) for k in ("asked", "shown"))
         if a.get("verdict") == "differs":
             out[n] = ("open", asked, shown, a.get("why") or "")
-        elif a.get("verdict") == "fits" and parts and not LOOKS.search(ref[n]) and all(quoted(p, words, texts[n]) for p in parts):
-            out[n] = ("met", asked, shown, "")
+        elif a.get("verdict") == "fits" and parts and all(quoted(p, words, texts[n]) for p in parts):
+            out[n] = ("claimed" if LOOKS.search(ref[n]) else "met", asked, shown, "")
         else:
             out[n] = ("claimed", "", "", a.get("why") or "")
     return out
@@ -244,13 +287,14 @@ def settle(d, it, jobs, ask, now) -> dict:
     """Verify IT against real results; returns the record as it stands afterwards."""
     mid, a = it["id"], acts(it["id"])
     judged = a.get("judged") or []
-    ended = [j for j in jobs if j["id"] not in judged and j["status"] not in d.LIVE and j.get("notified")]
+    ended = [j for j in sorted(jobs, key=planner.ended) if j["status"] not in d.LIVE and j.get("notified")
+             and (j["id"] not in judged or view.uncompared(d, j, a))]
     if any(r.get("probe") for r in it["reqs"]) and (ended or now - a.get("probed", 0) >= PROBE_EVERY_S):
         if probe_reqs(it, now):
             it = ledger.load(mid)
     for j in ended:
         todo = [r for r in it["reqs"] if r["state"] in ("open", "claimed", "him") and not r.get("probe")]
-        if view.job_state(d, j) in ("done", "him") and todo:
+        if todo and (view.job_state(d, j) in ("done", "him") or view.uncompared(d, j, a)):
             if not budget(now, "done"):
                 break
             try:
@@ -265,8 +309,9 @@ def settle(d, it, jobs, ask, now) -> dict:
             if ans:
                 apply(it, j, todo, ans, ask, now)
                 it = ledger.load(mid)
-        judged = (judged + [j["id"]])[-20:]
-        act(mid, judged=judged, judge_fail=0)
+        judged = ([x for x in judged if x != j["id"]] + [j["id"]])[-20:]
+        a = dict(a, judged=judged, compared=([x for x in a.get("compared") or [] if x != j["id"]] + [j["id"]])[-20:])
+        act(mid, judged=judged, compared=a["compared"], judge_fail=0)
     return it
 
 
@@ -279,9 +324,10 @@ def judge_request(it, job, todo) -> str:
 
 def apply(it, job, todo, ans, ask, now):
     """Write the judge's answers, each only as far as the opened result backs it."""
-    by = {r["n"] for r in todo}
+    by, seen, words = {r["n"]: r for r in todo}, set(), his_words(it, now)
     rows = [x for x in ans.get("reqs") or [] if x.get("n") in by and x.get("state") in ledger.STATES]
-    looked = review(it, [x for x in rows if x["state"] == "met"], job.get("cwd"), ask, now)
+    rows = [x for x in rows if (x["state"] != "void" or said_so(x.get("quote"), words)) and not older(by[x["n"]], job, x["state"])]
+    looked = review(it, [x for x in rows if x["state"] == "met"], job.get("cwd"), ask, now, seen)
     for x in rows:
         state, asked, shown, why = looked.get(x["n"], (x["state"], "", "", ""))
         ref = x.get("ref") or ""
@@ -291,16 +337,238 @@ def apply(it, job, todo, ans, ask, now):
         if state != "met" and not ledger.ref_ok(ref):
             ref = f"job:{job['id']}"
         ledger.set_req(it["id"], x["n"], state, x.get("how") or "", why or x.get("result") or "", ref, job.get("cwd"), asked if state == "met" else "", shown)
+        if x["n"] in seen:
+            remember(it["id"], x["n"], evidence(ref, job.get("cwd")), now)
     nxt = {"who": ans.get("next_who") or "tenthlegion", "what": ledger._clip(ans.get("next"), 80)}
     ledger.update(it["id"], lambda r: r.update(next=None if nxt["who"] == "none" else nxt))
+
+
+def older(req, job, state) -> bool:
+    """JOB ended before REQ was last looked at: it may add something, never take back what was seen since."""
+    at = (req.get("proof") or {}).get("at") or ""
+    return state in ("open", "him") and req["state"] != "open" and at > planner.ended(job)
+
+
+# ---------------------------------------------------------------- 1b. read again what changed
+
+def evidence(ref, cwd, deep=False) -> str:
+    """What REF looks like now, as a short mark that changes when it does; '' when there is nothing to read. A page is
+ fetched only when DEEP."""
+    kind, _, what = (ref or "").partition(":")
+    try:
+        if kind == "file" and what:
+            s = Path(os.path.expanduser(what)).stat()
+            return f"{s.st_mtime_ns}:{s.st_size}"
+        if kind == "commit" and ledger.ref_ok(ref, cwd):
+            return what
+        if kind == "url" and deep:
+            text = probes.page_text(what)
+            return hashlib.sha1(text.encode()).hexdigest() if text else ""
+    except OSError:
+        pass
+    return ""
+
+
+def remember(mid, n, mark, now):
+    """Note that requirement N was read when its evidence looked like MARK."""
+    was = dict(acts(mid).get("read") or {})
+    old = was.get(str(n)) or {}
+    again = old.get("tries", 0) + 1 if old and now - old.get("at", 0) < PROBE_EVERY_S else 0
+    act(mid, read=dict(was, **{str(n): {"sig": mark, "at": now, "tries": again}}))
+
+
+def lane(now, full=False) -> dict:
+    """How much of one round may go into reading results: FULL before the morning brief, when everything is read back."""
+    return {"full": full, "calls": READBACK_CALLS if full else READ_ROUND, "end": time.monotonic() + READBACK_S, "unread": [], "answers": ANSWER_ROUND}
+
+
+def stale(it, cwd, now, ln) -> list:
+    """The unsettled requirements of IT whose evidence was never opened or changed since; no model, only local reads
+ (a page at most every PROBE_EVERY_S, or before the brief)."""
+    was, out, marks = acts(it["id"]).get("read") or {}, [], {}
+    for r in it["reqs"]:
+        if r["state"] in ledger.SETTLED or r.get("probe") or not r.get("proof"):
+            continue
+        ref, old = r["proof"].get("ref") or "", was.get(str(r["n"])) or {}
+        if ref not in marks:
+            marks[ref] = evidence(ref, cwd, ref.startswith("url:") and (ln["full"] or now - old.get("at", 0) >= PROBE_EVERY_S))
+        mark = marks[ref]
+        if not mark or mark == old.get("sig"):
+            continue
+        if old and not ln["full"] and not probes.implied(r) and now - old["at"] < min(REREAD_S * 2 ** old.get("tries", 0), PROBE_EVERY_S):
+            continue
+        if not old and r["state"] != "claimed" and not (ref.startswith("file:") and int(mark.split(":")[0]) / 1e9 > ledger.ts_of(r["proof"]["at"]) + 1):
+            remember(it["id"], r["n"], mark, 0)         # read when it was judged: the starting point, its first change is read at once
+            continue
+        out.append((r, ref, mark))
+    return out
+
+
+def reread(it, jobs, ask, now, ln) -> dict:
+    """Results that landed or changed without a job ending are read again in the next round: a push record by code, the
+ rest opened and compared with his words. Nothing changed costs no call. Returns the record as it stands afterwards."""
+    mid, cwd, left = it["id"], jobs[0].get("cwd") if jobs else None, []
+    for r, ref, mark in stale(it, cwd, now, ln):
+        p = probes.implied(r)
+        ok, said, at = probes.run(p) if p else (None, "", "")
+        if ok:
+            ledger.set_req(mid, r["n"], "met", f"probe {p['kind']}", said, at, by="probe")
+        if ok is not None or (LOOKS.search(ref) and r["state"] == "claimed"):
+            remember(mid, r["n"], mark, now)            # decided by code, or only eyes can settle it: Tenth Legion's own step
+        else:
+            left.append((r, ref, mark))
+    while left:
+        batch, left = left[:READ_BATCH], left[READ_BATCH:]
+        while len(batch) > 1 and sum(len(open_result(x, cwd)) for x in {b[1] for b in batch}) > READ_CHARS:
+            left.insert(0, batch.pop())
+        if ln["calls"] <= 0 or time.monotonic() > ln["end"]:
+            ln["unread"].append(mid)
+            break
+        ln["calls"] -= 1
+        seen = set()
+        got = review(it, [{"n": r["n"], "ref": ref} for r, ref, _ in batch], cwd, ask, now, seen)
+        if not seen and any(open_result(ref, cwd).strip() for _, ref, _ in batch):
+            ln["unread"].append(mid)                    # the model is down or the day's calls are gone: the rest waits too
+            ln["calls"] = 0
+            break
+        for r, ref, mark in batch:
+            state, asked, shown, why = got[r["n"]]
+            if state == "met" or (r["state"] == "claimed" and state == "open") or (r["state"] == "open" and state == "claimed" and shown):
+                ledger.set_req(mid, r["n"], state, i18n.t("server.overseer.reread"), why or shown, ref, cwd, asked if state == "met" else "", shown)
+            remember(mid, r["n"], mark, now)
+    return ledger.load(mid)
+
+
+# ---------------------------------------------------------------- 1c. what his words decide already
+
+def his_words(it, now) -> str:
+    """His words on this matter, and what he said on any other in the last days: a rule given there holds here too."""
+    since = ledger.now_iso(now - WORDS_DAYS * 86400)
+    rows = sorted((s["at"], s["words"]) for x in ledger.items() if x["id"] != it["id"] for s in x["said"] if s["at"] >= since)
+    return "\n".join([f"- {s['words']}" for s in it["said"]] + ["", "\n".join(f"- {w}" for _, w in rows)[-WORDS_CHARS:]]).strip()
+
+
+def said_so(quote, words) -> bool:
+    return len(ledger.norm(quote)) >= QUOTE_MIN and ledger.norm(quote) in ledger.norm(words)
+
+
+def decide(d, it, ask, now, ln) -> dict:
+    """What stands as waiting for him although his words settle it goes on without him. Each answer must quote him, and
+ code looks the quote up. A payment, a face check, a signature or a send to the outside is never put to the model; the
+ same question is asked once for the same words."""
+    nxt, plan = it.get("next") or {}, (it.get("plans") or [{}])[-1]
+    rows = [(r["n"], r["text"]) for r in it["reqs"] if r["state"] == "him"]
+    if not rows and nxt.get("who") == "him" and plan.get("action") != "told":
+        rows = [(0, nxt.get("what") or "")]
+    rows = [(n, t) for n, t in rows if t and not d.selfdo.personal({"step": t}) and not planner.outward(d, t)]
+    key = hashlib.sha1(repr((rows, len(it["said"]))).encode()).hexdigest()[:12]
+    if not rows or acts(it["id"]).get("decided") == key or ln["calls"] <= 0 or not budget(now, "read"):
+        return it
+    words = his_words(it, now)
+    ln["calls"] -= 1
+    try:
+        ans = ask(i18n.t("prompts.overseer.decide_system"), i18n.t("prompts.overseer.decide_request", title=it["title"], said=words,
+                                                                   items="\n".join(f"{n}. {t}" for n, t in rows)), DECIDE)
+    except Exception:                               # noqa: BLE001 (asked again next round)
+        return it
+    act(it["id"], decided=key)
+    for a in ans.get("reqs") or []:
+        if not a.get("decided") or a.get("n") not in [n for n, _ in rows] or not said_so(a.get("quote"), words):
+            continue
+        what = ledger._clip(a.get("what"), 80)
+        if a["n"]:
+            ledger.set_req(it["id"], a["n"], a["state"], i18n.t("server.overseer.by_words"), f"\u300c{ledger._clip(a['quote'], 80)}\u300d {what}")
+        if nxt.get("who") == "him":
+            ledger.update(it["id"], lambda x, what=what: x.update(next={"who": "tenthlegion", "what": what or nxt.get("what")}), "his words decide it")
+    return ledger.load(it["id"])
+
+
+# ---------------------------------------------------------------- 1d. what was answered in the chat
+
+def replies(it, rows) -> list:
+    """What followed his messages on IT in the same conversation: up to ANSWER_N replies after each, within ANSWER_S."""
+    conv, out = {r["id"]: r.get("conv") for r in rows}, {}
+    for s in [s for s in it["said"] if s["msg"] in conv]:
+        at, n = ledger.ts_of(s["at"]), 0
+        for r in rows:
+            if not at < ledger.ts_of(r["ts"]) <= at + ANSWER_S or r.get("conv") != conv[s["msg"]]:
+                continue
+            n += r["role"] == "tenthlegion"
+            if n > ANSWER_N:
+                break
+            out[r["id"]] = r
+    return sorted(out.values(), key=lambda r: r["ts"])[-ANSWER_ROWS:]
+
+
+def answered(d, it, jobs, ask, now, ln) -> dict:
+    """Cross off what Tenth Legion has answered in the chat, in the round after the answer and without an own step: at four answered matters waited 45 min for one, the day's share of them being used up. The model only points at
+ the reply; code checks that it came after his words and after the last look, and that both quotes stand there."""
+    mid, left = it["id"], [r for r in it["reqs"] if r["state"] in ("open", "claimed") and not r.get("probe")]
+    if not left:
+        return it
+    if "talk" not in ln:
+        ln["talk"] = [r for r in intake.messages(ledger.now_iso(now - WORDS_DAYS * 86400)) if not r["text"].startswith(intake.NOISE)]
+    rows = replies(it, ln["talk"])
+    back = {r["id"]: r for r in rows if r["role"] == "tenthlegion"}
+    key = hashlib.sha1(repr((sorted(back), len(it["said"]), len(it["reqs"]))).encode()).hexdigest()[:12]
+    if back and acts(mid).get("answers") != key and ln["answers"] > 0 and budget(now, "read"):
+        ln["answers"] -= 1
+        at = lambda t: t[5:19].replace("T", " ")        # noqa: E731
+        talk = "\n\n".join(f"[{'reply ' + r['id'] if r['id'] in back else 'HIM'}] {at(r['ts'])}\n{r['text'][:ANSWER_CHARS]}" for r in rows)
+        try:
+            ans = ask(i18n.t("prompts.overseer.answers_system"), i18n.t(
+                "prompts.overseer.answers_request", title=it["title"], said="\n".join(f"- {at(s['at'])} {s['words']}" for s in it["said"]),
+                reqs="\n".join(f"{r['n']}. {r['text']}" for r in left), talk=talk), ANSWERS)
+        except Exception:                           # noqa: BLE001 (asked again next round)
+            return it
+        by, bans = {r["n"]: r for r in left}, {}
+        for a in ans.get("reqs") or []:
+            r, row = by.get(a.get("n")), back.get(a.get("reply"))
+            his, shown = ledger.norm(a.get("asked")), ledger.norm(a.get("shown"))
+            asked = next((s["at"] for s in it["said"] if len(his) >= 2 and his in ledger.norm(s["words"])), None)
+            if not r or not asked:
+                continue
+            if a.get("kind") == "no_send":
+                bans[str(r["n"])] = a["asked"]
+            elif a.get("kind") == "answer" and a.get("answered") and row and row["ts"] > max(asked, (r.get("proof") or {}).get("at") or "") \
+                    and len(shown) >= ANSWER_MIN and shown in ledger.norm(row["text"]):
+                ledger.set_req(mid, r["n"], "met", i18n.t("server.overseer.answered"), a["shown"], f"msg:{row['id']}",
+                               asked=a["asked"], shown=a["shown"], by="chat")
+        act(mid, answers=key, bans=bans)
+        it = ledger.load(mid)
+    return nothing_sent(d, it, jobs, now)
+
+
+def nothing_sent(d, it, jobs, now) -> dict:
+    """"Send nothing" is met once everything else is settled, nobody works on the matter and the record of outward sends
+ (dispatch/sendguard.py) shows none since his first words. That record keeps WINDOW_S, so it is read every round; a
+ gap or any send leaves the requirement to Tenth Legion's own step."""
+    import sendguard            # dispatch/, on sys.path once the service or the CLI runs
+    a = acts(it["id"])
+    bans = a.get("bans") or {}
+    if not bans:
+        return it
+    start = min(ledger.ts_of(s["at"]) for s in it["said"])
+    log, upto = ledger.read_json(sendguard.state_path()), a.get("unsent_to") or start
+    if not isinstance(log, dict) or now - upto >= sendguard.WINDOW_S - EVERY_S or any(s["at"] >= upto for s in log.get("sends") or []):
+        act(it["id"], bans={})
+        return it
+    act(it["id"], unsent_to=now)
+    left = [r for r in it["reqs"] if r["state"] not in ledger.SETTLED]
+    if any(str(r["n"]) not in bans for r in left) or any(view.job_state(d, j) in ("live", "paused", view.WAIT_EXT) for j in jobs):
+        return it
+    said = i18n.t("server.overseer.unsent", at=ledger.now_iso(start)[11:16], to=ledger.now_iso(now)[11:16])
+    for r in left:
+        ledger.set_req(it["id"], r["n"], "met", i18n.t("server.overseer.sendlog"), said, "cmd:python3 tenthlegion/dispatch/sendguard.py list",
+                       asked=bans[str(r["n"])], shown=said, by="sendlog")
+    return ledger.load(it["id"])
 
 
 # ---------------------------------------------------------------- 2. take up
 
 def held(d, job) -> bool:
     """A step of JOB that pending.py holds comes back by itself."""
-    return any(job["id"] in [p["job"]] + list(p.get("from_jobs") or []) and p.get("status") in ("open", "resumed")
-               for p in d.pending.items(d.STATE, None))
+    return job["id"] in view.held_ids(d)
 
 
 def stuck_job(d, it, jobs):
@@ -348,6 +616,8 @@ def take_up(d, it, jobs, now, room) -> bool:
 def replan(d, it, jobs, ask, now, room) -> tuple:
     """(chat lines, True when an agent was started): the next step of a matter nobody is on (planner.py)."""
     a = acts(it["id"])
+    if verify(d, it, jobs, a, now):
+        return [], False
     if now < a.get("plan_after", 0) or _round["plans"] >= PLAN_ROUND or not planner.due(d, it, jobs, set(a.get("judged") or []), now):
         return [], False
     if any(held(d, j) for j in jobs) or any(gated(d, it, j) and view.job_state(d, j) in ("broken", "him") for j in jobs):
@@ -361,6 +631,20 @@ def replan(d, it, jobs, ask, now, room) -> tuple:
     p = planner.plan(d, it, jobs, ask, facts(max(jobs, key=planner.ended)) if jobs else "(none)", now)
     it = ledger.load(it["id"])
     return [], bool(p) and bool(planner.carry_out(d, it, p, jobs, origin_of(it, jobs) or WEB))
+
+
+def verify(d, it, jobs, a, now) -> bool:
+    """Only produced results are left: the next step is Tenth Legion opening them, written down by rule. A held step of a job or
+ a question to him keeps nobody from looking. Once; a check that settled nothing is planned like everything else."""
+    left = [r["n"] for r in it["reqs"] if r["state"] == "claimed"]
+    asked = (it.get("plans") or [{}])[-1].get("action") == "him"
+    if not left or any(r["state"] == "open" for r in it["reqs"]) or any(not planner.moved(it, p) for p in (it.get("plans") or [])[-3:] if p["action"] == "own") \
+            or any(j["status"] in d.LIVE or not j.get("notified") or view.uncompared(d, j, a) for j in jobs) or (not asked and planner.waiting(it, now, jobs)):
+        return False
+    nxt = it.get("next") or {}
+    planner.record(it, "own", i18n.t("server.overseer.check_method"), i18n.t("server.overseer.check_text", reqs=", ".join(map(str, left))), left,
+                   nxt=nxt if nxt.get("who") == "him" else {"who": "tenthlegion", "what": i18n.t("server.overseer.check_method")})
+    return True
 
 
 # ---------------------------------------------------------------- 3. thaw, 4. nudge
@@ -414,21 +698,23 @@ def nudge(d, it, jobs, now):
 # ---------------------------------------------------------------- 5. Tenth Legion's own step
 
 def own_step(d, it, now, jobs, run=None) -> bool:
-    """The plan is Tenth Legion's own step: run Tenth Legion on it, one at a time, OWN_DAY a day, only while this Mac has room and
- he is not engaged. The run writes what it found into the ledger itself (cli.py); True when started."""
+    """The plan is Tenth Legion's own step: run Tenth Legion on it, one at a time, only while this Mac has room and he is not engaged;
+ OWN_DAY a day by the hour, checking what is produced CHECK_DAY a day at any hour. The run writes what it
+ found into the ledger itself (cli.py); True when started."""
     mid, p = it["id"], (it.get("plans") or [{}])[-1]
-    if it.get("closed") or p.get("action") != "own" or p.get("ran") or now - p.get("began", 0) < planner.OWN_LOST_S:
+    if it.get("closed") or all(r["state"] in ledger.SETTLED for r in it["reqs"]) or p.get("action") != "own" or p.get("ran") or now - p.get("began", 0) < planner.OWN_LOST_S:
         return False
-    day, m = ledger.now_iso(now)[:10], ledger.meta().get("own") or {}
+    kind, cap = ("own", share(OWN_DAY, now)) if any(r["state"] == "open" for r in it["reqs"]) else ("check", CHECK_DAY)
+    day, m = ledger.now_iso(now)[:10], ledger.meta().get(kind) or {}
     n = m.get("n", 0) if m.get("day") == day else 0
-    if n >= share(OWN_DAY, now) or engaged():
+    if n >= cap or engaged():
         return False
     snap = d.governor.snapshot()
     if d.governor.severe_why(snap) or (d.governor.judge(snap)[0] == "tight" and now - ledger.ts_of(p["at"]) < OWN_TIGHT_S) \
             or not _own.acquire(blocking=False):
         return False
     planner.mark(mid, began=now)
-    ledger.edit_meta(lambda x: x.update(own={"day": day, "n": n + 1}))
+    ledger.edit_meta(lambda x: x.update({kind: {"day": day, "n": n + 1}}))
     nxt = {"what": p["text"]}
     job = jobs[0] if jobs else {}
     step = i18n.t("prompts.overseer.own_step", id=mid, next=nxt.get("what") or "-", detail=view.detail(d, mid)[:5000])
@@ -507,14 +793,22 @@ def late(it, jobs, now) -> list:
                                          total=len(it["reqs"]), left=left[0], n=len(left)))]
 
 
+def readback_due(now) -> bool:
+    """The last round before his brief, or the one that sends it: every unsettled matter is read back first, once a day."""
+    t, m = datetime.fromtimestamp(now, localtz.zone()), ledger.meta()
+    day = t.strftime("%Y-%m-%d")
+    return BRIEF_AT - READBACK_LEAD_H <= t.hour + t.minute / 60 < 12 and day not in ((m.get("brief") or {}).get("day"), (m.get("readback") or {}).get("day"))
+
+
 def morning(idx, now) -> list:
-    """Once a day, in the morning: the whole ledger in a few lines."""
+    """Once a day, in the morning: the whole ledger in a few lines, with the time it was read back."""
     t = datetime.fromtimestamp(now, localtz.zone())
     day, last = t.strftime("%Y-%m-%d"), ledger.meta().get("brief") or {}
     if last.get("day") == day or not BRIEF_AT <= t.hour + t.minute / 60 < 12:
         return []
     ledger.edit_meta(lambda m: m.update(brief={"day": day, "at": ledger.now_iso(now)}))
-    text = view.brief(idx, last.get("at") or ledger.now_iso(now - 86400))
+    read = ledger.meta().get("readback") or {}
+    text = view.brief(idx, last.get("at") or ledger.now_iso(now - 86400), read if read.get("day") == day else None)
     return [(WEB, text)] if text else []
 
 
@@ -540,6 +834,7 @@ def tick(d, ask=None, now=None) -> list:
     ask = ask or ask_default(d)
     out, over, room = [], [], 0 if engaged() else PUSH_ROUND      # an interview: no new agent on this Mac
     _round["plans"] = 0
+    ln = lane(now, readback_due(now))
     try:
         intake.run(d, ask, now, budget)
     except Exception as e:                          # noqa: BLE001 (placing messages never stops the rest)
@@ -554,7 +849,10 @@ def tick(d, ask=None, now=None) -> list:
                 if not any(j["status"] in d.LIVE for j in jobs) and intake.link(d, it, jobs):
                     it = ledger.load(it["id"])
                     jobs = view.leaves(d, it)
-                it = settle(d, it, jobs, ask, now)
+                if ln["full"] and time.monotonic() < ln["end"]:
+                    act(it["id"], probed=0)
+                it = decide(d, reread(settle(d, it, jobs, ask, now), jobs, ask, now, ln), ask, now, ln)
+                it = answered(d, it, jobs, ask, now, ln)
                 out += thaw(d, it, jobs, table, now)
                 nudge(d, it, jobs, now)
                 lines, on = [], take_up(d, it, jobs, now, room)
@@ -568,6 +866,10 @@ def tick(d, ask=None, now=None) -> list:
             out += finish(d, it, jobs, now)
         except Exception as e:                      # noqa: BLE001 (one matter never stops the others)
             act(it["id"], error=f"{ledger.now_iso(now)} {type(e).__name__}: {e}"[:200])
+            ln["unread"].append(it["id"])
+    if ln["full"]:
+        local = datetime.fromtimestamp(now, localtz.zone())
+        ledger.edit_meta(lambda m: m.update(readback={"day": local.strftime("%Y-%m-%d"), "at": local.strftime("%H:%M"), "unread": ln["unread"]}))
     for bad in ledger.edit_meta(lambda m: m.pop("damaged", [])) or []:
         out.append((None, i18n.t("server.overseer.restored" if bad["restored"] else "server.overseer.damaged", id=bad["id"])))
     gone = ledger.archive(now)

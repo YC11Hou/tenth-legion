@@ -234,11 +234,21 @@ def _matters():
         return None, {"matters": {}}
 
 
+def _asks() -> dict:
+    """Reminders of his own steps (pending.py rule 7) he did or answered since: {id: why}."""
+    try:
+        import blocked
+        import pending
+        return pending.closed_reminders(blocked.default_state())
+    except Exception:
+        return {}
+
+
 def context() -> dict:
     tl, locks = _locks()
     ab, gone = _abandoned()
     mt, mst = _matters()
-    return {"tl": tl, "locks": locks, "ab": ab, "gone": gone, "mt": mt, "matters": mst}
+    return {"tl": tl, "locks": locks, "ab": ab, "gone": gone, "mt": mt, "matters": mst, "asks": _asks()}
 
 
 def blocked_owned(title) -> bool:
@@ -252,6 +262,8 @@ def blocked_owned(title) -> bool:
 
 def fixed_reason(e, ctx) -> str:
     title, text = e["title"], f"{e['title']} {e.get('notes') or ''}"
+    if (ctx.get("asks") or {}).get(e.get("id")):
+        return ctx["asks"][e["id"]]
     if ctx.get("tl") and ctx["locks"]:
         hit = ctx["tl"].hits(title, ctx["locks"])
         if hit:

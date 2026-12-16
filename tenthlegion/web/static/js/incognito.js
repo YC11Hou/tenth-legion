@@ -5,8 +5,8 @@
 "use strict";
 
 const Incognito = (() => {
-  const MASK = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 11h20"/><path d="m5 11 1.6-5.6a1.5 1.5 0 0 1 2-1l3.4 1.2 3.4-1.2a1.5 1.5 0 0 1 2 1L19 11"/><circle cx="7" cy="17" r="3"/><circle cx="17" cy="17" r="3"/><path d="M10 17a2 2 0 0 1 4 0"/></svg>`;
-  const BACK = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>`;
+  const MASK = Icon("mask");
+  const BACK = Icon("left");
   let box = null, room = null, v = -1, polling = false, sending = false, msgs = [];
 
   function view() {
@@ -25,7 +25,7 @@ const Incognito = (() => {
       <div class="inc-scroll"><div class="inc-list"></div></div>
       <form class="inc-dock" autocomplete="off"><div class="composer"><div class="compose-row">
         <textarea rows="1" enterkeyhint="send" placeholder="${t("ui.incognito.placeholder")}"></textarea>
-        <button class="send" aria-label="${t("ui.incognito.send")}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button>
+        <button class="send" aria-label="${t("ui.incognito.send")}">${Icon("send")}</button>
       </div></div></form>`;
     document.body.appendChild(box);
     const ta = $("textarea", box);

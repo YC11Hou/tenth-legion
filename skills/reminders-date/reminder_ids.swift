@@ -18,6 +18,14 @@ guard args.count >= 2, ["state", "delete", "live"].contains(args[0]) else {
 }
 let mode = args[0], listName = args[1], ids = Array(args.dropFirst(2))
 
+// GATE: a test or a worktree copy of this script never deletes a real reminder (four from
+// tests/7-dispatch/blocked_cases.py stood in his list). The service and the agents use the main checkout's script.
+if mode == "delete", ProcessInfo.processInfo.environment["TENTHLEGION_NO_REMINDERS"] == "1"
+    || URL(fileURLWithPath: #filePath).standardized.path.contains("/.claude/worktrees/") {
+    print("ERROR: REFUSED: a test or a worktree copy never deletes a real reminder")
+    exit(5)
+}
+
 let store = EKEventStore()
 let sem = DispatchSemaphore(value: 0); var granted = false
 store.requestFullAccessToReminders { ok, _ in granted = ok; sem.signal() }

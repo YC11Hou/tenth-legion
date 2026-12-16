@@ -43,7 +43,7 @@ AI_INSTALL = {"claude": "curl -fsSL https://claude.ai/install.sh | bash", "codex
 KEYLESS = ("ollama", "lmstudio", "custom")               # running on this Mac or of one's own: a key is optional
 PLAIN_WORDS = ("nice", "la", "est", "ist", "center", "easter", "troll")   # places only when capitalised or the whole answer
 LEAD = ("channels",)        # asked before the rest of its group: it decides what the rest is
-RESTART = ("channels", "web.port", "vault_cli", "telegram.bot_token")   # read once, when the service starts
+RESTART = ("channels", "web.port", "vault_cli", "telegram.bot_token", "notes.timeline", "notes.cycle", "evidence_home")   # read once, when the service starts
 OPTIONAL = ("link.relay", "link.relays", "link.notify.imessage_to", "inbox_watch.enabled", "vault_cli", "web.port")
 NAMES = ("owner.name", "owner.address", "owner.formal")
 FREE = ("owner.profile", "owner.context")                        # whole sentences: only "?" makes them a question
@@ -249,7 +249,7 @@ def permission(key) -> dict:
     """{"on": True / False / None (cannot be read), "who": names macOS lists} for one system.* item, read now."""
     if key == "system.sip":
         got = onboard.sip()
-        return {"on": got == "enabled", "who": [], "raw": got}
+        return {"on": {"enabled": True, "disabled": False}.get(got), "who": []}
     if key == "system.sudo":
         return {"on": onboard.sudo_ok(), "who": []}
     if key == "system.full_disk":
@@ -302,6 +302,12 @@ def ask_model(facts: dict, text: str):
 
 
 # ---------------------------------------------------------------- the conversation
+
+def telegram_knows(token):
+    """Telegram's own word on a bot token: True, False, or None when it cannot be asked."""
+    from channels.telegram import token_known
+    return token_known(token)
+
 
 class Talk:
     """One conversation. ONLY limits it to a single group (the terminal's --group), kept in memory."""
@@ -408,10 +414,13 @@ class Talk:
         if group == "system" and not self.only and self.pass_system(key):
             return self.advance()
         self.st["now"] = {"step": key, "phase": "ask", "was": key in onboard.progressed(self.cfg)}
+        if group == "folders" and not self.only and not self.st.get("told_data"):
+            self.st["told_data"] = True
+            self.say(self.t("data_here", value=onboard.tilde(onboard.jvhome.root() or onboard.WORKSPACE)))
         if key == "summary":
             return self.ask_summary()
         kind = onboard.BY_KEY[key]["kind"]
-        special = {"language": self.ask_language, "timezone": self.ask_zone, "channels": self.ask_channels}.get(key)
+        special = {"system.sip": self.ask_sip, "language": self.ask_language, "timezone": self.ask_zone, "channels": self.ask_channels}.get(key)
         (special or {"ai": self.ask_ai, "check": self.ask_check, "path": self.ask_folder if key != "vault_cli" else self.ask_value,
                      "secret": self.ask_secret}.get(kind, self.ask_value))()
 
@@ -422,7 +431,7 @@ class Talk:
 
     def write(self, key, raw=None, skip=False):
         """Write one answer with its companions, and read it back."""
-        before = onboard.value_of(onboard.BY_KEY[key], self.cfg)
+        before = onboard.value_of(onboard.BY_KEY[key], self.cfg) or onboard.default_of(onboard.BY_KEY[key], self.cfg)
         got = onboard.answer(key, raw, skip)
         for other in COMPANION.get(key, []):
             if skip or raw in (None, ""):
@@ -602,6 +611,9 @@ class Talk:
         if not SECRET.search(value) and len(value) < 30:
             self.say(self.t("secret_odd"))
             return self.offer(self.out(), kind="secret")
+        if key == "telegram.bot_token" and telegram_knows(value) is False:
+            self.say(self.t("q.telegram.bot_token.wrong"))
+            return self.offer(self.out(), kind="secret")
         self.write(key, value)
         self.say(self.t(f"q.{key}.done"), cmd=self.maybe(f"q.{key}.cmd"))
         self.advance()
@@ -725,7 +737,8 @@ class Talk:
         self.offer(*[(o["name"], "ai", o["id"]) for o in short], (self.t("ai_more"), "ai_all") if len(short) < len(opts) else None, self.out())
 
     def ai_status(self, o):
-        state = self.t("ai_signed" if o.get("signed_in") else "ai_own" if o["id"] in KEYLESS else "ai_key" if o.get("kind") == "key" else
+        state = self.t("ai_signed" if o.get("signed_in") else "ai_own" if o["id"] in KEYLESS else
+                       "ai_plan" if o.get("group") == "plan" and o.get("kind") == "key" else "ai_key" if o.get("kind") == "key" else
                        "ai_installed" if o.get("installed") else "ai_missing")
         return state + (self.t("ai_rec") if o.get("recommended") else "")
 
@@ -799,7 +812,7 @@ class Talk:
         for k in self.steps():
             if self.group(k) == "system" and k not in done and k not in (self.st.get("seen") or []):
                 self.st.setdefault("seen", []).append(k)
-                if permission(k)["on"]:
+                if k != "system.sip" and permission(k)["on"]:     # that one is the user's to decide, on or off
                     fine.append(k)
                     onboard.mark(k)
         if fine:
@@ -807,7 +820,7 @@ class Talk:
             self.st["auto"] = (self.st.get("auto") or []) + fine
         if not self.st.get("told_system"):
             self.st["told_system"] = True
-            self.say(self.t("system_intro"), rows=[[self.name(k), self.t("fine" if k == "system.sip" else "on")] for k in fine])
+            self.say(self.t("system_intro"), rows=[[self.name(k), self.t("on")] for k in fine])
         return key in onboard.progressed(self.cfg)
 
     def connectors(self):
@@ -828,13 +841,30 @@ class Talk:
         self.say(self.t(f"q.{key}.ask"), why=self.why(key), rows=[[self.name(key), status]])
         if got["on"]:
             return self.offer((self.t("go_on"), "check"))
-        first = ("got_it", "skip") if key in ("system.sip", "system.microphone") else ("show_how", "how")
+        first = ("got_it", "skip") if key == "system.microphone" else ("show_how", "how")
         chips = [(self.t(first[0]), first[1])] + ([] if first[1] == "skip" else [self.out()])
         self.offer(*(chips[::-1] if key == "system.sudo" else chips))      # the advice comes first
+
+    def ask_sip(self):
+        """macOS's own guard: what it is worth on and off, and the way to either; leaving it alone is the first answer."""
+        on = permission("system.sip")["on"]
+        lead, keep = ("on", "check") if on else ("off", "skip") if on is False else ("unknown", "skip")
+        self.say(self.t(f"q.system.sip.ask_{lead}"), why=self.why("system.sip"),
+                 rows=[[self.name("system.sip"), self.t({"on": "on", "off": "off"}.get(lead, "cannot_read"))]])
+        self.offer((self.t(f"q.system.sip.keep_{lead}"), keep), (self.t(f"q.system.sip.turn_{lead}"), "how") if lead != "unknown" else None)
+
+    def sip_how(self):
+        """The steps in Recovery; they need a restart, so the conversation says it waits."""
+        self.now["goal"] = self.now.get("goal") or ("off" if permission("system.sip")["on"] else "on")
+        self.now["phase"] = "check"
+        self.say(self.t(f"q.system.sip.how_{self.now['goal']}"), cmd=f"csrutil {'disable' if self.now['goal'] == 'off' else 'enable'}")
+        self.offer((self.t("check"), "check"), (self.t("q.system.sip.leave"), "skip"))
 
     def open_how(self, pane=False):
         """What to do, step by step; System Settings itself opens only when PANE: the user asked for exactly that."""
         key = self.now["step"]
+        if key == "system.sip":
+            return self.sip_how()
         self.now["phase"] = "check"
         cmd = self.maybe(f"q.{key}.cmd")
         if key == "mcp.connectors":
@@ -863,6 +893,15 @@ class Talk:
         else:
             got = permission(key)
             ok, who = got["on"], got["who"]
+        goal = self.now.get("goal") if key == "system.sip" and ok is not None else None
+        if goal and ok != (goal == "on"):
+            self.say(self.t(f"q.system.sip.still_{'on' if ok else 'off'}"))
+            return self.offer((self.t("again"), "check"), (self.t("q.system.sip.leave"), "skip"))
+        if goal == "off":
+            onboard.mark(key)
+            self.cfg = onboard.load()
+            self.say(self.t("q.system.sip.went_off"))
+            return self.advance()
         if ok:
             onboard.mark(key)
             self.cfg = onboard.load()
@@ -899,7 +938,10 @@ class Talk:
                 have = [self.t(f"mcp_{n}") for n, ok in self.connectors().items() if ok]
                 out.append([self.name(key), ", ".join(have) or self.t("none_yet")])
             elif q["kind"] == "check":
-                if key != "system.sip":                    # a guard of macOS, not something granted
+                if key == "system.sip":                    # a guard of macOS, not something granted
+                    sip = permission(key)["on"]
+                    out.append([self.name(key), self.t("cannot_read" if sip is None else "on" if sip else "off")])
+                else:
                     (on if permission(key)["on"] else off).append(self.name(key))
             elif key in skipped and self.label(key, onboard.value_of(q, self.cfg)) in ("-", ""):
                 left.append(self.name(key))
@@ -993,7 +1035,7 @@ class Talk:
         if key == "ai.roles":
             low = text.lower()
             for o in self.ai().get("options") or []:
-                words = [o["id"].lower()] + [w for w in re.findall(r"[a-z]{4,}|[^\x00-\x7f]{2,}", o["name"].lower()) if w != "code"]
+                words = [o["id"].lower().removesuffix("-plan")] + [w for w in re.findall(r"[a-z]{4,}|[^\x00-\x7f]{2,}", o["name"].lower()) if w not in ("code", "coding", "plan")]
                 if any(w in low for w in words):
                     return ("ai", o["id"])
             return None
@@ -1156,6 +1198,9 @@ class Talk:
         if says("yes", text) and not (phase == "other" and not chips):
             return self.tap(chips[0], spoken=True) if chips and chips[0]["act"] != "skip" else self.other()
         if says("no", text):
+            refuse = next((c for c in chips if c.get("arg") is False), None)       # a yes-or-no question: "no thanks" is its answer
+            if refuse:
+                return self.tap(refuse, spoken=True)
             return self.skip() if chips and chips[0]["act"] == "skip" or onboard.BY_KEY[key]["kind"] == "check" else self.other()
         plain = _rx("no_then", False).sub("", text, count=1).strip() or text
         asks = is_question(plain, key in FREE)           # "what about ~/Code?" still names a folder or a place

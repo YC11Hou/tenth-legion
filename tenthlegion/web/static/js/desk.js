@@ -7,12 +7,11 @@ const Desk = (() => {
   const root = document.documentElement, $ = (s, el = document) => el.querySelector(s);
   const desktop = () => root.dataset.form !== "phone" && root.dataset.native !== "ios" && innerWidth >= 768;
   const ICON = {
-    search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
-    find: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a9 9 0 1 0-13.1 8.5L2.5 21.5 4 16.1"/><circle cx="15.5" cy="15.5" r="4"/><path d="m21.5 21.5-3-3"/></svg>',   // a bubble under a lens: this search reads conversations, nothing else
-    gear: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>',
-    x: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>',
-    chat: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>',
-    compose: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.4 3.6a2 2 0 0 1 2.9 2.9L7 18.8l-4 1 1-4Z"/></svg>',
+    search: Icon("search"), find: Icon("find"),
+    gear: Icon("gear"),
+    x: Icon("close"),
+    chat: Icon("chat"),
+    compose: Icon("compose"),
   };
   let dlg = null, menu = null, sel = 0;
 
@@ -36,8 +35,8 @@ const Desk = (() => {
     const conv = (c) => `<button type="button" class="dk-hit dk-conv" data-conv="${esc(c.id)}">${ICON.chat}<span>${esc(c.title)}</span></button>`;
     const msg = (h) => {
       const t = h.snippet, at = h.at, end = at + raw.length;
-      return `<button type="button" class="dk-hit" data-conv="${esc(h.conv)}" data-hit="${esc(h.id)}"><small>${esc(h.title)} · ${h.role === "user" ? window.t("ui.desk.you") : "Tenth Legion"} · ${when(h.ts)}${h.archived ? window.t("ui.desk.archivedSuffix") : ""}</small>`
-        + `<span>${esc(t.slice(0, at))}<mark>${esc(t.slice(at, end))}</mark>${esc(t.slice(end))}</span></button>`;
+      return `<button type="button" class="dk-hit" data-conv="${esc(h.conv)}" data-hit="${esc(h.id)}"><small>${esc(h.title)}${h.role === "user" ? ` · ${window.t("ui.desk.you")}` : h.title === "Tenth Legion" ? "" : " · Tenth Legion"} · ${when(h.ts)}${h.archived ? window.t("ui.desk.archivedSuffix") : ""}</small>`
+        + `<span>${Icon.marks(`${esc(t.slice(0, at))}<mark>${esc(t.slice(at, end))}</mark>${esc(t.slice(end))}`)}</span></button>`;
     };
     out.innerHTML = titles.length || found.length
       ? (titles.length ? `<p class="dk-sec">${t("ui.desk.chats")}</p>${titles.map(conv).join("")}` : "") + (found.length ? `<p class="dk-sec">${t("ui.desk.messages")}</p>${found.map(msg).join("")}` : "")
@@ -91,9 +90,8 @@ const Desk = (() => {
   function legalSheet(f) {
     const box = document.createElement("div");
     box.className = "legal-sheet";
-    box.style.cssText = "position:fixed;inset:0;z-index:1000;display:flex;flex-direction:column;background:var(--bg)";
-    box.innerHTML = `<div style="display:flex;justify-content:flex-end;padding:calc(env(safe-area-inset-top) + 8px) 12px 6px">` +
-      `<button type="button" class="dk-pill dk-go">${window.t("ui.desk.close")}</button></div><iframe title="${f}" src="/static/legal/${f}.html" style="flex:1;border:0;width:100%"></iframe>`;
+    box.innerHTML = `<div>` +
+      `<button type="button" class="dk-pill dk-go">${window.t("ui.desk.close")}</button></div><iframe title="${f}" src="/static/legal/${f}.html"></iframe>`;
     box.querySelector("button").onclick = () => box.remove();
     document.body.appendChild(box);
   }

@@ -84,6 +84,17 @@ def start_conversations(cfg, channels, workers, runner, prompts, sessions):
     return hub.start()
 
 
+def reached(ch) -> str:
+    """The channel's own name once it answers. One that keeps trying by itself never takes the page and the rest down with it."""
+    try:
+        return f"{ch.probe()} online"
+    except Exception as e:
+        if not ch.retries:
+            raise
+        log.error("%s cannot be reached, the service goes on without it for now: %s", ch.name, e)
+        return f"{ch.name} not reached yet"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--heartbeat-now", action="store_true", help="run one heartbeat in the foreground and exit")
@@ -162,7 +173,7 @@ def main():
 
     sync_claude_bin(cfg)
     for ch in channels:
-        log.info("%s online, model=%s, workspace=%s", ch.probe(), cfg["model"], cfg["workspace"])
+        log.info("%s, model=%s, workspace=%s", reached(ch), cfg["model"], cfg["workspace"])
     sessions = Sessions(cfg)
     announce_restart(channels, sessions)
     receivers, workers = [], {}

@@ -32,9 +32,9 @@ TESTS = {"4": ("tests/4-ui/run.py", ["--no-palette"]), "8": ("tests/8-trace/ui.p
          "12s": ("tests/12-terminal/stress.py", []), "12": ("tests/12-terminal/ui.py", []), "11": ("tests/11-diff/ui.py", []),
          "10": ("tests/10-rich/ui.py", []), "hb": ("tests/14-heartbeat/ui.py", []), "ini": ("tests/15-initiative/ui.py", []),
          "scroll": ("tests/4-ui/chat_scroll.py", []), "voice": ("tests/4-ui/voice.py", []), "sendkey": ("tests/4-ui/sendkey.py", []),
-         "incognito": ("tests/4-ui/incognito.py", []), "macshell": ("tests/4-ui/macshell.py", []), "features": ("tests/4-ui/features.py", []), "report": ("tests/4-ui/report.py", []), "overseer": ("tests/4-ui/overseer.py", []), "agents": ("tests/8-trace/agent_list.py", []),
+         "incognito": ("tests/4-ui/incognito.py", []), "macshell": ("tests/4-ui/macshell.py", []), "features": ("tests/4-ui/features.py", []), "report": ("tests/4-ui/report.py", []), "style": ("tests/4-ui/style.py", []), "unity": ("tests/4-ui/unity.py", []), "overseer": ("tests/4-ui/overseer.py", []), "agents": ("tests/8-trace/agent_list.py", []),
          "outbox": ("tests/4-ui/outbox.py", []), "chatcache": ("tests/4-ui/chatcache.py", []), "reach": ("tests/4-ui/reach.py", []), "slowlink": ("tests/4-ui/slowlink.py", []), "forms": ("tests/4-ui/forms.py", []), "desk": ("tests/4-ui/desk.py", []), "rail": ("tests/4-ui/rail.py", []), "transitions": ("tests/4-ui/transitions.py", []),
-         "convs": ("tests/4-ui/convs.py", []), "presence": ("tests/4-ui/presence.py", []),
+         "convs": ("tests/4-ui/convs.py", []), "presence": ("tests/4-ui/presence.py", []), "fresh": ("tests/4-ui/fresh.py", []),
          "push": ("tests/4-ui/push.py", []), "setup": ("tests/41-setup/ui.py", []),
          "native": ("tests/33-native/run.py", ["--quick"])}
 ALL = list(TESTS)
@@ -66,18 +66,19 @@ MAP = [(r"(js/term\.js|css/term\.css|vendor/xterm/.*)", ["12s", "12"]),
        (r"offline\.html$", ["reach"]),
        (r"sw\.js$", ["reach", "push"]),
        (r"js/presence\.js", ["presence"]),
+       (r"js/fresh\.js", ["fresh", "scroll"]),
        (r"(js/push\.js|css/push\.css)", ["push"]),
        (r"((js|css)/(setup|onboard)\.(js|css)|(setup|onboard)\.html)", ["setup"]),
        (r"(js/phone\.js|css/phone\.css|js/jobs\.js)", ["forms", "transitions", "4", "scroll", "incognito", "reach", "convs", "sendkey"])]
 # Every front-end change is seen in all four forms.
 # and in the real native shells: iPhone app under XCUITest, TenthLegion.app.
-ALWAYS = ["forms", "transitions", "native"]
+ALWAYS = ["style", "unity", "forms", "transitions", "native"]
 PAGE_TESTS = {"tests/4-ui/run.py": ["4"], "tests/4-ui/palette.py": ["palette"], "tests/8-trace/ui.py": ["8"], "tests/8-trace/mind_ui.py": ["8"], "tests/8-trace/mind_box.py": ["8"], "tests/8-trace/agent_list.py": ["agents"],
               "tests/10-rich/ui.py": ["10"], "tests/11-diff/ui.py": ["11"], "tests/12-terminal/ui.py": ["12"],
               "tests/12-terminal/stress.py": ["12s"], "tests/12-terminal/parts.py": ["12", "12s", "10"], "tests/14-heartbeat/ui.py": ["hb"], "tests/15-initiative/ui.py": ["ini"],
-              "tests/4-ui/chat_scroll.py": ["scroll"], "tests/4-ui/features.py": ["features"], "tests/4-ui/report.py": ["report"], "tests/4-ui/overseer.py": ["overseer"], "tests/4-ui/voice.py": ["voice", "sendkey"], "tests/4-ui/sendkey.py": ["sendkey"], "tests/4-ui/incognito.py": ["incognito"], "tests/4-ui/voicelog.py": ["4"],
+              "tests/4-ui/chat_scroll.py": ["scroll"], "tests/4-ui/features.py": ["features"], "tests/4-ui/report.py": ["report"], "tests/4-ui/style.py": ["style"], "tests/4-ui/unity.py": ["unity"], "tests/4-ui/overseer.py": ["overseer"], "tests/4-ui/voice.py": ["voice", "sendkey"], "tests/4-ui/sendkey.py": ["sendkey"], "tests/4-ui/incognito.py": ["incognito"], "tests/4-ui/voicelog.py": ["4"],
               "tests/4-ui/macshell.py": ["macshell"], "tests/4-ui/macshell/main.swift": ["macshell"], "tests/4-ui/outbox.py": ["outbox"], "tests/4-ui/chatcache.py": ["chatcache"], "tests/4-ui/reach.py": ["reach"], "tests/4-ui/slowlink.py": ["slowlink"],
-              "tests/4-ui/forms.py": ["forms"], "tests/4-ui/desk.py": ["desk"], "tests/4-ui/convs.py": ["convs"], "tests/4-ui/presence.py": ["presence"], "tests/4-ui/push.py": ["push"], "tests/41-setup/ui.py": ["setup"], "tests/4-ui/rail.py": ["rail"], "tests/4-ui/fakejobs.py": ["rail"], "tests/4-ui/transitions.py": ["transitions"],
+              "tests/4-ui/forms.py": ["forms"], "tests/4-ui/desk.py": ["desk"], "tests/4-ui/convs.py": ["convs"], "tests/4-ui/presence.py": ["presence"], "tests/4-ui/fresh.py": ["fresh"], "tests/4-ui/push.py": ["push"], "tests/41-setup/ui.py": ["setup"], "tests/4-ui/rail.py": ["rail"], "tests/4-ui/fakejobs.py": ["rail"], "tests/4-ui/transitions.py": ["transitions"],
               "tests/33-native/run.py": ["native"], "tests/33-native/mac_ax.swift": ["native"],
               "tests/4-ui/harness.py": ["4", "palette", "10", "11", "12", "12s", "hb", "ini", "scroll", "voice", "incognito", "macshell", "outbox", "chatcache", "reach", "forms", "desk", "rail", "transitions"],
               "tests/front.py": ["12s"]}

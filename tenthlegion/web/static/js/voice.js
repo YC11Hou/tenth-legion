@@ -323,7 +323,7 @@ const Voice = (() => {
       });
     }
     el.hidden = false;
-    el.innerHTML = held.map((r) => `<div class="vh-item" data-id="${r.id}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></svg>`
+    el.innerHTML = held.map((r) => `<div class="vh-item" data-id="${r.id}">${Icon("mic")}`
       + `<span class="vh-txt">${t("ui.voice.held", { time: clock(secsOf(r) * 1000), state: r.busy ? t("ui.voice.transcribing") : t("ui.voice.autoOnline") })}</span>`
       + `<button type="button" data-act="retry" data-id="${r.id}">${t("ui.voice.retry")}</button><button type="button" data-act="drop" data-id="${r.id}" aria-label="${t("ui.voice.deleteLabel")}">${t("ui.voice.delete")}</button></div>`).join("");
   }

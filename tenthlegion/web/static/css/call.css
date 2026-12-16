@@ -2,22 +2,22 @@
 .call-btn { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: transparent;
   color: var(--text-2); cursor: pointer; }
 .call-btn[hidden] { display: none; }
-.call-btn:hover { color: var(--text); background: var(--glass-pill); }
-.call-btn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.call-btn:hover { color: var(--text); background: var(--track); }
+.call-btn svg { width: var(--icon-s); height: var(--icon-s); fill: none; stroke: currentColor; stroke-width: var(--line-s); stroke-linejoin: round; }
 .call { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 24px 16px calc(24px + env(safe-area-inset-bottom));
   background: var(--bg); }
 .call[hidden] { display: none; }
 .c-card { width: min(420px, 100%); display: flex; flex-direction: column; align-items: center; gap: 20px; text-align: center; }
 .c-seal { position: relative; width: 96px; height: 96px; display: grid; place-items: center; }
-.c-seal .seal { width: 64px; height: 64px; border-radius: 18px; font-size: 34px; }
+.c-seal .seal { width: 64px; height: 64px; border-radius: var(--r-l); font-size: var(--fs-hero); }
 .c-ring { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--accent-line); opacity: 0; }
-.call[data-mode="talk"] .c-ring, .call[data-mode="speak"] .c-ring { animation: c-pulse 1.2s ease-out infinite; }
+.call[data-mode="talk"] .c-ring, .call[data-mode="speak"] .c-ring { animation: c-pulse var(--t-pulse) var(--ease) infinite; }
 .call[data-mode="speak"] .c-ring { border-color: var(--accent); }
 @keyframes c-pulse { from { transform: scale(.75); opacity: .9; } to { transform: scale(1.15); opacity: 0; } }
-.c-state { font-size: 16px; font-weight: 600; color: var(--text); min-height: 22px; }
-.call[data-mode="err"] .c-state { color: var(--bad); font-weight: 500; font-size: 14px; }
+.c-state { font-size: var(--fs-body); font-weight: 600; color: var(--text); min-height: 22px; }
+.call[data-mode="err"] .c-state { color: var(--bad); font-weight: 500; font-size: var(--fs-ui); }
 .c-lines { width: 100%; min-height: 96px; display: flex; flex-direction: column; gap: 10px; }
-.c-lines p { margin: 0; font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; }
+.c-lines p { margin: 0; font-size: var(--fs-ui); line-height: 1.5; overflow-wrap: anywhere; }
 .c-me { color: var(--text-2); }
 .c-me:not(:empty)::before { content: var(--ui-css-callMe); color: var(--text-3); }
 .c-jv { color: var(--text); }
@@ -25,13 +25,13 @@
 /* the keys under the lines, as on an iPhone call: a 64px grey mute toggle and the 64px red hang-up */
 .c-keys { display: flex; align-items: center; justify-content: center; gap: 32px; }
 .c-end, .c-mute { width: 64px; height: 64px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer;
-  -webkit-tap-highlight-color: transparent; transition: background .15s, transform .1s; }
-.c-end { background: #ff3b30; color: #fff; }
-.c-end svg { width: 30px; height: 30px; fill: currentColor; }
-.c-mute { background: var(--surface-2); color: var(--text); box-shadow: 0 0 0 .5px var(--hair-2); }
-.c-mute svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  -webkit-tap-highlight-color: transparent; transition: background var(--t-fast), transform var(--t-fast); }
+.c-end { background: var(--hang); color: var(--white); }
+.c-end svg { width: var(--icon-xl); height: var(--icon-xl); fill: currentColor; stroke: none; }
+.c-mute { background: var(--surface-2); color: var(--text); box-shadow: var(--ring); }
+.c-mute svg { width: var(--icon-l); height: var(--icon-l); fill: none; stroke: currentColor; stroke-width: var(--line-l); stroke-linecap: round; stroke-linejoin: round; }
 .c-mute[aria-pressed="true"] { background: var(--text); color: var(--bg); box-shadow: none; }
 .call[data-mode="err"] .c-mute { display: none; }   /* no mic: nothing to mute */
 :root[data-form="phone"] .c-keys { margin-top: auto; }
-:is(.c-end, .c-mute):active { transform: scale(.92); }
+:is(.c-end, .c-mute):active { transform: scale(var(--press-key)); }
 @media (prefers-reduced-motion: reduce) { .c-ring { animation: none !important; } }

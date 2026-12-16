@@ -12,11 +12,11 @@ const Rich = (() => {
   const SANDBOX = "allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms";   // = server.py SANDBOX_CSP
   const heights = new Map();          // page url -> last reported height, so a re-render does not jump
   const infos = new Map();            // file url -> /info answer (or the pending promise), so a re-render shows it at once
-  const docIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>`;
-  const chevron = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>`;
-  const saveIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14"/></svg>`;
-  const shareIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m0 0L8 8m4-4 4 4M6 11v8h12v-8"/></svg>`;
-  const closeIcon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>`;
+  const docIcon = Icon("file");
+  const chevron = Icon("right");
+  const saveIcon = Icon("save");
+  const shareIcon = Icon("share");
+  const closeIcon = Icon("close");
   const FAMILY = { pdf: "pdf", doc: "word", docx: "word", pages: "word", xls: "sheet", xlsx: "sheet", csv: "sheet", numbers: "sheet",
     ppt: "slide", pptx: "slide", key: "slide", zip: "archive", tar: "archive", gz: "archive", "7z": "archive", rar: "archive" };
 
@@ -80,7 +80,7 @@ const Rich = (() => {
       <span class="rf-go">${chevron}</span></a>`;
   }
 
-  const arrow = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>`;
+  const arrow = Icon("open");
   const webUrl = (u) => (/^https?:\/\/[^\s"'<>`]+$/i.test(String(u || "")) ? String(u) : "");
   const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } };
 

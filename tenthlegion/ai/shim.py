@@ -32,6 +32,7 @@ def claude_env(route, env: dict) -> dict:
     if route.provider == "claude":
         return env
     add = {"ANTHROPIC_BASE_URL": route.base_url, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
+    add.update(catalog.PROVIDERS[route.provider].get("settings") or {})
     by_key = catalog.PROVIDERS[route.provider].get("auth") == "api_key"
     add.update({"ANTHROPIC_API_KEY": route.key if by_key else "", "ANTHROPIC_AUTH_TOKEN": "" if by_key else route.key or "local"})
     if route.model:
@@ -59,9 +60,9 @@ def check(route):
     name, spec = catalog.PROVIDERS[route.provider]["name"], catalog.PROVIDERS[route.provider]
     if route.runtime in ("claude-code", "codex") and not route.bin:
         raise store.NotReady(f"{name}: the program is not installed")
-    if spec["runtime"] == "compatible" and not (route.base_url and route.model):
+    if spec["kind"] == "key" and not (route.base_url and route.model):
         raise store.NotReady(f"{name}: the address or the model is not set")
-    if spec["runtime"] == "compatible" and not route.key and not spec.get("local"):
+    if spec["kind"] == "key" and not route.key and not spec.get("local"):
         raise store.NotReady(f"{name}: no API key")
 
 
@@ -101,7 +102,7 @@ def said(line: str):
 
 
 def serve(ai, req, emit, first: str, box: queue.Queue) -> int:
-    """Turns until the input ends; what arrives during a turn goes into it (builtin) or opens the next one."""
+    """Turns until the input ends; what arrives during a turn goes into it."""
     def waiting():
         out, keep = [], []
         while True:

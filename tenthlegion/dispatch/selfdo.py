@@ -12,9 +12,8 @@ requires of him personally goes to him: face verification, a payment, signing.
  that names a personal step is not one). The supervisor sends the job back on a hit; the chat holds the reply once.
 3. agent_can(step): a leftover step "for him" that an agent can do (a login, a code, a lookup): pending keeps it the
  agent's and brings it back into the session, patrol pushes it, nothing asks him.
-4. personal(step): a step only he can do by law (face verification, payment, signing): pending has its project's
- agent open the entry first (QR screenshot / link, in the chat), then a Tenth Legion duty schedules it in his Timeline
- with that entry (and a reminder when it has a deadline) instead of only telling him.
+4. personal(step): a step only he can do by law (face verification, payment, signing): pending makes it one
+ "Zhongyao Shixiang" (Important Items) reminder ahead of its deadline and the job ends there.
 5. agent_paperwork(text): a job-application follow-up form (authorization / info-collection form, supplementary
  materials) the agent fills; timeline-plan's write gate (tl_ledger.py) and add_reminder.swift refuse it as a row /
  reminder for the user (a job-application authorization form). CLI: `selfdo.py plan TEXT...` exits 4 on a hit;
@@ -40,6 +39,11 @@ requires of him personally goes to him: face verification, a payment, signing.
  Safari / add the page to the home screen / allow Web Push (link/pushroute.py wrong_ask) is a handoff in a reply and
  `plan` refuses it as a reminder (exit 4); that app's push is APNs, an agent's continuation once the developer
  account opens.
+11. A login his live approval passes is his, and nobody opens it while he is away (the user:
+ (00:02-01:41 a phone-bill project refreshed GovID codes while he slept).
+ live_login: GovID, a bank app, a scan or approval on his phone; agent_can never calls it an agent's and
+ handoffs never sends an agent back for naming it. live_demand: a wish to open, refresh, watch or hand over such a
+ code, dropped by supervise and refused by waitguard unless at_hand: he said within two hours that he does it now.
 Python 3.9 compatible (imported by the Tenth Legion service and by dispatch.py).
 """
 from __future__ import annotations
@@ -48,6 +52,8 @@ import re
 
 import blocked
 import sys
+import time
+from datetime import datetime
 from pathlib import Path
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
@@ -125,6 +131,17 @@ HIS_STEP = re.compile(i18n.pattern("patterns.selfdo.his_step"))
 HIS_OWN = re.compile(i18n.pattern("patterns.selfdo.his_own"), re.I)
 
 
+# A login or authorization only his live approval passes (GovID, a bank app, a scan with his phone; rule 11), and a
+# demand to open, refresh or hand over such a code now.
+LIVE = re.compile(i18n.pattern("patterns.selfdo.live"), re.I)
+LIVE_OPEN = re.compile(i18n.pattern("patterns.selfdo.live_open"), re.I)
+LIVE_NOT = re.compile(i18n.pattern("patterns.selfdo.live_not"), re.I)      # work on the code that opens them, or a ban on it
+MERE_ASK = re.compile(i18n.pattern("patterns.selfdo.mere_ask"), re.I)
+CAPTCHA = re.compile(i18n.pattern("patterns.selfdo.captcha"), re.I)
+PRESENT = re.compile(i18n.pattern("patterns.governor.present"), re.I)
+AT_HAND_SEC = 2 * 3600
+
+
 # Saying a screenshot cannot be taken (rule 9): only after naming what was tried, never because the lid is closed.
 CAPTURE_CLAIM = re.compile(i18n.pattern("patterns.selfdo.capture_claim"), re.I)
 CAPTURE_OK = re.compile(i18n.pattern("patterns.selfdo.capture_ok"), re.I)
@@ -173,7 +190,7 @@ def handoffs(text) -> list:
     """The sentences of TEXT that hand the user work an agent could do itself (at most MAX_HITS)."""
     out = []
     for s in _sentences(blocked.LINE.sub("", str(text or ""))):
-        if PERSONAL.search(s) or blocked.needs_him(s):
+        if PERSONAL.search(s) or blocked.needs_him(s) or live_login(s):
             continue
         if any(not NEGATED.search(s[:m.start()]) for m in HANDOFF.finditer(s)) or perm_claim(s) or test_ask(s) \
                 or capture_claim(s) or blocked.pushroute.wrong_ask(s):
@@ -192,11 +209,46 @@ def personal(x) -> bool:
     return bool(PERSONAL.search(_step_text(x))) and not (x.get("question") or x.get("options"))
 
 
+def live_login(text) -> bool:
+    """Rule 11: TEXT is about a login / authorization that only passes while he approves it on his phone or by his face."""
+    return bool(LIVE.search(str(text or "")))
+
+
+def live_demand(text) -> bool:
+    """Rule 11: TEXT wants such a code opened, refreshed, watched or handed over: nobody does that while he is away."""
+    text = str(text or "")
+    return live_login(text) and bool(LIVE_OPEN.search(text)) and not LIVE_NOT.search(text)
+
+
+def decision(x) -> bool:
+    """A step that needs an answer of his: options, or a question that does not merely ask him to pay / sign / scan."""
+    q = x.get("question") or ""
+    return bool(x.get("options") or q and not (MERE_ASK.search(q) and PERSONAL.search(f"{_step_text(x)} {q}")))
+
+
+def at_hand(job, now=None) -> bool:
+    """Rule 11: his own words in JOB's request or follow-ups, at most AT_HAND_SEC old, say he is there to do it now."""
+    now = now or time.time()
+    rows = [((job or {}).get("created"), (job or {}).get("prompt"))] + [(f.get("at"), f.get("text")) for f in (job or {}).get("followups") or []]
+    for at, text in rows:
+        if PRESENT.search(str(text or "")):
+            try:
+                said = datetime.fromisoformat(str(at)).replace(tzinfo=blocked.TZ).timestamp() if at else now
+            except ValueError:
+                continue
+            if now - said <= AT_HAND_SEC:
+                return True
+    return False
+
+
 def agent_can(x) -> bool:
-    """A step marked as his that an agent does itself: a login, a code, a lookup, a check of facts, a test (rule 8)."""
+    """A step marked as his that an agent does itself: a login, a code, a lookup, a check of facts, a test (rule 8); a
+ login his live approval passes is his (rule 11)."""
     if test_wait(x):
         return True
     text = _step_text(x)
+    if live_login(text):
+        return False
     return bool(STEP_VERB.search(text) or PERM_STEP.search(text)) and not PERSONAL.search(text) and not x.get("options")
 
 

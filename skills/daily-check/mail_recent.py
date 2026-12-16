@@ -189,6 +189,38 @@ def locate(rids):
     return hits
 
 
+def html_text(doc):
+    """Readable text of an HTML body, one line per run of markup."""
+    text = re.sub(r"(?is)<!--.*?-->|<(script|style).*?</\1>", "", doc)
+    text = html.unescape(re.sub(r"(?s)<[^>]+>", " ", text))
+    return re.sub(r"\n\s*\n+", "\n", re.sub(r"[ \t\xa0]+", " ", text)).strip()
+
+
+def best_text(msg):
+    """The body that says the most. Moka's text/plain part is only a three-character stub while the HTML beside it holds
+ the interview's date and link, so the plain part wins only when it is no such stub."""
+    def read(kind):
+        part = msg.get_body(preferencelist=(kind,))
+        try:
+            return part.get_content() if part else ""
+        except (LookupError, KeyError, ValueError):        # an unknown charset or a broken part
+            return ""
+    plain, rich = read("plain"), html_text(read("html"))
+    plain = re.sub(r"\n\s*\n+", "\n", re.sub(r"[ \t\xa0]+", " ", plain)).strip()
+    size = lambda x: len(re.sub(r"\s+", "", x))
+    return rich if size(rich) > 2 * size(plain) else plain
+
+
+def missing_body(msg):
+    """True when Mail.app has not downloaded a text part yet (it keeps the part's header and leaves the content out)."""
+    for part in msg.walk():
+        if part.get_content_type() in ("text/plain", "text/html") and not part.is_attachment() and \
+                not (part.get_payload(decode=True) or b"").strip() and \
+                (part["X-Apple-Content-Length"] or part.get_content_type() == "text/html"):
+            return True
+    return False
+
+
 def body(rid, limit, found=None):
     found = found or locate([rid]).get(rid)
     if not found:
@@ -197,13 +229,7 @@ def body(rid, limit, found=None):
     # An.emlx file is "<byte count>\n" + RFC 822 message + trailing plist.
     head, _, rest = raw.partition(b"\n")
     msg = email.message_from_bytes(rest[:int(head.strip())], policy=email.policy.default)
-    part = msg.get_body(preferencelist=("plain", "html"))
-    text = part.get_content() if part else ""
-    if part is not None and part.get_content_type() == "text/html":
-        text = re.sub(r"(?is)<(script|style).*?</\1>", "", text)
-        text = html.unescape(re.sub(r"(?s)<[^>]+>", " ", text))
-    text = re.sub(r"[ \t ]+", " ", text)
-    text = re.sub(r"\n\s*\n+", "\n", text).strip()
+    text = best_text(msg)
     out = f"From: {msg['from']}\nTo: {msg['to']}\nDate: {msg['date']}\nSubject: {msg['subject']}\n\n{text[:limit]}"
     items = attachments(msg, found, rid)
     if items:

@@ -10,7 +10,7 @@ locks lived in each checkout's own tests/private/deps, so a worktree never saw t
 2. FIFO queue: a waiter writes a ticket (heavy-queue/<owner>.json, owner = DISPATCH_JOB or the pid) and takes the lock
  only when its ticket is the oldest live one; flock alone is not first-come-first-served.
 3. Governor measures: the holder starts only while busy finds the Mac able to take NEED more (the governor's
- snapshot, reserve, PAGING_TIGHT, LOAD_HIGH, lagging), at most GOV_WAIT_SEC, then anyway unless pressure is critical.
+ snapshot, reserve, over), at most GOV_WAIT_SEC, then anyway unless pressure is critical.
 4. Entry points: `run -- CMD…` (holds for one command; run it with run_in_background when it may queue), `hold
  [--minutes N]` (a lease for several Bash calls: a detached holder keeps the lock until `release`, the TTL, or the
  owner's claude process ends), `release`, `status`, `mine` (exit 0 if this job holds it: waitguard rule 6).
@@ -167,19 +167,12 @@ def _ticket(owner, label, pid, queue=None, est=None) -> Path:
 
 def busy(snap) -> str:
     """Why this Mac cannot take one more simulator / xcodebuild run now ("" = it can), with the governor's own
- measures and lines: pressure critical, paging at PAGING_TIGHT, available memory under its reserve + NEED, load per core
- at LOAD_HIGH or a lagging CPU. How full swap is says nothing (it stays high long after the load is gone)."""
+ measures and lines: available memory under its reserve + NEED, else the line every batch start shares (governor.over:
+ pressure, paging, load, CPU idle). How full swap is says nothing (it stays high long after the load is gone)."""
     import governor
-    load_x = snap["load1"] / max(1, snap["ncpu"])
-    if snap.get("level") == 4:
-        return "memory pressure critical"
-    if governor.paging_of(snap) >= governor.PAGING_TIGHT:
-        return f"paging {governor.paging_of(snap):.0f} pages/s"
     if snap["avail"] < governor.reserve(snap) + NEED:
         return f"available memory {snap['avail'] / (1 << 30):.1f} GB"
-    if load_x >= governor.LOAD_HIGH or governor.lagging(snap):
-        return f"load {snap['load1']:.0f} on {snap['ncpu']} cores"
-    return ""
+    return governor.over(snap)
 
 
 def _gov_ok(started, say) -> bool:

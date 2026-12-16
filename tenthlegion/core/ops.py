@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 import ai        # which AI each role runs on (ai/README.md)
 import dispatch  # project dispatch: finished jobs are reported back to the chat they came from
-import blocked  # dispatch/blocked.py: a channel only the user can unblock, told at once, reminded after 30 min
+import blocked  # dispatch/blocked.py: a channel only the user can unblock, told once, kept as a reminder
 import remindcheck  # dispatch/remindcheck.py: reminders Tenth Legion built, deleted once the matter no longer needs them
 from overseer import keeper as overseer  # what he handed over, kept until it is really done
 import draftcheck  # dispatch/draftcheck.py: drafts Tenth Legion wrote (Outlook) and their Gmail copies, deleted once stale
@@ -111,7 +111,8 @@ def dispatch_watcher(channels, stop_after=None):
         except Exception:
             log.exception("dispatch patrol failed")
         try:
-            governor_tick(channels, by_name)
+            with dispatch.one_read():
+                governor_tick(channels, by_name)
         except Exception:
             log.exception("dispatch governor failed")
         if stop_after is not None:
@@ -339,7 +340,7 @@ def longrun_tick(channels, by_name):
 
 def blocked_tick(channels, by_name, now=None, remind=None, unremind=None):
     """A channel only the user can unblock (dispatch/blocked.py): told at once to the chat the block came from (every chat
- but voice when it came from hb_doctor), an important-matters reminder after BLOCKED_REMIND_MIN, deleted once it works."""
+ but voice when it came from hb_doctor), a "Zhongyao Shixiang" (Important Items) reminder at once, deleted once it works."""
     for origin, text in blocked.tick(dispatch.STATE, now=now, remind=remind, unremind=unremind):
         ch = by_name.get((origin or {}).get("channel"))
         try:

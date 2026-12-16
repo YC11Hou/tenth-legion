@@ -146,7 +146,7 @@ git clone https://github.com/YC11Hou/tenth-legion.git
 cd tenth-legion
 # Python packages for the service
 ./tenthlegionctl deps
-# start the service; prints a one-time code
+# asks where to keep your data, starts the service, prints a one-time code
 ./tenthlegionctl install
 ```
 
@@ -157,7 +157,7 @@ Then open <http://localhost:8787>, enter the code and register a passkey (`./ten
   <img src="docs/screenshots/setup-light.png" alt="First-run setup as a conversation: Tenth Legion proposes a folder and asks whether to create it there" width="100%">
 </picture></p>
 
-It looks before it asks, says why it wants to know, and takes "skip" for an answer. Language comes first (English or Simplified Chinese, for the whole interface). Folders are proposed one by one and created only after you agree. macOS permissions are explained and read back, and System Settings opens only when you press the button. Prefer a form? **All settings** shows every question on one page, and `./tenthlegionctl setup` does the same in a terminal.
+It looks before it asks, says why it wants to know, and takes "skip" for an answer. Language comes first (English or Simplified Chinese, for the whole interface). Folders are proposed one by one and created only after you agree. macOS permissions are explained and read back, and System Settings opens only when you press the button. System Integrity Protection stays on unless you decide otherwise. Prefer a form? **All settings** shows every question on one page, and `./tenthlegionctl setup` does the same in a terminal.
 
 ## 8. Status
 

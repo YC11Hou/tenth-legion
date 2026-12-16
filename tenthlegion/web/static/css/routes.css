@@ -1,17 +1,14 @@
 /* Routing overview (routes.js): the project routing table on the Memory page */
-.routes summary { cursor: pointer; font-weight: 600; font-size: 14px; list-style: none; display: flex; align-items: center; gap: 8px; height: 48px; }
+.routes summary { cursor: pointer; font-weight: 600; font-size: var(--fs-ui); list-style: none; display: flex; align-items: center; gap: 8px; height: 48px; }
 .routes summary::-webkit-details-marker { display: none; }
-.routes summary::after { content: ""; margin-left: auto; width: 7px; height: 7px; border-right: 1.5px solid var(--text-2); border-bottom: 1.5px solid var(--text-2);
-  transform: rotate(45deg) translateY(-2px); transition: transform .15s; }
-.routes[open] summary::after { transform: rotate(-135deg) translateY(-2px); }
-.routes[open] { padding-bottom: 8px; }
+.routes summary::after { margin: 0 2px 0 auto; }
 .rt-list { list-style: none; margin: 0; padding: 0; }
 .rt-row { padding: 10px 0; border-top: 1px solid var(--hair); }
 .rt-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
-.rt-name { font-weight: 600; font-size: 14px; }
-.rt-purpose { font-size: 13.5px; color: var(--text-2); line-height: 1.5; overflow-wrap: anywhere; }
+.rt-name { font-weight: 600; font-size: var(--fs-ui); }
+.rt-purpose { font-size: var(--fs-ui); color: var(--text-2); line-height: 1.5; overflow-wrap: anywhere; }
 .rt-words { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-.rt-words .tag { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; background: var(--track); color: var(--text-2); font-size: 12px; }
-.rt-path { font-size: 11.5px; color: var(--text-3); margin-top: 4px; overflow-wrap: anywhere; }
+.rt-words .tag { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: var(--r-full); background: var(--track); color: var(--text-2); font-size: var(--fs-note); }
+.rt-path { font-size: var(--fs-note); color: var(--text-3); margin-top: 4px; overflow-wrap: anywhere; }
 .rt-row.auto .rt-purpose { color: var(--accent); }
 .rt-warn { color: var(--bad); margin: 4px 0 8px; line-height: 1.6; }

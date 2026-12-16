@@ -1,35 +1,34 @@
 /* ---- slash-command palette (commands.js): a Liquid Glass panel floating 8px above the composer, same width and material ---- */
 /* Same rim, sheen and shadow as the dock glass; the tint is denser because a list of text must stay legible over the busy Today dial. */
-:root { --cmd-tint: light-dark(rgba(255, 253, 249, .86), rgba(34, 31, 28, .9)); }
-.cmd-pal { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); z-index: 1; padding: 6px; border-radius: 22px;
+.cmd-pal { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); z-index: 1; padding: 6px; border-radius: var(--r-xl);
   max-height: min(340px, calc(100dvh - var(--tabs-b) - var(--tabh) - 12px - var(--dockh) - var(--compose-x, 0px) - 8px - 76px - env(safe-area-inset-top, 0px)));
   overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; -webkit-overflow-scrolling: touch;
-  background: linear-gradient(180deg, var(--lg-sheen), transparent 46%), var(--cmd-tint); box-shadow: var(--lg-shadow);
+  background: linear-gradient(180deg, var(--lg-sheen), transparent 46%), var(--glass-strong); box-shadow: var(--lg-shadow);
   -webkit-backdrop-filter: blur(24px) saturate(1.9) brightness(1.05); backdrop-filter: blur(24px) saturate(1.9) brightness(1.05);
-  animation: cmd-in .14s ease-out; }
+  animation: cmd-in var(--t-fast) var(--ease); }
 .cmd-group + .cmd-group { margin-top: 4px; padding-top: 4px; box-shadow: inset 0 .5px 0 var(--lg-edge); }
-.cmd-head { padding: 6px 12px 3px; font: 600 11px/1.4 var(--sans); letter-spacing: .06em; color: var(--text-3); user-select: none; -webkit-user-select: none; }
+.cmd-head { padding: 6px 12px 4px; font: 600 var(--fs-tag)/1.4 var(--sans); letter-spacing: .06em; color: var(--text-3); user-select: none; -webkit-user-select: none; }
 .cmd-opt { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); align-items: baseline; column-gap: 12px;
-  padding: 8px 12px; border-radius: 16px; cursor: pointer; user-select: none; -webkit-user-select: none; }
+  padding: 8px 12px; border-radius: var(--r-l); cursor: pointer; user-select: none; -webkit-user-select: none; }
 .cmd-opt.on { background: var(--lg-pill); box-shadow: inset 0 0 0 .5px var(--lg-edge); }
-.cmd-name { font: 600 14px/20px var(--mono); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmd-name { font: 600 var(--fs-ui)/20px var(--mono); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cmd-opt.on .cmd-name { color: var(--accent); }
-.cmd-desc { font-size: 13px; line-height: 20px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cmd-empty { padding: 10px 12px; font-size: 13px; color: var(--text-3); }
+.cmd-desc { font-size: var(--fs-sub); line-height: 20px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmd-empty { padding: 10px 12px; font-size: var(--fs-sub); color: var(--text-3); }
 @keyframes cmd-in { from { opacity: 0; transform: translateY(4px); } }
 
 @media (max-width: 420px) {
-  .cmd-opt { grid-template-columns: minmax(0, 1fr); row-gap: 1px; padding: 7px 12px; }
-  .cmd-desc { font-size: 12.5px; line-height: 18px; }
+  .cmd-opt { grid-template-columns: minmax(0, 1fr); row-gap: 1px; padding: 8px 12px; }
+  .cmd-desc { font-size: var(--fs-sub); line-height: 18px; }
 }
 @media (prefers-reduced-motion: reduce) { .cmd-pal { animation: none; } }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .cmd-pal { background: var(--glass-solid); } }
 
 /* desktop (not the phone form): the composer is a solid card, so the palette above it is one too — same fill, ring and lift */
 @media (min-width: 768px) {
-  :root:not([data-form="phone"]) .cmd-pal { padding: 6px; border-radius: 20px; background: light-dark(var(--surface), var(--surface-2));
-    -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 .5px var(--hair-2), 0 2px 6px var(--shadow-1), 0 16px 36px -14px light-dark(rgba(0, 0, 0, .2), rgba(0, 0, 0, .6)); }
-  :root:not([data-form="phone"]) .cmd-opt { border-radius: 12px; }
+  :root:not([data-form="phone"]) .cmd-pal { padding: 6px; border-radius: var(--r-xl); background: light-dark(var(--surface), var(--surface-2));
+    -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: var(--sh-2); }
+  :root:not([data-form="phone"]) .cmd-opt { border-radius: var(--r-m); }
   :root:not([data-form="phone"]) .cmd-opt.on { background: var(--track); box-shadow: none; }
   :root:not([data-form="phone"]) .cmd-group + .cmd-group { box-shadow: inset 0 .5px 0 var(--hair-2); }
 }

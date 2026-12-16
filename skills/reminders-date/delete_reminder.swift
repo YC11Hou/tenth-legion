@@ -7,6 +7,14 @@ let args = CommandLine.arguments
 guard args.count >= 3 else { print("usage: delete_reminder.swift <list> <title-substring> [--yes]"); exit(2) }
 let listName = args[1], needle = args[2], confirmed = args.contains("--yes")
 
+// GATE: a test or a worktree copy of this script never deletes a real reminder (four from
+// tests/7-dispatch/blocked_cases.py stood in his list). The service and the agents use the main checkout's script.
+if confirmed, ProcessInfo.processInfo.environment["TENTHLEGION_NO_REMINDERS"] == "1"
+    || URL(fileURLWithPath: #filePath).standardized.path.contains("/.claude/worktrees/") {
+    print("REFUSED: a test or a worktree copy never deletes a real reminder")
+    exit(5)
+}
+
 let store = EKEventStore()
 let sem = DispatchSemaphore(value: 0); var granted = false
 store.requestFullAccessToReminders { ok, _ in granted = ok; sem.signal() }

@@ -268,6 +268,7 @@ final class LinkSchemeHandler: NSObject, WKURLSchemeHandler {
     private var live: [ObjectIdentifier: (id: Int, reader: Task<Void, Never>)] = [:]
     private var waiting: Set<ObjectIdentifier> = []
     private var trimmed = false
+    private var checking = false            // a newer page is being fetched (revalidate)
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         let method = task.request.httpMethod ?? "GET"
@@ -395,6 +396,9 @@ final class LinkSchemeHandler: NSObject, WKURLSchemeHandler {
     /// load and announced (the shell reloads a page opened moments ago, so a new front end is not a launch late).
     private func revalidate(_ request: URLRequest, cached: Data) {
         Task { @MainActor in
+            guard !checking else { return }     // one at a time: the page asks again while it waits (fresh.js), each ask fetched every file anew
+            checking = true
+            defer { checking = false }
             for _ in 0..<300 {
                 if LinkHub.shared.state == .online { break }
                 try? await Task.sleep(nanoseconds: 100_000_000)

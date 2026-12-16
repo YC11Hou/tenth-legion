@@ -56,7 +56,7 @@ async function api(path, body, { timeout = body === undefined ? 30000 : 0, tries
       continue;
     }
     if (got.r.status === 401) { showLogin(); throw new Error(t("ui.app.signInFirst")); }
-    if (!got.r.ok) throw new Error(got.data.error || `HTTP ${got.r.status}`);
+    if (!got.r.ok) throw Object.assign(new Error(got.data.error || `HTTP ${got.r.status}`), { empty: !!got.data.empty });
     return got.data;
   }
 }
@@ -159,7 +159,7 @@ function go(page) {
 async function loadWeek(date) {
   if (!S.week && !S.weekErr) { $("#rows").innerHTML = `<li class="empty loading">${t("ui.app.loadingTimeline")}</li>`; $("#week").innerHTML = `<p class="empty loading">${t("ui.app.loadingTimeline")}</p>`; }
   try { S.week = await api("/api/timeline/week" + (date ? `?date=${date}` : "")); }
-  catch (e) { S.weekErr = e.message || t("ui.app.loadFailed"); weekRetry(); renderWeekErr(); throw e; }
+  catch (e) { S.weekErr = e.message || t("ui.app.loadFailed"); S.weekEmpty = e.empty; weekRetry(); renderWeekErr(); throw e; }
   S.weekErr = null;
   S.weekDate = date || null;
   try { if (zoneOk(S.week.tz)) localStorage.setItem("jv.tz", S.week.tz); } catch { /* private storage */ }
@@ -169,6 +169,11 @@ async function loadWeek(date) {
 // A week that failed to load is said on Today and Week (never an empty page with a bare clock) and fetched again by itself.
 function renderWeekErr() {
   if (S.week || !S.weekErr) return;
+  if (S.weekEmpty) {                                   // nothing is wrong: the log is not started yet
+    $("#rows").innerHTML = `<li class="empty">${esc(S.weekErr)}</li>`;
+    $("#week").innerHTML = `<p class="empty">${esc(S.weekErr)}</p>`;
+    return;
+  }
   const card = loadErr(t("ui.app.timelineErr"), S.weekErr, "week", t("ui.app.retryEvery15"));
   $("#rows").innerHTML = card;
   $("#week").innerHTML = card;
@@ -309,17 +314,17 @@ function drawDial(d, now) {
     g += `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="${col("--text-3")}" stroke-opacity="${major ? 0.95 : 0.65}" stroke-width="1.5" stroke-linecap="round"/>`;
     if (major) {
       const [tx, ty] = pt(a, R + 31);
-      g += `<text x="${tx}" y="${(+ty + 4.2).toFixed(1)}" text-anchor="middle" font-family="-apple-system, SF Pro Text, sans-serif" font-size="12.5" font-weight="500" fill="${col("--text-2")}" style="font-variant-numeric: tabular-nums">${String(m / 60).padStart(2, "0")}</text>`;
+      g += `<text x="${tx}" y="${(+ty + 4.2).toFixed(1)}" text-anchor="middle" class="rg-h" fill="${col("--text-2")}" >${String(m / 60).padStart(2, "0")}</text>`;
     }
   }
   for (const r of d.rows) if (r.slot) g += arc(hm(r.slot.slice(0, 5)), hm(r.slot.slice(6)), RP, col("--plan"), 4, 1, "round");
   for (const r of d.rows) for (const [a, b] of r.segs) {
     const run = r.status === "running" && !b;
-    g += arc(hm(a), b ? hm(b) : nowMin, R, run ? col("--warm") : r.status === "paused" ? col("--idle") : col("--ink"), 14, run ? 1 : 0.92, "butt", run ? "arc-run" : "");
+    g += arc(hm(a), b ? hm(b) : nowMin, R, run ? col("--live") : r.status === "paused" ? col("--idle") : col("--ink"), 14, run ? 1 : 0.92, "butt", run ? "arc-run" : "");
   }
   if (d.today) {
     const a = ang(nowMin), [x1, y1] = pt(a, R);
-    g += `<circle cx="${x1}" cy="${y1}" r="9" fill="${col("--warm")}" fill-opacity=".22"/><circle cx="${x1}" cy="${y1}" r="5" fill="${col("--warm")}" stroke="${col("--surface")}" stroke-width="2"/>`;
+    g += `<circle cx="${x1}" cy="${y1}" r="9" fill="${col("--live")}" fill-opacity=".22"/><circle cx="${x1}" cy="${y1}" r="5" fill="${col("--live")}" stroke="${col("--surface")}" stroke-width="2"/>`;
   }
   svg.innerHTML = g;
   const run = d.running[0];
@@ -393,7 +398,7 @@ function renderWeek() {
   $("#week").innerHTML = w.days.map((d) => {
     const bars = d.rows.flatMap((r) => r.segs.map(([a, b]) => {
       const x0 = (hm(a) - lo) / span * 100, x1 = ((b ? hm(b) : now.h * 60 + now.m) - lo) / span * 100;
-      const c = r.status === "running" ? "var(--warm)" : r.status === "paused" ? "var(--idle)" : "var(--accent)";
+      const c = r.status === "running" ? "var(--live)" : r.status === "paused" ? "var(--idle)" : "var(--text-3)";
       return `<i style="left:${Math.max(0, x0)}%;width:${Math.max(1.6, x1 - x0)}%;background:${c}"></i>`;
     })).join("");
     const rows = [...d.rows].sort((a, b) => rowKey(a) - rowKey(b)).slice(0, 8).map((r) =>
@@ -507,7 +512,7 @@ function md(src) {
     .replace(/^<b>((?:(?!<\/?b>).)+)<\/b>([\uFF1A:]?)[ \t]*$/gm, (line, t, colon, at, all) => (all.trim() === line.trim() ? line : own(`<p class="md-h"><b>${t}${colon}</b></p>`)))
     .replace(/(?:^[-•] .*(?:\n|$)(?:\n(?=[-•] ))?)+/gm, (m) => own('<ul class="md-l">' + m.trim().split(/\n+/).map((l) => `<li>${l.replace(/^[-•] /, "")}</li>`).join("") + "</ul>"))
     .replace(/(?:^\d+\. .*(?:\n|$)(?:\n(?=\d+\. ))?)+/gm, (m) => own(`<ol class="md-l"${+m.match(/^\d+/)[0] > 1 ? ` start="${+m.match(/^\d+/)[0]}" style="--md-s:${+m.match(/^\d+/)[0] - 1}"` : ""}>` + m.trim().split(/\n+/).map((l) => `<li>${l.replace(/^\d+\. /, "")}</li>`).join("") + "</ol>"));
-  s = autolink(s);
+  s = Icon.marks(autolink(s));
   s = s.split(/\n{2,}/).map((p) => p.replace(/^\n+|\n+$/g, "")).filter((p) => p.trim())
     .map((p) => (/^(<(ul|ol|table|pre|blockquote|p class="md-h")|\u0000\d+\u0000$)/.test(p) ? p : `<p>${p.replace(/\n/g, "<br>")}</p>`)).join("");
   return s.replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[i]);
@@ -541,7 +546,7 @@ function attsHtml(atts) {
   if (!atts || !atts.length) return "";
   return `<div class="atts">${atts.map((a) => a.kind === "Image" && a.url
     ? `<img ${Pics.attrs(a.url)} alt="${esc(a.name)}">`
-    : `<span class="file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6v18h12V7zM14 3v4h4"/></svg>${esc(a.name)}</span>`).join("")}</div>`;
+    : `<span class="file">${Icon("file")}${esc(a.name)}</span>`).join("")}</div>`;
 }
 
 // The answer as ChatGPT / Grok stream it: each lane's answer (mind.js) is drawn under the reasoning box as the reply
@@ -612,7 +617,7 @@ const soonTurn = () => { if (!turnFrame) turnFrame = setTimeout(() => { turnFram
 
 // A fenced block as ChatGPT sets it: a head with the language and a copy key over the code.
 function codeBlock(lang, code) {
-  const icon = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"/></svg>';
+  const icon = Icon("copy");
   return `<div class="codeblk"><div class="code-hd"><span>${esc(lang || t("ui.app.code"))}</span><button type="button" class="code-cp" aria-label="${t("ui.app.copyCode")}">${icon}<span>${t("ui.app.copy")}</span></button></div><pre><code>${esc(code)}</code></pre></div>`;
 }
 async function copyCode(btn) {
@@ -627,7 +632,7 @@ async function copyCode(btn) {
 document.addEventListener("click", (e) => { const cc = e.target.closest?.(".code-cp"); if (cc) copyCode(cc); });   // replies, job sheets, voice log
 
 // Copy a reply's text, as the ChatGPT / Grok message actions do (the icon turns into a tick for a moment).
-const COPY_BTN = `<button type="button" class="act-copy" aria-label="${t("ui.app.copy")}" title="${t("ui.app.copy")}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"/></svg></button>`;
+const COPY_BTN = `<button type="button" class="act-copy" aria-label="${t("ui.app.copy")}" title="${t("ui.app.copy")}">${Icon("copy")}</button>`;
 async function copyReply(btn) {
   const m = S.chat.find((x) => x.id === btn.closest("[data-mid]")?.dataset.mid);
   if (!m) return;
@@ -647,7 +652,7 @@ function unfoldSoon() {
 }
 
 // A message spoken or answered in a voice turn (the wake phrase on the phone, the Mac listener) carries this mark.
-const VTAG = `<span class="vtag">${t("ui.app.voiceTag")}</span>`;
+const VTAG = `<span class="vtag" role="img" aria-label="${t("ui.app.voiceTag")}">${Icon("wave")}</span>`;
 
 // A one-line status notice (longrun milestones "🛰 [project] background task…", governor pause / resume "⏸ / ▶️ this Mac…") is no answer: ChatGPT keeps such lines out of
 // the conversation, so it shows as one small centred grey line without the emoji and the bracketed project tag.
@@ -663,7 +668,7 @@ function noticeRun(run) {
   const what = [t("ui.app.noticeRun", { n: run.length }), off ? t("ui.app.noticePaused", { n: off }) : "", on ? t("ui.app.noticeResumed", { n: on }) : ""].filter(Boolean).join(" · ");
   const a = wallHm(run[0].ts), z = wallHm(run[run.length - 1].ts);
   return `<div class="msg tenthlegion notice run" data-mid="${esc(id)}"><details data-run-id="${esc(id)}"${openRuns.has(id) ? " open" : ""}><summary><span class="nt">${what}</span><span class="ts">${a === z ? a : `${a}–${z}`}</span>`
-    + `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><ul>${run.map((m) => `<li><span class="ts">${wallHm(m.ts)}</span><span>${esc(noticeText(m.text))}</span></li>`).join("")}</ul></details></div>`;
+    + `${Icon("down")}</summary><ul>${run.map((m) => `<li><span class="ts">${wallHm(m.ts)}</span><span>${esc(noticeText(m.text))}</span></li>`).join("")}</ul></details></div>`;
 }
 document.addEventListener("toggle", (e) => { const id = e.target.dataset?.runId; if (id) openRuns[e.target.open ? "add" : "delete"](id); }, true);
 function chatParts(list) {
@@ -1185,7 +1190,7 @@ function sendKey() {
 function renderTray() {
   const tray = $("#att-tray");
   tray.hidden = !S.atts.length;
-  tray.innerHTML = S.atts.map((a) => `<div class="att ${a.state}" data-k="${a.key}">${a.url ? `<img src="${a.url}" alt="">` : `<span class="fn">${esc(a.name)}</span>`}
+  tray.innerHTML = S.atts.map((a) => `<div class="att ${a.state}" data-k="${a.key}">${a.url ? `<img src="${a.url}" alt="">` : `<span class="fic">${Icon("file")}</span><span class="fn">${esc(a.name)}</span>`}
     ${a.state === "up" ? `<span class="pct">${a.pct || 0}%</span>` : ""}<button type="button" class="rm" aria-label="${esc(t("ui.app.removeAtt", { name: a.name }))}">×</button></div>`).join("");
   fitSay();
 }
@@ -1198,7 +1203,7 @@ async function shrink(f, a) {
     const img = await createImageBitmap(f), k = Math.min(1, SHRINK_SIDE / Math.max(img.width, img.height));
     const c = Object.assign(document.createElement("canvas"), { width: Math.round(img.width * k), height: Math.round(img.height * k) });
     const g = c.getContext("2d");
-    g.fillStyle = "#fff";
+    g.fillStyle = "white";
     g.fillRect(0, 0, c.width, c.height);
     g.drawImage(img, 0, 0, c.width, c.height);
     img.close();
@@ -1445,6 +1450,8 @@ function watchEvents() {
   setInterval(stale, 5000);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) { S.hiddenAt = Date.now(); return; }
+    S.backAt = Date.now();
+    S.uiOff = false; Fresh.again();
     if (S.hiddenAt && Date.now() - S.hiddenAt > SSE_SLEPT) connectEvents(); else stale();
     catchUp();
   });
@@ -1552,22 +1559,39 @@ function connectEvents() {
 
 // The server's front-end files changed since this page loaded: reload only when it cannot move anything he is looking at
 // (nothing open or half-typed, no input for UI_IDLE, another page at its top with nothing unfolded there), checked again
-// every few seconds. Opened traces come back after the reload. A chat scrolled up reloads too (the user a reader
+// every few seconds. Coming back to the app counts as idle until he touches it. Opened traces come back after the reload. A chat scrolled up reloads too (the user a reader
 // who never went back to the bottom never got the new page) unless a step is unfolded in it; placeBack then puts the
 // message he was on back at the same height.
 const UI_IDLE = 20000;
 function onUi(v) {
-  if (!S.ui) S.ui = v;
+  if (S.uiOff) return;
+  if (!S.ui) return firstUi(v);
   if (v === S.ui || S.uiTimer) return;
+  S.ui = v;
+  swapPage();
+}
+
+function swapPage() {
+  if (S.uiTimer) return;
   S.uiTimer = setInterval(reloadIfIdle, 3000);
   reloadIfIdle();
 }
 
+// The first version the Mac names says nothing about this page: the iPhone app may have opened its old copy (fresh.js).
+function firstUi(v) {
+  if (S.uiAsk) return;
+  S.uiAsk = Fresh.old(v).then((old) => { S.ui = v; if (old) swapPage(); }, () => {}).finally(() => { S.uiAsk = null; });   // not answered: asked again on the next ping
+}
+
 function reloadIfIdle() {
-  const page = $("#page-" + S.page), still = Date.now() - (S.inputAt || 0) > UI_IDLE;
+  const page = $("#page-" + S.page), still = Date.now() - (S.inputAt || 0) > UI_IDLE || (S.inputAt || 0) < (S.backAt || 0);   // or untouched since he came back
   const atEnd = S.stick && nearBottom();
   const placed = S.page === "chat" ? atEnd || !$("#chat .st.full") : document.body.scrollTop < 8 && !(page && page.querySelector("details[open]"));
   if (!still || !placed || !$("#sheet").hidden || !$("#lightbox").hidden || Rich.viewing() || $("#say").value.trim() || Voice.active() || Incognito.active() || VoiceLog.active()) return;
+  if (!Fresh.ready()) {   // the app still holds the old copy; given up for now: asked anew when he comes back
+    if (Fresh.spent()) { clearInterval(S.uiTimer); S.uiTimer = 0; S.ui = null; S.uiOff = true; }
+    return;
+  }
   try {
     sessionStorage.setItem("jv-open-traces", JSON.stringify([...S.openTraces]));
     const line = $(".top").getBoundingClientRect().bottom;
@@ -1723,6 +1747,7 @@ function watchForeground() {
 async function start() {
   $("#login").hidden = true; $("#app").hidden = false;
   restoreOpenTraces();
+  Fresh.report();
   for (const t of ["pointerdown", "keydown", "wheel", "touchstart"]) addEventListener(t, () => (S.inputAt = Date.now()), { passive: true, capture: true });
   // Messages queued while offline or before a reload go out first, in order (outbox.js).
   // A queued bubble is stamped on the record clock (js/clock.js), as the server stamps chat.jsonl.
@@ -1751,7 +1776,7 @@ async function start() {
   try {
     await loadWeek();
     renderAll();
-  } catch (e) { if ($("#login").hidden) toast(e.message, true); }
+  } catch (e) { if ($("#login").hidden && !e.empty) toast(e.message, true); }
 }
 
 // Another conversation opened (convs.js): its cached list shows at once, then its history; nothing of the last one stays.

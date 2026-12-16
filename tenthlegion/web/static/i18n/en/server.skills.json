@@ -245,6 +245,8 @@
  "server.timeline.travel.where": "{where}, ",
  "server.timeline.week.bad_todo": "bad --todo {raw!r}, expected Day:to-do",
  "server.timeline.week.default_prefix": "Week log",
+ "server.timeline.week.none": "No log for this week yet. Tell me in the chat what you plan to do, and I'll start it.",
+ "server.timeline.week.first_prefix": "My weeks",
  "server.timeline.week.title": "{prefix} - Week {week} ({isoformat} ~ {isoformat2})",
  "server.timeline.week.todo_help": "seed a day with a real to-do instead of the placeholder",
  "server.timeline.week.todo_metavar": "Day:to-do",

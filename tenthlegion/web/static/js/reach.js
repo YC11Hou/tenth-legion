@@ -53,7 +53,7 @@ const Reach = (() => {
     if (b.dataset.wired) return;
     b.dataset.wired = "1";
     b.querySelector(".mo-head").innerHTML = `<span class="mo-title"></span><span class="mo-n"></span>`
-      + `<svg class="mo-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`;
+      + Icon("down", "mo-chev");
     b.tabIndex = 0;
     const flip = () => { b.dataset.open = b.dataset.open === "1" ? "" : "1"; paint(); };
     b.addEventListener("click", flip);

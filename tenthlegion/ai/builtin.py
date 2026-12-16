@@ -17,7 +17,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-from . import gate, store
+from . import gate, responses, store
 from .request import images_in, structured
 
 CONTEXT_CHARS = 360_000         # about 100k tokens
@@ -53,12 +53,14 @@ def opener(url: str):
 
 
 def call(route, body: dict, stream=True, timeout=HTTP_S):
-    """POST chat/completions; the open response. Connection faults, 429 and 5xx are retried, then raised as ApiError."""
-    url = route.base_url + "/chat/completions"
+    """POST one model call; the open response. Connection faults, 429 and 5xx are retried, then raised as ApiError."""
+    own = responses.used(route)
+    url = route.base_url + ("/responses" if own else "/chat/completions")
     head = {"Content-Type": "application/json", "Accept": "text/event-stream" if stream else "application/json", "User-Agent": "tenthlegion"}
     if route.key:
         head["Authorization"] = f"Bearer {route.key}"
-    data = json.dumps({**body, "stream": stream, **({"stream_options": {"include_usage": True}} if stream else {})}).encode()
+    chat = {**body, "stream": stream, **({"stream_options": {"include_usage": True}} if stream else {})}
+    data = json.dumps(responses.body(body, stream) if own else chat).encode()
     for n, wait in enumerate((*RETRY_S, None)):
         try:
             return opener(url).open(urllib.request.Request(url, data=data, headers=head), timeout=timeout)
@@ -72,12 +74,27 @@ def call(route, body: dict, stream=True, timeout=HTTP_S):
         time.sleep(wait)
 
 
+def chunks(route, lines):
+    """The chat/completions chunks of one streamed answer."""
+    def events():
+        for raw in lines:
+            line = raw.decode("utf-8", "replace").strip()
+            if line.startswith("data:"):
+                if line[5:].strip() == "[DONE]":
+                    yield {"choices": [{"finish_reason": "stop"}]}
+                    return
+                yield json.loads(line[5:])
+    return responses.chunks(events()) if responses.used(route) else events()
+
+
 def detail(text: str) -> str:
+    """The service's own words for an error, whichever of the usual shapes they come in."""
     try:
         err = json.loads(text)
         err = err[0] if isinstance(err, list) else err
         err = err.get("error", err)
-        return str(err.get("message") if isinstance(err, dict) else err)[:500]
+        said = err.get("message") or err.get("detail") or err.get("msg") if isinstance(err, dict) else err
+        return str(said or " ".join(text.split()))[:500]
     except (ValueError, AttributeError, IndexError):
         return " ".join(text.split())[:300]
 
@@ -134,7 +151,8 @@ class Builtin:
         ask = [{"role": "user", "content": "Summarize this conversation for its own continuation: decisions, facts, file paths, what is "
                                            "done, what is open, what the user asked for in their words.\n\n" + old}]
         with call(self.route, {"model": self.model, "messages": ask}, stream=False) as r:
-            text = json.load(r)["choices"][0]["message"].get("content") or ""
+            got = json.load(r)
+            text = responses.text(got) if responses.used(self.route) else got["choices"][0]["message"].get("content") or ""
         self.messages = [{"role": "user", "content": "[Summary of the conversation so far]\n" + text}] + self.messages[cut:]
         self.save()
 
@@ -179,6 +197,7 @@ class Builtin:
             return "", str(e), None, usage
         for m in self.messages:             # reasoning is only echoed back inside the turn that produced it
             m.pop("reasoning_content", None)
+            m.pop("reasoning_items", None)
         self.save()
         return text, "" if text.strip() else f"{self.route.provider} gave an empty answer", answer, usage
 
@@ -188,7 +207,7 @@ class Builtin:
         if self.tools:
             body["tools"] = [{"type": "function", "function": {"name": n, "description": TOOLS[n][0], "parameters": {
                 "type": "object", "properties": TOOLS[n][1], "required": TOOLS[n][2]}}} for n in self.tools]
-        text, think, calls, usage, open_, ended = "", "", {}, {}, {}, False
+        text, think, calls, usage, open_, ended, sealed = "", "", {}, {}, {}, False, []
         self.emit.message_start()
 
         def show(kind, piece):
@@ -197,20 +216,14 @@ class Builtin:
             self.emit.delta(open_[kind], kind, piece)
         try:
             with call(self.route, body) as r:
-                for raw in r:
-                    line = raw.decode("utf-8", "replace").strip()
-                    if not line.startswith("data:"):
-                        continue
-                    if line[5:].strip() == "[DONE]":
-                        ended = True
-                        break
-                    d = json.loads(line[5:])
+                for d in chunks(self.route, r):
                     if d.get("error"):
                         raise ApiError(f"API Error: {store.redact(detail(json.dumps(d)))}")
                     usage = d.get("usage") or usage
                     for ch in d.get("choices") or []:
                         delta = ch.get("delta") or {}
                         ended = ended or bool(ch.get("finish_reason"))
+                        sealed += delta.get("reasoning_items") or []
                         if delta.get("reasoning_content"):
                             think += delta["reasoning_content"]
                             show("thinking", delta["reasoning_content"])
@@ -235,6 +248,8 @@ class Builtin:
         msg = {"role": "assistant", "content": text or None}
         if think:
             msg["reasoning_content"] = think
+        if sealed:
+            msg["reasoning_items"] = sealed
         if calls:
             msg["tool_calls"] = [{**c["extra"], "id": c["id"] or f"call_{uuid.uuid4().hex[:12]}", "type": "function",
                                   "function": {"name": c["name"], "arguments": c["arguments"] or "{}"}} for _, c in sorted(calls.items())]

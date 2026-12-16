@@ -127,7 +127,7 @@ def redact(text: str) -> str:
     for k in [*_read(KEYS, {}).values(), *env]:
         if k and len(k) > 7:
             text = text.replace(k, "***")
-    return re.sub(r"\b(sk|xai|gsk|AIza|tp)[-_A-Za-z0-9]{16,}", "***", text)
+    return re.sub(r"\b(?:(?:sk|xai|gsk|AIza|tp)[-_A-Za-z0-9]{16,}|[0-9a-f]{32}\.\w{8,})", "***", text)
 
 
 def find_bin(name: str, configured: str = "") -> str:

@@ -5,6 +5,7 @@ import logging
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from html import escape
 from pathlib import Path
@@ -20,6 +21,7 @@ TG_MAX_LEN = 4000
 
 class Telegram(Channel):
     name = "telegram"
+    retries = True
 
     def __init__(self, cfg):
         self.token = cfg["bot_token"]
@@ -149,6 +151,17 @@ class Telegram(Channel):
                     raise RuntimeError("no successful telegram poll for 15 min")
                 time.sleep(backoff)
                 backoff = min(backoff * 2, 60)
+
+
+def token_known(token, timeout=6):
+    """True / False as Telegram says, None when it cannot be asked."""
+    try:
+        with urlopen(f"https://api.telegram.org/bot{urllib.parse.quote(token, safe=':')}/getMe", timeout=timeout) as r:
+            return bool(json.loads(r.read().decode("utf-8")).get("ok"))
+    except urllib.error.HTTPError as e:
+        return False if e.code in (401, 404) else None
+    except (OSError, ValueError):
+        return None
 
 
 def md_to_html(text):

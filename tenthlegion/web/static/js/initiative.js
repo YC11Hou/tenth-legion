@@ -7,8 +7,7 @@
 
 const Initiative = (() => {
   let view = null, loading = false;
-  const svg = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
-  const REFRESH = svg('<path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/>');
+  const REFRESH = Icon("refresh");
   const hm = (iso) => (iso ? String(iso).slice(11, 16) : "–");
   const md = (iso) => (iso ? `${+String(iso).slice(5, 7)}/${+String(iso).slice(8, 10)}` : "");
   const when = (iso) => { if (!iso) return "–"; const d = String(iso).slice(0, 10) === view.now.slice(0, 10); return d ? hm(iso) : `${md(iso)} ${hm(iso)}`; };
@@ -128,7 +127,7 @@ const Initiative = (() => {
   // The reports of the latest two days that have any (initiative/reports.py), one card per day: kind, topic, time,
   // title, the report's own one-line conclusion, its files (tap = full text) and, for an explore run, the prototype.
   const WEEK = t("ui.initiative.weekdays").split(",");
-  const docIcon = svg('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>');
+  const docIcon = Icon("file");
   function reports(r) {
     if (!r || !r.items.length) return "";
     const doc = (f, it) => (f.url ? `<a class="rich-file ini-doc" href="${esc(f.url)}" data-url="${esc(f.url)}" data-name="${esc(f.name)}" data-cap="${esc(it.title)}"

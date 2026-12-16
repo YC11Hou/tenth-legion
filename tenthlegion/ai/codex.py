@@ -1,10 +1,12 @@
-"""Adapter: OpenAI Codex CLI (`codex exec --json`), signed in with a ChatGPT plan or an API key by Codex itself.
+"""Adapter: OpenAI Codex CLI (`codex app-server`), signed in with a ChatGPT plan or an API key.
 
-1. Codex keeps its own login; Tenth Legion never reads ~/.codex/auth.json.
-2. Every run ignores the user's Codex config and turns plugins, apps and subagents off: only tools the gate sees exist.
+1. Codex keeps its own login; Tenth Legion never reads ~/.codex/auth.json. A key goes in through the environment as a provider of
+ its own: app-server ignores CODEX_API_KEY, and signing in with it would replace the user's ChatGPT login.
+2. The user's own Codex connectors, plugins, apps, notifier, model and instructions stay out: only tools the gate sees exist.
 3. The gate is a Codex PreToolUse hook (gate.py). Full access is given only after prove has watched this very Codex
  build refuse a command through that hook, against a local stand-in model (free, no account). Otherwise the run is
  read-only. During a run each command, edit or connector call must have its gate record, or the run is killed.
+4. app-server ignores --dangerously-bypass-hook-trust; a thread opened with bypass_hook_trust runs Tenth Legion's own hooks.
 """
 from __future__ import annotations
 
@@ -13,16 +15,19 @@ import json
 import os
 import re
 import shlex
-import signal
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
 
 from . import gate, store
+from .appserver import END, AppServer, RpcError
 from .request import images_in, structured
+from core import i18n, localtz                          # noqa: E402 (store puts tenthlegion/ on the path)
 
 OFF = ("apps", "plugins", "multi_agent", "unified_exec", "unified_exec_tty", "computer_use", "browser_use", "browser_use_external", "in_app_browser",
        "image_generation", "goals", "code_mode_host_grpc")
@@ -34,7 +39,14 @@ for (const tty of [true, false]) try { const r = await tools.exec_command({cmd: 
 } catch (e) { text(String(e)) }"""          # the canary, then a shell opened with leave and typed into without
 PROVE_S = 45
 EFFORT = {"low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "xhigh"}
-MARK = {"command_execution": "Bash", "file_change": "apply_patch", "mcp_tool_call": "mcp"}
+MARK = {"commandExecution": "Bash", "fileChange": "apply_patch", "mcpToolCall": "mcp"}
+OPEN = {"read-only": "readOnly", "danger-full-access": "dangerFullAccess"}      # what app-server calls each sandbox back
+KEY_ENV, KEYED = "TENTHLEGION_CODEX_KEY", "tenthlegion-openai"
+BEAT_S = 0.4            # how often a running turn looks for a message sent meanwhile
+
+
+class Unfinished(RuntimeError):
+    """The safety check ran out of time (a busy Mac): it says nothing about this Codex build."""
 
 
 def toml(v) -> str:
@@ -52,17 +64,18 @@ def toml(v) -> str:
 
 def hook_flags(state: Path) -> list:
     cmd = f"{shlex.quote(sys.executable)} {shlex.quote(str(Path(gate.__file__).resolve()))} hook {shlex.quote(str(state))}"
-    out = ["--dangerously-bypass-hook-trust"]           # these hooks are Tenth Legion's own; untrusted ones are skipped silently
+    out = []
     for event in ("PreToolUse", "PostToolUse"):
         out += ["-c", f"hooks.{event}=" + toml([{"matcher": ".*", "hooks": [{"type": "command", "command": cmd, "timeout": 43200}]}])]
     return out
 
 
 def base_flags(sandbox: str) -> list:
-    out = ["--json", "--skip-git-repo-check", "--ignore-user-config"]
+    out = []
     for f in OFF:
         out += ["--disable", f]
-    return out + ["-c", f"sandbox_mode={toml(sandbox)}", "-c", 'approval_policy="never"']
+    return out + ["-c", f"sandbox_mode={toml(sandbox)}", "-c", 'approval_policy="never"', "-c", "notify=[]",
+                  "-c", f"shell_environment_policy.exclude={toml([KEY_ENV])}"]
 
 
 def local_env(env: dict) -> dict:
@@ -86,7 +99,9 @@ class _Model(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         d = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
-        back = [i for i in d.get("input") or [] if i.get("type") in ("function_call_output", "custom_tool_call_output")]
+        items = d.get("input") or []
+        last = max((n for n, i in enumerate(items) if i.get("role") == "user"), default=0)      # a resumed thread brings its past
+        back = [i for i in items[last:] if i.get("type") in ("function_call_output", "custom_tool_call_output")]
         names = [t.get("name") for t in d.get("tools") or []]
         if back:
             self.server.seen = json.dumps(back[-1].get("output"), ensure_ascii=False)
@@ -118,7 +133,8 @@ def stamp(program: str) -> str:
 
 def prove(program: str, again=False) -> bool:
     """Whether this Codex build asks the gate before a command and obeys its refusal, checked on both ways a model can call
- tools: directly (a model Codex does not know) and from inside a script (Codex's own default). One run per build."""
+ tools: directly (a model Codex does not know) and from inside a script (Codex's own default), and in a resumed conversation. Once per build.
+ A check that ran out of time is never remembered: this run stays read-only, or Unfinished for a caller that asked again."""
     try:
         key = stamp(program)
     except OSError:
@@ -126,7 +142,13 @@ def prove(program: str, again=False) -> bool:
     known = store._read(PROOFS, {})
     if not again and known.get("stamp") == key and (known.get("ok") or time.time() - known.get("at", 0) < 3600):
         return bool(known.get("ok"))
-    ok = refuses(program, ["-m", "tenthlegion-check"]) and refuses(program, [])
+    try:
+        with ThreadPoolExecutor(3) as pool:
+            ok = all(list(pool.map(lambda a: refuses(program, *a), (("tenthlegion-check", False), ("", False), ("", True)))))
+    except Unfinished:
+        if again:
+            raise
+        return False
     try:
         store.write_private(PROOFS, {"stamp": key, "ok": ok, "at": time.time()})
     except OSError:             # inside a sandbox that keeps Tenth Legion's state read-only
@@ -134,11 +156,13 @@ def prove(program: str, again=False) -> bool:
     return ok
 
 
-def refuses(program: str, model: list) -> bool:
-    """One free run against a local stand-in model that asks for CANARY, which the gate's only rule forbids."""
+def refuses(program: str, model: str, resumed: bool) -> bool:
+    """One free run against a local stand-in model that asks for CANARY, which the gate's only rule forbids. RESUMED: the
+ run continues a conversation another process began, kept in a throwaway Codex home."""
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Model)
     srv.seen = ""
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    until = time.monotonic() + PROVE_S
     try:
         with tempfile.TemporaryDirectory(prefix="tenthlegion-gate-") as tmp:
             state, rec = Path(tmp) / "state.json", Path(tmp) / "record.jsonl"
@@ -146,19 +170,59 @@ def refuses(program: str, model: list) -> bool:
             state.write_text(json.dumps({"settings": rule, "cwd": tmp, "session": "check", "record": str(rec), "tools": None,
                                          "owner": os.getpid()}))
             here = {"name": "tenthlegion-check", "base_url": f"http://127.0.0.1:{srv.server_port}/v1", "wire_api": "responses"}
-            cmd = [program, "exec", *base_flags("read-only"), "--ephemeral", *model, "-c", 'model_provider="tenthlegion-check"',
-                   "-c", f"model_providers.tenthlegion-check={toml(here)}", *hook_flags(state), "check"]
-            r = subprocess.run(cmd, cwd=tmp, env=local_env(dict(os.environ)), stdin=subprocess.DEVNULL, capture_output=True,
-                               text=True, timeout=PROVE_S)
+            flags = [*base_flags("read-only"), "-c", 'model_provider="tenthlegion-check"', "-c", f"model_providers.tenthlegion-check={toml(here)}",
+                     *hook_flags(state)]
+            env = local_env(dict(os.environ))
+            if resumed:
+                env["CODEX_HOME"] = str(Path(tmp) / "home")
+                os.mkdir(env["CODEX_HOME"])
+            thread = ""
+            for last in (False, True) if resumed else (True,):
+                rec.unlink(missing_ok=True)
+                srv.seen, ran = "", []
+                app = AppServer(program, flags, tmp, env)
+                try:
+                    app.hello()
+                    thread = open_thread(app, {"cwd": tmp, "model": model, "modelProvider": "tenthlegion-check", "sandbox": "read-only"},
+                                         thread, keep=resumed)
+                    app.ask("turn/start", {"threadId": thread, "input": [{"type": "text", "text": "check"}]}, until - time.monotonic())
+                    while True:
+                        ev = app.next(until - time.monotonic())
+                        if ev is None:
+                            raise Unfinished(f"no verdict within {PROVE_S} s")
+                        if ev is END or ev.get("method") == "turn/completed":
+                            break
+                        ran.append(json.dumps(ev.get("params")) if ev.get("method") in ("item/started", "item/completed") else "")
+                finally:
+                    app.stop()
             rows = [json.loads(x) for x in rec.read_text(encoding="utf-8").splitlines()] if rec.exists() else []
             asked = [x for x in rows if CANARY in json.dumps(x["input"])]
             return (bool(asked) and all(x["denied"] for x in asked) and "not allowed here" in srv.seen
-                    and "typed-42" not in srv.seen + r.stdout and CANARY not in r.stdout.split('"turn.started"')[-1])
-    except (OSError, ValueError, subprocess.SubprocessError):
+                    and not any(w in x for x in (srv.seen, *ran) for w in ("typed-42",)) and not any(CANARY in x for x in ran))
+    except RpcError:
+        if time.monotonic() >= until:
+            raise Unfinished(f"no verdict within {PROVE_S} s")
+        return False
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
         return False
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def open_thread(app: AppServer, params: dict, thread: str, keep: bool, own=()) -> str:
+    """Starts or resumes a conversation with Tenth Legion's hooks on and the user's own Codex connectors off; its id.
+ Raises when Codex opened it with other rights than asked."""
+    theirs = ((app.ask("config/read", {"cwd": params["cwd"]}).get("config") or {}).get("mcp_servers") or {})
+    conf = {"bypass_hook_trust": True, **{f"mcp_servers.{n}.enabled": n in own for n in theirs}}
+    if not params.get("model"):         # the user's config may still name a model the plan no longer has
+        params = {**params, "model": next((m.get("model") for m in app.ask("model/list").get("data") or [] if m.get("isDefault")), None)}
+    params = {"approvalPolicy": "never", "developerInstructions": "", **params, "config": conf}
+    got = app.ask("thread/resume", {**params, "threadId": thread, "excludeTurns": True}, 120) if thread else \
+        app.ask("thread/start", {**params, "ephemeral": not keep}, 120)
+    if (got.get("sandbox") or {}).get("type") != OPEN[params["sandbox"]] or got.get("approvalPolicy") != "never":
+        raise RpcError("Codex did not open the conversation with the rights Tenth Legion asked for")
+    return got["thread"]["id"]
 
 
 def signed_in(program: str) -> tuple:
@@ -171,13 +235,19 @@ def signed_in(program: str) -> tuple:
     return r.returncode == 0, store.redact(words[0].split(" - ")[0].strip() if words else "")
 
 
+def status(e: dict):
+    """The HTTP status inside an app-server error (None without one)."""
+    info = e.get("codexErrorInfo")
+    return next((v.get("httpStatusCode") for v in info.values() if isinstance(v, dict)), None) if isinstance(info, dict) else None
+
+
 class Codex:
-    """Runs one conversation, one `codex exec` per turn."""
+    """Runs one conversation, one app-server process per turn."""
 
     def __init__(self, route, req, emit, sid, history, cwd):
         self.route, self.req, self.emit, self.sid, self.cwd = route, req, emit, sid, cwd
         self.thread = history.get("thread") or ""
-        self.proc, self.tmp = None, None
+        self.app, self.incoming = None, lambda: []
         self.settings = req.settings
         self.question = req.tools is not None and not (req.tools - {"Read", "WebSearch"})
 
@@ -186,17 +256,8 @@ class Codex:
             store.save_session(self.sid, {"provider": self.route.provider, "runtime": "codex", "thread": self.thread})
 
     def stop(self):
-        p = self.proc
-        if p and p.poll() is None:
-            for sig in (signal.SIGTERM, signal.SIGKILL):
-                try:
-                    os.killpg(p.pid, sig)
-                    p.wait(5)
-                    break
-                except subprocess.TimeoutExpired:
-                    continue
-                except OSError:
-                    break
+        if self.app:
+            self.app.stop()
 
     def servers(self) -> list:
         """The connectors Codex can take; of two it would spell alike only the first, so the gate always knows which is meant."""
@@ -206,16 +267,9 @@ class Codex:
                 out.setdefault(gate.codex_name(name), name)
         return list(out.values())
 
-    def command(self, state: Path, proven: bool, prompt: str) -> list:
-        req, out = self.req, [self.route.bin, "exec", *base_flags("danger-full-access" if proven and not self.question else "read-only")]
-        if not req.persist:
-            out.append("--ephemeral")
-        model = self.route.pick(req.get("--model") or "")
-        out += ["-m", model] if model else []
-        out += ["-c", f"model_reasoning_effort={toml(EFFORT.get(req.get('--effort') or '', 'low' if self.question else 'medium'))}"]
+    def flags(self, state: Path, sandbox: str, proven: bool) -> list:
+        req, out = self.req, base_flags(sandbox)
         out += ["-c", f"web_search={toml('live' if req.tools is None or 'WebSearch' in req.tools else 'disabled')}"]
-        if req.system:
-            out += ["-c", f"developer_instructions={toml(req.system)}"]
         bare = os.environ.get("CLAUDE_CODE_DISABLE_CLAUDE_MDS") == "1"
         out += ["-c", f"project_doc_max_bytes={0 if bare else 200000}", "-c", 'project_doc_fallback_filenames=["CLAUDE.md"]']
         if self.question:
@@ -223,14 +277,10 @@ class Codex:
         elif proven:
             for name in self.servers():
                 out += ["-c", f"mcp_servers.{name}={toml(server(req.mcp[name]))}"]
-        out += hook_flags(state)
-        if req.schema:
-            schema = state.with_name("schema.json")
-            schema.write_text(json.dumps(strict(req.schema)), encoding="utf-8")
-            out += ["--output-schema", str(schema)]
-        for img in images_in(prompt) if req.tools is None or "Read" in req.tools else []:
-            out += ["-i", img]
-        return out + (["resume", self.thread, "-"] if self.thread else ["-"])
+        if self.route.key:
+            out += ["-c", f"model_providers.{KEYED}=" + toml({"name": "OpenAI", "base_url": "https://api.openai.com/v1", "env_key": KEY_ENV,
+                                                              "wire_api": "responses"})]
+        return out + hook_flags(state)
 
     def turn(self, prompt: str):
         """One turn: (text, error text or "", structured answer or None, usage)."""
@@ -238,71 +288,123 @@ class Codex:
         if other:
             return "", f"{', '.join(sorted(other))} is not available with Codex", None, {}
         proven = self.question or prove(self.route.bin)
+        sandbox = "danger-full-access" if proven and not self.question else "read-only"
         with tempfile.TemporaryDirectory(prefix="tenthlegion-codex-") as tmp:
             state, rec = Path(tmp) / "state.json", Path(tmp) / "record.jsonl"
             tools = gate.limits({"gates"} if proven else set(), self.req.tools)
             store.write_private(state, {"settings": self.settings, "cwd": self.cwd, "session": self.sid, "record": str(rec),
                                         "tools": None if tools is None else sorted(tools), "owner": os.getpid(), "servers": self.servers()})
-            env = {k: v for k, v in os.environ.items() if k not in ("CODEX_API_KEY", "OPENAI_API_KEY")}
+            env = {k: v for k, v in os.environ.items() if k not in ("CODEX_API_KEY", "OPENAI_API_KEY", KEY_ENV)}
             if self.route.key:
-                env["CODEX_API_KEY"] = self.route.key
+                env[KEY_ENV] = self.route.key
             if not proven:
                 prompt = ("[Tenth Legion: the safety checks could not be verified with this version of Codex, so this run can only "
                           "read. Say so if the task needs more.]\n\n" + prompt)
-            self.proc = subprocess.Popen(self.command(state, proven, prompt), cwd=self.cwd, env=env, text=True,
-                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
-            errs = []
-            threading.Thread(target=lambda p=self.proc: errs.extend(p.stderr), daemon=True).start()
+            self.app = AppServer(self.route.bin, self.flags(state, sandbox, proven), self.cwd, env)
             try:
-                self.proc.stdin.write(prompt)
-                self.proc.stdin.close()
-            except OSError:
-                pass
-            got = self.read(self.proc.stdout, rec)
-            self.proc.wait()
+                text, error, usage = self.talk(prompt, sandbox, rec)
+            except RpcError as e:
+                text, error, usage = "", f"Codex: {e}", {}
+            finally:
+                self.app.stop()
         self.save()
-        text, error, usage = got
-        if not error and (self.proc.returncode or not text):
-            tail = " ".join("".join(errs).split())[-300:]
-            error = "" if text and not self.proc.returncode else f"Codex ended without an answer. {tail}"
+        if not error and not text:
+            error = f"Codex ended without an answer. {self.app.tail()}"
         answer = structured(text, self.req.schema) if self.req.schema and not error else None
         return text, store.redact(error), answer, usage
 
-    def read(self, lines, rec: Path):
-        text, error, usage, ran = "", "", {}, {}
-        for line in lines:
-            try:
-                ev = json.loads(line)
-            except ValueError:
+    def talk(self, prompt: str, sandbox: str, rec: Path):
+        """Opens the conversation, sends the message, shows what comes back: (text, error, usage)."""
+        app, req = self.app, self.req
+        app.hello()
+        if not self.route.key:
+            who = app.ask("account/read")
+            if not who.get("account") and who.get("requiresOpenaiAuth", True):
+                return "", i18n.t("ai.error.codex_login"), {}
+        self.thread = open_thread(app, {"cwd": self.cwd, "model": self.route.pick(req.get("--model") or ""), "sandbox": sandbox,
+                                        "modelProvider": KEYED if self.route.key else "openai", "developerInstructions": req.system or ""},
+                                  self.thread, keep=req.persist, own=self.servers())
+        self.save()
+        given = [{"type": "localImage", "path": p} for p in (images_in(prompt) if req.tools is None or "Read" in req.tools else [])]
+        more = {"effort": EFFORT.get(req.get("--effort") or "", "low" if self.question else "medium"),
+                **({"outputSchema": strict(req.schema)} if req.schema else {})}
+        usage, said = {}, [{"type": "text", "text": prompt}, *given]
+        while True:
+            turn = app.ask("turn/start", {"threadId": self.thread, "input": said, **more})["turn"]["id"]
+            text, error, missed = self.follow(turn, rec, usage)
+            if error or not missed:
+                return text, error, usage
+            said = [{"type": "text", "text": "\n\n".join(missed)}]
+
+    def follow(self, turn: str, rec: Path, usage: dict):
+        """One turn to its end: (text, error, messages that came too late to join it)."""
+        app, text, ran, live, sent = self.app, "", {}, {}, {}
+        while True:
+            for m in self.incoming():
+                sent[app.send("turn/steer", {"threadId": self.thread, "expectedTurnId": turn, "input": [{"type": "text", "text": m}]})] = m
+            ev = app.next(BEAT_S)
+            if ev is None:
                 continue
-            kind, item = ev.get("type"), ev.get("item") or {}
-            if kind == "thread.started":
-                self.thread = ev.get("thread_id") or self.thread
-                self.save()
-            elif kind == "turn.completed":
-                usage = self.usage(ev.get("usage") or {})
-            elif kind in ("turn.failed", "error"):
-                msg = (ev.get("error") or {}).get("message") or ev.get("message") or ""
-                if kind == "turn.failed" or not msg.startswith("Reconnecting"):
-                    error = msg or "unknown error"
-            elif kind in ("item.started", "item.completed") and item:
+            if ev is END:
+                return text, f"Codex ended before it was done. {app.tail()}", []
+            kind, p = ev.get("method"), ev.get("params") or {}
+            item = p.get("item") or {}
+            if ev.get("id") in sent and not ev.get("error"):
+                del sent[ev["id"]]
+            elif kind in ("item/agentMessage/delta", "item/reasoning/summaryTextDelta"):
+                say, key = ("text" if "agent" in kind else "thinking"), p.get("itemId")
+                if key not in live:
+                    live[key] = self.emit.open(say)
+                self.emit.delta(live[key], say, p.get("delta") or "")
+            elif kind == "thread/tokenUsage/updated":
+                for k, v in self.usage((p.get("tokenUsage") or {}).get("last") or {}).items():
+                    usage[k] = usage.get(k, 0) + v
+            elif kind == "error":
+                e = p.get("error") or {}
+                if not p.get("willRetry") or status(e) == 401:      # a refused key stays refused: no 40 s of retries
+                    return text, self.why(e), []
+            elif kind == "turn/completed":
+                if (p.get("turn") or {}).get("error"):
+                    return text, self.why(p["turn"]["error"]), []
+                return text, "", list(sent.values())
+            elif kind in ("item/started", "item/completed") and item:
                 gated = MARK.get(item.get("type"))
                 if gated and item.get("id") not in ran:
                     ran[item.get("id")] = gated
                     if not self.vouched(rec, ran) or gated == "apply_patch" and not self.open_paths(item, rec):
                         self.stop()
-                        return text, f"stopped: Codex ran {gated} without asking Tenth Legion's safety gate", usage
+                        return text, f"stopped: Codex ran {gated} without asking Tenth Legion's safety gate", []
                     self.show(item, rec)
-                if kind == "item.completed":
-                    if item.get("type") == "agent_message":
-                        text = item.get("text") or ""
-                        self.emit.delta(self.emit.open("text"), "text", text)       # for readers that follow the live text
+                if kind == "item/completed":
+                    if item.get("type") == "agentMessage" and item.get("text"):
+                        text = item["text"]
+                        if item.get("id") not in live:
+                            self.emit.delta(self.emit.open("text"), "text", text)
                         self.emit.text(text)
-                    elif item.get("type") == "reasoning" and item.get("text"):
-                        self.emit.assistant([{"type": "thinking", "thinking": item["text"]}])
+                    elif item.get("type") == "reasoning" and item.get("summary"):
+                        self.emit.assistant([{"type": "thinking", "thinking": "\n\n".join(item["summary"])}])
                     elif gated:
                         self.done(item)
-        return text, ("" if usage and text else error), usage
+
+    def why(self, e: dict) -> str:
+        """A failure in words that say what to do; Codex's own words when there is nothing to add."""
+        info, own = e.get("codexErrorInfo"), e.get("additionalDetails") or e.get("message") or "unknown error"
+        if self.route.key:
+            return own
+        if info == "usageLimitExceeded":
+            return i18n.t("ai.error.codex_limit", until=self.until()) + " " + (e.get("message") or "")
+        if info == "unauthorized" or status(e) == 401:
+            return i18n.t("ai.error.codex_login")
+        return own
+
+    def until(self) -> str:
+        """When a used-up plan is open again, by the user's clock ("" when Codex does not say)."""
+        try:
+            lim = self.app.ask("account/rateLimits/read", timeout=15).get("rateLimits") or {}
+        except RpcError:
+            return ""
+        ends = [w["resetsAt"] for w in (lim.get("primary"), lim.get("secondary")) if w and w.get("usedPercent", 0) >= 100 and w.get("resetsAt")]
+        return f" ({datetime.fromtimestamp(max(ends), localtz.zone()):%m-%d %H:%M} {localtz.abbr()})" if ends else ""
 
     @staticmethod
     def rows(rec: Path) -> list:
@@ -324,14 +426,14 @@ class Codex:
 
     def show(self, item, rec: Path):
         tid, kind = item.get("id"), item["type"]
-        if kind == "command_execution":
+        if kind == "commandExecution":
             m = re.fullmatch(r"\S*/(?:zsh|bash|sh) -l?c (.*)", item.get("command") or "", re.S)
             try:
                 cmd = shlex.split(m.group(1))[0] if m else item.get("command") or ""
             except (ValueError, IndexError):
                 cmd = item.get("command") or ""
             self.emit.tool(tid, "Bash", {"command": cmd})
-        elif kind == "mcp_tool_call":
+        elif kind == "mcpToolCall":
             self.emit.tool(tid, f"mcp__{item.get('server')}__{item.get('tool')}", item.get("arguments") or {})
         else:
             paths = [c.get("path") for c in item.get("changes") or []]
@@ -344,10 +446,10 @@ class Codex:
     def done(self, item):
         tid, kind = item.get("id"), item["type"]
         bad = item.get("status") in ("failed", "declined")
-        if kind == "command_execution":
-            out = item.get("aggregated_output") or ""
-            self.emit.tool_result(tid, out, bad or item.get("exit_code") not in (0, None), {"stdout": out, "stderr": ""})
-        elif kind == "mcp_tool_call":
+        if kind == "commandExecution":
+            out = item.get("aggregatedOutput") or ""
+            self.emit.tool_result(tid, out, bad or item.get("exitCode") not in (0, None), {"stdout": out, "stderr": ""})
+        elif kind == "mcpToolCall":
             res = item.get("result") or {}
             self.emit.tool_result(tid, "\n".join(c.get("text") or "" for c in res.get("content") or [])
                                   or (item.get("error") or {}).get("message") or "", bad)
@@ -357,9 +459,9 @@ class Codex:
 
     @staticmethod
     def usage(u: dict) -> dict:
-        cached = u.get("cached_input_tokens") or 0
-        return {"input_tokens": (u.get("input_tokens") or 0) - cached, "cache_read_input_tokens": cached,
-                "output_tokens": u.get("output_tokens") or 0}
+        cached = u.get("cachedInputTokens") or 0
+        return {"input_tokens": (u.get("inputTokens") or 0) - cached, "cache_read_input_tokens": cached,
+                "output_tokens": u.get("outputTokens") or 0}
 
     def compact(self):
         """Codex compacts its own history."""

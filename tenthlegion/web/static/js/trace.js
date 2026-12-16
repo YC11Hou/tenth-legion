@@ -9,12 +9,10 @@ const Trace = (() => {
   const STATUS = { queued: t("ui.trace.stQueued"), running: t("ui.trace.stRunning"), done: t("ui.trace.stDone"), failed: t("ui.trace.stFailed"), aborted: t("ui.trace.stAborted") };
   const KEEP = { inline: 3 };
   const full = new Set();   // ids of thinking / narration steps the reader opened in full; kept across every redraw
-  const hue = (name) => { let h = 0; for (const c of String(name || "")) h = (h * 31 + c.codePointAt(0)) >>> 0; return h % 4; };
-  const projCls = (p) => `proj-${hue(p)}`;
   const isLive = (j) => j && (j.status === "running" || j.status === "queued");
   const chip = (text, cls, title) => `<span class="actor ${cls}" title="${esc(title || text)}">${esc(text)}</span>`;
   const jobActor = (j) => j.actor || (j.seq ? t("ui.trace.jobAgentNo", { project: j.project || t("ui.trace.project"), n: j.seq }) : t("ui.trace.jobAgent", { project: j.project || t("ui.trace.project") }));
-  const jobChip = (j) => chip(jobActor(j), projCls(j.project), t("ui.trace.jobTitle", { actor: jobActor(j), id: j.id }));
+  const jobChip = (j) => chip(jobActor(j), "", t("ui.trace.jobTitle", { actor: jobActor(j), id: j.id }));
 
   // A job view as received (header + optional steps); `t0` is its start on this device's clock, for live timers.
   function norm(j, old) {
@@ -45,7 +43,7 @@ const Trace = (() => {
       body = `<ol class="steps nested job-steps">${steps(list, { live: live && keep !== Infinity, ended: !live, keep, root: jobActor(j), hidden: j.omitted })}</ol>`;
     } else if (live) body = `<div class="job-note">${t("ui.trace.waitAgent")}</div>`;
     else if (mode === "nested") body = `<div class="job-note">${t("ui.trace.fullInReport")}</div>`;
-    return `<div class="job ${projCls(j.project)} ${st}" data-job="${esc(j.id)}" data-mode="${mode}" data-t0="${j.t0 || 0}">
+    return `<div class="job ${st}" data-job="${esc(j.id)}" data-mode="${mode}" data-t0="${j.t0 || 0}">
       <div class="job-hd" data-open-job="${esc(j.id)}" role="button" tabindex="0">${jobChip(j)}<span class="jst ${st}">${STATUS[st] || st}</span><span class="dur">${jobStats(j)}</span></div>
       ${mode === "nested" ? `<div class="jid">${esc(j.id)}</div>` : ""}${body}</div>`;
   }

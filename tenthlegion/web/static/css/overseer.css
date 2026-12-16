@@ -1,39 +1,37 @@
 /* Ledger panel (general ledger, js/overseer.js): a line on top of the Agent panel and the sheet behind it; colours from app.css tokens. */
 .ov-bar { display: flex; align-items: baseline; gap: 8px; width: 100%; min-height: 36px; padding: 8px 12px; border: 0; border-bottom: 1px solid var(--hair); background: none;
-  font: inherit; font-size: 13px; line-height: 1.45; text-align: left; color: var(--text-2); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  font: inherit; font-size: var(--fs-sub); line-height: 1.5; text-align: left; color: var(--text-2); cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .ov-bar b { flex: none; font-weight: 600; color: var(--text); }
 .ov-bar span { min-width: 0; overflow-wrap: anywhere; }
 .ov-bar:hover { background: var(--surface-2); }
 .rail .ov-bar { flex-direction: column; gap: 2px; }
 
 #sheet-body > .ov-sheet { margin-right: 0; }
-.ov-sheet h2 { margin: 0 40px 0 0; font-size: 18px; font-weight: 650; }
-.ov-sheet h3, .ov-done > summary { display: flex; align-items: baseline; gap: 8px; margin: 22px 0 6px; font-size: 14px; font-weight: 600; color: var(--text); }
+.ov-sheet h2 { margin: 0 40px 0 0; font-size: var(--fs-title); font-weight: 600; }
+.ov-sheet h3, .ov-done > summary { display: flex; align-items: center; gap: 8px; margin: 24px 0 6px; font-size: var(--fs-ui); font-weight: 600; color: var(--text); }
 .ov-sheet :is(h3, .ov-done > summary) i { font-style: normal; font-weight: 500; color: var(--text-3); font-variant-numeric: tabular-nums; }
-.ov-done > summary::after { content: "›"; color: var(--text-3); }
-.ov-done[open] > summary::after { transform: rotate(90deg); }
-.ov-sheet h4 { margin: 14px 0 6px; font-size: 12.5px; font-weight: 600; color: var(--text-3); }
+.ov-sheet h4 { margin: 12px 0 6px; font-size: var(--fs-sub); font-weight: 600; color: var(--text-3); }
 .ov-sheet summary { list-style: none; cursor: pointer; }
 .ov-sheet summary::-webkit-details-marker { display: none; }
-.ov-sub { margin: 4px 0 0; font-size: 13px; color: var(--text-3); }
+.ov-sub { margin: 4px 0 0; font-size: var(--fs-sub); color: var(--text-3); }
 .ov-list, .ov-reqs { list-style: none; margin: 0; padding: 0; }
 .ov-row { border-top: 1px solid var(--hair); }
-.ov-row summary { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; min-height: 44px; padding: 11px 0; }
-.ov-main b { display: block; font-size: 14.5px; font-weight: 600; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
-.ov-main > span { display: block; margin-top: 2px; font-size: 13px; line-height: 1.5; color: var(--text-2); overflow-wrap: anywhere; }
-.ov-n { font-size: 12.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
-.ov-pill { justify-self: start; display: inline-block; padding: 1px 7px; border-radius: 6px; font-size: 11.5px; font-weight: 600; white-space: nowrap; color: var(--text-2); background: var(--track); }
+.ov-row summary { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; min-height: 44px; padding: 12px 0; }
+.ov-main b { display: block; font-size: var(--fs-ui); font-weight: 600; line-height: 1.5; color: var(--text); overflow-wrap: anywhere; }
+.ov-main > span { display: block; margin-top: 2px; font-size: var(--fs-sub); line-height: 1.5; color: var(--text-2); overflow-wrap: anywhere; }
+.ov-n { font-size: var(--fs-sub); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.ov-pill { justify-self: start; display: inline-block; padding: 1px 8px; border-radius: var(--r-s); font-size: var(--fs-note); font-weight: 600; white-space: nowrap; color: var(--text-2); background: var(--track); }
 .ov-pill:is(.him) { color: var(--accent-strong); background: var(--accent-wash); }
 .ov-pill:is(.broken, .frozen, .idle) { color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); }
 .ov-pill:is(.verify, .claimed) { color: var(--warm); background: var(--warm-wash); }
 .ov-pill:is(.done, .met) { color: var(--text); background: color-mix(in srgb, var(--ink) 12%, transparent); }
-.ov-body { padding: 0 0 14px; }
-.ov-body blockquote { margin: 0 0 8px; padding: 2px 0 2px 12px; border-left: 2px solid var(--hair-2); font-size: 13.5px; line-height: 1.6; color: var(--text); overflow-wrap: anywhere; }
-.ov-body blockquote time { display: block; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
-.ov-reqs li { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 6px 0; font-size: 13.5px; line-height: 1.5; }
+.ov-body { padding: 0 0 12px; }
+.ov-body blockquote { margin: 0 0 8px; padding: 2px 0 2px 12px; border-left: 2px solid var(--hair-2); font-size: var(--fs-ui); line-height: 1.6; color: var(--text); overflow-wrap: anywhere; }
+.ov-body blockquote time { display: block; font-size: var(--fs-note); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.ov-reqs li { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 6px 0; font-size: var(--fs-ui); line-height: 1.5; }
 .ov-reqs b { font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
-.ov-reqs p { margin: 2px 0 0; font-size: 12.5px; color: var(--text-3); overflow-wrap: anywhere; }
-.ov-jobs { margin: 0; font-size: 12.5px; overflow-wrap: anywhere; }
+.ov-reqs p { margin: 2px 0 0; font-size: var(--fs-sub); color: var(--text-3); overflow-wrap: anywhere; }
+.ov-jobs { margin: 0; font-size: var(--fs-sub); overflow-wrap: anywhere; }
 .ov-sheet > .btn.wide { margin-top: 20px; }
-.ov-plans { margin: 0; padding: 0; list-style: none; font-size: 12.5px; color: var(--text-2); overflow-wrap: anywhere; }
+.ov-plans { margin: 0; padding: 0; list-style: none; font-size: var(--fs-sub); color: var(--text-2); overflow-wrap: anywhere; }
 .ov-plans li + li { margin-top: 4px; }

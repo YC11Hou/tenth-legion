@@ -17,6 +17,7 @@ FULL_MAX, DELTA_MAX = 2400, 800       # characters handed to a session
 FULL_EVERY_S = 3 * 3600
 WAIT_EXT = "ext"
 BRIEF_MAX = 6
+REPORT_MIN = 80                 # a job that failed: a shorter text is only the reason it ended
 ORDER = ("him", "broken", "frozen", "idle", "verify", "check", "doing", "paused", "wait", "done")
 
 
@@ -76,6 +77,21 @@ def job_state(d, job, table=None) -> str:
     return "broken" if sup.get("verdict") in ("unfinished", "continue") else "done"
 
 
+def uncompared(d, job, a) -> bool:
+    """JOB came back with something to read that was not compared with his words yet; A = the keeper's notes on the matter.
+ A job that broke off counts as well: what it says may be done already (the push had gone through)."""
+    if job["status"] in d.LIVE or not str(job.get("result") or "").strip():
+        return False
+    if job_state(d, job) in ("done", "him"):
+        return job["id"] not in (a.get("judged") or [])
+    return (job["status"] == "done" or len(job["result"]) >= REPORT_MIN) and job["id"] not in (a.get("compared") or [])
+
+
+def held_ids(d) -> set:
+    """Jobs with a step that dispatch/pending.py holds and brings back by itself."""
+    return {i for p in d.pending.items(d.STATE, None) if p.get("status") in ("open", "resumed") for i in [p["job"]] + list(p.get("from_jobs") or [])}
+
+
 def leaves(d, it) -> list:
     """Latest record of every chain of matter IT, each chain once."""
     out = {}
@@ -90,9 +106,9 @@ def status(d, it, table=None, jobs=None) -> str:
     if it.get("closed"):
         return "done"
     jobs = leaves(d, it) if jobs is None else jobs
-    states, ids = {job_state(d, j, table) for j in jobs}, {j["id"] for j in jobs}
+    states = {job_state(d, j, table) for j in jobs}
     reqs = {r["state"] for r in it["reqs"]}
-    judged = ((ledger.meta().get("acts") or {}).get(it["id"]) or {}).get("judged") or []
+    a = (ledger.meta().get("acts") or {}).get(it["id"]) or {}
     if WAIT_EXT in states:
         return "frozen"
     if "live" in states:
@@ -101,19 +117,21 @@ def status(d, it, table=None, jobs=None) -> str:
         return "paused"
     if reqs <= set(ledger.SETTLED):
         return "done"
-    if "broken" in states:
-        return "broken"
+    last = max(jobs, key=lambda j: j.get("finished") or j["created"]) if jobs else None      # what an older chain left undone, a later one may have done
+    held = "open" in reqs and bool({j["id"] for j in jobs} & held_ids(d))
+    if last and "open" in reqs and job_state(d, last, table) == "broken":
+        return "check" if last.get("notified") and uncompared(d, last, a) else "wait" if held else "broken"
     plan = (it.get("plans") or [{}])[-1]
-    if plan.get("action") == "own" and not plan.get("ran"):
-        return "doing" if plan.get("began") else "paused"      # Tenth Legion itself is on it, or will be in its turn
+    if plan.get("action") == "own" and not plan.get("ran"):     # Tenth Legion itself is on it, or will be in its turn
+        return "doing" if plan.get("began") else "paused" if "open" in reqs else "verify"
     who = (it.get("next") or {}).get("who")         # an agent that ended on him waits for him unless Tenth Legion took the step over
-    if "him" in reqs or ("him" in states and "open" in reqs and who != "tenthlegion") or (plan.get("action") in ("him", "told") and who == "him"):
+    if "him" in reqs or ("him" in states and "open" in reqs and who != "tenthlegion") or (plan.get("action") in ("him", "told", "own") and who == "him"):
         return "him"
     if ((it.get("next") or {}).get("until") or "") > ledger.now_iso():
         return "wait"                               # planned: nothing can be done before that time
-    if any(job_state(d, j, table) == "done" and j["id"] not in judged for j in jobs):
+    if any(job_state(d, j, table) == "done" and j["id"] not in (a.get("judged") or []) for j in jobs):
         return "check"                              # just came back: the keeper compares it with his words next
-    if "open" in reqs and any(p.get("status") in ("open", "resumed") and {p["job"], *(p.get("from_jobs") or [])} & ids for p in d.pending.items(d.STATE, None)):
+    if held:
         return "wait"                               # a held step of its job comes back by itself (dispatch/pending.py)
     return "idle" if "open" in reqs else "verify" if "claimed" in reqs else "done"
 
@@ -218,8 +236,9 @@ def note(owner="", said="", now=None) -> str:
     return i18n.t("prompts.overseer.note_delta", at=idx["at"][11:16]) + "\n" + body
 
 
-def brief(idx, since) -> str:
-    """The short morning message: finished since the last one, in progress, stuck, waiting for him; '' when empty."""
+def brief(idx, since, read=None) -> str:
+    """The short morning message: finished since the last one, in progress, stuck, waiting for him; '' when empty.
+ READ {at, unread}: when every unsettled matter was read back, and which could not be."""
     def part(key, rows, tail=lambda r: ""):
         names = [r["title"] + tail(r) for r in rows[:BRIEF_MAX]]
         more = i18n.t("server.overseer.brief_more", n=len(rows) - BRIEF_MAX) if len(rows) > BRIEF_MAX else ""
@@ -233,7 +252,13 @@ def brief(idx, since) -> str:
             part("stuck", of("broken", "frozen", "idle"), step), part("verify", of("verify")), part("him", of("him") + [r for r in rows if r.get("him") and r["status"] != "him"],
                                             lambda r: step(r) if r["who"] == "him" else step(dict(r, next=r.get("him"))))]
     body = [b for b in body if b]
-    return "\n".join([i18n.t("server.overseer.brief_head", open=len(rows) - len(of("done")))] + body) if body else ""
+    if not body:
+        return ""
+    left = [r["title"] for r in rows if r["id"] in ((read or {}).get("unread") or []) and r["status"] != "done"]
+    if left:
+        body.append(i18n.t("server.overseer.brief_unread", n=len(left), names=i18n.t("server.overseer.brief_join").join(left[:BRIEF_MAX])))
+    when = i18n.t("server.overseer.brief_read", at=read["at"]) if read else ""
+    return "\n".join([i18n.t("server.overseer.brief_head", open=len(rows) - len(of("done"))) + when] + body)
 
 
 def block() -> str:

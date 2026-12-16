@@ -23,15 +23,12 @@ const Phone = (() => {
   }
 
   const ICON = {
-    menu: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16M4 16h10"/></svg>',
-    find: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a9 9 0 1 0-13.1 8.5L2.5 21.5 4 16.1"/><circle cx="15.5" cy="15.5" r="4"/><path d="m21.5 21.5-3-3"/></svg>',
-    chat: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>',
-    phone: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h3l2 5-2.5 1.5a11 11 0 0 0 6 6L15 14l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg>',
-    plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
-    compose: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.4 3.6a2 2 0 0 1 2.9 2.9L7 18.8l-4 1 1-4Z"/></svg>',
-    gear: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>',
+    menu: Icon("menu"),
+    search: Icon("find"),
+    phone: Icon("call"),
+    compose: Icon("compose"),
+    gear: Icon("gear"),
   };
-  const icon = (entry) => document.querySelector(`nav.tabs button[data-entry="${entry}"] svg`)?.outerHTML || "";
 
   let drawer, scrim, width = 300, open = 0, drag = null;
 
@@ -44,9 +41,9 @@ const Phone = (() => {
     const canCall = typeof Call !== "undefined" && navigator.mediaDevices?.getUserMedia && window.WebSocket;
     // The sidebar's groups, order and names (js/pages.js): actions | pages, then Recents; the running agents follow (a rail on the computer).
     drawer.innerHTML = `<div class="md-scroll" id="md-list">
-        <div class="md-group" data-sec="do">${act("new", ICON.compose, t("ui.phone.newChat"))}${act("search", ICON.find, t("ui.phone.searchChats"))}${canCall ? act("call", ICON.phone, t("ui.phone.voiceCall")) : ""}</div>
+        <div class="md-group" data-sec="do">${act("new", ICON.compose, t("ui.phone.newChat"))}${act("search", ICON.search, t("ui.phone.searchChats"))}${canCall ? act("call", ICON.phone, t("ui.phone.voiceCall")) : ""}</div>
         <hr class="md-rule" aria-hidden="true">
-        <div class="md-group" data-sec="pages">${Pages.ENTRIES.map((e) => `<button type="button" class="md-item" data-entry="${e.id}">${icon(e.id)}<span>${e.name}</span>${e.id === "chat" ? '<em class="md-dot" hidden></em>' : ""}</button>`).join("")}</div>
+        <div class="md-group" data-sec="pages">${Pages.ENTRIES.map((e) => `<button type="button" class="md-item" data-entry="${e.id}">${Icon(e.id)}<span>${e.name}</span>${e.id === "chat" ? '<em class="md-dot" hidden></em>' : ""}</button>`).join("")}</div>
         <div class="md-recent" id="md-recent"></div>
         <div class="md-label" id="md-agents-h">Agent</div>
         <div class="md-group md-agents" id="md-agents"></div>
@@ -70,6 +67,7 @@ const Phone = (() => {
   // agents again whenever a list lands while it is open (jobs.js jobs:change).
   function paint() {
     const page = $("#app")?.dataset.page;
+    drawer.dataset.page = page || "";
     drawer.querySelectorAll("[data-entry]").forEach((b) => b.classList.toggle("on", b.dataset.entry === Pages.of(page)?.id));
     drawer.querySelector(".md-dot").hidden = $("#chat-badge")?.hidden !== false;
     paintAgents();
@@ -96,9 +94,9 @@ const Phone = (() => {
     const now = Date.now() / 1000, frozen = (r) => Jobs.waits(r), count = rows.length ? Jobs.total() : "";
     $("#md-agents-h").innerHTML = `Agent${count ? `<span class="md-n">${count}</span>` : ""}`;
     const html = rows.length ? rows.map((r) => {
-      const who = r.actor || `${r.project} · ${r.seq ? t("ui.phone.seqNo", { n: r.seq }) : ""}`;
+      const who = (r.actor || "").replace(/ agent$/, "") || `${r.project} · ${r.seq ? t("ui.phone.seqNo", { n: r.seq }) : ""}`;
       const t0 = r.paused ? now - (r.secs || 0) : r.started - ((r.now || now) - now);
-      return `<button type="button" class="md-job" data-job-open="${esc(r.id)}"><i class="md-live${frozen(r) ? " held" : ""}" aria-hidden="true"></i><span class="md-jt"><b>${esc(who)}</b><small>${esc(r.task || "")}</small></span><span class="md-el">${frozen(r) ? `<b>${t(r.phase === "queued" ? "ui.jobs.stWaiting" : "ui.jobs.stPaused")}</b>${r.ahead ? t("ui.phone.ahead", { n: r.ahead }) : t("ui.phone.next")}` : t("ui.phone.minutes", { n: Math.max(1, Math.round((now - t0) / 60)) })}</span></button>`;
+      return `<button type="button" class="md-job" data-job-open="${esc(r.id)}"><i class="md-live${frozen(r) ? " held" : ""}" aria-hidden="true"></i><span class="md-jt"><b>${who.includes(" \u00b7 ") ? `<span class="an">${esc(who.slice(0, who.indexOf(" \u00b7 ")))}</span><span class="ax">${esc(who.slice(who.indexOf(" \u00b7 ")))}</span>` : esc(who)}</b><small>${esc(r.task || "")}</small></span><span class="md-el">${frozen(r) ? `<b>${t(r.phase === "queued" ? "ui.jobs.stWaiting" : "ui.jobs.stPaused")}</b>${r.ahead ? t("ui.phone.ahead", { n: r.ahead }) : t("ui.phone.next")}` : t("ui.phone.minutes", { n: Math.max(1, Math.round((now - t0) / 60)) })}</span></button>`;
     }).join("") : `<p class="md-none">${t(typeof Jobs !== "undefined" && Jobs.at ? "ui.phone.noAgents" : "ui.phone.agentsLoading")}</p>`;
     if (html !== agentsHtml) $("#md-agents").innerHTML = agentsHtml = html;   // unchanged: the row under his finger stays
   }
@@ -232,9 +230,6 @@ const Phone = (() => {
   function wireComposer() {
     const row = $("#dock .compose-row"), send = row?.querySelector(".send"), say = $("#say");
     if (!row || !say) return;
-    // Attach reads as "+" on the phone (ChatGPT / Grok); the desktop keeps its paperclip, so both glyphs ride along and CSS picks.
-    const clip = $("#btn-attach svg");
-    if (clip && !$("#btn-attach .m-plus")) clip.insertAdjacentHTML("afterend", ICON.plus.replace("<svg ", '<svg class="m-plus" '));
     // Tapping send keeps the keyboard up (as ChatGPT / Grok do): without this the box lost focus on the press, the keyboard went
     // down and the band dropped with it before the tap ended, so the send could miss (33-native test2).
     const keep = (e) => { if (document.activeElement === say) e.preventDefault(); };

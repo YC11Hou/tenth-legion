@@ -1,11 +1,11 @@
 /* Feature switches in Settings (js/features.js): the row is shell.css.dk-set, this adds only the state line. */
 .ft-row .dk-switch { flex: none; }
-.ft-row .dk-switch:disabled { opacity: .5; cursor: default; }
+.ft-row .dk-switch:disabled { opacity: var(--off); cursor: default; }
 .dk-set small.ft-state { display: flex; gap: 8px; margin-top: 6px; }
 .ft-state i { flex: none; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--text-2); opacity: .45; }
 .ft-row[data-phase="on"] .ft-state i { background: var(--good); opacity: 1; }
 .ft-row[data-phase="failed"] .ft-state i { background: var(--bad); opacity: 1; }
-.ft-row[data-phase="starting"] .ft-state i, .ft-row[data-phase="stopping"] .ft-state i { opacity: 1; animation: ft-breathe 1.2s ease-in-out infinite; }
+.ft-row[data-phase="starting"] .ft-state i, .ft-row[data-phase="stopping"] .ft-state i { opacity: 1; animation: ft-breathe var(--t-pulse) ease-in-out infinite; }
 [data-features]:not(:empty) + .dk-set { box-shadow: inset 0 1px 0 var(--hair); }
 :root[data-form="phone"] .dk-set:has(> .dk-switch) { flex-wrap: nowrap; }
 @keyframes ft-breathe { 50% { opacity: .25; } }

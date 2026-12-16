@@ -9,7 +9,7 @@
 
 const VoiceLog = (() => {
   const KEY = "jv.voice.split";
-  const WAVE = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/></svg>`;
+  const WAVE = Icon("wave");
   let box = null, unseen = 0, parts = null;
 
   // Phase -> what the dock says. hearing is listening while the user's voice is coming in; off = no meter for a few seconds.
@@ -120,8 +120,8 @@ const VoiceLog = (() => {
         <div class="vl-title"><span class="vl-chip">${WAVE}${t("ui.voicelog.chip")}</span><div><b>${t("ui.voicelog.title")}</b><span>${t("ui.voicelog.sub")}</span></div></div>
         <div class="vl-acts">
           <button type="button" class="vl-merge" role="switch" aria-checked="false" title="${t("ui.voicelog.mergeTitle")}"><i></i><span>${t("ui.voicelog.merge")}</span></button>
-          <button type="button" class="vl-call" title="${t("ui.voicelog.callTitle")}" aria-label="${t("ui.voicelog.call")}" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3.5h2.6l1.4 4.1-2 1.4a12 12 0 0 0 6.4 6.4l1.4-2 4.1 1.4v2.6a2 2 0 0 1-2.2 2A17 17 0 0 1 4.6 5.7a2 2 0 0 1 2-2.2z"/></svg></button>
-          <button type="button" class="vl-x" title="${t("ui.voicelog.close")}" aria-label="${t("ui.voicelog.closeLabel")}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+          <button type="button" class="vl-call" title="${t("ui.voicelog.callTitle")}" aria-label="${t("ui.voicelog.call")}" hidden>${Icon("call")}</button>
+          <button type="button" class="vl-x" title="${t("ui.voicelog.close")}" aria-label="${t("ui.voicelog.closeLabel")}">${Icon("close")}</button>
         </div></div></header>
       <div class="vl-scroll"><div class="vl-list"></div></div>${Orb.html()}`;
     document.body.appendChild(box);
@@ -161,7 +161,7 @@ const VoiceLog = (() => {
     if (!force && parts && now.join("") === parts.join("")) return;
     parts = now;
     const note = split() ? "" : `<p class="vl-note">${t("ui.voicelog.merged")}</p>`;
-    $(".vl-list", box).innerHTML = now.length ? note + now.join("") : `<div class="vl-empty">${WAVE}<h2>${t("ui.voicelog.empty")}</h2>
+    $(".vl-list", box).innerHTML = now.length ? note + now.join("") : `<div class="vl-empty"><span class="vl-mark">${WAVE}</span><h2>${t("ui.voicelog.empty")}</h2>
       <p>${t("ui.voicelog.emptyHow")}</p>
       <p>${t("ui.voicelog.emptySame")}</p></div>`;
     if (atEnd || force) sc.scrollTop = sc.scrollHeight;

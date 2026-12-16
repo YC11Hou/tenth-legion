@@ -72,6 +72,7 @@ def _write_json(path, data):
 
 class Channel:
     name = "base"
+    retries = False        # run outlives an outage by itself, so being unreachable at start is no reason to stop the service
 
     def run(self, on_message):
         """Block, delivering each inbound message dict to on_message. Raise to make the service restart."""

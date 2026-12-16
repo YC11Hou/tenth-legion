@@ -5,29 +5,26 @@
 
 const Heartbeat = (() => {
   let view = null, loading = false;
-  const svg = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
   const ICON = {
-    arrived: svg('<path d="M21 11.1V12a9 9 0 1 1-5.3-8.2"/><path d="m9 11 3 3L22 4"/>'),
-    urgent: svg('<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>'),
-    alert: svg('<path d="m10.3 3.9-8 13.9A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3.2l-8-13.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>'),
-    mail: svg('<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/>'),
-    whatsapp: svg('<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>'),
-    imessage: svg('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'),
-    wechat: svg('<path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z"/><path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1"/>'),
-    waiting: svg('<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>'),
-    calendar: svg('<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>'),
-    reminders: svg('<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a2 2 0 0 0 3.4 0"/>'),
-    cost: svg('<path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>'),
-    other: svg('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/>'),
-    "job-radar": svg('<path d="M19.1 4.9A10 10 0 1 0 22 12"/><path d="M15.5 8.5A5 5 0 1 0 17 12"/><path d="m12 12 7-7"/>'),
-    "timeline-plan": svg('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
-    refresh: svg('<path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/>'),
+    arrived: Icon("done"),
+    urgent: Icon("clock"),
+    alert: Icon("alert"),
+    mail: Icon("mail"),
+    whatsapp: Icon("chat"),
+    imessage: Icon("sms"),
+    wechat: Icon("wechat"),
+    waiting: Icon("target"),
+    calendar: Icon("plan"),
+    reminders: Icon("bell"),
+    cost: Icon("money"),
+    other: Icon("file"),
+    "job-radar": Icon("radar"),
+    "timeline-plan": Icon("list"),
+    refresh: Icon("refresh"),
   };
-  // heart-pulse, the same glyph as the Heartbeat nav item (DESIGN.md 6.3)
-  const PULSE = svg('<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/><path d="M3.22 12H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"/>');
+  const MARK = Icon("back");
   const CHANNELS = ["mail", "whatsapp", "imessage", "wechat"], FOLLOW = ["waiting", "calendar", "reminders", "cost"];
-  // The model's colour emoji would outshout the monochrome report; the source view keeps them.
-  const tone = (h) => cjk(h).replace(/✅/g, '<span class="hb-tick">✓</span>').replace(/⚠️?/g, '<span class="hb-warn">⚠\uFE0E</span>');
+  const tone = (h) => Icon.marks(cjk(h));
   const inline = (s) => tone(md(s).replace(/^<p>/, "").replace(/<\/p>$/, ""));
   const clock = (iso) => iso.slice(11, 16);
   const stamp = (iso) => { const d = new Date(iso.slice(0, 10) + "T12:00:00"); return `${d.getMonth() + 1}/${d.getDate()} ${WD[d.getDay()]}`; };
@@ -70,7 +67,7 @@ const Heartbeat = (() => {
       <button class="btn ghost small${word ? "" : " icon"}" id="hb-refresh" aria-label="${t("ui.heartbeat.fetchLatest")}" title="${t("ui.heartbeat.fetchLatest")}">${ICON.refresh}${word}</button></header>`;
     // Empty: the page's own icon in a 48 px circle, a title, one line and a filled "Refresh" pill (DESIGN.md 11.9).
     if (!r) {
-      box.innerHTML = `<div class="hb-empty"><span class="hb-empty-ic">${PULSE}</span><h2>${t("ui.heartbeat.noReport")}</h2><p role="status">${t("ui.heartbeat.nextAuto", { time: clock(view.next) })}</p>
+      box.innerHTML = `<div class="hb-empty"><span class="hb-empty-ic">${MARK}</span><h2>${t("ui.heartbeat.noReport")}</h2><p role="status">${t("ui.heartbeat.nextAuto", { time: clock(view.next) })}</p>
         <button class="hb-empty-go" id="hb-refresh" aria-label="${t("ui.heartbeat.fetchLatest")}">${t("ui.heartbeat.refresh")}</button></div>`;
       return;
     }

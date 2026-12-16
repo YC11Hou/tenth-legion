@@ -12,9 +12,9 @@ through while the governor saw "room"), 33-native booted a simulator again each 
  place but never blocks the head.
 2. Everything a run starts runs under it: benchmark 33 takes the heavy lock inside the run, so at most one test run
  and at most one simulator exist; a nested run.py / front.py under a held run (HELD_ENV) passes straight through.
-3. Gate: the run starts only while the governor's judge is not tight and the starvation self-check
- (core/starve.py, state/starve.json `in_episode`) is quiet; after GATE_MAX_SEC it goes ahead unless memory pressure is
- critical or the service is starving.
+3. Gate: the run starts only while the Mac is under the governor's severe line and LOAD_MAX and the starvation self-check
+ (core/starve.py, state/starve.json `in_episode`) is quiet; after GATE_MAX_SEC it goes ahead unless the load is still
+ past LOAD_MAX (then after GATE_LAST_SEC), memory pressure is critical or the service is starving.
 4. No respawn of an orphan: a ticket whose dispatched job (DISPATCH_JOB) has ended or is frozen never takes the lock
  (ended: the run exits 3 instead of starting; frozen: it is skipped at the head), so stopping one run does not
  start a stale one behind it.
@@ -44,6 +44,7 @@ LOCK = heavylock.DIR / "slot-testrun.lock"
 QUEUE = heavylock.DIR / "testrun-queue"
 HELD_ENV = "TENTHLEGION_TESTRUN_HELD"
 GATE_MAX_SEC = float(os.environ.get("TENTHLEGION_TESTRUN_GATE_MAX") or 900)
+GATE_LAST_SEC = 4 * GATE_MAX_SEC             # past LOAD_MAX it waits on until here, then goes (each start inside is paced anyway)
 STATE = jvhome.state()
 STARVE = STATE / "starve.json"
 JOBS = STATE / "dispatch"
@@ -75,9 +76,10 @@ def job_state(job_id) -> str:
 
 def gate(started, say) -> bool:
     """True when a test run may start now: the service is not starving and the Mac is not past the governor's severe
- line (load per core at LOAD_MAX, memory critical, swap full). Not on mere 'tight': the lane already admits one
+ line (load per core at LOAD_SEVERE, memory critical, swap full) nor LOAD_MAX. Not on mere 'tight': the lane already admits one
  run, and waiting on tight while agents themselves keep the load up stalled the whole queue (10 waiting,
- lane idle). After GATE_MAX_SEC only memory pressure critical or starvation still hold it."""
+ lane idle). After GATE_MAX_SEC only the load line, memory pressure critical or starvation still hold it, the load line
+ no longer than GATE_LAST_SEC."""
     if os.environ.get("TENTHLEGION_HEAVY_GOV") == "0":
         return True                          # benchmarks of the lock itself: the order is under test
     why = starving()
@@ -85,11 +87,12 @@ def gate(started, say) -> bool:
         try:
             import governor
             snap = governor.snapshot()
-            why = governor.severe_why(snap)
+            hot = snap["load1"] >= governor.LOAD_MAX * max(1, snap["ncpu"])
+            why = governor.severe_why(snap) or (f"load {snap['load1']:.0f} on {snap['ncpu']} cores" if hot else "")
             if not why:
                 return True
-            if time.time() - started >= GATE_MAX_SEC and snap.get("level") != 4:
-                say(f"runlock: waited {GATE_MAX_SEC / 60:.0f} min for the Mac to cool down; going ahead ({why})")
+            if time.time() - started >= (GATE_LAST_SEC if hot else GATE_MAX_SEC) and snap.get("level") != 4:
+                say(f"runlock: waited {(time.time() - started) / 60:.0f} min for the Mac to cool down; going ahead ({why})")
                 return True
         except Exception:                    # noqa: BLE001 (no judge -> never block forever)
             return True

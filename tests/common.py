@@ -13,6 +13,7 @@ LIVE_PORT = 8787
 # opener a stand-in and tools/shims/open catches the rest, for this process and everything it starts (core/privacy.py).
 SHIMS = str(TENTHLEGION / "tools" / "shims")
 os.environ["TENTHLEGION_NO_SETTINGS"] = "1"
+os.environ["TENTHLEGION_NO_REMINDERS"] = "1"      # nor writes his "Zhongyao Shixiang" (Important Items): the swift scripts refuse
 os.environ["PATH"] = os.pathsep.join([SHIMS] + [p for p in os.environ.get("PATH", os.defpath).split(os.pathsep) if p != SHIMS])
 # Nor does a test's browser window show there: Playwright finds core/screen.py's stand-ins.
 _spec = importlib.util.spec_from_file_location("tenthlegion_screen", TENTHLEGION / "core" / "screen.py")

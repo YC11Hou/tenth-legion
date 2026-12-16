@@ -209,6 +209,50 @@ def machine_holders(mine=()):
     return out
 
 
+# The merge queue's batch and an agent's quick gate (tests/gate.py) never run beside whole benchmarks (the
+# night run and a batch at once, load 163): while one holds its lock no benchmark starts here, what runs ends first.
+YIELD_MAX = 1800                 # a gate holding its lock this long is hung: the run goes on beside it
+COOL_SEC = 300                   # a lone benchmark waits this long for the load to fall, then runs anyway
+GATE_ENV = "TENTHLEGION_GATE_HELD"
+
+
+def gate_holder():
+    """Pid of the live, unfrozen tests/gate.py or merge round holding a gate lock on this Mac, '' when there is none."""
+    if os.environ.get(GATE_ENV):
+        return ""
+    d = Path(os.environ.get("TENTHLEGION_GATE_DIR") or SLOTS.parent / "gate")
+    for p in sorted(d.glob("slot-gate-*.lock")):
+        try:
+            with open(p) as fh:
+                try:
+                    fcntl.flock(fh, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                    continue
+                except BlockingIOError:
+                    pid = fh.read().strip()
+        except OSError:
+            continue
+        st = subprocess.run(["ps", "-o", "stat=", "-p", pid], capture_output=True, text=True).stdout.strip() if pid.isdigit() else ""
+        if st and not st.startswith("T"):
+            return pid
+    return ""
+
+
+def yield_to_gate(say, what, every=2.0):
+    """Wait while a gate runs, saying so with the time when it starts and ends; returns the seconds waited."""
+    t0, pid = time.time(), gate_holder()
+    if not pid:
+        return 0.0
+    say(f"run: {time.strftime('%H:%M:%S')} {what} queues: the merge queue's tests are running (pid {pid})")
+    while gate_holder():
+        if time.time() - t0 >= YIELD_MAX:
+            say(f"run: {time.strftime('%H:%M:%S')} {what} waited {YIELD_MAX / 60:.0f} min for that gate; going on beside it")
+            break
+        time.sleep(every)
+    else:
+        say(f"run: {time.strftime('%H:%M:%S')} {what} goes on after {time.time() - t0:.0f} s in the queue")
+    return time.time() - t0
+
+
 idle_min = runlock.hid_idle_min       # minutes since his last keyboard / mouse input (None = unknown); tests pin it
 
 
@@ -219,15 +263,17 @@ def machine_cap(idle=None):
     return max(1, MACHINE_MAX // 2) if idle is not None and idle < runlock.AWAY_MIN else MACHINE_MAX
 
 
-def admit(key, others, snap=None):
-    """True if one more benchmark (KEY) may start beside OTHERS ((started, need) of the running ones): always under
- MACHINE_FLOOR, else only while the governor judges there is room for KEY's memory, counting the memory the
+def admit(key, others, snap=None, waited=COOL_SEC):
+    """True if one more benchmark (KEY) may start beside OTHERS ((started, need) of the running ones): never past the
+ governor's load line (a lone one after WAITED COOL_SEC), under MACHINE_FLOOR whatever the memory, else only while the governor judges there is room for KEY's memory, counting the memory the
  ones started in the last RAMP_SEC have yet to take."""
-    if len(others) < min(MACHINE_FLOOR, machine_cap()):
-        return True
     if len(others) >= machine_cap():
         return False
     snap = dict(snap or snapshot())
+    if governor.over(dict(snap, level=1, paging=0.0)) and (others or waited < COOL_SEC):      # CPU only: memory is judged below
+        return False
+    if len(others) < min(MACHINE_FLOOR, machine_cap()):
+        return True
     if heavylock.busy(snap):          # load per core past LOAD_HIGH too, not only memory
         return False
     snap["avail"] -= sum(n for t, n in others if time.time() - t < RAMP_SEC)
@@ -304,8 +350,10 @@ def slots(key, log=None):
     want = [("machine", MACHINE_MAX, 1)] + [(g, cap, cap if ALONE_IN.get(key) == g else 1)
                                              for g, (members, cap) in GROUPS.items() if key in members and g != "xcode"]
     want += [(g, cap, cap) for g in set(ALONE_IN.values()) if ALONE_IN.get(key) == g and key not in GROUPS[g][0]]
-    noted = False
+    noted, t0 = False, time.time()
+    live = lambda m: (sys.stdout.write(m + "\n"), sys.stdout.flush(), log and open(log, "a").write(m + "\n"))
     while True:
+        t0 += yield_to_gate(live, BENCH[key].name)
         held, mine, why = [], {}, "other runs hold its group"
         for name, cap, count in want:
             got, free = [], 0
@@ -322,7 +370,9 @@ def slots(key, log=None):
                 break
         else:
             others = machine_holders(set(mine))
-            if admit(key, others):
+            if gate_holder():                             # it took its lock since: both sides take theirs, then look
+                why = "the merge queue's tests come first"
+            elif admit(key, others, waited=time.time() - t0):
                 for fh in mine.values():                  # what admission of the next one counts this one as
                     fh.truncate(0)
                     fh.write(f"{os.getpid()} {need(key)} {time.time():.0f}")
@@ -331,7 +381,9 @@ def slots(key, log=None):
                     note = f"run: {BENCH[key].name} starts ({len(others) + 1} benchmarks running on this Mac)\n"
                     (sys.stdout.write(note), sys.stdout.flush()) if log is None else open(log, "a").write(note)
                 return held
-            why = f"no headroom for one more beside {len(others)} running (memory / swap / load, governor judge)"
+            else:
+                line = governor.over(snapshot())
+                why = f"no headroom for one more beside {len(others)} running (" + (line or "memory / swap / load, governor judge") + ")"
         for fh in held:
             fh.close()
         if not noted:
@@ -515,6 +567,30 @@ def make_tokens(n):
     atexit.register(shutil.rmtree, d, True)
 
 
+def pace_tokens(stop, pace=None, every=1.0):
+    """Until STOP is set, shrink the run's worker budget while the Mac is over the governor's line and widen it again
+ after: one free token per reading is taken out of the pools, at least one is left in each, work going on is not touched."""
+    pace, held = pace or governor.Pace(), {}
+    dirs = [Path(os.environ[k]) for k in (common.TOKENS_ENV, PAGE_TOKENS_ENV) if os.environ.get(k)]
+    while not stop.wait(every):
+        why = pace.room()[1]
+        for d in dirs:
+            mine, all_ = held.setdefault(d, []), sorted(d.glob("slot-*"))
+            if not why:
+                mine and mine.pop().close()
+            elif len(mine) < len(all_) - 1:
+                for p in all_:
+                    fh = open(p, "a+")
+                    try:
+                        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        fh.close()
+                        continue
+                    mine.append(fh)
+                    break
+    [fh.close() for x in held.values() for fh in x]
+
+
 def page_browser(keys):
     """Start the one WebKit every page benchmark of this run connects to (its address in the env they inherit); without
  it, or if it does not start, each launches its own as before."""
@@ -690,8 +766,11 @@ def main():
     os.setpriority(os.PRIO_PROCESS, 0, max(15, os.getpriority(os.PRIO_PROCESS, 0)))
     run_lock = runlock.acquire("tests/run.py " + " ".join(sys.argv[1:])[:120], est=estimate(keys),  # noqa: F841 (held until exit)
                                keys=None if extra else keys)
+    yield_to_gate(lambda m: print(m, flush=True), "this run")
     jobs = min(jobs or MACHINE_MAX, machine_cap())
-    make_tokens(jobs)
+    if not os.environ.get(common.TOKENS_ENV):
+        make_tokens(jobs)
+        threading.Thread(target=pace_tokens, args=(threading.Event(),), daemon=True).start()
     page_browser(keys)
     t0 = time.time()
     if len(keys) == 1 or jobs == 1:

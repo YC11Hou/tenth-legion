@@ -21,6 +21,8 @@ strip(reply, claims) -> the reply without the unsourced sentences (the last reso
 
 import re
 
+from core import localtz
+
 try:
     from . import i18n, owner, localtz
 except ImportError:          # loaded as a top-level module by tests
@@ -64,7 +66,7 @@ SHELL_READS = {
     "mail": re.compile(r"mail_recent\.py|graph_client|/me/messages|Envelope Index"),
     "sms": re.compile(r"chat\.db"),
     "agent": re.compile(r"dispatch\.py\s+(tail|status)\s+J\d{8}-\d{6}-[0-9a-f]{4}|state/dispatch/J\d{8}-\d{6}-[0-9a-f]{4}\.(log|json)"
-                       r"|state/evidence/"),
+                       r"|state/evidence/|" + re.escape(str(localtz.setting("evidence_home", "state/evidence")).replace("~/", "", 1).rstrip("/")) + "/"),
 }
 # Local reads (logs, state, diagnostics) count for Tenth Legion's own status only; context/ (memory, notes) is no source.
 LOCAL = re.compile(r"\.(log|jsonl?|txt|plist|db|sqlite|csv|out|err|tty|ips|crash)\b|tenthlegion/state/|/logs?/|Library/Logs|"

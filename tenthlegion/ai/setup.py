@@ -77,8 +77,10 @@ def _option(pid: str, lang) -> dict:
     elif pid == "custom":
         signed = bool(r.base_url and r.model)
     tested = store._read(TESTED, {}).get(pid) or {}
-    return {"id": pid, "name": spec["name"], "kind": spec["kind"], "installed": installed, "signed_in": signed, "detail": detail,
-            "runtime": r.runtime, "need": i18n.t(f"ai.need.{_need(pid, spec)}", lang, name=spec["name"], install=spec.get("install", "")),
+    name = i18n.table(lang or i18n.lang()).get(f"ai.name.{pid}") or spec["name"]
+    return {"id": pid, "name": name, "kind": spec["kind"], "group": spec["group"],
+            "installed": installed, "signed_in": signed, "detail": detail,
+            "runtime": r.runtime, "need": i18n.t(f"ai.need.{_need(pid, spec)}", lang, name=name, install=spec.get("install", "")),
             "lose": [i18n.t(f"ai.lose.{c}", lang) for c in catalog.lost(r.caps)], "login": spec.get("login", ""), "install": spec.get("install", ""),
             "key_url": spec.get("key_url", ""), "accepts_key": spec["kind"] == "key" or bool(spec.get("accepts_key")),
             "needs_url": bool(spec.get("needs_url")), "url_hint": spec.get("url_hint", ""), "needs_model": bool(spec.get("needs_model")),
@@ -87,7 +89,9 @@ def _option(pid: str, lang) -> dict:
 
 
 def _need(pid: str, spec: dict) -> str:
-    return pid if pid in ("claude", "codex", "custom") else "local" if spec.get("local") else "url_key" if spec.get("needs_url") else "key"
+    if pid in ("claude", "codex", "custom"):
+        return pid
+    return "plan" if spec["group"] == "plan" else "local" if spec.get("local") else "url_key" if spec.get("needs_url") else "key"
 
 
 def state(lang=None) -> dict:
@@ -98,6 +102,7 @@ def state(lang=None) -> dict:
     best["recommended"] = True
     roles = {r: {"provider": x.provider, "model": x.model} for r in ROLES for x in [store.route(r)]}
     return {"ready": ready(options), "current": roles, "options": options,
+            "closed": [{"id": k, "name": i18n.t(f"ai.name.{k}", lang), "terms": url, "why": i18n.t("ai.closed", lang)} for k, (_, url) in catalog.CLOSED.items()],
             "ui": {k[len("ai.ui."):]: v for k, v in i18n.table(lang or i18n.lang()).items() if k.startswith("ai.ui.")}}
 
 
@@ -119,7 +124,9 @@ def connect(provider, key=None, base_url=None, model=None, small_model=None, run
     """Save what a provider needs. Only the fields given change; an empty string clears one."""
     spec = catalog.PROVIDERS.get(provider)
     if not spec:
-        return {"ok": False, "error": f"unknown provider {provider}"}
+        return {"ok": False, "error": i18n.t("ai.closed") if provider in catalog.CLOSED else f"unknown provider {provider}"}
+    if spec.get("settings") is not None and (runtime or base_url):
+        return {"ok": False, "error": i18n.t("ai.error.plan_fixed")}
     if base_url:
         u = urllib.request.urlparse(base_url.strip())
         local = u.hostname in ("localhost", "127.0.0.1", "::1")
@@ -145,7 +152,9 @@ def connect(provider, key=None, base_url=None, model=None, small_model=None, run
 
 
 def test(provider) -> dict:
-    """One real message through the same path every turn uses; passes only when the code word comes back."""
+    """One real message through the same path every turn uses; passes only when the code word comes back.
+
+ Another AI is asked with a tool on offer: some services answer plain questions and refuse every call with tools."""
     word, t0 = uuid.uuid4().hex[:8], time.time()
     done = lambda ok, reply="", error="": {"ok": ok, "reply": reply, "error": store.redact(error)[:400], "seconds": round(time.time() - t0, 1)}  # noqa: E731
     try:
@@ -153,8 +162,11 @@ def test(provider) -> dict:
         shim.check(r)
     except store.NotReady as e:
         return done(False, error=str(e))
-    if r.runtime == "codex" and not codex.prove(r.bin, again=True):
-        return done(False, error=i18n.t("ai.error.gate"))
+    try:
+        if r.runtime == "codex" and not codex.prove(r.bin, again=True):
+            return done(False, error=i18n.t("ai.error.gate"))
+    except codex.Unfinished:
+        return done(False, error=i18n.t("ai.error.gate_slow"))
     cfg = json.loads(json.dumps(store.config()))
     ai = cfg.setdefault("ai", {})
     ai["roles"] = {role: {"provider": provider} for role in ROLES}
@@ -164,8 +176,10 @@ def test(provider) -> dict:
         env = {**os.environ, "TENTHLEGION_CONFIG": str(conf), "TENTHLEGION_STATE_DIR": str(store.STATE.parent)}
         for k in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"):
             env.pop(k, None)
+        if provider != "claude":
+            env["CLAUDE_CODE_MAX_RETRIES"] = "2"        # its usual ten tries make a wrong key wait for minutes
         cmd = [sys.executable, str(Path(shim.__file__)), "judge", "-p", f"Reply with exactly this word and nothing else: {word}",
-               "--model", "opus", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--output-format", "json"]
+               "--model", "opus", "--tools", "" if provider == "claude" else "Read", "--strict-mcp-config", "--no-session-persistence", "--output-format", "json"]
         if provider == "claude":
             cmd[cmd.index("--model") + 1] = r.model or store.config().get("model") or "opus"
         try:
@@ -176,6 +190,8 @@ def test(provider) -> dict:
         except (ValueError, IndexError):
             return done(False, error=(p.stderr or p.stdout)[-300:])
     reply = str(d.get("result") or "").strip()
+    if d.get("is_error") and provider != "claude" and "/login" in reply:     # Claude Code's words for a refused key
+        return done(False, error=i18n.t("ai.error.refused", name=catalog.PROVIDERS[provider]["name"]))
     if d.get("is_error") or word not in reply:
         return done(False, error=reply or "no answer")
     seen = store._read(TESTED, {})
@@ -224,13 +240,19 @@ def main(argv) -> int:
     elif a.do == "choose":
         out = choose(a.id, a.role or ROLES)
     elif a.do == "list":
-        st = state()
+        st, group = state(), ""
         for o in st["options"]:
+            if o["group"] != group:
+                group = o["group"]
+                print(i18n.t(f"ai.group.{group}"))
             used = [r for r, x in st["current"].items() if x["provider"] == o["id"]]
             mark = "ready" if o["installed"] and o["signed_in"] else "not connected"
-            print(f"{o['id']:11} {o['name']:34} {mark:14} {o['runtime']:12} {'<- ' + ', '.join(used) if used else ''}")
+            print(f"{o['id']:15} {o['name']:38} {mark:14} {o['runtime']:12} {'<- ' + ', '.join(used) if used else ''}")
             if o["lose"]:
                 print("            - " + "; ".join(o["lose"]))
+        print(i18n.t("ai.group.closed"))
+        for o in st["closed"]:
+            print(f"{o['id']:15} {o['name']}  {o['terms']}")
         return 0
     else:
         p.print_help()

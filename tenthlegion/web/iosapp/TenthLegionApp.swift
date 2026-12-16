@@ -36,7 +36,7 @@ private let skipPairKey = "tenthlegion.link.skipPair"
 private let sessionToken = simSession ?? settings["TenthLegionSession"] as? String ?? ""
 private let tabs: [(page: String, title: String, symbol: String)] = [
     ("today", "native.tab.today", "clock"), ("week", "native.tab.week", "calendar"), ("cycle", "native.tab.cycle", "arrow.triangle.2.circlepath"),
-    ("heartbeat", "native.tab.heartbeat", "waveform.path.ecg"), ("initiative", "native.tab.initiative", "sparkles"), ("memory", "native.tab.memory", "bookmark"),
+    ("heartbeat", "native.tab.heartbeat", "bolt"), ("initiative", "native.tab.initiative", "sparkles"), ("memory", "native.tab.memory", "bookmark"),
     ("chat", "native.tab.chat", "bubble.left"),
 ]
 let tenthlegionPaper = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.102, green: 0.102, blue: 0.102, alpha: 1)

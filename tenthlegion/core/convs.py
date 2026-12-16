@@ -40,12 +40,25 @@ def now_stamp():
 
 def clean_title(text, n=TITLE_MAX):
     t = " ".join(str(text or "").replace("\n", " ").split()).strip(" \"'\u300c\u300d\u300e\u300f\u201c\u201d\u3002.,\uff0c:\uff1a")
-    return t[:n]
+    if len(t) <= n:
+        return t
+    cut = t[:n - 1]
+    if re.match(r"[A-Za-z0-9]", t[n - 1]):      # never through a word: \u300cECHO\u300d once read \u300cECH\u300d
+        cut = re.sub(r"[A-Za-z0-9'_-]+$", "", cut) or cut
+    return cut.rstrip(" ,.:;-\u3001\uff0c") + "\u2026"
+
+
+def plain(text):
+    """A message as one line of words for a search hit: Markdown marks, table bars and rules dropped."""
+    t = re.sub(r"```\w*|(?m:^\s*\|?(?:\s*:?-{3,}:?\s*\|)+.*$)|(?m:^\s{0,3}(?:#{1,6}|>)\s+)", " ", str(text or ""))
+    t = re.sub(r"!?\[([^\]]*)\]\((?:https?:|/)[^)\s]*\)", r"\1", t)
+    t = re.sub(r"(?m)^\s*\|(.*)\|\s*$", lambda m: " \u00b7 ".join(c.strip() for c in m[1].split("|") if c.strip()), t)
+    return " ".join(re.sub(r"\*\*|`", "", t).split())
 
 
 def fallback_title(said):
     """His first words, cut to a sidebar title, when the model call fails."""
-    t = clean_title(re.sub(r"!\[[^\]]*\]\([^)]*\)|https?://\S+", " ", said or ""), 16)
+    t = clean_title(re.sub(r"!\[[^\]]*\]\([^)]*\)|https?://\S+", " ", said or ""), 24)
     return t or i18n.t("server.convs.new_chat")
 
 
@@ -287,7 +300,7 @@ class Store:
                     m = json.loads(line)
                 except ValueError:
                     continue
-                text = " ".join(str(m.get("text") or "").split())
+                text = plain(m.get("text"))
                 at = text.lower().find(k)
                 if at < 0:
                     continue
@@ -310,7 +323,7 @@ def model_title(said, reply, claude_bin):
         r = subprocess.run(cmd, cwd=tempfile.gettempdir(), env=env, stdin=subprocess.DEVNULL, capture_output=True,
                            text=True, timeout=TITLE_TIMEOUT_S)
         data = json.loads(r.stdout.strip().splitlines()[-1])
-        return clean_title((data.get("result") or "").strip().splitlines()[0], 14)
+        return clean_title((data.get("result") or "").strip().splitlines()[0])
     except Exception as err:
         log.warning("conversation title call failed (%s), using his first words", type(err).__name__)
         return ""

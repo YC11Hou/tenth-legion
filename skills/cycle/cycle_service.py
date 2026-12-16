@@ -18,6 +18,7 @@ CLI (the heartbeat step and the cycle skill use it; the web page imports the fun
  cycle_service.py evidence [--cycle N] day-by-day facts for settling (text, for the model)
  cycle_service.py settle --cycle N --goal "goal=pass|fail|note"... [--conclusion "..."] no conclusion = substitute -> exemption -> fail writes it
  cycle_service.py settle --cycle N --goal... --amend "correction reason" re-judge an already settled Cycle (reason required)
+ cycle_service.py start --goal "NAME | what counts"... [--dry] the very first Cycle (makes the Notes folder and week note)
  cycle_service.py create-next [--dry] open the next Cycle with the previous goals minus paused_goals, or a temporary_goals period's goals (new week note on Saturday); --dry prints it, writes nothing
  cycle_service.py regoal --cycle N [--dry] set an open Cycle's goals to the temporary_goals period its first day falls in
  cycle_service.py retime --cycle N --end YYYY-MM-DD shorten a Cycle (week-long -> 3 days), thresholds rescaled
@@ -45,8 +46,9 @@ from core import home as jvhome  # noqa: E402 (the data root)
 from core import i18n, owner  # noqa: E402 on sys.path via tl_line; Cycle note words written in the interface language, read in every pack's
 
 TZ = tl_line.localtz.zone()   # the user's zone at load (core/localtz.py); live reads use tl_line.sgt_now
-FOLDER = os.environ.get("CYCLE_FOLDER", "Cycle")   # tests point this at a throwaway folder
-RULES_FOLDER, RULES_NOTE, GYM_FOLDER = "Cycle", i18n.t("server.cycle.rules_note"), "Gym"
+RULES_FOLDER = tl_line.localtz.setting("notes.cycle", "Cycle")   # chosen in first-run setup
+FOLDER = os.environ.get("CYCLE_FOLDER") or RULES_FOLDER   # tests point this at a throwaway folder
+RULES_NOTE, GYM_FOLDER = i18n.t("server.cycle.rules_note"), tl_line.localtz.setting("notes.gym", "Gym")
 TITLE_RE = tl_service.TITLE_RE
 HEAD_RE = re.compile(r"Cycle (\d+): (\d{4})/(\d{1,2})/(\d{1,2})-(\d{1,2})/(\d{1,2}) \((\w{3})-(\w{3})\)")
 GOAL_RE = re.compile(r"^•\s*<b>(.*?)</b>\s*(?:—\s*(.*?))?(?:<br>)?$")
@@ -985,6 +987,31 @@ def create_next(now=None, dry=False) -> str:
     return f"created Cycle {last['no'] + 1}: {nb[0]} ~ {nb[1]} in {where}; goals from {origin}{note}"
 
 
+def start_first(goals, now=None, dry=False) -> str:
+    """Cycle 1 with the user's own GOALS ("NAME" or "NAME | what counts as done"): the Notes folder and week note are made here."""
+    now = now or tl_line.rec_now()
+    parts = [g.partition("|") for g in goals]
+    rows = [{"name": n.strip(), "detail": d.strip()} for n, _, d in parts if n.strip()]
+    if not 1 <= len(rows) <= 3:
+        raise ActionError("one to three goals")
+    d = now.date()
+    s, e = cycle_bounds(d) or cycle_bounds(d + timedelta(days=1))
+    if dry:
+        return f"DRY Cycle 1: {s} ~ {e}; goals: {', '.join(g['name'] for g in rows)}"
+    tl_service.ensure_folder(FOLDER)
+    if load_all():
+        raise ActionError("a Cycle already exists: use create-next")
+    monday = s - timedelta(days=s.weekday())
+    title = i18n.t("server.cycle.week_title", prefix=i18n.t("server.timeline.week.first_prefix"), week=1, isoformat=monday.isoformat(),
+                   isoformat2=(monday + timedelta(days=6)).isoformat())
+    body = "\n".join([f"<div>{title}</div>", "<div>---</div>", "<div><br></div>", header_line(1, s, e), i18n.t("server.cycle.goal_head_div"),
+                      *goal_lines(rows), "<div><br></div>"])
+    osa('on run argv\ntell application "Notes" to make new note at folder (item 2 of argv) with properties {body:item 1 of argv}\nend run', body, FOLDER)
+    if not any(c["start"] == s for c in load_all()):
+        raise ActionError("VERIFY FAILED: the first Cycle was not found after creation")
+    return f"created Cycle 1: {s} ~ {e} in {title}"
+
+
 def retime(no: int, end: date) -> str:
     """Shorten Cycle NO to end on END (e.g. a Mon-Sat Cycle back to Mon-Wed) and rescale N-day thresholds."""
     c = by_no(load_all(), no)
@@ -1016,6 +1043,7 @@ def main():
     q.add_argument("--goal", action="append", required=True, metavar="NAME=pass|fail|WHY")
     q.add_argument("--conclusion", help=i18n.t("server.cycle.conclusion_help"))
     q.add_argument("--amend", metavar="REASON", help="correct an already settled Cycle; the reason is required and kept in the note")
+    q = sub.add_parser("start"); q.add_argument("--goal", action="append", required=True, metavar="NAME|DETAIL"); q.add_argument("--dry", action="store_true")
     q = sub.add_parser("create-next"); q.add_argument("--dry", action="store_true", help="print the next Cycle and its goals, write nothing")
     q = sub.add_parser("retime"); q.add_argument("--cycle", type=int, required=True); q.add_argument("--end", required=True)
     q = sub.add_parser("regoal"); q.add_argument("--cycle", type=int, required=True); q.add_argument("--dry", action="store_true")
@@ -1039,6 +1067,8 @@ def main():
                     sys.exit(f"bad --goal {g!r}: expected NAME=pass|WHY or NAME=fail|WHY")
                 goals.append((name.strip(), verdict, why.strip()))
             print(settle(a.cycle, goals, a.conclusion, amend=a.amend))
+        elif a.cmd == "start":
+            print(start_first(a.goal, dry=a.dry))
         elif a.cmd == "create-next":
             print(create_next(dry=a.dry))
         elif a.cmd == "retime":

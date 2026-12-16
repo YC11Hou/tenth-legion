@@ -2,5 +2,7 @@
  "patterns.overseer.clause": "[;,\\n]|(?<=\\D)\\.\\s",
  "patterns.overseer.forbids": "(?:\\d+\\.\\s*)?(?:and |but )?(?:do not|don't|never|no)\\b(?!.*\\b(?:but|then|just|instead)\\b)",
  "patterns.overseer.waiting": "waiting (for|on)\\b.{0,60}(test|benchmark|lane|commit|hook|run|suite)|\\b(queued?|in line)\\b|^\\s*(still )?waiting\\W*$",
- "patterns.overseer.asks": "\\b(status|progress|done|finished|finish|stuck|how far|ready yet|forgot)\\b"
+ "patterns.overseer.asks": "\\b(status|progress|done|finished|finish|stuck|how far|ready yet|forgot)\\b",
+ "patterns.overseer.pushes": "\\bpush",
+ "patterns.overseer.push_guards": "\\b(check|privacy|test|notif)"
 }

@@ -18,6 +18,7 @@ person's own affairs are not asked; the summary ends with one line on adding suc
  onboard.py finish # mark setup done (after the summary)
  onboard.py questions [--md] # the question list: what, why, default, which code reads it
  onboard.py init # only what the service needs to start: context files from their templates, config
+ onboard.py data-folder PATH # `tenthlegionctl install`: make and check the folder the user wants their data in
  onboard.py migrate # an existing install: record its current values, mark done, ask nothing
 """
 from __future__ import annotations
@@ -294,6 +295,10 @@ QUESTIONS = [
                "for dated important items"]),
     Q("notes.timeline", "folders", "text", default="Timeline",
       used_by=["skills/timeline/tl_service.py: the Apple Notes folder of the weekly time log and plan"]),
+    Q("notes.cycle", "folders", "text", default="Cycle",
+      used_by=["skills/cycle/cycle_service.py: the Apple Notes folder of the three-day goals"]),
+    Q("evidence_home", "folders", "path", default="~/Tenth Legion/Proofs", apply=mkdir,
+      used_by=["dispatch/proofshot.py: where screenshots of every errand's key steps are kept, with their index"]),
     Q("vault_cli", "folders", "path", default="",
       used_by=["core/vault.py, core/veil.py: a password vault CLI; empty = passwords typed in chat are only masked"]),
     Q("system.sip", "system", "check", check=lambda: sip(),
@@ -473,7 +478,8 @@ def answer(key, raw=None, skip=False) -> dict:
     if not q or q["kind"] in ("check", "ai"):
         raise KeyError(f"no question {key}")
     cfg = load()
-    value = default_of(q, cfg) if skip else parse(q, raw)
+    kept = value_of(q, cfg) if skip and key not in (setup(cfg).get("answered") or []) else None   # set before setup asked
+    value = parse(q, raw) if not skip else kept if kept not in (None, "", []) else default_of(q, cfg)
     if key == "channels":
         wait = [c for c in value if not channel_ready(cfg, c)]
         if wait:
@@ -529,11 +535,22 @@ def bootstrap() -> bool:
     if CONFIG.exists():
         return False
     save({"workspace": tilde(WORKSPACE), "channels": ["web"], "language": system_language(),
-          "timezone": system_zone(), "web": {"port": 8787},
+          "timezone": system_zone(), "web": {"port": 8787}, "evidence_home": BY_KEY["evidence_home"]["default"],
           "onboarding": {"done": False, "version": VERSION}})
     if not REGISTRY.exists():
         registry_put("scan_roots", ["~/Projects"])
     return True
+
+
+def data_folder(raw) -> str:
+    """The folder named at install time for everything that belongs to the user, made and proven writable; ValueError says why not."""
+    from core import onboard_chat
+    full = Path(os.path.abspath(os.path.expanduser(raw.strip())))
+    fault = onboard_chat.folder_fault(full)
+    error = i18n.t(f"onboard.chat.fault_{fault}", "en", value=tilde(full)) if fault else onboard_chat.make_folder(full)
+    if error:
+        raise ValueError(error.replace("**", ""))
+    return str(full)
 
 
 def migrate() -> dict:
@@ -612,6 +629,12 @@ def main(argv):
         print(json.dumps(finish(), ensure_ascii=False))
     elif cmd == ["questions"]:
         print(questions_md(argv[2] if argv[1:2] == ["--lang"] else "en"))
+    elif cmd == ["data-folder"] and len(argv) == 2:
+        try:
+            print(data_folder(argv[1]))
+        except ValueError as e:
+            print(e, file=sys.stderr)
+            return 1
     elif cmd == ["init"]:
         bootstrap()
     elif cmd == ["migrate"]:

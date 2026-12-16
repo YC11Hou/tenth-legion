@@ -10,7 +10,7 @@ failed or frozen agent held everybody. Now an agent hands its branch in and ends
 
 1. submit: the branch must be committed, hold new commits, pass the secrets check, and carry its own cases: a feat / fix
  that changes code without touching tests/ is refused. Its directly affected cases run once here (SELF_SEC).
-2. round: main + every waiting branch, oldest first, merged into a candidate worktree; a branch that conflicts is sent
+2. round: never beside the night run (it waits for the benchmarks going, the night run starts none meanwhile). main + every waiting branch, oldest first, merged into a candidate worktree; a branch that conflicts is sent
  back and the rest go on. The secrets check runs on the whole batch, every time.
 3. The cases the batch touches run once (tests/gate.py: chosen per changed function, cached by the content each case
  read, GATE_SEC in all). What does not fit the time goes to the night pass and is named in the record.
@@ -55,6 +55,7 @@ STATE = Path(os.environ.get("TENTHLEGION_MERGEQ_STATE") or (jvhome.own_state("me
 QUEUE, ROUNDS, LOGS = STATE / "queue.json", STATE / "rounds.jsonl", STATE / "logs"
 TRUNK = os.environ.get("TENTHLEGION_MERGEQ_TRUNK") or "main"
 SELF_SEC, GATE_SEC = 60, 180          # one agent's own check, one batch's gate
+LOCK_SEC = 1800                       # a round queues this long for the gate lock: after 300 s it used to run beside the other (load 15 -> 30)
 GATHER_SEC = 60                       # a round waits this long after the newest hand-in, so branches go together
 CODE = ("tenthlegion/", "skills/", "dev/")
 SERVED = re.compile(r"^(tenthlegion|skills)/.*\.py$")
@@ -378,19 +379,28 @@ def round_once(say=print, deploy=True) -> dict | None:
         rec = {"id": f"R{time.strftime('%Y%m%d-%H%M%S')}", "at": time.time(), "in": [r["id"] for r in rows], "merged": [],
                "back": {}, "main_red": {}, "flakes": [], "night": {}, "cases": 0, "cached": 0}
         g, gate_lock = gate(), []
-        if hasattr(g, "take_gate"):                            # ours for the whole round: waiting is not testing time
-            gate_lock = [x for x in [g.take_gate(say, 300)] if x]
+        free = lambda: [gate_lock.pop().close() for _ in gate_lock[:]]
+        if hasattr(g, "take_gate"):                            # ours until the tests are over: waiting is not testing time
+            gate_lock = [x for x in [g.take_gate(say, LOCK_SEC)] if x]
+            if hasattr(g, "drain"):
+                t_wait = time.time()
+                rec["beside"] = g.drain(say)
+                rec["queued_secs"] = round(time.time() - t_wait, 1)
+                rows = [r for r in items() if r["status"] == "queued"]      # what came in meanwhile goes along
+                rec["in"] = [r["id"] for r in rows]
+            if not rows:                                       # all taken back while it waited
+                free()
+                return None
             os.environ[g.HELD] = "1"
         t0 = time.time()
         for _ in range(3):                                     # main moved under us: take it up from there
             try:
-                if _round(rows, rec, say, deploy):
+                if _round(rows, rec, say, deploy, free):
                     break
             except Exception as e:                             # noqa: BLE001 (the branches stay queued, the record says why)
                 rec["error"] = f"{type(e).__name__}: {e}"[-800:]
                 break
-        for lock in gate_lock:
-            lock.close()
+        free()
         rec["secs"] = round(time.time() - t0, 1)
         LOGS.mkdir(parents=True, exist_ok=True)
         with open(ROUNDS, "a") as f:
@@ -404,7 +414,7 @@ def back(rec, row, why):
     update(row["id"], status="back", why=why[:3000], done=time.time())
 
 
-def _round(rows, rec, say, deploy) -> bool:
+def _round(rows, rec, say, deploy, free=lambda: None) -> bool:
     g, base = gate(), git("rev-parse", TRUNK)
     rows = [r for r in rows if r["id"] not in rec["back"]]
     with checkout("batch", base) as root:
@@ -421,17 +431,18 @@ def _round(rows, rec, say, deploy) -> bool:
         for row in [r for r in good if r["id"] in hit]:
             back(rec, row, OVERLAP + ", ".join(hit[row["id"]]))
             good.remove(row)
-        t_gate = time.time()
+        t_gate, idle = time.time(), 0.0                        # idle: kept waiting by the load, not testing time
         while good:
             good, _ = build(root, base, good)
             left = []
             picked = g.select(root, base, night=left)
-            res = g.run(root, [s["uid"] for s in picked], max(20, GATE_SEC - (time.time() - t_gate)), say=say)
+            res = g.run(root, [s["uid"] for s in picked], max(20, GATE_SEC - (time.time() - t_gate - idle)), say=say)
+            idle += getattr(g, "HELD_FOR", {}).get("secs", 0.0)
             rec["cases"], rec["cached"] = len(res), sum(bool(r.get("cached")) for r in res.values())
             rec["night"] = {u: r.get("deferred") or "no time left" for u, r in res.items() if r["ok"] is None}
             rec["night"].update((u, "runs at night only") for u in left)
             red = {u: r for u, r in res.items() if r["ok"] is False and u not in rec["main_red"]}
-            rec["gate_secs"] = round(time.time() - t_gate, 1)
+            rec["gate_secs"], rec["held_secs"] = round(time.time() - t_gate, 1), round(idle, 1)
             if not red:
                 break
             dropped = False
@@ -468,6 +479,7 @@ def _round(rows, rec, say, deploy) -> bool:
         for row in good:
             rec["merged"].append(row["id"])
             update(row["id"], status="merged", head=new, done=time.time())
+        free()                                                 # a restart waits for the service to fall idle (10 min on)
         if deploy:
             go_live(base, new, rec, good, root, say)
     return True

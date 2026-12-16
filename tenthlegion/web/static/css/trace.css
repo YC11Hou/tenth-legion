@@ -1,47 +1,36 @@
 /* ---- execution traces (static/js/trace.js): actor chips, subagent and dispatched-job nesting ---- */
-:root {
-  --act-tenthlegion: var(--accent);
-  --act-sub: light-dark(#80530c, #d8a95c);
-  --act-p0: light-dark(#1f6a63, #67bcb2); --act-p1: light-dark(#4553a0, #9eaaea);
-  --act-p2: light-dark(#566c1d, #abc66f); --act-p3: light-dark(#86386e, #da96c6);
-}
-.actor { --ac: var(--act-tenthlegion); display: inline-flex; align-items: center; gap: 5px; flex: none; max-width: 100%; min-width: 0; padding: 0 8px 0 7px;
-  border-radius: 9px; font: 600 11.5px/19px var(--sans); letter-spacing: .01em; color: var(--ac); background: color-mix(in srgb, var(--ac) 12%, transparent);
+.actor { display: inline-flex; align-items: center; gap: 6px; flex: none; max-width: 100%; min-width: 0; padding: 0 8px 0 8px;
+  border-radius: var(--r-m); font: 500 var(--fs-note)/20px var(--sans); color: var(--text-2); background: var(--track);
   overflow-wrap: anywhere; white-space: normal; }
-.actor::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--ac); }
-.actor.sub { --ac: var(--act-sub); }
-.proj-0 { --ac: var(--act-p0); } .proj-1 { --ac: var(--act-p1); } .proj-2 { --ac: var(--act-p2); } .proj-3 { --ac: var(--act-p3); }
 
 .turn-head .actor { margin-top: 1px; }
 details.trace summary .actor, .trace-line .actor { flex: none; }
 details.trace summary .sum, .trace-line .sum { min-width: 0; overflow-wrap: anywhere; }
-details.trace summary { flex-wrap: wrap; row-gap: 3px; }
-.trace-line { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; margin: 0 0 8px; font-size: 12.5px; color: var(--text-3); }
+details.trace summary { flex-wrap: wrap; row-gap: 4px; }
+.trace-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0 0 8px; font-size: var(--fs-sub); color: var(--text-3); }
 
 .steps .st.agent > .body > .hd .actor { margin-left: 8px; vertical-align: 1px; font-family: var(--sans); }
 
-.job { --ac: var(--act-p0); margin: 7px 0 3px; padding: 7px 10px 6px 11px; border-radius: 10px; min-width: 0;
-  background: color-mix(in srgb, var(--ac) 6%, transparent); box-shadow: inset 2px 0 0 color-mix(in srgb, var(--ac) 60%, transparent); }
+.job { margin: 8px 0 4px; padding: 8px 12px; border-radius: var(--r-m); min-width: 0; background: var(--surface); box-shadow: 0 0 0 1px var(--hair); }
 .job-hd { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.job-hd .dur { margin-left: auto; font-size: 11.5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.jst { flex: none; padding: 0 7px; border-radius: 9px; font: 600 11px/18px var(--sans); color: var(--text-2); background: var(--track); }
-.jst.running, .jst.queued { color: var(--warm); background: var(--warm-wash); }
+.job-hd .dur { margin-left: auto; font-size: var(--fs-note); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.jst { flex: none; padding: 0 8px; border-radius: var(--r-m); font: 600 var(--fs-tag)/18px var(--sans); color: var(--text-2); background: var(--track); }
+.jst.running { color: var(--live); background: var(--live-wash); }
 .jst.failed { color: var(--bad); background: color-mix(in srgb, var(--bad) 13%, transparent); }
-.jid { margin-top: 2px; font: 11px/1.4 var(--mono); color: var(--text-3); overflow-wrap: anywhere; }
-.job-note { margin-top: 4px; font-size: 12px; color: var(--text-3); }
+.jid { margin-top: 2px; font: var(--fs-tag)/1.4 var(--mono); color: var(--text-3); overflow-wrap: anywhere; }
+.job-note { margin-top: 4px; font-size: var(--fs-note); color: var(--text-3); }
 .job > .job-steps { margin: 6px 0 0; padding-left: 0; }
-.job.running > .job-hd .actor::before, .job.queued > .job-hd .actor::before { animation: breathe 1.4s steps(6) infinite; }
 .pins { margin: 8px 0 2px; }
 .pins .job { margin: 6px 0 0; }
 .job-hd[data-open-job] { cursor: pointer; }
-.pins .job { padding-bottom: 7px; }
-.steps .st.tool.done > .dot, .steps .st.agent.done > .dot { background: var(--diff-add); }   /* Claude Code's green ● for a call that succeeded */
+.pins .job { padding-bottom: 8px; }
+.steps .st.tool.done > .dot, .steps .st.agent.done > .dot { background: var(--idle); }   /* green is for the step at work */
 .steps .out.pre { white-space: normal; overflow: visible; }
 .steps .out.pre .ln { display: flex; flex-direction: column; min-width: 0; }
 .steps .out.pre .ln > span { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .steps .todos { list-style: none; margin: 1px 0 0 3ch; padding: 0; color: var(--text-2); }
 .steps .todos li { display: flex; gap: 6px; overflow-wrap: anywhere; }
-.steps .todos .bx { flex: none; width: 10px; height: 10px; margin-top: 4.7px; border: 1.3px solid var(--text-3); border-radius: 2.5px;
+.steps .todos .bx { flex: none; width: 10px; height: 10px; margin-top: calc((1lh - 10px) / 2); border: 1.3px solid var(--text-3); border-radius: var(--r-full);
   box-sizing: border-box; font-size: 0; position: relative; }
 .steps .todos .in_progress { color: var(--text); font-weight: 600; }
 .steps .todos .in_progress .bx { border-color: var(--text); }

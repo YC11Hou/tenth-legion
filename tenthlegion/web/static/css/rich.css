@@ -1,99 +1,99 @@
 /* ---- rich replies (static/js/rich.js): images, rendered pages, players and files inside a Tenth Legion message ---- */
 .msg .rich { margin: 8px 0; }
 .msg figure.rich { display: block; }
-.msg .rich figcaption { margin-top: 4px; font-size: 12.5px; color: var(--text-2); }
-.msg .rich-img img { display: block; max-width: 100%; max-height: 420px; border-radius: var(--radius-sm); object-fit: contain;
+.msg .rich figcaption { margin-top: 4px; font-size: var(--fs-sub); color: var(--text-2); }
+.msg .rich-img img { display: block; max-width: 100%; max-height: 420px; border-radius: var(--r-m); object-fit: contain;
   background: var(--sunken); cursor: zoom-in; }
-.msg .rich-page { overflow: hidden; border: 1px solid var(--hair-2); border-radius: var(--radius-sm); background: var(--surface-2); }
-.msg .rich-page .rp-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 12px;
-  border-bottom: 1px solid var(--hair); font-size: 12.5px; }
+.msg .rich-page { overflow: hidden; border: 1px solid var(--hair-2); border-radius: var(--r-m); background: var(--surface-2); }
+.msg .rich-page .rp-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px;
+  border-bottom: 1px solid var(--hair); font-size: var(--fs-sub); }
 .msg .rich-page .rp-title { overflow: hidden; font-weight: 600; color: var(--text); white-space: nowrap; text-overflow: ellipsis; }
 .msg .rich-page .rp-head a { flex: none; color: var(--accent); text-decoration: none; }
 .msg .rich-page iframe { display: block; width: 100%; height: 360px; border: 0; }
 /* entity card: poster beside the facts, links as chips (Grok / ChatGPT knowledge panel); phones put the chips under both */
 .msg .rich-card { display: grid; grid-template-columns: 108px minmax(0, 1fr); grid-template-rows: auto 1fr auto;
-  grid-template-areas: "poster body" "poster links" "strip strip"; column-gap: 14px; align-items: start; width: min(100%, 640px);
-  padding: 12px; border: 1px solid var(--hair-2); border-radius: var(--radius); background: var(--surface); }
+  grid-template-areas: "poster body" "poster links" "strip strip"; column-gap: 12px; align-items: start; width: min(100%, 640px);
+  padding: 12px; border: 1px solid var(--hair-2); border-radius: var(--r-l); background: var(--surface); }
 .msg .rich-card.no-img { grid-template-columns: minmax(0, 1fr); grid-template-areas: "body" "links" "strip"; }
 .msg .rich-card + .rich-card { margin-top: 10px; }
-.rc-poster { grid-area: poster; display: block; width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 8px; background: var(--sunken);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, .16); outline: 1px solid var(--hair); outline-offset: -1px; cursor: zoom-in; }
+.rc-poster { grid-area: poster; display: block; width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: var(--r-m); background: var(--sunken);
+  box-shadow: var(--sh-1); cursor: zoom-in; }
 .rc-body { grid-area: body; min-width: 0; display: flex; flex-direction: column; gap: 4px; padding-top: 2px; }
-.rc-title { font-size: 16.5px; font-weight: 650; line-height: 1.3; color: var(--text); overflow-wrap: anywhere; }
-.rc-sub { font-size: 13px; line-height: 1.45; color: var(--text-2); }
+.rc-title { font-size: var(--fs-body); font-weight: 600; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; }
+.rc-sub { font-size: var(--fs-sub); line-height: 1.5; color: var(--text-2); }
 .rc-nb { white-space: nowrap; }
 .rc-text { margin: 4px 0 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical;
-  font-size: 13.5px; line-height: 1.55; color: var(--text-2); }
+  font-size: var(--fs-ui); line-height: 1.5; color: var(--text-2); }
 .rc-links { grid-area: links; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.msg .rc-link { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 9px 0 11px; border: 1px solid var(--hair-2);
-  border-radius: 999px; background: var(--surface-2); color: var(--text); font-size: 12.5px; font-weight: 550; line-height: 1; text-decoration: none;
-  white-space: nowrap; -webkit-tap-highlight-color: transparent; transition: border-color .15s, background .15s; }
+.msg .rc-link { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px 0 12px; border: 1px solid var(--hair-2);
+  border-radius: var(--r-full); background: var(--surface-2); color: var(--text); font-size: var(--fs-sub); font-weight: 500; line-height: 1; text-decoration: none;
+  white-space: nowrap; -webkit-tap-highlight-color: transparent; transition: border-color var(--t-fast), background var(--t-fast); }
 .msg .rc-link:hover { border-color: var(--accent-line); background: var(--accent-wash); }
-.msg .rc-link:active { transform: scale(.97); }
-.rc-link svg { flex: none; width: 12px; height: 12px; fill: none; stroke: var(--text-3); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.msg .rc-link:active { transform: scale(var(--press)); }
+.rc-link svg { flex: none; width: var(--icon-s); height: var(--icon-s); fill: none; stroke: var(--text-3); stroke-width: var(--line-s); stroke-linecap: round; stroke-linejoin: round; }
 .rich-card > .rich-strip { grid-area: strip; margin-top: 12px; }
 /* horizontal strip: a card's stills, or images written in a row; one height, scrolls sideways when they do not fit */
 .msg .rich-strip { display: flex; gap: 10px; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity;
   -webkit-overflow-scrolling: touch; scrollbar-width: none; }
 .msg .rich-strip::-webkit-scrollbar { display: none; }
 .rs-item { flex: none; width: min-content; margin: 0; scroll-snap-align: start; }
-.rs-item img { display: block; height: 132px; width: 88px; object-fit: cover; border-radius: 8px; background: var(--sunken);
-  outline: 1px solid var(--hair); outline-offset: -1px; cursor: zoom-in; }
+.rs-item img { display: block; height: 132px; width: 88px; object-fit: cover; border-radius: var(--r-m); background: var(--sunken);
+  cursor: zoom-in; }
 .rs-item img.wide { width: 198px; }
 .rich-gallery .rs-item img { height: 210px; width: 140px; }
 .rich-gallery .rs-item img.wide { width: 315px; }
 .rs-item figcaption { margin-top: 6px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
-  font-size: 12px; line-height: 1.4; color: var(--text); }
+  font-size: var(--fs-note); line-height: 1.4; color: var(--text); }
 .rs-year { color: var(--text-3); font-variant-numeric: tabular-nums; }
 @media (max-width: 480px) {
   .msg .rich-card { grid-template-columns: 88px minmax(0, 1fr); grid-template-rows: auto auto auto;
     grid-template-areas: "poster body" "links links" "strip strip"; column-gap: 12px; padding: 10px; }
-  .rc-title { font-size: 15.5px; }
+  .rc-title { font-size: var(--fs-body); }
   .rc-text { -webkit-line-clamp: 3; }
   .rs-item img { height: 108px; width: 72px; }
   .rs-item img.wide { width: 162px; }
   .rich-gallery .rs-item img { height: 165px; width: 110px; }
   .rich-gallery .rs-item img.wide { width: 248px; }
 }
-.msg .rich-av video { display: block; max-width: 100%; max-height: 420px; border-radius: var(--radius-sm); background: #000; }
+.msg .rich-av video { display: block; max-width: 100%; max-height: 420px; border-radius: var(--r-m); background: var(--night); }
 .msg .rich-av audio { display: block; width: 100%; }
 .msg .rich-file { display: flex; align-items: center; gap: 12px; width: min(100%, 380px); padding: 10px 12px 10px 10px;
-  border: 1px solid var(--hair-2); border-radius: var(--radius); background: var(--surface); color: var(--text); text-decoration: none;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, .04); cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background .15s, border-color .15s; }
+  border: 1px solid var(--hair-2); border-radius: var(--r-l); background: var(--surface); color: var(--text); text-decoration: none;
+  cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background var(--t-fast), border-color var(--t-fast); }
 .msg .rich-file:hover { border-color: var(--hair-2); background: var(--surface-2); }
-.msg .rich-file:active { transform: scale(.99); }
-.rf-icon { position: relative; flex: none; display: grid; place-items: center; width: 40px; height: 46px; border-radius: 9px; color: #fff; background: var(--rf, #6f6f6b); }
-.rf-icon svg { position: absolute; inset: 7px 9px auto; width: 22px; height: 22px; fill: none; stroke: rgba(255, 255, 255, .85); stroke-width: 1.7; stroke-linejoin: round; }
-.rf-icon b { position: absolute; bottom: 5px; left: 0; right: 0; text-align: center; font: 700 9.5px/1 -apple-system, BlinkMacSystemFont, sans-serif; letter-spacing: .3px; }
-.rf-icon[data-family="pdf"] { --rf: #e5484d; }
-.rf-icon[data-family="word"] { --rf: #2f6fde; }
-.rf-icon[data-family="sheet"] { --rf: #1f9d55; }
-.rf-icon[data-family="slide"] { --rf: #e8743b; }
-.rf-icon[data-family="archive"] { --rf: #8a7f72; }
-.rf-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.rf-name { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 14px; font-weight: 600; line-height: 1.3; word-break: break-word; }
+.msg .rich-file:active { transform: scale(var(--press)); }
+.rf-icon { position: relative; flex: none; display: grid; place-items: center; width: 40px; height: 46px; border-radius: var(--r-m); color: var(--white); background: var(--rf, var(--file)); }
+.rf-icon svg { position: absolute; inset: 8px 10px auto; width: var(--icon-m); height: var(--icon-m); fill: none; stroke: var(--white); stroke-width: var(--line-m); stroke-linejoin: round; }
+.rf-icon b { position: absolute; bottom: 5px; left: 0; right: 0; text-align: center; font: 600 var(--fs-tag)/1 -apple-system, BlinkMacSystemFont, sans-serif; letter-spacing: .3px; }
+.rf-icon[data-family="pdf"] { --rf: var(--file-pdf); }
+.rf-icon[data-family="word"] { --rf: var(--file-word); }
+.rf-icon[data-family="sheet"] { --rf: var(--file-sheet); }
+.rf-icon[data-family="slide"] { --rf: var(--file-slide); }
+.rf-icon[data-family="archive"] { --rf: var(--file-zip); }
+.rf-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.rf-name { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: var(--fs-ui); font-weight: 600; line-height: 1.4; word-break: break-word; }
 .rf-keep { white-space: nowrap; }
-.rf-meta { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.rf-meta { font-size: var(--fs-note); color: var(--text-3); font-variant-numeric: tabular-nums; }
 .rf-go { flex: none; display: grid; color: var(--text-3); }
-.rf-go svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.rf-go svg { width: var(--icon-m); height: var(--icon-m); fill: none; stroke: currentColor; stroke-width: var(--line-m); stroke-linecap: round; stroke-linejoin: round; }
 
 /* ---- file viewer (rich.js): a light full-screen preview like WeChat's, the app's own surfaces, white pages ---- */
 :root.fv-open, :root.fv-open body { overflow: hidden; }
-.fv { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; background: var(--sunken); color: var(--text); animation: fv-in .2s ease; }
+.fv { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; background: var(--sunken); color: var(--text); animation: fv-in var(--t-move) var(--ease); }
 .fv[hidden] { display: none; }
 @keyframes fv-in { from { opacity: 0; } }
 .fv-bar { flex: none; display: grid; grid-template-columns: 1fr minmax(0, 4fr) 1fr; align-items: center; gap: 4px; min-height: 48px;
   padding: calc(4px + env(safe-area-inset-top, 0px)) calc(6px + env(safe-area-inset-right, 0px)) 4px calc(6px + env(safe-area-inset-left, 0px));
   background: var(--surface); border-bottom: 1px solid var(--hair); }
 .fv-title { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 1px; text-align: center; }
-.fv-title b { max-width: 100%; overflow: hidden; font-size: 16px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
-.fv-title small { font-size: 11.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.fv-title b { max-width: 100%; overflow: hidden; font-size: var(--fs-body); font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.fv-title small { font-size: var(--fs-note); color: var(--text-3); font-variant-numeric: tabular-nums; }
 .fv-btn { flex: none; display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: transparent;
-  color: var(--text); font: 600 11px/1 -apple-system, BlinkMacSystemFont, sans-serif; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  color: var(--text); font: 600 var(--fs-tag)/1 -apple-system, BlinkMacSystemFont, sans-serif; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .fv-btn:hover { background: var(--surface-2); }
-.fv-btn:active { background: var(--surface-2); transform: scale(.94); }
-.fv-btn:disabled { opacity: .35; cursor: default; pointer-events: none; }
-.fv-btn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.fv-btn:active { background: var(--surface-2); transform: scale(var(--press-key)); }
+.fv-btn:disabled { opacity: var(--off); cursor: default; pointer-events: none; }
+.fv-btn svg { width: var(--icon-l); height: var(--icon-l); fill: none; stroke: currentColor; stroke-width: var(--line-l); stroke-linecap: round; stroke-linejoin: round; }
 .fv-btn span:empty { display: none; }
 .fv-btn.busy svg { display: none; }
 .fv-btn.busy { color: var(--accent); font-variant-numeric: tabular-nums; }
@@ -101,29 +101,29 @@
 .fv-save { justify-self: end; }
 .fv-body { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
   padding: 12px 16px calc(28px + env(safe-area-inset-bottom, 0px)); }
-.fv-sheet { position: relative; width: min(100%, 900px); margin: 0 auto 10px; aspect-ratio: 1 / 1.414; background: #fff; overflow: hidden;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, .16); }
+.fv-sheet { position: relative; width: min(100%, 900px); margin: 0 auto 10px; aspect-ratio: 1 / 1.414; background: var(--white); overflow: hidden;
+  box-shadow: var(--sh-1); }
 .fv-sheet.ok { aspect-ratio: auto; }
 .fv-sheet img { display: block; width: 100%; height: auto; }
-.fv-sheet.ok img { animation: fv-in .2s ease; }
+.fv-sheet.ok img { animation: fv-in var(--t-move) var(--ease); }
 /* a PDF whose signed link was not in at the tap: a real link to the system viewer */
-.fv-open { margin-top: 8px; padding: 10px 28px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 15px; font-weight: 600; text-decoration: none; }
+.fv-open { margin-top: 8px; padding: 10px 24px; border-radius: var(--r-full); background: var(--accent); color: var(--on-accent); font-size: var(--fs-body); font-weight: 600; text-decoration: none; }
 .fv-solo { width: auto; max-width: 100%; background: transparent; box-shadow: none; aspect-ratio: auto; }
 .fv-solo img { max-height: calc(100vh - 120px); width: auto; max-width: 100%; margin: 0 auto; }
-.fv-text { width: min(100%, 900px); margin: 0 auto; padding: 16px; background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, .1);
-  font: 12.5px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-word; }
+.fv-text { width: min(100%, 900px); margin: 0 auto; padding: 16px; background: var(--surface); color: var(--text); box-shadow: var(--sh-1);
+  font: var(--fs-sub)/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-word; }
 .fv-wait, .fv-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--text-3); text-align: center; }
 .fv-btn[hidden] { display: none; }
-.fv-retry { height: 32px; margin-top: 8px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--text); color: var(--bg); font: 500 14px var(--sans); cursor: pointer; }
-.fv-retry:active { transform: scale(.95); }
-.fv-empty p { margin: 6px 0 0; font-size: 15px; font-weight: 600; color: var(--text); }
+.fv-retry { height: 32px; margin-top: 8px; padding: 0 16px; border: 0; border-radius: var(--r-full); background: var(--text); color: var(--bg); font: 500 var(--fs-ui) var(--sans); cursor: pointer; }
+.fv-retry:active { transform: scale(var(--press)); }
+.fv-empty p { margin: 6px 0 0; font-size: var(--fs-body); font-weight: 600; color: var(--text); }
 .fv-empty .rf-icon { width: 56px; height: 64px; }
-.fv-empty .rf-icon svg { inset: 10px 14px auto; width: 28px; height: 28px; }
+.fv-empty .rf-icon svg { inset: 12px 16px auto; width: var(--icon-l); height: var(--icon-l); stroke-width: var(--line-l); }
 
 /* desktop (not the phone form): cards as the pages' cards — a half-pixel ring, 16 px corners, no drop shadow (DESIGN.md 2.6) */
 @media (min-width: 768px) {
-  :root:not([data-form="phone"]) .msg :is(.rich-card, .rich-file, .rich-page) { border: 0; border-radius: 16px; box-shadow: 0 0 0 .5px var(--hair-2); }
-  :root:not([data-form="phone"]) .msg .rich-card { padding: 14px; }
+  :root:not([data-form="phone"]) .msg :is(.rich-card, .rich-file, .rich-page) { border: 0; border-radius: var(--r-l); box-shadow: var(--ring); }
+  :root:not([data-form="phone"]) .msg .rich-card { padding: 12px; }
   :root:not([data-form="phone"]) .msg .rich-file:hover { background: color-mix(in srgb, var(--text) 3%, var(--surface)); }
   :root:not([data-form="phone"]) .msg .rc-link { border: 0; background: var(--track); }
   :root:not([data-form="phone"]) .fv-bar { background: var(--bg); border-bottom: 0; }

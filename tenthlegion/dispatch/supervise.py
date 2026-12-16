@@ -58,6 +58,11 @@ Now every job goes through three steps:
 13. no native app window as proof (the 22:59 send-back asked for a
  wincap.py shot of a sent mail's window, so the agent opened it over his film). A sent mail is proven by its Sent Items
  read-back (proofshot.MAIL_RULE / mail_proof); no_windows takes such a demand out of the verdict.
+14. no code of his opened while he is away (the
+ checklist of a phone-bill project demanded a live GovID page, the 23:57-01:22 verdicts sent the agent back for it, then
+ for leaving the approval to him, and two ids of 11/29 copied into the transcript held the job until 09:13).
+ no_live_codes keeps such an item out of the checklist, live_codes out of the verdict; with nothing else missing
+ the job ends on his step (need_user), which pending.py turns into one reminder.
 
 The verdict is stored on the job (`supervise`) and shown in the chat report (report_line). Supervisor messages carry
 the job's inbox key, so the agent knows they come from the dispatcher. Model calls run with no tools, no CLAUDE.md
@@ -145,7 +150,7 @@ CRITERIA_SYSTEM += "\n\nOver every screenshot rule: " + proofshot.MAIL_RULE
 VERDICT_SYSTEM += "\n\nOver every screenshot rule above and in the requirements list: " + proofshot.MAIL_RULE
 CRITERIA_SYSTEM += (i18n.t("prompts.supervise.criteria_reqs"))
 VERDICT_SYSTEM += (i18n.t("prompts.supervise.verdict_reqs"))
-PROOF_ITEM = (i18n.t("prompts.supervise.proof_item"))
+PROOF_ITEM = i18n.t("prompts.supervise.proof_item", store=proofshot.shown())
 HELD_ITEM = (i18n.t("prompts.supervise.held_item"))
 
 
@@ -254,7 +259,7 @@ def begin(job, chain, claude) -> dict:
         rec["cost"] += out.get("cost") or 0
     except Exception as e:                       # noqa: BLE001 (supervision must never stop the job itself)
         rec["error"] = f"criteria: {e!r}"[:300]
-    rec["criteria"] = proof_criteria(gate_criteria(rec["criteria"], job.get("prompt")), job.get("prompt"))
+    rec["criteria"] = no_live_codes(proof_criteria(gate_criteria(rec["criteria"], job.get("prompt")), job.get("prompt")), job)
     return rec
 
 
@@ -297,12 +302,13 @@ STOPPED = re.compile(r'"(?:shell_id|task_id|bash_id)":\s*"([A-Za-z0-9_-]+)"')
 
 
 def launches(line) -> list:
-    """Background ids this transcript line itself started: the harness's own launch text opening a tool result."""
+    """Background ids this transcript line itself started: the harness's own launch text opening a tool result. The
+ `api-request-blob` lines are copies of earlier messages: counted, they held 7b03 on tasks of 11/29 (2026-12-16)."""
     try:
         d = json.loads(line)
     except ValueError:
         return []
-    if not isinstance(d, dict):
+    if not isinstance(d, dict) or d.get("type") == "api-request-blob":
         return []
     out, tur = [], d.get("toolUseResult") or d.get("tool_use_result")
     if isinstance(tur, dict) and isinstance(tur.get("backgroundTaskId"), str):
@@ -426,6 +432,7 @@ def check(job, final_text, log: Path, claude, can_wait=True, transcript=None) ->
     except Exception as e:                       # noqa: BLE001
         return {"verdict": "unchecked", "why": i18n.t("prompts.supervise.check_err", e=e)[:300], "at": time.time()}
     out = no_windows(out, final_text, log)       # the model's own items only, before the code checks add theirs
+    out = live_codes(job, out)
     if pending and out.get("verdict") == "done":
         out.update(verdict="continue", missing=(out.get("missing") or []) + [i18n.t("prompts.supervise.bg_unreported", join=', '.join(pending))])
     body = deliver.substantive(final_text, log)
@@ -512,6 +519,26 @@ def no_windows(out, final_text, log=None) -> dict:
     if not out["missing"] and out.get("verdict") == "continue":
         out.update(verdict="done", why=i18n.t("prompts.supervise.mail_shown"))
     return out
+
+
+def live_codes(job, out) -> dict:
+    """Rule 14: no agent is sent back to open, refresh or hand over a code only his live approval passes, nor for
+ leaving that approval to him, unless he said he is at hand. With nothing else missing the job ends on his step."""
+    miss = out.get("missing") or []
+    if not any(selfdo.live_demand(m) for m in miss) or selfdo.at_hand(job):
+        return out
+    out = dict(out, missing=[m for m in miss if not selfdo.live_demand(m)])
+    if not out["missing"] and out.get("verdict") == "continue":
+        his = [x for x in out.get("leftover") or [] if x.get("who") == "user" or selfdo.live_login(f"{x.get('step')} {x.get('blocked_on')}")]
+        out.update(verdict="need_user" if his else "done", why=i18n.t("prompts.supervise.live_his"),
+                   need=out.get("need") or "\n".join(str(x.get("step") or "") for x in his))
+    return out
+
+
+def no_live_codes(crit, job) -> list:
+    """Rule 14: the checklist without items that demand such a code while he is away; one line says what holds instead."""
+    kept = [c for c in crit if not selfdo.live_demand(c)]
+    return crit if len(kept) == len(crit) or selfdo.at_hand(job) else kept + [i18n.t("prompts.supervise.live_item")]
 
 
 def self_proof(job, out, final_text, body, log=None) -> dict:

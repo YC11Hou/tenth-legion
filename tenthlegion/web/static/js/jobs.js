@@ -109,9 +109,14 @@ const Jobs = (() => {
     const tip = t("ui.jobs.lineTip", { project: s.project, line: s.line, n: s.today || 0, hours: s.hours ? t("ui.jobs.onDuty", { hours: s.hours }) : t("ui.jobs.allDay"), beat });
     return `<span class="jd-fu jd-st-tag" title="${esc(tip)}">${t("ui.jobs.standingTag", { line: esc(s.line) })}</span>`;
   }
+  // A row's name in two parts, so a long project name gives way and the number stays in view.
+  function rowName(name, title) {
+    const i = name.indexOf(" \u00b7 "), [head, tail] = i < 0 ? [name, ""] : [name.slice(0, i), name.slice(i)];
+    return `<span class="actor" title="${esc(title)}"><span class="an">${esc(head)}</span><span class="ax">${esc(tail)}</span></span>`;
+  }
   function row(r) {
-    return `<li class="jd-row ${r.status}${r.ask ? " asking" : ""}" data-open-job="${esc(r.id)}" role="button" tabindex="0" title="${esc(r.task)}">
-      ${Trace.chip(label(r), `proj-${hue(r.project)}`, t("ui.jobs.chipTitle", { label: label(r), id: r.id }))}<span class="jd-task">${r.ask ? `<span class="jd-ask">${t("ui.jobs.awaitApproval")}</span>` : ""}${stTag(r)}${(r.followups || []).length ? `<span class="jd-fu">${t("ui.jobs.followupsN", { n: r.followups.length })}</span>` : ""}${esc(r.task)}</span>
+    return `<li class="jd-row ${r.status} dot-${r.ask ? "warn" : r.status === "failed" ? "bad" : waits(r) || r.status !== "running" ? "idle" : "run"}${r.ask ? " asking" : ""}" data-open-job="${esc(r.id)}" role="button" tabindex="0" title="${esc(r.task)}">
+      ${rowName(label(r), t("ui.jobs.chipTitle", { label: label(r), id: r.id }))}<span class="jd-task">${r.ask ? `<span class="jd-ask">${t("ui.jobs.awaitApproval")}</span>` : ""}${stTag(r)}${(r.followups || []).length ? `<span class="jd-fu">${t("ui.jobs.followupsN", { n: r.followups.length })}</span>` : ""}${esc(r.task)}</span>
       ${stateOf(r)}${waits(r) ? "" : `<span class="jd-el" title="${t("ui.jobs.usedTime")}">${used(r)}</span>`}${nowLine(r)}</li>`;
   }
 
@@ -122,8 +127,8 @@ const Jobs = (() => {
   function heldRow(r) {
     const why = r.who === "user" ? t("ui.jobs.needsYou") : r.blocked ? t("ui.jobs.blockedOn", { what: esc(r.blocked) }) : r.status === "pending-resumed" ? t("ui.jobs.resumedBy", { job: esc(r.job) }) : t("ui.jobs.resumeSoon");
     const src = r.seq ? t("ui.jobs.heldSrcNo", { project: r.project, n: r.seq }) : t("ui.jobs.heldSrc", { project: r.project });
-    return `<li class="jd-row held ${r.status}" data-open-job="${esc(r.job)}" role="button" tabindex="0" title="${esc(r.task)}">
-      ${Trace.chip(src, `proj-${hue(r.project)}`, t("ui.jobs.heldTitle", { id: r.id, job: r.job }))}<span class="jd-task"><span class="jd-held">${HELD[r.status] || t("ui.jobs.held")}</span>${esc(r.task)}</span>
+    return `<li class="jd-row held ${r.status} dot-${r.who === "user" ? "warn" : "idle"}" data-open-job="${esc(r.job)}" role="button" tabindex="0" title="${esc(r.task)}">
+      ${rowName(src, t("ui.jobs.heldTitle", { id: r.id, job: r.job }))}<span class="jd-task"><span class="jd-held">${HELD[r.status] || t("ui.jobs.held")}</span>${esc(r.task)}</span>
       <span class="jd-el" title="${t("ui.jobs.heldFor")}"><span class="mono" data-jel="${r.started}">${dur(Date.now() / 1000 - r.started)}</span></span><span class="jd-now"><span class="jd-doing">${why}</span></span></li>`;
   }
 
@@ -153,11 +158,11 @@ const Jobs = (() => {
   function standingRow(r) {
     const [tone, txt, tip] = standingState(r), go = r.job && (r.status === "standing-running" || r.status === "standing-held");
     const off = r.status === "standing-off", beat = r.beat ? t("ui.jobs.beatAgo", { d: `<span class="mono" data-jago="${local(r.beat, r)}">${dur(Date.now() / 1000 - local(r.beat, r))}</span>` }) : t("ui.jobs.noBeat");
-    const meta = off ? "" : [beat, t("ui.jobs.todayRound", { n: r.today || 0 }), r.hours ? t("ui.jobs.onDuty", { hours: esc(r.hours) }) : t("ui.jobs.allDay")].map((x) => `<span class="jd-seg">${x}</span>`).join(" · ");
+    const meta = off ? "" : [beat, t("ui.jobs.todayRound", { n: r.today || 0 }), r.hours ? t("ui.jobs.onDuty", { hours: esc(r.hours) }) : t("ui.jobs.allDay")].map((x) => `<span class="jd-seg">${x}</span>`).join(" ");
     const el = r.since && go ? `<span class="mono" data-jel="${local(r.since, r)}">${dur(Date.now() / 1000 - local(r.since, r))}</span>` : "";
-    return `<li class="jd-row standing ${r.status}"${go ? ` data-open-job="${esc(r.job)}" role="button" tabindex="0"` : ""} title="${esc(t("ui.jobs.namedTip", { name: `${r.project} · ${r.line}`, tip }) + (r.task ? `\n${r.task}` : ""))}">
-      ${Trace.chip(`${r.project} · ${r.line}`, `proj-${hue(r.project)}`, t("ui.jobs.standingId", { id: r.id }) + (r.job ? t("ui.jobs.taskSuffix", { id: r.job }) : ""))}<span class="jd-task"><span class="jd-dot ${tone}"></span><span class="jd-sst ${tone}">${esc(txt)}</span></span>
-      <span class="jd-el" title="${t("ui.jobs.roundRan")}">${el}</span><span class="jd-now"><span class="jd-doing">${meta}</span></span></li>`;
+    return `<li class="jd-row standing ${r.status} dot-${tone}"${go ? ` data-open-job="${esc(r.job)}" role="button" tabindex="0"` : ""} title="${esc(t("ui.jobs.namedTip", { name: `${r.project} · ${r.line}`, tip }) + (r.task ? `\n${r.task}` : ""))}">
+      ${rowName(`${r.project} · ${r.line}`, t("ui.jobs.standingId", { id: r.id }) + (r.job ? t("ui.jobs.taskSuffix", { id: r.job }) : ""))}<span class="jd-task"><span class="jd-sst ${tone}">${esc(txt)}</span></span>
+      <span class="jd-el" title="${t("ui.jobs.roundRan")}">${el}</span><span class="jd-now"><span class="jd-doing"><span class="jd-segs">${meta}</span></span></span></li>`;
   }
 
   // A timed dispatch (scheduled dispatch, dispatch/scheduled.py, `run --at`): kept on disk, the service starts it at its scheduled time
@@ -165,8 +170,8 @@ const Jobs = (() => {
   function schedRow(r) {
     const bad = r.status === "scheduled-failed", txt = bad ? t("ui.jobs.schedFailed") : r.status === "scheduled-firing" ? t("ui.jobs.schedFiring") : t("ui.jobs.schedAt", { time: when(r.at, r) });
     const tip = bad ? r.error || t("ui.jobs.unknownError") : t("ui.jobs.schedTip", { id: r.id });
-    return `<li class="jd-row standing ${r.status}" title="${esc(t("ui.jobs.namedTip", { name: r.project, tip }) + `\n${r.task}`)}">
-      ${Trace.chip(r.project, `proj-${hue(r.project)}`, t("ui.jobs.schedId", { id: r.id }))}<span class="jd-task"><span class="jd-dot ${bad ? "bad" : "idle"}"></span><span class="jd-sst ${bad ? "bad" : "idle"}">${esc(txt)}</span></span>
+    return `<li class="jd-row standing ${r.status} dot-${bad ? "bad" : "idle"}" title="${esc(t("ui.jobs.namedTip", { name: r.project, tip }) + `\n${r.task}`)}">
+      ${rowName(r.project, t("ui.jobs.schedId", { id: r.id }))}<span class="jd-task"><span class="jd-sst ${bad ? "bad" : "idle"}">${esc(txt)}</span></span>
       <span class="jd-el"></span><span class="jd-now"><span class="jd-doing">${esc(r.task)}</span></span></li>`;
   }
 
@@ -179,7 +184,7 @@ const Jobs = (() => {
     }
     const b = r.brief || {}, rem = eta(r);
     if (!(b.doing || b.said) && !rem) return "";
-    const text = b.doing ? esc(b.doing) : b.said ? `<i>${esc(b.said)}</i>` : "";   // the Chinese brief once there is one; it catches up within a minute
+    const text = b.doing ? Icon.marks(esc(b.doing)) : b.said ? `<i>${esc(b.said)}</i>` : "";   // the Chinese brief once there is one; it catches up within a minute
     return `<span class="jd-now">${b.of ? bar(b.done, b.of) : ""}<span class="jd-doing">${text}</span>${rem}</span>`;
   }
   const bar = (n, of) => `<span class="jb-bar" title="${t("ui.jobs.checklist", { n, of })}"><i style="width:${Math.round((100 * n) / of)}%"></i></span><span class="jb-n">${n}/${of}</span>`;
@@ -241,7 +246,6 @@ const Jobs = (() => {
   }
 
   // The same colour hash trace.js gives a project's chip.
-  const hue = (name) => { let h = 0; for (const c of String(name || "")) h = (h * 31 + c.codePointAt(0)) >>> 0; return h % 4; };
 
   function render() {
     const el = $("#jobs-dock");
@@ -258,7 +262,7 @@ const Jobs = (() => {
     const ledger = typeof Ledger !== "undefined" ? Ledger.bar() : "";   // what he handed over (js/overseer.js)
     const head = [total(), idle.length ? t("ui.jobs.nStandby", { n: idle.length }) : "", held.length ? t("ui.jobs.nHeld", { n: held.length }) : "", sched.length ? t("ui.jobs.nSched", { n: sched.length }) : ""].filter(Boolean).join(" · ");
     const html = side
-      ? `<div class="jd-head jd-rail-head" title="${head.replace(/<[^>]*>/g, "")}"><span class="jd-title">Agent</span>${run ? '<span class="pulse"></span>' : ""}<button type="button" class="rail-toggle" id="rail-close" aria-label="${t("ui.jobs.foldRail")}" title="${t("ui.jobs.foldRail")}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M14.5 4v16"/></svg></button></div>${ledger}${list}`
+      ? `<div class="jd-head jd-rail-head" title="${head.replace(/<[^>]*>/g, "")}"><span class="jd-title">Agent</span>${run ? '<span class="pulse"></span>' : ""}<button type="button" class="rail-toggle" id="rail-close" aria-label="${t("ui.jobs.foldRail")}" title="${t("ui.jobs.foldRail")}">${Icon("rail")}</button></div>${ledger}${list}`
       : `<div class="jd-head" role="button" tabindex="0" aria-expanded="${open}">${run ? '<span class="pulse"></span>' : ""}<b>${head}</b><i class="jd-chev"></i></div>${unfold ? ledger : ""}${list}`;
     // Unchanged apart from the clocks the 1 s ticker rewrites anyway: keep the DOM (no re-blur of the glass, no layout).
     const key = html.replace(/(data-(?:jel|jeta)="[^"]*">)[^<]*/g, "$1");
@@ -307,8 +311,8 @@ const Jobs = (() => {
   // above the terminal, which is the whole rest of the sheet. Progress and trace are not repeated: the terminal shows them.
   function ttyHtml(j, stats) {
     const nf = (j.followups || []).length;
-    return `<div class="jsheet tty proj-${hue(j.project)}" data-sheet-job="${esc(j.id)}" data-t0="${t0(j)}">
-      <div class="job-hd">${Trace.chip(label(j), `proj-${hue(j.project)}`)}<span class="jst ${j.status}">${STATUS[j.status] || j.status}</span>
+    return `<div class="jsheet tty" data-sheet-job="${esc(j.id)}" data-t0="${t0(j)}">
+      <div class="job-hd">${Trace.chip(label(j), "")}<span class="jst ${j.status}">${STATUS[j.status] || j.status}</span>
         <span class="jt-task">${esc(j.task.split("\n")[0])}</span><span class="dur">${stats}</span>
         <button type="button" class="jt-more" aria-expanded="${infoOpen}">${t("ui.jobs.details")}${nf ? t("ui.jobs.followupsSuffix", { n: nf }) : ""}</button>${j.brief ? `<button type="button" class="jt-more jt-chainbtn" aria-expanded="${chainOpen}">${t("ui.jobs.chain")}${(j.brief.chain || []).length ? ` · ${j.brief.chain.length}` : ""}</button>` : ""}</div>
       <div class="jt-info"${infoOpen ? "" : " hidden"}><div class="js-pre">${esc(j.task)}</div>${followups(j)}
@@ -323,8 +327,8 @@ const Jobs = (() => {
     const stats = [steps.length ? t("ui.jobs.calls", { n: j.n || steps.filter((s) => s.kind !== "think" && s.kind !== "text").length }) : "", used(j), eta(j),
       j.cost ? `$${(+j.cost).toFixed(2)}` : ""].filter(Boolean).join(" · ");
     if (j.tty) return ttyHtml(j, [used(j), eta(j), j.cost ? `$${(+j.cost).toFixed(2)}` : ""].filter(Boolean).join(" · "));
-    return `<div class="jsheet proj-${hue(j.project)}" data-sheet-job="${esc(j.id)}" data-t0="${t0(j)}">
-      <div class="job-hd">${Trace.chip(label(j), `proj-${hue(j.project)}`)}<span class="jst ${j.status}">${STATUS[j.status] || j.status}</span><span class="dur">${stats}</span></div>
+    return `<div class="jsheet" data-sheet-job="${esc(j.id)}" data-t0="${t0(j)}">
+      <div class="job-hd">${Trace.chip(label(j), "")}<span class="jst ${j.status}">${STATUS[j.status] || j.status}</span><span class="dur">${stats}</span></div>
       <h3 class="js-task">${esc(j.task.split("\n")[0].slice(0, 160))}</h3>
       <details class="js-full"${taskOpen ? " open" : ""}><summary>${t("ui.jobs.details")}</summary>${j.task.length > 160 || j.task.includes("\n") ? `<div class="js-pre">${esc(j.task)}</div>` : ""}
         <div class="jid">${esc(j.id)}${j.session ? t("ui.jobs.sessionSuffix", { id: esc(j.session.slice(0, 8)) }) : ""}${j.model ? ` · ${esc(j.model)}` : ""}</div></details>

@@ -13,10 +13,24 @@ PYTHON="${TENTHLEGION_PYTHON:-/Library/Developer/CommandLineTools/usr/bin/python
 GRANT_LABEL="ai.tenthlegion.grant"
 DRYRUN_LABEL="ai.tenthlegion.dryrun"
 WATCHDOG_LABEL="ai.tenthlegion.watchdog"
-# One data root (core/home.py): TENTHLEGION_HOME unset = inside this checkout.
-[ -z "${TENTHLEGION_HOME:-}" ] || { TENTHLEGION_HOME="$("$PYTHON" "$HERE/core/home.py" root)"; export TENTHLEGION_HOME; }
-DATA="${TENTHLEGION_HOME:-$HERE}"; CONF="$DATA/config.local.json"; STATE="$DATA/state"
-LOG_DIR="$STATE/logs"
+# One data root (core/home.py): TENTHLEGION_HOME unset = the one this checkout was installed with, else inside this checkout.
+installed() { local v; if v="$(/usr/bin/plutil -extract "$1" raw -o - "$PLIST" 2>/dev/null)"; then echo "$v"; fi; }   # plutil prints its errors to stdout
+if [ -z "${TENTHLEGION_HOME:-}" ] && [ -f "$PLIST" ] && [ "$(installed WorkingDirectory)" = "$HERE" ]; then TENTHLEGION_HOME="$(installed EnvironmentVariables.TENTHLEGION_HOME)"; fi
+set_data() {
+  [ -z "${TENTHLEGION_HOME:-}" ] || { export TENTHLEGION_HOME; TENTHLEGION_HOME="$("$PYTHON" "$HERE/core/home.py" root)"; }
+  DATA="${TENTHLEGION_HOME:-$HERE}"; CONF="$DATA/config.local.json"; STATE="$DATA/state"; LOG_DIR="$STATE/logs"
+}
+set_data
+# A first install asks where the user's data goes; Return, a script or an install that has a config keeps this checkout.
+choose_data() {
+  local dir full
+  [ -z "${TENTHLEGION_HOME:-}" ] && [ ! -f "$CONF" ] && [ -t 0 ] || return 0
+  echo "Where should Tenth Legion keep your chats, memory and settings? They stay on this Mac."
+  while read -r -p "Folder (Return = $HERE): " dir && [ -n "$dir" ]; do
+    full="$("$PYTHON" "$HERE/core/onboard.py" data-folder "$dir")" || continue
+    TENTHLEGION_HOME="$full"; set_data; echo "Your data: $DATA"; return 0
+  done
+}
 OPENCLAW_LABELS=(ai.openclaw.gateway ai.openclaw.telegram-watchdog)
 
 usage() {
@@ -185,6 +199,7 @@ restore_openclaw() {
 cmd="${1:-}"; shift || true
 case "$cmd" in
   install)
+    choose_data
     doctor
     [ "${1:-}" = "--replace-openclaw" ] && disable_openclaw
     write_plist

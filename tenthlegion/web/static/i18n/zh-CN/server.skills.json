@@ -245,6 +245,8 @@
  "server.timeline.travel.where": "{where}，",
  "server.timeline.week.bad_todo": "bad --todo {raw!r}, expected 周X:待办内容",
  "server.timeline.week.default_prefix": "周记录",
+ "server.timeline.week.none": "这周还没有时间记录。在对话里告诉我你打算做什么，我就建一篇。",
+ "server.timeline.week.first_prefix": "我的每周",
  "server.timeline.week.title": "{prefix} - 第{week}周（{isoformat} ~ {isoformat2}）",
  "server.timeline.week.todo_help": "seed a day with a real 待办 instead of the placeholder",
  "server.timeline.week.todo_metavar": "周X:待办内容",

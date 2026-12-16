@@ -44,6 +44,13 @@ class ActionError(Exception):
     """An action refused or failed; the message is what the CLI prints before exiting 1."""
 
 
+class NoWeek(ActionError):
+    """No week note covers the day: nothing is wrong, the log has not been started (a new user) or the week is not made yet."""
+
+    def __init__(self):
+        super().__init__(i18n.t("server.timeline.week.none"))
+
+
 def _quiet(_line):
     pass
 
@@ -734,6 +741,22 @@ def folder_notes(folder) -> list:
     return out
 
 
+ENSURE_FOLDER = """on run argv
+tell application "Notes"
+if not (exists folder (item 1 of argv)) then make new folder with properties {name:item 1 of argv}
+return name of every note of folder (item 1 of argv)
+end tell
+end run"""
+
+
+def ensure_folder(folder) -> str:
+    """Make the Notes FOLDER chosen in first-run setup when it is not there; returns its notes' names, raises when Notes cannot be read."""
+    r = subprocess.run(["osascript", "-e", ENSURE_FOLDER, folder], capture_output=True, text=True)
+    if r.returncode:
+        raise ActionError(f"osascript failed: {r.stderr.strip()}")
+    return r.stdout.strip()
+
+
 def week_notes(folder) -> list:
     """Week notes of a folder (titles like '<term> - week 8 (YYYY-MM-DD ~ YYYY-MM-DD)'), oldest first."""
     notes = []
@@ -845,13 +868,13 @@ def create_week(now=None) -> str:
     """Create the missing week note (this week, or next week on Sunday night); returns 'NAME | ID'."""
     now = now or tl_line.rec_now()
     today, notes = now.date(), list_notes()
-    if not notes:
+    if not notes and any(TITLE_RE.match(n.strip()) for n in ensure_folder(FOLDER).split(", ")):   # the read above failed: never guess a number
         raise ActionError("no Timeline notes to derive prefix/week number from")
     target = today + timedelta(days=1) if (today.weekday() == 6 and now.hour >= 23 and note_for(notes, today)) else today
     if note_for(notes, target):
         raise ActionError(f"note already exists for {target}: {note_for(notes, target)['name']}")
-    latest = notes[-1]
     monday = target - timedelta(days=target.weekday())
+    latest = notes[-1] if notes else {"week": 0, "start": monday, "prefix": i18n.t("server.timeline.week.first_prefix")}
     week = latest["week"] + max(1, (monday - latest["start"]).days // 7)
     r = subprocess.run([sys.executable, str(HERE / "next_week.py"), "--week", str(week), "--start", monday.isoformat(),
                         "--prefix", latest["prefix"]], capture_output=True, text=True)
@@ -890,7 +913,7 @@ def perform(action: str, day: date, args: dict, retries: int = 1) -> list:
         raise ActionError(f"unknown action {action!r}")
     n = note_for(list_notes(), day)
     if not n:
-        raise ActionError(f"no Timeline note covers {day}")
+        raise NoWeek()
     for attempt in range(retries + 1):
         lines = []
         try:
@@ -1005,7 +1028,7 @@ def settled_read(day: date):
     for _ in range(3):
         n = note_for(list_notes(), day)
         if not n:
-            raise ActionError(f"no Timeline note covers {day}")
+            raise NoWeek()
         try:
             with note_write.locked(n["id"]):
                 if not note_write.moved_to(n["id"]):

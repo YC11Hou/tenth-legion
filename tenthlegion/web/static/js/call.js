@@ -11,8 +11,6 @@ const Call = (() => {
   let wanted = location.hash === "#call";
   if (wanted) history.replaceState(null, "", "#chat");      // #call is not a page of its own
 
-  const MIC = '<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/>';
-  const MIC_OFF = '<path d="M2 2l20 20M18.9 13.4A7 7 0 0 0 19 12v-2M5 10v2a7 7 0 0 0 11.6 5.3M15 9.3V5a3 3 0 0 0-5.9-.6M9 9v3a3 3 0 0 0 5.1 2.1M12 19v3"/>';
   const supported = () => !!(navigator.mediaDevices?.getUserMedia && window.WebSocket && (window.AudioContext || window.webkitAudioContext));
 
   function view() {
@@ -26,8 +24,8 @@ const Call = (() => {
       <div class="c-state">${t("ui.call.connecting")}</div>
       <div class="c-lines"><p class="c-me"></p><p class="c-jv"></p></div>
       <button type="button" class="c-start btn primary" hidden>${t("ui.call.start")}</button>
-      <div class="c-keys"><button type="button" class="c-mute" aria-pressed="false" aria-label="${t("ui.call.mute")}"><svg viewBox="0 0 24 24" aria-hidden="true">${MIC}</svg></button>
-      <button type="button" class="c-end" aria-label="${t("ui.call.hangUp")}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15.5c5-4.7 13-4.7 18 0l-2.4 2.4-3.4-1.6v-2.6a12 12 0 0 0-6.4 0v2.6l-3.4 1.6z"/></svg></button></div></div>`;
+      <div class="c-keys"><button type="button" class="c-mute" aria-pressed="false" aria-label="${t("ui.call.mute")}">${Icon("mic")}</button>
+      <button type="button" class="c-end" aria-label="${t("ui.call.hangUp")}">${Icon("hangup")}</button></div></div>`;
     document.body.appendChild(box);
     $(".c-end", box).onclick = hangup;
     $(".c-mute", box).onclick = () => setMute(!muted);
@@ -45,7 +43,7 @@ const Call = (() => {
     const k = $(".c-mute", view());
     k.setAttribute("aria-pressed", String(on));
     k.setAttribute("aria-label", on ? t("ui.call.unmute") : t("ui.call.mute"));
-    $("svg", k).innerHTML = on ? MIC_OFF : MIC;
+    $("svg", k).outerHTML = on ? Icon("mic-off") : Icon("mic");
   }
 
   // The permission lives under the app in the iPhone app, under Safari in the browser.

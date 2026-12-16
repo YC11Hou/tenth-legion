@@ -8,13 +8,13 @@ const Convs = (() => {
     set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode: memory only */ } },
   };
   const ICON = {
-    chev: '<svg class="cv-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg>',
-    x: '<svg class="cv-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>',
-    search: '<svg class="cv-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>',
-    more: '<svg class="cv-ic cv-fill" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18.5" cy="12" r="1.6"/></svg>',
-    pen: '<svg class="cv-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19.5h3.8L19 8.8a2.7 2.7 0 0 0-3.8-3.8L4.5 15.7z"/><path d="M13.6 6.6l3.8 3.8"/></svg>',
-    trash: '<svg class="cv-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M10 11v5.5M14 11v5.5M6.5 7l.8 11.2A2 2 0 0 0 9.3 20h5.4a2 2 0 0 0 2-1.8L17.5 7M9.5 7V5.2c0-.7.5-1.2 1.2-1.2h2.6c.7 0 1.2.5 1.2 1.2V7"/></svg>',
-    plus: '<svg class="cv-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+    chev: Icon("right", "cv-ic"),
+    x: Icon("close", "cv-ic"),
+    search: Icon("search", "cv-ic"),
+    more: Icon("more", "cv-ic"),
+    pen: Icon("rename", "cv-ic"),
+    trash: Icon("trash", "cv-ic"),
+    plus: Icon("plus", "cv-ic"),
   };
   const BUCKETS = [t("ui.convs.today"), t("ui.convs.yesterday"), t("ui.convs.last7Days"), t("ui.convs.older")];
   const WEEK = [t("ui.convs.sun"), t("ui.convs.mon"), t("ui.convs.tue"), t("ui.convs.wed"), t("ui.convs.thu"), t("ui.convs.fri"), t("ui.convs.sat")];
@@ -520,7 +520,7 @@ const Convs = (() => {
   function snip(s, at, len) {
     s = String(s || "");
     if (!(at >= 0) || at >= s.length) return esc(s);
-    return esc(s.slice(0, at)) + "<mark>" + esc(s.slice(at, at + len)) + "</mark>" + esc(s.slice(at + len));
+    return Icon.marks(esc(s.slice(0, at)) + "<mark>" + esc(s.slice(at, at + len)) + "</mark>" + esc(s.slice(at + len)));
   }
   function grouped(list, key, rowOpts, pinHome) {
     const groups = [[], [], [], []];

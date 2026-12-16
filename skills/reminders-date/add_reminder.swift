@@ -35,7 +35,8 @@
 // LEDGER: a reminder written and read back is recorded by id in../../tenthlegion/dispatch/remindcheck.py (reminder check), which
 // deletes it (never completes it) once the matter is done, rerouted, given up or settled.
 //
-// EXIT CODES: 0 ok, 1 error, 3 refused (abandoned company), 4 refused (agent paperwork, or a job event on a trip).
+// EXIT CODES: 0 ok, 1 error, 3 refused (abandoned company), 4 refused (agent paperwork, or a job event on a trip),
+// 5 refused (a test, or the copy of this script in a worktree).
 
 import EventKit
 import Foundation
@@ -176,6 +177,14 @@ if !allowAgent {
 
 if dryRun { print("DRY RUN — nothing written."); exit(0) }
 
+// GATE: a test or a worktree copy of this script never writes a real reminder (four from
+// tests/7-dispatch/blocked_cases.py stood in his list). The service and the agents use the main checkout's script.
+if ProcessInfo.processInfo.environment["TENTHLEGION_NO_REMINDERS"] == "1"
+    || URL(fileURLWithPath: #filePath).standardized.path.contains("/.claude/worktrees/") {
+    FileHandle.standardError.write("REFUSED: a test or a worktree copy never writes a real reminder.\n".data(using: .utf8)!)
+    exit(5)
+}
+
 // ---------- write ----------
 let store = EKEventStore()
 let sem = DispatchSemaphore(value: 0)
@@ -186,7 +195,16 @@ guard granted else {
     FileHandle.standardError.write("ERROR: Reminders access denied\n".data(using: .utf8)!); exit(1)
 }
 
-guard let cal = store.calendars(for: .reminder).first(where: { $0.title == listName }) else {
+// The list chosen in first-run setup is made the first time it is needed; any other missing name is a mistake.
+func madeList() -> EKCalendar? {
+    guard listName == configuredList(), let source = store.defaultCalendarForNewReminders()?.source else { return nil }
+    let new = EKCalendar(for: .reminder, eventStore: store)
+    new.title = listName
+    new.source = source
+    do { try store.saveCalendar(new, commit: true) } catch { return nil }
+    return store.calendars(for: .reminder).first { $0.title == listName }
+}
+guard let cal = store.calendars(for: .reminder).first(where: { $0.title == listName }) ?? madeList() else {
     let have = store.calendars(for: .reminder).map { $0.title }.joined(separator: ", ")
     FileHandle.standardError.write("ERROR: list \"\(listName)\" not found. Have: \(have)\n".data(using: .utf8)!); exit(1)
 }

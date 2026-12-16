@@ -63,5 +63,15 @@
  "server.overseer.act_own": "Tenth Legion 自己核",
  "server.overseer.act_wait": "等条件",
  "server.overseer.act_him": "找你定",
- "server.overseer.act_told": "停下并告诉你"
+ "server.overseer.act_told": "停下并告诉你",
+ "server.overseer.pushed": "{repo} 的 main 已推到 GitHub：{head}（{at}）",
+ "server.overseer.reread": "成品有变，重新打开核对",
+ "server.overseer.by_words": "他的原话已经定了",
+ "server.overseer.check_method": "打开成品逐条核对",
+ "server.overseer.check_text": "逐条打开第 {reqs} 条的成品，对照他的原话核对；核到的记 met，做法不对的记 open 并写清差什么。",
+ "server.overseer.brief_read": "（{at} 读回）",
+ "server.overseer.brief_unread": "⚠️ 没来得及读回 {n}：{names}",
+ "server.overseer.answered": "对话里已答复，两处原文都核过",
+ "server.overseer.sendlog": "对外发送记录",
+ "server.overseer.unsent": "{at}–{to} 对外发送记录 0 条"
 }

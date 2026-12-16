@@ -387,7 +387,8 @@ _INDEX: dict = {}           # path -> ((mtime_ns, size), slim row), see job_inde
 _INDEX_LIST = [None, []]    # [signature of every file, rows newest first, (folder, its mtime), when scanned]
 INDEX_RESCAN_S = 5.0        # an unchanged folder is trusted this long (an in-place patch, e.g. a veil sweep, shows after)
 INDEX_KEYS = ("id", "project", "status", "created", "started", "finished", "seq", "pid", "claude_pid", "origin",
-              "paused_secs", "session")
+              "paused_secs", "session", "notified")
+_ONCE = threading.local()   #.memo of the running one_read block: path -> (sig, decoded record)
 
 
 def _cached(p, st=None):
@@ -408,11 +409,41 @@ def _cached(p, st=None):
         return None
 
 
+@contextlib.contextmanager
+def one_read():
+    """Within this block, on this thread, all_jobs decodes a record once and again only when its file changed; callers
+ get shallow copies and never change a nested value in place. 2026-12-16: the watcher's round decoded all ~2000
+ records three times, and twice more per held start each minute, 13-16 % of a core."""
+    if getattr(_ONCE, "memo", None) is not None:
+        yield
+        return
+    _ONCE.memo = {}
+    try:
+        yield
+    finally:
+        _ONCE.memo = None
+
+
+def _all_once(memo) -> list:
+    out = []
+    for row in job_index():
+        p = f"{STATE}/{row['id']}.json"
+        sig, hit = (_INDEX.get(p) or (None,))[0], memo.get(p)
+        if hit is None or sig is None or hit[0] != sig:
+            hit = memo[p] = (sig, _cached(Path(p)))
+        if hit[1] is not None:
+            out.append(dict(hit[1]))
+    return out
+
+
 def all_jobs() -> list:
     """Every job record, newest first; unchanged files come from a stat-keyed cache, each call gets fresh copies. Costs
- ~0.3-1 s of GIL time over ~2000 records (decoding them all): frequent callers use job_index + jobs_named."""
+ ~0.3-1 s of GIL time over ~2000 records (decoding them all): frequent callers use job_index + jobs_named, a round
+ that asks several times runs inside one_read."""
     if not STATE.exists():
         return []
+    if getattr(_ONCE, "memo", None) is not None:
+        return _all_once(_ONCE.memo)
     out, seen = [], set()
     for p in STATE.glob("J*.json"):
         rec = _cached(p)
@@ -1664,7 +1695,8 @@ def report(job) -> str:
 
 def unreported() -> list:
     reconcile()
-    return [j for j in all_jobs() if j["status"] in ENDED and not j.get("notified")]
+    return [j for j in jobs_named([r["id"] for r in job_index() if r["status"] in ENDED and not r.get("notified")])
+            if j["status"] in ENDED and not j.get("notified")]
 
 
 def status_text(history=False, limit=20) -> str:

@@ -12,11 +12,12 @@ tried: a step on his own phone or face (scan a QR with his app, approve on his p
  it. Sources: the dispatch watcher on every ended job (ops.dispatch_watcher -> scan_job), pending.py leftovers and
  held items (rule 12 would send such a login back to the agent forever), patrol.py "user" items, and hb_doctor's
  checks that only he can fix (CLI `blocked.py report`, cleared on the next OK probe).
-3. Tell (tick, every 15 s in the service's dispatch watcher): a new block gets one chat line at once: channel, why,
- entry, what the agent tried, and when the reminder follows.
-4. Remind: still open REMIND_MIN minutes (env BLOCKED_REMIND_MIN, default 30) after it was told, one important-items
- reminder "you need to log in to <channel> (<entry>)" via skills/reminders-date/add_reminder.swift (EventKit, the user's local zone), once
- per block; a failed write is retried every RETRY_MIN.
+3. Tell (tick, every 15 s in the service's dispatch watcher): a new block gets one chat line: channel, why, entry, what the
+ agent tried, and that it is in "Zhongyao Shixiang" (Important Items); in the morning when it is night for him (quiet).
+4. Remind, at once:
+ one "Zhongyao Shixiang" (Important Items) reminder "Xuyao ni lai deng yixia <channel> (<entry>)" (you need to log in to <channel> (<entry>)) via skills/reminders-date/add_reminder.swift (EventKit, his local
+ zone), once per block, ringing ahead of the matter's deadline and never at night (deadline_of, plan_due; one rang in his sleep), never with the link of a live code (no_code); a failed write is retried every RETRY_MIN.
+ pending.py plans the reminders of his other steps with the same functions.
 5. Recover (clear): an `UNBLOCKED:` line, hb_doctor's OK probe, or `blocked.py clear <channel>` (Tenth Legion when he says it
  is done) closes the record; the next tick deletes its reminder (delete_reminder.swift, by its exact title) and says
  so in one line. A later block of the same channel opens a new record.
@@ -89,7 +90,7 @@ import subprocess
 import sys
 import time
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -106,7 +107,10 @@ TZ = localtz.STORE
 ROOT = Path(__file__).resolve().parents[2]
 REMIND_DIR = ROOT / "skills" / "reminders-date"
 REMIND_LIST = localtz.setting("reminders_list", "Tenth Legion")   # the Reminders list (config `reminders_list`)
-REMIND_MIN = float(os.environ.get("BLOCKED_REMIND_MIN") or 30)
+REMIND_MIN = float(os.environ.get("BLOCKED_REMIND_MIN") or 0)      #: he is away by default, so at once
+WAKING = (8, 22)                # his local hours in which a reminder may ring
+QUIET_HOURS = "0-8"             #... and in which the chat is left alone (env PENDING_QUIET_HOURS, "" = none)
+AWAKE_SEC = 1800                # he wrote this recently: he is up, quiet hours or not
 RETRY_MIN = 10
 KEEP_DAYS = 30
 QUIET_H = 12
@@ -144,6 +148,65 @@ CHANNELS = (
 
 def now_ts() -> float:
     return time.time()
+
+
+# ---------------------------------------------------------------- when his reminder rings (rule 4)
+
+_DATE = r"(?<![\d./-])(?P<m>1[0-2]|0?[1-9])\s*[/\u6708]\s*(?P<d>3[01]|[12]\d|0?[1-9])(?!\d|/\d)\s*\u65e5?(?:\s*[\uff08(][^\uff09)]{1,3}[\uff09)])?" \
+        r"(?:\s*(?P<h>[01]?\d|2[0-3])[:\uff1a](?P<mi>[0-5]\d))?"
+DUE_RES = (re.compile("(?:" + i18n.pattern("patterns.blocked.due_word") + r")[^\n\uff0c,\u3002\uff1b;\d]{0,12}" + _DATE, re.I),
+           re.compile(_DATE + r"\s*(?:" + i18n.pattern("patterns.blocked.due_after") + ")", re.I))
+LIVE_CODE = re.compile(r"(?:https?://)?[^\s<>()\uff08\uff09]*(?:qrlogin|swk_qr|singpass\.gov)[^\s<>()\uff08\uff09]*", re.I)
+
+
+def local_now() -> datetime:
+    return datetime.fromtimestamp(now_ts(), localtz.zone())
+
+
+def deadline_of(text, now=None):
+    """The deadline TEXT states, on his clock; None when its dates are no deadline."""
+    now = now or local_now()
+    m = next((m for rx in DUE_RES for m in [rx.search(str(text or ""))] if m), None)
+    if not m:
+        return None
+    try:
+        at = now.replace(month=int(m["m"]), day=int(m["d"]), hour=int(m["h"] or 23), minute=int(m["mi"] or (0 if m["h"] else 59)),
+                         second=0, microsecond=0)
+        return at if at > now - timedelta(days=60) else at.replace(year=at.year + 1)
+    except ValueError:
+        return None
+
+
+def plan_due(end, now=None):
+    """When his reminder rings: 10:00 three days ahead of END (five or more left), one day ahead, else the next waking
+ moment before it; without a deadline, or past it, the next 10:00. Never at night."""
+    now = now or local_now()
+    at10 = lambda d: d.replace(hour=10, minute=0, second=0, microsecond=0)
+    next10 = at10(now) if now.hour < 10 else at10(now + timedelta(days=1))
+    if not end or end <= now:
+        return next10
+    for ahead in ((3, 1) if end - now >= timedelta(days=5) else (1,)):
+        if at10(end - timedelta(days=ahead)) > now:
+            return at10(end - timedelta(days=ahead))
+    if WAKING[0] <= now.hour < WAKING[1]:
+        return (now + timedelta(minutes=5)).replace(second=0, microsecond=0)
+    day = now if now.hour < WAKING[0] else now + timedelta(days=1)
+    return day.replace(hour=WAKING[0], minute=0, second=0, microsecond=0)
+
+
+def no_code(text) -> str:
+    """TEXT without the link of a live login code: it is dead within minutes, so it is never his entry."""
+    return LIVE_CODE.sub("", str(text or "")).strip()
+
+
+def quiet(now=None) -> bool:
+    """Night on his clock and he has not just written: nothing goes to the chat (a fake claude means a test: off)."""
+    hours = os.environ.get("PENDING_QUIET_HOURS", "" if os.environ.get("DISPATCH_CLAUDE_BIN") else QUIET_HOURS)
+    now = now or now_ts()
+    a, _, b = hours.partition("-")
+    if not b or not int(a) <= datetime.fromtimestamp(now, localtz.zone()).hour < int(b):
+        return False
+    return not livecheck.his_words(now - AWAKE_SEC, CHAT_FILE)
 
 
 def fmt(ts) -> str:
@@ -767,8 +830,9 @@ def title_of(rec) -> str:
 
 
 def remind_cmd(rec, now) -> list:
-    due = datetime.fromtimestamp(now + 60, localtz.zone())
-    where = rec.get("entry") or i18n.t("server.blocked.entry_default")
+    here = datetime.fromtimestamp(now, localtz.zone())
+    due = plan_due(deadline_of(f"{rec.get('subject') or ''} {rec.get('reason') or ''}", here), here)
+    where = no_code(rec.get("entry")) or i18n.t("server.blocked.entry_default")
     title = i18n.t("server.blocked.remind_title", title_of=title_of(rec), where=where[:80], abbr=localtz.abbr(due), due=due)
     notes = i18n.t("server.blocked.notes", channel=rec['channel'], reason=rec.get('reason') or i18n.t("server.blocked.reason_short"),
                    where=where, tried=rec.get('tried') or i18n.t("server.blocked.tried_default"))
@@ -827,11 +891,11 @@ def drop_reminders(state, now=None, unremind=None) -> list:
 
 
 def tell_line(rec) -> str:
-    entry = i18n.t("server.blocked.entry", entry=rec['entry']) if rec.get("entry") else i18n.t("server.blocked.entry_none")
+    entry = i18n.t("server.blocked.entry", entry=no_code(rec['entry'])) if no_code(rec.get("entry")) else i18n.t("server.blocked.entry_none")
     tried = i18n.t("server.blocked.tried", tried=rec['tried']) if rec.get("tried") else ""
     who = i18n.t("server.blocked.who", project=rec['project'], job=rec['job']) if rec.get("job") else ""
     return i18n.t("server.blocked.tell", channel=rec['channel'], who=who, entry=entry, tried=tried,
-                  reason=rec.get('reason') or i18n.t("server.blocked.reason"), mins=f"{REMIND_MIN:g}",
+                  reason=rec.get('reason') or i18n.t("server.blocked.reason"),
                   title=title_of(rec), list=REMIND_LIST)
 
 
@@ -882,7 +946,7 @@ def tick(state, now=None, remind=None, unremind=None, recount=None) -> list:
     out = []
     drop_not_his(state, now=now)
     live = [r for r in load(state)["records"] if r["status"] == "open"]
-    due = any(not r.get("told_at") or (not (r.get("reminder") or {}).get("made") and now - r["told_at"] >= REMIND_MIN * 60
+    due = any(not r.get("told_at") or (not (r.get("reminder") or {}).get("made") and now - (r.get("told_at") or now) >= REMIND_MIN * 60
                                         and now - (r.get("reminder") or {}).get("tried_at", 0) >= RETRY_MIN * 60)
               for r in live)
     if due or now - load(state).get("rechecked_at", 0) >= RECHECK_MIN * 60:
@@ -898,17 +962,16 @@ def tick(state, now=None, remind=None, unremind=None, recount=None) -> list:
         for r in st["records"]:
             rem = r.get("reminder") or {}
             if r["status"] == "open":
-                if not r.get("told_at"):
+                if not r.get("told_at") and not quiet(now):
                     r["told_at"] = now
                     out.append((r.get("origin"), tell_line(r)))
-                elif not rem.get("made") and now - r["told_at"] >= REMIND_MIN * 60 \
+                if not rem.get("made") and now - (r.get("told_at") or now) >= REMIND_MIN * 60 \
                         and now - rem.get("tried_at", 0) >= RETRY_MIN * 60:
                     ok, title, detail = remind(r, now)
                     r["reminder"] = {"title": title, "made": ok, "tried_at": now, "detail": detail}
-                    out.append((r.get("origin"), i18n.t("server.blocked.overdue", channel=r['channel'],
-                                                        mins=int((now - r['since']) // 60))
-                                + (i18n.t("server.blocked.reminded", list=REMIND_LIST, title=title) if ok else
-                                   i18n.t("server.blocked.remind_failed", list=REMIND_LIST, detail=detail[-120:], mins=RETRY_MIN))))
+                    if not ok and not rem.get("detail"):        # told once; a success is already in the line above
+                        out.append((r.get("origin"), i18n.t("server.blocked.remind_failed", channel=r['channel'], list=REMIND_LIST,
+                                                            detail=detail[-120:], mins=RETRY_MIN)))
             elif r["status"] == "cleared":
                 if rem.get("made"):
                     ok, detail = (True, "") if rem.get("deleted_at") else unremind(r)

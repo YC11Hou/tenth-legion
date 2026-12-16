@@ -15,6 +15,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from core import i18n
+
 from . import ledger
 
 TIMEOUT = 25
@@ -83,7 +85,64 @@ def check(p):
     return r.returncode == 0 and bool(re.search(r"state=(paid|done)", r.stdout)), said, f"cmd:python3 tenthlegion/tools/checks/{name}"
 
 
-KINDS = {"visibility": visibility, "http": http, "file": file, "check": check}
+OWN_REPO, PUSH_STALE_S = "tenthlegion-workspace", 24 * 3600
+PUSH_TAIL = 400_000             # bytes of the round record read from its end
+PUSHES = re.compile(i18n.pattern("patterns.overseer.pushes"), re.I)
+GUARDS = re.compile(i18n.pattern("patterns.overseer.push_guards"), re.I)
+
+
+def tail(path, size) -> str:
+    """The last SIZE bytes of a file as text, from its first whole line on."""
+    with open(path, "rb") as fh:
+        end = fh.seek(0, os.SEEK_END)
+        fh.seek(max(0, end - size))
+        raw = fh.read()
+    if end > size and b"\n" in raw:
+        raw = raw.split(b"\n", 1)[1]
+    return raw.decode("utf-8", "replace")
+
+
+def autopush(p):
+    """{kind: autopush, path, repos: [names], after: commit}: the newest periodic push that touched main of every named
+ repository succeeded, within a day, and went past commit `after`."""
+    path, seen, newest = str(p.get("path")), {}, 0.0
+    for text in tail(path, PUSH_TAIL).splitlines():
+        row = json.loads(text) if text.strip() else {}
+        if row.get("dry") or not row.get("ended"):
+            continue
+        newest = max(newest, ledger.ts_of(row["ended"]))
+        for repo in row.get("repos") or []:
+            heads = {k: next((x for x in repo.get(k) or [] if x.get("ref") == "main"), None) for k in ("pushed", "failed")}
+            if heads["pushed"] or heads["failed"]:
+                seen[repo.get("name")] = (heads["pushed"], heads["failed"], row["ended"])
+    ref, said = "file:" + path, []
+    for name in p.get("repos") or [OWN_REPO]:
+        good, bad, at = seen.get(name) or (None, None, "")
+        if not at or ledger.time.time() - newest > PUSH_STALE_S:
+            return None, f"{name}: no recent round on record", ref
+        if not good:
+            return False, f"{name} main: {(bad or {}).get('why') or 'failed'} ({at[5:16].replace('T', ' ')})"[:150], ref
+        after, head = p.get("after"), str(good.get("head") or "")
+        if after and (head.startswith(after) or after.startswith(head)
+                      or _run(["git", "-C", str(ledger.ROOT), "merge-base", "--is-ancestor", after, head]).returncode == 1):
+            return False, f"{name} main at {head}, not past {after}", ref
+        said.append(i18n.t("server.overseer.pushed", repo=name, head=head, at=at[5:16].replace("T", " ")))
+    return True, " ".join(said)[:150], ref
+
+
+def implied(req) -> dict:
+    """The probe a requirement about pushing has without naming one, when its evidence is the periodic push's own record."""
+    kind, _, path = ((req.get("proof") or {}).get("ref") or "").partition(":")
+    text = req.get("text") or ""
+    if kind != "file" or not path.endswith("autopush/rounds.jsonl") or not PUSHES.search(text) or GUARDS.search(text):
+        return {}
+    names = set(re.findall(r'"name": ?"([\w.-]+)"', tail(os.path.expanduser(path), PUSH_TAIL))) if os.path.exists(os.path.expanduser(path)) else set()
+    named = [n for n in sorted(names) if re.search(rf"(?<![\w-]){re.escape(n)}(?![\w-])", text)]
+    after = re.search(r"(?<![0-9a-zA-Z])(?=[0-9a-f]*\d)[0-9a-f]{7,40}(?![0-9a-zA-Z])", text)
+    return {"kind": "autopush", "path": os.path.expanduser(path), "repos": named, "after": after.group(0) if after else ""}
+
+
+KINDS = {"visibility": visibility, "http": http, "file": file, "check": check, "autopush": autopush}
 
 
 def run(p) -> tuple:

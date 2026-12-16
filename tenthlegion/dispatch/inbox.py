@@ -82,9 +82,13 @@ def render(job, items) -> str:
     return "\n\n".join(f"{head} #{f['n']} ({(f.get('at') or '')[11:16]} local)\n{f['text']}" for f in items)
 
 
+LIVE_MATCHER = "mcp__.*(navigate|open|new_page).*"      # browser calls that take a page's url (waitguard rule 9)
+
+
 def hook_settings(python, script, turn_hook=False) -> str:
     """--settings JSON adding the inbox hook after every tool call, procguard (no broad kills) and waitguard (no long
- foreground waits) before every Bash call, the front gate before every call that may take the foreground
+ foreground waits; no login code of his opened while he is away, browser navigations too) before every
+ Bash call, the front gate before every call that may take the foreground
  (frontgate.py), the cross-lane send ledger on every outward send (sendguard.py), and, for a terminal job, the
  turn-end hook."""
     cmd = lambda sub: {"type": "command", "command": f"{json.dumps(python)} {json.dumps(str(script))} {sub}", "timeout": 20}
@@ -95,7 +99,8 @@ def hook_settings(python, script, turn_hook=False) -> str:
     gate = {"type": "command", "timeout": FRONT_HOOK_TIMEOUT,
             "command": f"{json.dumps(python)} {json.dumps(str(Path(__file__).with_name('frontgate.py')))} hook"}
     hooks = {"PostToolUse": [{"matcher": "", "hooks": [cmd("_inbox")]}],
-             "PreToolUse": [{"matcher": "Bash", "hooks": [guard, wait]}, {"matcher": FRONT_MATCHER, "hooks": [gate]}]}
+             "PreToolUse": [{"matcher": "Bash", "hooks": [guard, wait]}, {"matcher": LIVE_MATCHER, "hooks": [wait]},
+                            {"matcher": FRONT_MATCHER, "hooks": [gate]}]}
     if turn_hook:
         hooks.update(UserPromptSubmit=[{"hooks": [cmd("_turn")]}], Stop=[{"hooks": [cmd("_turn")]}],
                      Notification=[{"hooks": [cmd("_turn")]}], PermissionRequest=[{"hooks": [cmd("_turn")]}])   # approval.py

@@ -5,7 +5,7 @@
 :root[data-native="ios"] .tabs { display: none; }
 
 /* Mac: the window itself is frosted, the page is a tint over it, and the header sits level with the traffic lights. */
-:root[data-native="mac"] { --bg: light-dark(rgba(247, 247, 245, .82), rgba(26, 26, 26, .8)); }
+:root[data-native="mac"] { --bg: var(--page-glass); }
 :root[data-native="mac"], :root[data-native="mac"] body { background: transparent; }
 :root[data-native="mac"] .sheet-card { max-height: calc(100% - 64px); }
 :root[data-native="mac"] .toast { top: 60px; }
@@ -16,4 +16,4 @@
 /* Traffic lights end at x 78 at every width; the brand starts after them with the same 6 px gap the lights keep. */
 :root[data-native="mac"] { --chrome-l: 84px; }
 /* The window tint is see-through; the title bar keeps a near-solid one so scrolled text never shows behind the brand. */
-:root[data-native="mac"] .top { background: light-dark(rgba(247, 247, 245, .93), rgba(26, 26, 26, .93)); }
+:root[data-native="mac"] .top { background: var(--glass-strong); }

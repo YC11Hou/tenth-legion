@@ -28,9 +28,16 @@ import sys
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
 from core import home as jvhome  # noqa: E402 (the data root)
-from core import i18n, owner  # noqa: E402 interface language (core/i18n.py)
+from core import i18n, localtz, owner  # noqa: E402 interface language (core/i18n.py)
 
-EVIDENCE = jvhome.own_state("evidence")
+EVIDENCE = Path(localtz.setting("evidence_home") or jvhome.own_state("evidence")).expanduser()   # chosen in first-run setup
+
+
+def shown(path=None) -> str:
+    """The store as prompts name it: below the checkout relative to it, elsewhere from home."""
+    path, top = str(path or EVIDENCE), str(jvhome.WORKSPACE) + "/"
+    return path[len(top):] if path.startswith(top) else path.replace(str(Path.home()), "~", 1)
+
 
 RULE = (
     f"Key-step screenshots for errands: when "
