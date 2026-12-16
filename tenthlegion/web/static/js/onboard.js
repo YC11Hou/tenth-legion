@@ -24,7 +24,8 @@
   function field(q) {
     const id = "q-" + q.key.replace(/\W/g, "-");
     const box = el("div", { class: "q" }, el("label", { for: id }, q.ask), el("div", { class: "why" }, q.why));
-    if (q.kind === "check" || q.kind === "ai") {   // a status with its fix, nothing to save
+    if (q.kind === "ai") { const list = el("div"); AiConnect.mount(list); box.append(list); return box; }
+    if (q.kind === "check") {   // a status with its fix, nothing to save
       box.append(el("div", { class: "row" }, el("span", { class: "state " + q.status }, (st.ui["status." + q.status] || q.status)),
         el("span", { class: "grow" })), el("div", { class: "why" }, el("code", {}, q.fix)));
       return box;
@@ -88,7 +89,8 @@
   async function load() {
     st = await api();
     const hop = parseInt(location.hash.slice(1), 10);   // /setup#5 opens one group (settings link to an item)
-    if (hop >= 1 && hop <= st.groups.length && !load.done) at = hop - 1;
+    const named = st.groups.findIndex((g) => "#" + g.id === location.hash);   // and /setup/all#ai by name
+    if (!load.done) at = named >= 0 ? named : hop >= 1 && hop <= st.groups.length ? hop - 1 : at;
     load.done = true;
     render();
   }

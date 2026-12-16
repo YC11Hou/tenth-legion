@@ -127,7 +127,7 @@ def redact(text: str) -> str:
     for k in [*_read(KEYS, {}).values(), *env]:
         if k and len(k) > 7:
             text = text.replace(k, "***")
-    return re.sub(r"\b(?:(?:sk|xai|gsk|AIza|tp)[-_A-Za-z0-9]{16,}|[0-9a-f]{32}\.\w{8,})", "***", text)
+    return re.sub(r"\b(?:(?:sk|xai|gsk|AIza|tp|nvapi|hf|csk|fw|cpk|nt_live|ghp|gho|github_pat|ABSK|rc|vck)[-_A-Za-z0-9]{16,}|[0-9a-f]{32}\.\w{8,})", "***", text)
 
 
 def find_bin(name: str, configured: str = "") -> str:
@@ -154,8 +154,9 @@ def resolve(provider: str, model: str = "") -> Route:
         runtime = own.get("runtime") or ("claude-code" if anthropic_url and not own.get("base_url") and claude_bin() else "builtin")
     else:
         runtime = spec["runtime"]
-    program = {"claude-code": claude_bin, "codex": lambda: find_bin("codex", own.get("bin", ""))}.get(runtime, lambda: "")()
-    url = anthropic_url if runtime == "claude-code" and provider != "claude" else openai_url
+    program = {"claude-code": claude_bin, "codex": lambda: find_bin("codex", own.get("bin", "")),
+               "acp": lambda: find_bin(spec["agent"], own.get("bin", ""))}.get(runtime, lambda: "")()
+    url = anthropic_url if runtime == "claude-code" and provider != "claude" and not spec.get("cloud") else openai_url
     return Route(provider, runtime, model or own.get("model") or spec.get("model", ""),
                  own.get("small_model") or spec.get("small_model", ""), url.rstrip("/"), program, key(provider),
                  catalog.capabilities(provider, runtime))

@@ -149,7 +149,7 @@
  "onboard.chat.ai_failed": "**{name}** didn't answer: {error}",
  "onboard.chat.ai_ok": "**{name}** is connected.",
  "onboard.chat.ai_lose": "A few things are different with it:",
- "onboard.chat.ai_own": "Your own, no key needed",
+ "onboard.chat.ai_own": "Runs on this Mac or yours; key optional",
  "onboard.chat.ai_more": "Show all",
  "onboard.chat.ai_docs": "How to set it up",
  "onboard.chat.ai_custom": "Which address should I talk to, and which model?",
@@ -423,5 +423,10 @@
  "onboard.chat.restart_why": "One last step: some answers take effect after a restart. Run this in Terminal, in my folder.",
  "onboard.chat.term_hint": "(Type an answer or its number. Also: back, skip, what is this, later.)",
  "onboard.chat.term_done": "Setup is finished. To change answers: ./tenthlegionctl setup run --group you, or ./tenthlegionctl setup set KEY VALUE.",
- "onboard.btn.chat": "Back to the conversation"
+ "onboard.btn.chat": "Back to the conversation",
+ "onboard.chat.ai_kinds": "What do you have? Pick a kind, or type a name.",
+ "onboard.chat.ai_closed": "These plans don't allow an assistant that also works in the background. Each has a key billed by use that does:",
+ "onboard.chat.ai_place": "Billed to your cloud account",
+ "onboard.chat.ai_where": "Where is **{name}** in your cloud account?",
+ "onboard.chat.ui.place_ph": "Region, project or resource"
 }

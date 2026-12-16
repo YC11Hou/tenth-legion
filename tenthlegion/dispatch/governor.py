@@ -979,10 +979,11 @@ def end_left_frozen(table, jobs) -> list:
 
 
 def throttle_runaways(table, jobs) -> list:
-    """Lower each runaway scan to darwin background once (never killed: it finishes, only slower); chat lines."""
+    """Keep each runaway scan at darwin background (never killed: it finishes, only slower); one chat line each. Lowered
+ again every round: a job raised to full speed raises its whole tree, the scan too (28 min at 90 %)."""
     by_id, lines = {j["id"]: j for j in jobs}, []
     for pid, jid, prog, secs, cpu in runaways(table):
-        if pid in _THROTTLED or not background_tree([pid]):
+        if not background_tree([pid]) or pid in _THROTTLED:
             continue
         _THROTTLED.add(pid)
         j = by_id.get(jid) or {"id": jid}

@@ -37,3 +37,39 @@ footer .grow { flex: 1; }
 footer button { font: inherit; font-weight: 500; padding: 8px 16px; border-radius: var(--r-xl); border: 1px solid var(--line); background: var(--bg); color: var(--fg); cursor: pointer; }
 footer button.primary { background: var(--fg); color: var(--bg); border-color: var(--fg); }
 footer button[hidden] { display: none; }
+/* which AI runs Tenth Legion (aiconnect.js) */
+.ai-now { display: grid; gap: 4px; margin: 0 0 12px; font-size: var(--fs-ui); }
+.ai-now div { display: flex; gap: 12px; }
+.ai-now dt { color: var(--mute); min-width: 96px; }
+.ai-now dd { margin: 0; font-weight: 600; }
+.ai-group { margin-top: 16px; }
+.ai-group > summary { display: flex; align-items: baseline; gap: 8px; min-height: 36px; cursor: pointer; font-weight: 600; list-style: none; }
+.ai-group > summary::-webkit-details-marker { display: none; }
+.ai-group > summary::before { content: "\203A"; color: var(--mute); transition: transform var(--t-fast); }
+.ai-group[open] > summary::before { transform: rotate(90deg); }
+.ai-group > summary small { color: var(--mute); font-weight: 400; }
+.ai-row { border-top: 1px solid var(--line); padding: 2px 0; }
+.ai-row > .why { margin: 0 0 6px; }
+.ai-head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 6px 0; background: none; border: 0; color: var(--fg); font: inherit; text-align: left; }
+button.ai-head { cursor: pointer; }
+.ai-head b { font-weight: 500; }
+.ai-head i { flex: none; font-style: normal; font-size: var(--fs-note); color: var(--mute); border: 1px solid var(--line); border-radius: var(--r-l); padding: 0 8px; }
+.ai-head .state { max-width: 45%; margin-left: auto; word-break: keep-all; overflow-wrap: anywhere; font-size: var(--fs-sub); font-weight: 400; color: var(--mute); text-align: right; }
+.ai-head .state.yes { color: var(--ok); }
+.q .ai-form { display: grid; gap: 10px; padding: 4px 0 16px; }
+.q .ai-form .why, .q .ai-use p { margin: 0; }
+.q .ai-form label { font-weight: 500; font-size: var(--fs-ui); }
+.q .ai-form label input { margin-top: 4px; }
+.ai-form a, .ai-row a { color: inherit; font-size: var(--fs-ui); }
+.ai-form details { font-size: var(--fs-ui); color: var(--mute); }
+.ai-form ol { margin: 6px 0 0; padding-left: 20px; }
+.ai-err { color: var(--bad); margin: 0; font-size: var(--fs-ui); overflow-wrap: anywhere; }
+.ai-err:empty { display: none; }
+.ai-use { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.ai-use p { width: 100%; color: var(--ok); font-size: var(--fs-ui); }
+.q .ai-use label { display: flex; align-items: center; gap: 6px; }
+.q .ai-use input { width: auto; margin: 0; accent-color: var(--accent); }
+.q button.main, .ai-alt { font: inherit; font-size: var(--fs-ui); font-weight: 500; min-height: 40px; padding: 8px 16px; border-radius: var(--r-xl); border: 1px solid var(--line); background: var(--bg); color: var(--fg); cursor: pointer; }
+.q button.main { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.q button.main:disabled { opacity: .6; cursor: default; }
+.ai-alt { margin: 0 0 12px; }

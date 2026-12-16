@@ -149,7 +149,7 @@
  "onboard.chat.ai_failed": "**{name}** 没有回答：{error}",
  "onboard.chat.ai_ok": "**{name}** 接好了。",
  "onboard.chat.ai_lose": "用它时有几点不同：",
- "onboard.chat.ai_own": "你自己的，不需要密钥",
+ "onboard.chat.ai_own": "在这台 Mac 上或你自己的，密钥可不填",
  "onboard.chat.ai_more": "显示全部",
  "onboard.chat.ai_docs": "怎么装",
  "onboard.chat.ai_custom": "我该连哪个地址，用哪个模型？",
@@ -423,5 +423,10 @@
  "onboard.chat.restart_why": "最后一步：有几项要重启后生效。在「终端」里进入我的文件夹，运行这一行。",
  "onboard.chat.term_hint": "（输入回答或编号。也可以说：上一题、跳过、这是什么、以后再说。）",
  "onboard.chat.term_done": "设置已经完成。要改的话：./tenthlegionctl setup run --group you，或 ./tenthlegionctl setup set KEY VALUE。",
- "onboard.btn.chat": "回到对话"
+ "onboard.btn.chat": "回到对话",
+ "onboard.chat.ai_kinds": "你手上有哪一种？选一类，或者直接打名字。",
+ "onboard.chat.ai_closed": "这些套餐的条款不允许会在后台做事的助手使用。同一家按量计费的密钥可以：",
+ "onboard.chat.ai_place": "费用走你的云账号",
+ "onboard.chat.ai_where": "**{name}** 在你云账号的什么位置？",
+ "onboard.chat.ui.place_ph": "区域、项目或资源名"
 }

@@ -1,4 +1,4 @@
-"""One `codex app-server` process: JSON lines both ways over stdio, OpenAI's documented interface for other programs."""
+"""One program driven over stdio, JSON lines both ways: `codex app-server`, and (acp.Peer) any Agent Client Protocol program."""
 from __future__ import annotations
 
 import json
@@ -19,8 +19,10 @@ class RpcError(RuntimeError):
 
 
 class AppServer:
+    NAME, TAIL, HEAD = "Codex", ("app-server",), {}         # HEAD: what every line this program reads must carry
+
     def __init__(self, program: str, flags: list, cwd: str, env: dict):
-        self.proc = subprocess.Popen([program, *flags, "app-server"], cwd=cwd, env=env, text=True, encoding="utf-8", errors="replace",
+        self.proc = subprocess.Popen([program, *flags, *self.TAIL], cwd=cwd, env=env, text=True, encoding="utf-8", errors="replace",
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
         self.inbox, self.early, self.errs, self.n = queue.Queue(), deque(), deque(maxlen=40), 0
         threading.Thread(target=self._pump, daemon=True).start()
@@ -40,10 +42,10 @@ class AppServer:
 
     def _write(self, d: dict):
         try:
-            self.proc.stdin.write(json.dumps(d) + "\n")
+            self.proc.stdin.write(json.dumps({**self.HEAD, **d}) + "\n")
             self.proc.stdin.flush()
         except (OSError, ValueError):
-            raise RpcError(self.tail() or "Codex ended")
+            raise RpcError(self.tail() or f"{self.NAME} ended")
 
     def send(self, method: str, params: dict) -> int:
         """Sends a request without waiting; its answer comes through next."""
@@ -57,12 +59,12 @@ class AppServer:
         while True:
             d = self._take(until - time.monotonic())
             if d is None:
-                raise RpcError(f"Codex did not answer {method} in {timeout:.0f} s")
+                raise RpcError(f"{self.NAME} did not answer {method} in {timeout:.0f} s")
             if d is END:
-                raise RpcError(self.tail() or "Codex ended")
+                raise RpcError(self.tail() or f"{self.NAME} ended")
             if d.get("id") == mine and "method" not in d:
                 if d.get("error"):
-                    raise RpcError(str(d["error"].get("message") or "refused"))
+                    raise RpcError(self.words(d["error"]))
                 return d.get("result") or {}
             self.early.append(d)
 
@@ -78,9 +80,16 @@ class AppServer:
         if d is END:
             self.inbox.put(END)
         elif "id" in d and "method" in d:       # it asks for an approval or an answer: nobody is there, the gate decides
-            self._write({"id": d["id"], "error": {"code": -32601, "message": "not available in Tenth Legion"}})
+            self._write({"id": d["id"], **self.reply(d)})
             return {}
         return d
+
+    def reply(self, d: dict) -> dict:
+        return {"error": {"code": -32601, "message": "not available in Tenth Legion"}}
+
+    @staticmethod
+    def words(error: dict) -> str:
+        return str(error.get("message") or "refused")
 
     def tail(self) -> str:
         return " ".join("".join(self.errs).split())[-300:]

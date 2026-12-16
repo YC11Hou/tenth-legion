@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -24,7 +25,7 @@ from pathlib import Path
 
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from ai import ROLES, catalog, codex, shim, store         # noqa: E402
+from ai import ROLES, acp, catalog, codex, shim, store         # noqa: E402
 from core import i18n                                     # noqa: E402
 
 TESTED = store.STATE / "tested.json"
@@ -70,6 +71,10 @@ def _option(pid: str, lang) -> dict:
     elif pid == "codex" and installed:
         signed, detail = codex.signed_in(r.bin)
         signed = signed or bool(r.key)
+    elif spec["runtime"] == "acp" and installed:
+        signed = acp.signed_in(spec["agent"], r.bin)
+    elif spec.get("free_key"):
+        signed = bool(r.base_url)
     elif spec.get("local") and pid != "custom":
         found = local_models(r.base_url)
         installed = signed = found is not None
@@ -77,32 +82,42 @@ def _option(pid: str, lang) -> dict:
     elif pid == "custom":
         signed = bool(r.base_url and r.model)
     tested = store._read(TESTED, {}).get(pid) or {}
-    name = i18n.table(lang or i18n.lang()).get(f"ai.name.{pid}") or spec["name"]
+    name = _name(pid, lang)
     return {"id": pid, "name": name, "kind": spec["kind"], "group": spec["group"],
             "installed": installed, "signed_in": signed, "detail": detail,
             "runtime": r.runtime, "need": i18n.t(f"ai.need.{_need(pid, spec)}", lang, name=name, install=spec.get("install", "")),
             "lose": [i18n.t(f"ai.lose.{c}", lang) for c in catalog.lost(r.caps)], "login": spec.get("login", ""), "install": spec.get("install", ""),
             "key_url": spec.get("key_url", ""), "accepts_key": spec["kind"] == "key" or bool(spec.get("accepts_key")),
-            "needs_url": bool(spec.get("needs_url")), "url_hint": spec.get("url_hint", ""), "needs_model": bool(spec.get("needs_model")),
+            "free_key": bool(spec.get("local") or spec.get("free_key")), "needs_url": bool(spec.get("needs_url")), "url_hint": spec.get("url_hint", ""), "needs_model": bool(spec.get("needs_model")),
             "base_url": own.get("base_url") or spec.get("openai_url", ""), "model": r.model, "models": models,
-            "has_key": bool(r.key), "tested": tested.get("print") == _fingerprint(pid), "recommended": False}
+            "has_key": bool(r.key), "talk_only": bool(spec.get("talk_only")), "tested": tested.get("print") == _fingerprint(pid), "recommended": False}
+
+
+def _name(pid: str, lang=None) -> str:
+    return i18n.table(lang or i18n.lang()).get(f"ai.name.{pid}") or (catalog.CLOSED[pid][0] if pid in catalog.CLOSED else catalog.PROVIDERS[pid]["name"])
 
 
 def _need(pid: str, spec: dict) -> str:
     if pid in ("claude", "codex", "custom"):
         return pid
+    if spec["runtime"] == "acp":
+        return "talk" if spec.get("talk_only") else "program"
+    if spec.get("cloud"):
+        return "cloud"
     return "plan" if spec["group"] == "plan" else "local" if spec.get("local") else "url_key" if spec.get("needs_url") else "key"
 
 
 def state(lang=None) -> dict:
     """Everything a front end shows; read-only, no key in it."""
-    with ThreadPoolExecutor(8) as pool:
+    with ThreadPoolExecutor(16) as pool:
         options = list(pool.map(lambda p: _option(p, lang), catalog.PROVIDERS))
     best = next((o for o in options if o["installed"] and o["signed_in"]), options[0])      # catalog order: fullest first
     best["recommended"] = True
     roles = {r: {"provider": x.provider, "model": x.model} for r in ROLES for x in [store.route(r)]}
     return {"ready": ready(options), "current": roles, "options": options,
-            "closed": [{"id": k, "name": i18n.t(f"ai.name.{k}", lang), "terms": url, "why": i18n.t("ai.closed", lang)} for k, (_, url) in catalog.CLOSED.items()],
+            "closed": [{"id": k, "name": _name(k, lang), "terms": url, "instead": alt,
+                        "why": i18n.t("ai.closed", lang, name=_name(alt, lang))} for k, (_, url, alt) in catalog.CLOSED.items()],
+            "groups": [{"id": g, "name": i18n.t(f"ai.group.{g}", lang)} for g in (*catalog.GROUPS, "closed")],
             "ui": {k[len("ai.ui."):]: v for k, v in i18n.table(lang or i18n.lang()).items() if k.startswith("ai.ui.")}}
 
 
@@ -117,6 +132,8 @@ def ready(options=None) -> bool:
         return next(o["signed_in"] for o in options if o["id"] == r.provider)
     if r.provider == "claude":
         return claude_signed_in(r.bin)[0]
+    if r.runtime == "acp":
+        return acp.signed_in(catalog.PROVIDERS[r.provider]["agent"], r.bin)
     return r.provider != "codex" or bool(r.key) or codex.signed_in(r.bin)[0]
 
 
@@ -124,10 +141,13 @@ def connect(provider, key=None, base_url=None, model=None, small_model=None, run
     """Save what a provider needs. Only the fields given change; an empty string clears one."""
     spec = catalog.PROVIDERS.get(provider)
     if not spec:
-        return {"ok": False, "error": i18n.t("ai.closed") if provider in catalog.CLOSED else f"unknown provider {provider}"}
+        return {"ok": False, "error": i18n.t("ai.closed", name=_name(catalog.CLOSED[provider][2])) if provider in catalog.CLOSED else f"unknown provider {provider}"}
     if spec.get("settings") is not None and (runtime or base_url):
         return {"ok": False, "error": i18n.t("ai.error.plan_fixed")}
-    if base_url:
+    if base_url and spec.get("cloud"):
+        if not re.fullmatch(r"[\w.-]+" + r"/[\w.:-]+" * (len(spec["cloud"]["places"]) - 1), base_url.strip()):
+            return {"ok": False, "error": i18n.t("ai.error.place", hint=spec["url_hint"])}
+    elif base_url:
         u = urllib.request.urlparse(base_url.strip())
         local = u.hostname in ("localhost", "127.0.0.1", "::1")
         if u.scheme != "https" and not (u.scheme == "http" and local) or not u.hostname or u.username:
@@ -165,6 +185,8 @@ def test(provider) -> dict:
     try:
         if r.runtime == "codex" and not codex.prove(r.bin, again=True):
             return done(False, error=i18n.t("ai.error.gate"))
+        if r.runtime == "acp" and not acp.prove(catalog.PROVIDERS[provider]["agent"], r.bin, again=True):
+            return done(False, error=i18n.t("ai.error.acp_gate", name=_name(provider)))
     except codex.Unfinished:
         return done(False, error=i18n.t("ai.error.gate_slow"))
     cfg = json.loads(json.dumps(store.config()))
@@ -207,6 +229,10 @@ def choose(provider, roles=ROLES) -> dict:
         return {"ok": False, "error": f"unknown {'role ' + bad[0] if bad else 'provider'}", "lose": []}
     if (store._read(TESTED, {}).get(provider) or {}).get("print") != _fingerprint(provider):
         return {"ok": False, "error": i18n.t("ai.error.untested"), "lose": []}
+    if "tools" not in store.resolve(provider).caps:         # it can talk and judge; a project agent must be able to act
+        roles = [r for r in roles if r != "dispatch"]
+        if not roles:
+            return {"ok": False, "error": i18n.t("ai.error.no_tools"), "lose": []}
     ai = json.loads(json.dumps(store.settings()))
     for r in roles:
         ai.setdefault("roles", {})[r] = {"provider": provider}
@@ -252,7 +278,7 @@ def main(argv) -> int:
                 print("            - " + "; ".join(o["lose"]))
         print(i18n.t("ai.group.closed"))
         for o in st["closed"]:
-            print(f"{o['id']:15} {o['name']}  {o['terms']}")
+            print(f"{o['id']:15} {o['name']}  {o['terms']}  -> {o['instead']}")
         return 0
     else:
         p.print_help()

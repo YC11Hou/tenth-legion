@@ -88,11 +88,12 @@ const Desk = (() => {
       .then((a) => { about = a; }, () => { about = { err: true }; }).then(() => { if (menu && !menu.hidden && tab === "about") paintMenu(); });
   }
   // One legal page in a full-window sheet over the app (an iframe of the same origin), so the iPhone shell never leaves its page.
-  function legalSheet(f) {
+  const legalSheet = (f) => sheet(`/static/legal/${f}.html`, f);
+  function sheet(src, title) {
     const box = document.createElement("div");
     box.className = "legal-sheet";
     box.innerHTML = `<div>` +
-      `<button type="button" class="dk-pill dk-go">${window.t("ui.desk.close")}</button></div><iframe title="${f}" src="/static/legal/${f}.html"></iframe>`;
+      `<button type="button" class="dk-pill dk-go">${window.t("ui.desk.close")}</button></div><iframe title="${title}" src="${src}"></iframe>`;
     box.querySelector("button").onclick = () => box.remove();
     document.body.appendChild(box);
   }
@@ -130,7 +131,8 @@ const Desk = (() => {
     }
     const device = (window.tenthlegionShellCaps || []).includes("settings")   // the iPhone app's own pairing page lives here too
       ? row(window.t("ui.desk.device"), window.t("ui.desk.deviceNote"), `<button type="button" class="dk-pill dk-go" data-act="device">${window.t("ui.desk.open")}</button>`) : "";
-    return device + row(window.t("ui.desk.connection"), on ? window.t("ui.desk.connOk") : window.t("ui.desk.connDown"),
+    const ai = row(window.t("ui.desk.ai"), window.t("ui.desk.aiNote"), `<button type="button" class="dk-pill dk-go" data-act="ai">${window.t("ui.desk.open")}</button>`);
+    return ai + device + row(window.t("ui.desk.connection"), on ? window.t("ui.desk.connOk") : window.t("ui.desk.connDown"),
       `<span class="dk-pill${on ? "" : " off"}"><i></i>${on ? window.t("ui.desk.connected") : window.t("ui.desk.disconnected")}</span>`);
   }
   function paintMenu() {
@@ -157,6 +159,7 @@ const Desk = (() => {
         else if (b.dataset.langSet && b.dataset.langSet !== I18N.lang) I18N.set(b.dataset.langSet).catch(() => typeof toast === "function" && toast(t("ui.desk.languageFailed"), true));
         else if (b.dataset.act === "voice-merge") { VoiceLog.setSplit(!VoiceLog.split()); paintMenu(); }
         else if (b.dataset.legal) legalSheet(b.dataset.legal);
+        else if (b.dataset.act === "ai") sheet("/setup/all#ai", t("ui.desk.ai"));
         else if (b.dataset.act === "device") { closeMenu(); typeof Native !== "undefined" && Native.post && Native.post({ settings: true }); }
       });
     }

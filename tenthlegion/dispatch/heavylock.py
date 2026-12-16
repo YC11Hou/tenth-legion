@@ -13,7 +13,9 @@ locks lived in each checkout's own tests/private/deps, so a worktree never saw t
  snapshot, reserve, over), at most GOV_WAIT_SEC, then anyway unless pressure is critical.
 4. Entry points: `run -- CMD…` (holds for one command; run it with run_in_background when it may queue), `hold
  [--minutes N]` (a lease for several Bash calls: a detached holder keeps the lock until `release`, the TTL, or the
- owner's claude process ends), `release`, `status`, `mine` (exit 0 if this job holds it: waitguard rule 6).
+ owner's claude process ends), `release`, `status`, `mine` (exit 0 if this job holds it: waitguard rule 6),
+ `bootable` (exit 0 if this process runs under the lock: tools/shims/xcrun, what a script boots out of the hook's sight).
+5. Whoever gets the lock finds every simulator slimmed (simslim.py): a stock boot starts ~200 processes at once.
 Python 3.9 compatible (service python and the hooks).
 """
 from __future__ import annotations
@@ -238,6 +240,18 @@ def _clear_sims(say):
         pass
 
 
+def _slim_sims():
+    """Simulators boot without the services nothing here uses (simslim.py); off for a scratch DIR, never in the way."""
+    if os.environ.get("TENTHLEGION_HEAVY_DIR"):
+        return
+    try:
+        sys.path.insert(0, str(HERE))
+        import simslim
+        simslim.slim_all()
+    except Exception:                        # noqa: BLE001 (a boot with every service is slower, not wrong)
+        pass
+
+
 def acquire(label, owner=None, pid=None, wait=None, say=None, lock=None, queue=None, gate=None, clear=None, stay=None,
             est=None):
     """Queue and take LOCK (default the heavy lock; GATE = the governor check, CLEAR = what to tidy after another
@@ -278,6 +292,8 @@ def acquire(label, owner=None, pid=None, wait=None, say=None, lock=None, queue=N
                     prev = fh.read()
                     if owner not in prev:
                         clear(once)
+                    if lock == LOCK:
+                        _slim_sims()
                     fh.seek(0)
                     fh.truncate(0)
                     fh.write(json.dumps({"pid": pid, "owner": owner, "label": label, "since": time.time()}))
@@ -426,6 +442,22 @@ def mine() -> bool:
     return bool(h.get("owner")) and h.get("lease") and h.get("owner") == os.environ.get("DISPATCH_JOB") and _alive(h.get("pid"))
 
 
+def bootable() -> bool:
+    """This process may boot a simulator: under `run`, in the job that holds the lease, or started by the holder itself
+ (tests/run.py 33 writes its own pid)."""
+    if os.environ.get(HELD_ENV) or mine():
+        return True
+    top, pid = int((holder() or {}).get("pid") or 0), os.getpid()
+    for _ in range(20):
+        if pid == top:
+            return True
+        out = subprocess.run(["ps", "-o", "ppid=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+        if not out.isdigit() or out in ("0", "1"):
+            return False
+        pid = int(out)
+    return False
+
+
 def status_line() -> str:
     h, line = holder(), tickets()
     if not h and not line:
@@ -446,6 +478,10 @@ def main(argv) -> int:
         return cmd_release()
     if cmd == "mine":
         return 0 if mine() else 1
+    if cmd == "bootable":
+        ok = bootable()
+        ok and _slim_sims()                  # a device created since the lock was taken
+        return 0 if ok else 1
     if cmd == "status":
         print(status_line())
         return 0

@@ -64,7 +64,7 @@
     if (m.who === "part") return el("div", { class: "su-part", role: "heading", "aria-level": "2" }, m.text);
     if (m.who === "user") return el("div", { class: "su-me" }, m.text);
     const box = el("div", { class: "su-jv" }, ...paragraphs(m.text));
-    if (m.rows) box.append(el("dl", { class: "su-rows" }, ...m.rows.map(([k, v]) => el("div", { class: wide(k + v) > 52 ? "long" : false }, el("dt", {}, k), el("dd", {}, ...pathed(v))))));
+    if (m.rows) box.append(el("dl", { class: "su-rows" }, ...m.rows.map(([k, v, href]) => el("div", { class: wide(k + v) > 52 ? "long" : false }, el("dt", {}, href ? el("a", { href, target: "_blank", rel: "noopener" }, k) : k), el("dd", {}, ...pathed(v))))));
     if (m.after) box.append(...paragraphs(m.after));
     for (const c of m.cmd ? m.cmd.split("\n") : []) box.append(el("div", { class: "su-cmd" }, el("pre", {}, ...pathed(c)), copy(c)));
     if (m.link) box.append(el("p", {}, el("a", { href: m.link, target: "_blank", rel: "noopener" }, m.label || st.ui.get_key)));
@@ -128,13 +128,13 @@
     f.hidden = q.kind !== "aikey";
     if (f.hidden) { f.replaceChildren(); return; }
     const field = (type, more) => el("input", { type, autocomplete: "off", ...more });
-    const url = q.url ? field("url", { placeholder: q.hint || false, value: q.base_url || false }) : null;
+    const url = q.url ? field(q.place ? "text" : "url", { placeholder: q.hint || false, value: q.base_url || false }) : null;
     const key = field("password");
     const model = field("text", { list: "su-models", value: q.model || false });
     const err = el("p", { class: "su-err", role: "alert" });
     const go = el("button", { class: "btn primary" }, st.ui.connect);
     const named = (text, input) => input && el("label", {}, text, input);
-    f.replaceChildren(...[named(st.ui.url_ph, url), named(q.need_key ? st.ui.key_ph : st.ui.key_opt, key), named(q.need_model ? st.ui.model_need : st.ui.model, model), el("datalist", { id: "su-models" }, ...(q.models || []).map((m) => el("option", { value: typeof m === "string" ? m : m.id }))), err, go].filter(Boolean));
+    f.replaceChildren(...[named(q.place ? st.ui.place_ph : st.ui.url_ph, url), named(q.need_key ? st.ui.key_ph : st.ui.key_opt, key), named(q.need_model ? st.ui.model_need : st.ui.model, model), el("datalist", { id: "su-models" }, ...(q.models || []).map((m) => el("option", { value: typeof m === "string" ? m : m.id }))), err, go].filter(Boolean));
     f.onsubmit = async (e) => {
       e.preventDefault();
       const missing = [q.need_key && key, q.url && url, q.need_model && model].find((x) => x && !x.value.trim());

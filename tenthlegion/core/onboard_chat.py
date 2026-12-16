@@ -40,7 +40,7 @@ COMPANION = {"timezone": ["region"], "link.notify.imessage_to": ["inbox_watch.ig
 AI_SHOWN = 4                # AIs named at once; the rest behind "Show all"
 RELAY_CMD = "./tenthlegionctl link deploy-relay"              # link/deploy_relay.py: saves link.relay itself
 AI_INSTALL = {"claude": "curl -fsSL https://claude.ai/install.sh | bash", "codex": "npm install -g @openai/codex"}
-KEYLESS = ("ollama", "lmstudio", "custom")               # running on this Mac or of one's own: a key is optional
+AI_COMMON = {"this", "code", "coding", "plan", "cloud", "gateway", "international", "compatible", "with", "models", "another", "address"}   # words in many names
 PLAIN_WORDS = ("nice", "la", "est", "ist", "center", "easter", "troll")   # places only when capitalised or the whole answer
 LEAD = ("channels",)        # asked before the rest of its group: it decides what the rest is
 RESTART = ("channels", "web.port", "vault_cli", "telegram.bot_token", "timeline.store", "notes.timeline", "evidence_home")   # read once, when the service starts
@@ -730,16 +730,34 @@ class Talk:
             return self.ai_guide(opts[0], self.t("ai_need"), why)
         self.ai_list(opts, why)
 
+    def ai_groups(self):
+        """Every way in, by kind: a plan already paid for, a key, a server on this Mac... each opens its own list."""
+        st = self.ai()
+        n = lambda g: len(st.get("closed") or []) if g == "closed" else sum(o.get("group") == g for o in st["options"])   # noqa: E731
+        groups = [g for g in st.get("groups") or [] if n(g["id"])]
+        if not groups:
+            return self.ai_list(every=True)
+        self.now["phase"] = "ask"
+        self.say(self.t("ai_kinds"), rows=[[g["name"], str(n(g["id"]))] for g in groups])
+        self.offer(*[(g["name"], "ai_group", g["id"]) for g in groups], self.out())
+
+    def ai_group(self, gid):
+        if gid != "closed":
+            return self.ai_list([o for o in self.ai()["options"] if o.get("group") == gid], every=True)
+        shut = self.ai().get("closed") or []
+        self.say(self.t("ai_closed"), rows=[[c["name"], c["why"], c["terms"]] for c in shut])
+        self.offer(*[(o["name"], "ai", o["id"]) for c in shut for o in [self.ai_option(c["instead"])] if o], (self.t("ai_more"), "ai_all"), self.out())
+
     def ai_list(self, opts=None, why="", every=False):
         """The AIs to choose from: what is on this Mac and the best known first, the long tail behind one tap."""
         opts = opts or sorted(self.ai().get("options") or [], key=lambda o: (not o.get("signed_in"), not o.get("recommended"), not o.get("installed")))
         short = opts if every or len(opts) <= AI_SHOWN + 1 else opts[:AI_SHOWN]
         self.now["phase"] = "ask"
         self.say(self.t("ai_which"), why=why, rows=[[o["name"], self.ai_status(o)] for o in short])
-        self.offer(*[(o["name"], "ai", o["id"]) for o in short], (self.t("ai_more"), "ai_all") if len(short) < len(opts) else None, self.out())
+        self.offer(*[(o["name"], "ai", o["id"]) for o in short], (self.t("ai_more"), "ai_all") if every or len(short) < len(opts) else None, self.out())
 
     def ai_status(self, o):
-        state = self.t("ai_signed" if o.get("signed_in") else "ai_own" if o["id"] in KEYLESS else
+        state = self.t("ai_signed" if o.get("signed_in") else "ai_place" if o.get("group") == "cloud" else "ai_own" if o.get("free_key") else
                        "ai_plan" if o.get("group") == "plan" and o.get("kind") == "key" else "ai_key" if o.get("kind") == "key" else
                        "ai_installed" if o.get("installed") else "ai_missing")
         return state + (self.t("ai_rec") if o.get("recommended") else "")
@@ -758,17 +776,18 @@ class Talk:
         more = (self.t("ai_another"), "ai_list") if len(self.ai().get("options") or []) > 1 else None
         why = o.get("need") or why
         if o.get("kind") == "key":
-            here = o["id"] in KEYLESS
-            self.say(lead + self.t("ai_custom" if o["id"] == "custom" else "ai_here" if here else "ai_paste", name=o["name"]), link=o.get("key_url"),
+            here = bool(o.get("free_key"))
+            self.say(lead + self.t("ai_custom" if o["id"] == "custom" else "ai_where" if o.get("group") == "cloud" else "ai_here" if here else "ai_paste", name=o["name"]), link=o.get("key_url"),
                      label=self.t("ai_docs") if here else "", why=why)
             return self.offer(more, self.out(), kind="aikey", option=o["id"], name=o["name"], models=o.get("models") or [],
                               model=o.get("model") or "", need_model=bool(o.get("needs_model")), need_key=not here,
-                              url=bool(o.get("needs_url")), base_url=o.get("base_url") or "", hint=o.get("url_hint") or "")
+                              url=bool(o.get("needs_url")), place=o.get("group") == "cloud", base_url=o.get("base_url") or "", hint=o.get("url_hint") or "")
         self.say(lead + self.t("ai_login" if o.get("installed") else "ai_install", name=o["name"]), cmd=self.ai_cmd(o), why=why)
         self.offer((self.t("check"), "check"), more, self.out())
 
     def ai_cmd(self, o):
-        return o.get("login") if o.get("installed") else AI_INSTALL.get(o["id"]) or o.get("login") or ""
+        install = o.get("install") or ""        # a command, or for some the address of a page
+        return o.get("login") if o.get("installed") else AI_INSTALL.get(o["id"]) or ("" if install.startswith("http") else install) or o.get("login") or ""
 
     def check_ai(self):
         o = self.ai_option(self.now.get("ai"))
@@ -1037,7 +1056,7 @@ class Talk:
         if key == "ai.roles":
             low = text.lower()
             for o in self.ai().get("options") or []:
-                words = [o["id"].lower().removesuffix("-plan")] + [w for w in re.findall(r"[a-z]{4,}|[^\x00-\x7f]{2,}", o["name"].lower()) if w not in ("code", "coding", "plan")]
+                words = [o["id"].lower().removesuffix("-plan")] + [w for w in re.findall(r"[a-z]{4,}|[^\x00-\x7f]{2,}", o["name"].lower()) if w not in AI_COMMON]
                 if any(w in low for w in words):
                     return ("ai", o["id"])
             return None
@@ -1249,7 +1268,7 @@ class Talk:
         if act == "value":
             return self.settle(self.now["step"], arg)
         {"skip": lambda: self.skip(), "other": lambda: self.other(), "folder": lambda: self.take_folder(arg), "want": lambda: self.want(arg),
-         "ai": lambda: self.pick_ai(arg), "ai_list": lambda: self.ai_list(), "ai_all": lambda: self.ai_list(every=True), "check": lambda: self.check(), "relay": lambda: self.make_relay(), "how": lambda: self.open_how(), "open": lambda: self.open_how(pane=True),
+         "ai": lambda: self.pick_ai(arg), "ai_list": lambda: self.ai_list(), "ai_all": lambda: self.ai_groups(), "ai_group": lambda: self.ai_group(arg), "check": lambda: self.check(), "relay": lambda: self.make_relay(), "how": lambda: self.open_how(), "open": lambda: self.open_how(pane=True),
          "finish": lambda: self.finish(), "change": lambda: self.change(arg), "goto": lambda: self.open(arg),
          "resume": lambda: self.open(self.now["step"])}[act]()
 
@@ -1298,7 +1317,7 @@ class Talk:
         plain = self.now.get("kind") == "aikey" or self.now.get("step") in FREE + ("owner.formal",) and self.now.get("phase") == "ask" \
             or any(c["act"] in ("change", "goto") for c in self.st["chips"][:1])       # a list to choose from, no advice
         ui = {k: self.t(f"ui.{k}") for k in ("title", "all", "later", "send", "placeholder", "secret", "secret_ph", "key_ph", "key_opt", "model", "model_need",
-                                             "url_ph", "connect", "copy", "copied", "signin", "signin_go", "offline", "get_key", "down")}
+                                             "url_ph", "place_ph", "connect", "copy", "copied", "signin", "signin_go", "offline", "get_key", "down")}
         return {"open": not self.st.get("closed"), "seq": self.st["seq"], "lang": self.lang, "messages": self.st["msgs"],
                 "chips": [{"id": c["id"], "label": c["label"], "main": not n and not plain and (c["act"] != "skip" or len(self.st["chips"]) > 1),
                            **({"href": c["arg"]} if c["act"] == "link" else {})} for n, c in enumerate(self.st["chips"])],

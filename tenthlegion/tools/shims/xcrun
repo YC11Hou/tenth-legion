@@ -1,0 +1,23 @@
+#!/bin/bash
+# `xcrun` for agents and what they start (core/privacy.py guarded): a simulator boots only under the Mac's one simulator lock (dispatch/heavylock.py).
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+lock="$here/../../dispatch/heavylock.py"
+if [ "$1" = simctl ]; then
+  boots= skip=
+  for a in "${@:2}"; do
+    [ -n "$skip" ] && { skip=; continue; }
+    case "$a" in
+      --set|--profiles) skip=1 ;;
+      boot) [ -z "$boots" ] && boots=1 ;;
+      bootstatus) boots="${boots:-ask}" ;;
+      -b) [ "$boots" = ask ] && boots=1 ;;
+      -*) ;;
+      *) boots="${boots:-no}" ;;
+    esac
+  done
+  if [ "$boots" = 1 ] && ! "${TENTHLEGION_PYTHON:-/usr/bin/python3}" "$lock" bootable; then
+    echo "xcrun simctl: a simulator is booted only under the Mac's one simulator lock; run the whole script as: python3 $(cd "$here/../../dispatch" && pwd)/heavylock.py run -- <command>  (with run_in_background)" >&2
+    exit 1
+  fi
+fi
+exec "${TENTHLEGION_REAL_XCRUN:-/usr/bin/xcrun}" "$@"

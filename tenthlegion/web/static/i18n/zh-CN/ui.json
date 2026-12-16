@@ -896,6 +896,8 @@
  "ui.overseer.close": "关闭",
  "ui.overseer.loading": "正在读取…",
  "ui.overseer.plans": "规划过的步骤",
+ "ui.desk.ai": "Tenth Legion 用哪家 AI",
+ "ui.desk.aiNote": "已有的订阅、密钥、本机模型",
  "ui.modules.title": "模块",
  "ui.modules.more": "更多页面",
  "ui.modules.on": "已打开",

@@ -15,7 +15,7 @@ owned by the logged-in `gh` account (a repo without a remote is only listed, nev
  git-ignored dev/tools/secrets-local.txt (personal), plus private paths and credentials. A public repo passes the
  public gate instead (publicgate.py: whole files, pictures, people, every commit);
 4. after the repos: publicgate.watch looks at what is online, then the public mirror is brought up to date when due
-.
+. Between rounds, every LOOK_MIN, its `check` compares the pictures online with the newest set.
 The service thread (`AutoPush`) only decides when: every `every_min` (default 120) and only while the governor says
 the Mac has room; the round itself is a detached, niced, utility-QoS process (`python3 -m tenthlegion.core.autopush round`),
 so the event loop and the chat never wait on git or tests. Each round appends one record to
@@ -51,6 +51,7 @@ DEFAULTS = {"enabled": True, "every_min": 120, "machine": "mac", "root": None, "
                                                    "tests/private/~tmp"], "gate_keep": ["tests/private/deps"], "public_mirrors": [], "public_sync": True,
             "snapshot_max_mb": 5, "retry_min": 20}
 NICE = 15
+LOOK_MIN, LOOK_MAX_H = 10, 6          # how often the pictures on show are compared with the newest set; a look older than this is a reused pid
 # Paths that never leave this Mac, whatever the repo (local config, state, sessions, keys, private data).
 PRIVATE_PATHS = ("*config.local.*", "*projects.local.*", ".env", "*/.env", "*.session", "*.session-journal",
                  "*cookies*.json", "*credentials*.json", "*token*.json", "*.pem", "*.p12", "*.p8", "*.key", "id_rsa*",
@@ -656,7 +657,7 @@ def do_repo(r, conf, state, dry=False):
     return rec
 
 
-TICK_KEYS = ("running", "last_start", "last_end", "last_hold", "told")   # owned by the service thread (AutoPush.tick)
+TICK_KEYS = ("running", "last_start", "last_end", "last_hold", "told", "look")   # owned by the service thread (AutoPush.tick)
 
 
 def save_round_state(state):
@@ -815,11 +816,12 @@ def has_room(overdue=False):
 class AutoPush(threading.Thread):
     """Decides when a round starts and relays what went wrong; never runs git itself (the round is its own process)."""
 
-    def __init__(self, cfg, channels, every=60, room=has_room, spawn=None, notify=None):
+    def __init__(self, cfg, channels, every=60, room=has_room, spawn=None, notify=None, look=None):
         super().__init__(name="autopush", daemon=True)
         self.cfg, self.channels, self.every = cfg, channels, every
         self.room, self.spawn = room, spawn or self.start_round
         self.notify = notify or self.tell
+        self.look = look or (lambda: self.start_round([sys.executable, str(WORKSPACE / "dev" / "public" / "sync.py"), "check"]))
 
     def run(self):
         time.sleep(90)                           # let the service settle after a (re)start first
@@ -841,6 +843,20 @@ class AutoPush(threading.Thread):
         if lines:
             write_json(STATE_FILE, st)
             self.notify(i18n.t("server.publicgate.notice_head") + "\n".join(f"{i}. {line}" for i, line in enumerate(lines[:8], 1)))
+
+    def pictures(self, conf, st, now) -> bool:
+        """Every LOOK_MIN, in a process of its own: are the pictures online the newest ones (dev/public/sync.py check). True while
+ one runs; it may push and sync by itself, so no round starts beside it."""
+        last = st.get("look") or {}
+        if last.get("pid") and now - last.get("at", 0) < LOOK_MAX_H * 3600 and alive(last["pid"]):
+            return True
+        if not (conf.get("public_mirrors") and conf.get("public_sync", True)) or now - last.get("at", 0) < LOOK_MIN * 60 \
+                or not (WORKSPACE / "dev" / "public" / "sync.py").is_file():
+            return False
+        st = read_json(STATE_FILE, {})
+        st["look"] = {"pid": self.look(), "at": now}
+        write_json(STATE_FILE, st)
+        return True
 
     def tick(self, now=None):
         conf = conf_of(self.cfg)
@@ -867,6 +883,8 @@ class AutoPush(threading.Thread):
         self.tell_gate(st, now)
         if not conf.get("enabled"):
             return "off"
+        if self.pictures(conf, st, now):
+            return "pictures"
         due = st.get("last_start", 0) + conf["every_min"] * 60
         if now < due:
             return "wait"

@@ -896,6 +896,8 @@
  "ui.overseer.close": "Close",
  "ui.overseer.loading": "Loading…",
  "ui.overseer.plans": "Planned steps",
+ "ui.desk.ai": "Which AI runs Tenth Legion",
+ "ui.desk.aiNote": "Subscriptions, keys, models on this Mac",
  "ui.modules.title": "Modules",
  "ui.modules.more": "More pages",
  "ui.modules.on": "On",

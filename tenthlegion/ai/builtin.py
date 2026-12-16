@@ -52,13 +52,20 @@ def opener(url: str):
     return urllib.request.build_opener(urllib.request.ProxyHandler({})) if host in LOCAL else urllib.request.build_opener()
 
 
-def call(route, body: dict, stream=True, timeout=HTTP_S):
+def call(route, body: dict, stream=True, timeout=HTTP_S, session=""):
     """POST one model call; the open response. Connection faults, 429 and 5xx are retried, then raised as ApiError."""
     own = responses.used(route)
     url = route.base_url + ("/responses" if own else "/chat/completions")
     head = {"Content-Type": "application/json", "Accept": "text/event-stream" if stream else "application/json", "User-Agent": "tenthlegion"}
     if route.key:
         head["Authorization"] = f"Bearer {route.key}"
+    head.update({k: v.format(session=session or "tenthlegion") for k, v in (store.catalog.PROVIDERS[route.provider].get("headers") or {}).items()})
+    cmd = store.catalog.PROVIDERS[route.provider].get("key_cmd")
+    if cmd and not route.key:           # a cloud sign-in gives a token for an hour, so it is asked for each time
+        try:
+            head["Authorization"] = "Bearer " + subprocess.run(cmd, capture_output=True, text=True, timeout=30, check=True).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            raise ApiError(f"{cmd[0]} is not signed in on this Mac") from None
     chat = {**body, "stream": stream, **({"stream_options": {"include_usage": True}} if stream else {})}
     data = json.dumps(responses.body(body, stream) if own else chat).encode()
     for n, wait in enumerate((*RETRY_S, None)):
@@ -150,7 +157,7 @@ class Builtin:
         old = "\n".join(f"[{m['role']}] {plain(m)}" for m in self.messages[:cut])[-CONTEXT_CHARS:]
         ask = [{"role": "user", "content": "Summarize this conversation for its own continuation: decisions, facts, file paths, what is "
                                            "done, what is open, what the user asked for in their words.\n\n" + old}]
-        with call(self.route, {"model": self.model, "messages": ask}, stream=False) as r:
+        with call(self.route, {"model": self.model, "messages": ask}, stream=False, session=self.sid) as r:
             got = json.load(r)
             text = responses.text(got) if responses.used(self.route) else got["choices"][0]["message"].get("content") or ""
         self.messages = [{"role": "user", "content": "[Summary of the conversation so far]\n" + text}] + self.messages[cut:]
@@ -215,7 +222,7 @@ class Builtin:
                 open_[kind] = self.emit.open(kind)
             self.emit.delta(open_[kind], kind, piece)
         try:
-            with call(self.route, body) as r:
+            with call(self.route, body, session=self.sid) as r:
                 for d in chunks(self.route, r):
                     if d.get("error"):
                         raise ApiError(f"API Error: {store.redact(detail(json.dumps(d)))}")

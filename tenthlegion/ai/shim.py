@@ -26,14 +26,27 @@ INJECTED = "TENTHLEGION_AI_ENV"          # names this module set for a Claude Co
 END = object()
 
 
-def claude_env(route, env: dict) -> dict:
+def claude_env(route, env: dict, session: str = "") -> dict:
     """ENV for Claude Code driving ROUTE; another provider's address or key inherited from an outer run is removed."""
     env = {k: v for k, v in env.items() if k not in (env.get(INJECTED) or "").split(",") and k != INJECTED}
     if route.provider == "claude":
         return env
-    add = {"ANTHROPIC_BASE_URL": route.base_url, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
-    add.update(catalog.PROVIDERS[route.provider].get("settings") or {})
-    by_key = catalog.PROVIDERS[route.provider].get("auth") == "api_key"
+    spec = catalog.PROVIDERS[route.provider]
+    add = {"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
+    if spec.get("cloud"):
+        cloud = spec["cloud"]
+        env = {k: v for k, v in env.items() if k not in ("ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
+        add.update({cloud["switch"]: "1", **dict(zip(cloud["places"], route.base_url.split("/")))})
+        if cloud["key"] and route.key:
+            add[cloud["key"]] = route.key
+        if route.model:
+            add["ANTHROPIC_MODEL"] = route.model
+        return {**env, **add, INJECTED: ",".join(add)}
+    add["ANTHROPIC_BASE_URL"] = route.base_url
+    add.update(spec.get("settings") or {})
+    if spec.get("headers"):
+        add["ANTHROPIC_CUSTOM_HEADERS"] = "\n".join(f"{k}: {v.format(session=session or uuid.uuid4())}" for k, v in spec["headers"].items())
+    by_key = spec.get("auth") == "api_key"
     add.update({"ANTHROPIC_API_KEY": route.key if by_key else "", "ANTHROPIC_AUTH_TOKEN": "" if by_key else route.key or "local"})
     if route.model:
         add.update({"ANTHROPIC_MODEL": route.model, "CLAUDE_CODE_SUBAGENT_MODEL": route.model, "ANTHROPIC_DEFAULT_OPUS_MODEL": route.model,
@@ -58,11 +71,11 @@ def transcript(cwd: str, sid: str) -> Path:
 def check(route):
     """Raises NotReady with what is missing, in words for the user."""
     name, spec = catalog.PROVIDERS[route.provider]["name"], catalog.PROVIDERS[route.provider]
-    if route.runtime in ("claude-code", "codex") and not route.bin:
+    if route.runtime != "builtin" and not route.bin:
         raise store.NotReady(f"{name}: the program is not installed")
-    if spec["kind"] == "key" and not (route.base_url and route.model):
+    if spec["kind"] == "key" and not (route.base_url and (route.model or spec.get("cloud"))):
         raise store.NotReady(f"{name}: the address or the model is not set")
-    if spec["kind"] == "key" and not route.key and not spec.get("local"):
+    if spec["kind"] == "key" and not route.key and not spec.get("local") and not spec.get("free_key"):
         raise store.NotReady(f"{name}: no API key")
 
 
@@ -87,6 +100,9 @@ def adapter(route):
     if route.runtime == "codex":
         from ai.codex import Codex
         return Codex
+    if route.runtime == "acp":
+        from ai.acp import Acp
+        return Acp
     from ai.builtin import Builtin
     return Builtin
 
@@ -135,7 +151,7 @@ def serve(ai, req, emit, first: str, box: queue.Queue) -> int:
         elif cmd == "/usage":
             emit.result("Plan usage cannot be read with this AI.")
         else:
-            if ai.route.runtime == "codex":
+            if ai.route.runtime in ("codex", "acp"):
                 emit.message_start()            # tells a live reader that a turn began
             try:
                 reply, error, answer, usage = ai.turn(text)
@@ -166,7 +182,7 @@ def main(argv: list) -> int:
         check(route)
         blind(route, args)
         if route.runtime == "claude-code":
-            os.execve(route.bin, [route.bin, *claude_argv(route, args)], claude_env(route, dict(os.environ)))
+            os.execve(route.bin, [route.bin, *claude_argv(route, args)], claude_env(route, dict(os.environ), resume or (args[args.index("--session-id") + 1] if "--session-id" in args[:-1] else "")))
         req = request.parse(args)
         with_guards(req)
         sid, cwd = resume or req.get("--session-id") or str(uuid.uuid4()), os.getcwd()

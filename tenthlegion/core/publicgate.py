@@ -173,14 +173,28 @@ def sync_news(told, now) -> list:
         rows = [json.loads(l) for l in (STATE_DIR / "publish" / "syncs.jsonl").read_text(encoding="utf-8").splitlines()[-20:]]
     except (OSError, ValueError):
         return out
+    t = i18n.t
     for r in rows:
-        key = f"sync|{r.get('ref', '')[:9]}|{r['ok']}|{r.get('why', '')[:60]}"
+        kind, site = r.get("kind"), r.get("site") if isinstance(r.get("site"), dict) else {}
+        key = f"pictures|{r['at']}" if kind else f"sync|{r.get('ref', '')[:9]}|{r['ok']}|{r.get('why', '')[:60]}"
         old = now - datetime.fromisoformat(r["at"]).timestamp() > 86400
-        if r.get("dry") or old or key in told or r["ok"] and not r.get("files"):
+        if r.get("dry") or old or key in told or not kind and r["ok"] and not r.get("files") and not site.get("pictures") and not site.get("trouble"):
             continue
         told[key] = now
-        out.append(i18n.t("server.publicgate.synced", files=r["files"], tip=r["tip"][:7], pictures=len(r["pictures"]), title=r["message"].splitlines()[0])
-                   if r["ok"] else i18n.t("server.publicgate.sync_stopped", why=r["why"][:300]))
+        if kind:
+            mins = r.get("late", 0) // 60
+            out.append(t("server.publicgate.pictures_behind", what=t("server.publicgate.place." + r["what"]), mins=mins, why=r["why"][:300]) if kind == "behind" else
+                       t("server.publicgate.pictures_caught_up", mins=mins, places=t("server.autopush.list_sep").join(
+                           t("server.publicgate.place_count", place=t("server.publicgate.place." + p), n=len(r[p])) for p in ("public", "site") if r.get(p))))
+            continue
+        line = t("server.publicgate.sync_stopped", why=r["why"][:300]) if not r["ok"] else \
+            t("server.publicgate.synced", files=r["files"], tip=r["tip"][:7], pictures=len(r["pictures"]), title=r["message"].splitlines()[0]) if r.get("files") else ""
+        more = ""
+        if site.get("pictures"):
+            more = t("server.publicgate.site_done", n=len(site["pictures"]))
+        elif site.get("trouble") or site.get("later"):
+            more = t("server.publicgate.site_agent" if site.get("job") else "server.publicgate.site_waits", why=(site.get("trouble") or site["later"])[:200])
+        out.append(" · ".join(x for x in (line, more) if x))
     return out
 
 
