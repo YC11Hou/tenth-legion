@@ -70,11 +70,15 @@ from core import i18n  # noqa: E402 interface language (core/i18n.py)
 HERE = Path(__file__).resolve().parent
 TZ = localtz.STORE
 TIMELINE = HERE.parents[1] / "skills" / "timeline"
+if str(TIMELINE) not in sys.path:
+    sys.path.append(str(TIMELINE))
+import notes_store  # noqa: E402 has any note been written since the last read
 STATE = Path(os.environ.get("DISPATCH_STATE") or jvhome.state("dispatch"))
 QUIET_HOURS = float(os.environ.get("FRONT_QUIET_HOURS") or 4)
 OPEN_HOURS = 1.0              # `front open` without --hours: how long it overrides his ◐ row
 CHAT_ENV = "DISPATCH_FROM_CHAT"   # set for the chat session's claude only (core/claude.py, dispatch.CHAT_ENV)
 TIMELINE_TTL = 60
+TIMELINE_MAX = 600            # an unchanged Notes database is believed this long
 POLL = float(os.environ.get("FRONT_POLL") or 5.0)   # seconds between a gated hook's re-checks (tests shorten it)
 HOOK_TIMEOUT = 43200          # seconds the PreToolUse hook may wait for the gate (inbox.hook_settings)
 OPEN_MARK = i18n.t("server.frontgate.open_mark")   # router OPEN_NOTE: a show-me job he is waiting for
@@ -173,8 +177,8 @@ def note_words(text, now=None):
     return None
 
 
-def _timeline_own() -> list:
-    """Names of today's running (◐) rows that are his own tasks (auto-recorded agent matters left out)."""
+def _timeline_own():
+    """Names of today's running (◐) rows that are his own tasks (auto-recorded agent matters left out); None if unreadable."""
     code = ("import tl_service as t, tl_line as l\nfrom datetime import datetime\nnow = datetime.now(t.TZ)\n"
             "v = t.week_view(now.date(), now)\n"
             "print('\\n'.join(r['base'] for d in v['days'] if d['today'] for r in d['running'] if not l.AUTO_RE.search(r['name'])))")
@@ -182,19 +186,25 @@ def _timeline_own() -> list:
         out = subprocess.run([os.environ.get("DISPATCH_PY") or "python3", "-c", code], cwd=str(TIMELINE),
                              capture_output=True, text=True, timeout=20)
     except (OSError, subprocess.SubprocessError):
-        return []
-    return [x.strip() for x in out.stdout.splitlines() if x.strip()] if out.returncode == 0 else []
+        return None
+    return [x.strip() for x in out.stdout.splitlines() if x.strip()] if out.returncode == 0 else None
 
 
 def own_rows(now=None) -> list:
+    """Read again after TIMELINE_TTL, but only if a note was written since, the day turned or TIMELINE_MAX passed."""
     now = time.time() if now is None else now
     st = read()
     tl = st.get("timeline") or {}
     if now - tl.get("at", 0) < TIMELINE_TTL:
         return tl.get("rows") or []
-    rows = _timeline_own()
+    mark, day = notes_store.mark(), str(datetime.fromtimestamp(now, localtz.zone()).date())
+    if mark and [mark, day] == tl.get("mark") and 0 <= now - tl.get("read", 0) < TIMELINE_MAX:
+        rows, at, seen = tl.get("rows") or [], tl["read"], tl["mark"]
+    else:
+        rows, at = _timeline_own(), now
+        seen, rows = None if rows is None else [mark, day], rows or []
     st = read()
-    st["timeline"] = {"at": now, "rows": rows}
+    st["timeline"] = {"at": now, "rows": rows, "read": at, "mark": seen}
     _write(st)
     return rows
 

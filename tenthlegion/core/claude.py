@@ -123,6 +123,9 @@ def claude_env():
     return privacy.guarded(env)             # no chat lane or heartbeat ever opens System Settings
 
 
+NICED = ["/usr/bin/nice", "-n", "10"]
+
+
 class ClaudeRunner:
     def __init__(self, cfg):
         self.cfg = cfg
@@ -139,7 +142,8 @@ class ClaudeRunner:
 
     def run(self, prompt, cwd, system_prompt=None, session_id=None, resume=False,
             timeout_min=60, strict_mcp=False, on_tick=None):
-        cmd = self.base_cmd(system_prompt, session_id, resume, strict_mcp) + [prompt, "--output-format", "json"]
+        # niced with all it starts, as agents are: a heartbeat step's WeChat scan took a whole core at normal priority (2026-12-16)
+        cmd = [*NICED, *self.base_cmd(system_prompt, session_id, resume, strict_mcp), prompt, "--output-format", "json"]
         log.info("claude start cwd=%s resume=%s session=%s prompt=%r", cwd, resume, session_id, prompt[:80])
         proc = subprocess.Popen(cmd, cwd=cwd, env=claude_env(), stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)

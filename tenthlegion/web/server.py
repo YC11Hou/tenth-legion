@@ -56,6 +56,7 @@ if str(TENTHLEGION) not in sys.path:
 import cycle_service  # noqa: E402
 import pref_service   # noqa: E402
 import registry       # noqa: E402 (the project routing table)
+import notes_store    # noqa: E402
 import tl_service     # noqa: E402
 
 from core import home as jvhome  # noqa: E402 (the data root)
@@ -1775,18 +1776,20 @@ class WebApp:
     def this_week(self):
         """(week, note id, stamp) of today's week note. Listing all notes on every 5 s poll doubled its Notes calls
  (2026-12-14 lag), so they are listed again only when today leaves the week, the note's stamp moved (a broken note
- is replaced under a new id while its old id still reads) or WEEK_LIST_SEC passed (a deleted note reads too)."""
-        today, (n, stamp, at) = localtz.now().date(), getattr(self, "_week_note", None) or (None, "", 0)
+ is replaced under a new id while its old id still reads) or WEEK_LIST_SEC passed (a deleted note reads too).
+ While the Notes database has not been written since, Notes is not asked at all (2026-12-16: 28% of a core)."""
+        today, (n, stamp, at, was) = localtz.now().date(), getattr(self, "_week_note", None) or (None, "", 0, "")
+        mark = notes_store.mark()           # before the read: a write during it shows at the next poll
         self._week_note = None              # a failed read lists again next time
         if n and n["start"] <= today <= n["end"] and time.monotonic() - at < WEEK_LIST_SEC \
-                and tl_service.stamp_of(n["id"]) == stamp:
-            self._week_note = (n, stamp, at)
+                and (mark and mark == was or tl_service.stamp_of(n["id"]) == stamp):
+            self._week_note = (n, stamp, at, mark)
             return n["start"].isoformat(), n["id"], stamp
         n = tl_service.note_for(tl_service.list_notes(), today)
         if not n:
             return None, None, ""
         stamp = tl_service.stamp_of(n["id"])
-        self._week_note = (n, stamp, time.monotonic())
+        self._week_note = (n, stamp, time.monotonic(), mark)
         return n["start"].isoformat(), n["id"], stamp
 
     async def watch_timeline(self):

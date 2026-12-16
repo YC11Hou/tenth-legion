@@ -994,17 +994,8 @@ def tier(job) -> int:
 
 
 def _timeline_running() -> list:
-    """Names of today's running (◐) Timeline rows that are his own (auto-recorded agent matters left out), read in a
- child process so a stuck Notes call cannot hang us."""
-    code = ("import tl_service as t, tl_line as l\nfrom datetime import datetime\nnow = datetime.now(t.TZ)\n"
-            "v = t.week_view(now.date(), now)\n"
-            "print('\\n'.join(r['base'] for d in v['days'] if d['today'] for r in d['running'] if not l.AUTO_RE.search(r['name'])))")
-    try:
-        out = subprocess.run([os.environ.get("DISPATCH_PY") or "python3", "-c", code], cwd=str(TIMELINE),
-                             capture_output=True, text=True, timeout=20)
-    except (OSError, subprocess.SubprocessError):
-        return []
-    return [x.strip() for x in out.stdout.splitlines() if x.strip()] if out.returncode == 0 else []
+    """Names of today's running (◐) Timeline rows that are his own: the front gate's reading of them, so Notes is asked once."""
+    return frontgate.own_rows()
 
 
 def focus_projects(d, now=None) -> list:
