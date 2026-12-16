@@ -63,6 +63,9 @@ Now every job goes through three steps:
  for leaving the approval to him, and two ids of 11/29 copied into the transcript held the job until 09:13).
  no_live_codes keeps such an item out of the checklist, live_codes out of the verdict; with nothing else missing
  the job ends on his step (need_user), which pending.py turns into one reminder.
+15. visual work (a film draft in the look he had called crude
+ stood until he asked): the checklist call also says whether the job makes something judged by its looks (`visual`,
+ read by checkpoint.begin), and self_look keeps such a job from being done before its last checkpoint passed.
 
 The verdict is stored on the job (`supervise`) and shown in the chat report (report_line). Supervisor messages carry
 the job's inbox key, so the agent knows they come from the dispatcher. Model calls run with no tools, no CLAUDE.md
@@ -82,6 +85,7 @@ from pathlib import Path
 import deliver
 import donecheck
 import outward
+import checkpoint
 import probability
 import proofshot
 import requirements
@@ -90,7 +94,7 @@ import testskip
 import sys
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
-from core import i18n, owner  # noqa: E402 interface language (core/i18n.py)
+from core import i18n, owner, tokens  # noqa: E402 interface language (core/i18n.py), token use (core/tokens.py)
 
 MAX_ROUNDS = int(os.environ.get("DISPATCH_SUPERVISE_MAX") or 3)    # "not done yet" nudges before the job is given up
 JUDGE_MODEL = "sonnet"
@@ -99,8 +103,8 @@ CRITERIA_TIMEOUT_S = 60      # the checklist call runs before the agent starts: 
 IDLE_WAIT_SEC = 30 * 60      # waiting on background work with no transcript activity this long -> ask the agent
 FINAL_CHARS = 4000
 
-CRITERIA_SCHEMA = {"type": "object", "properties": {"criteria": {"type": "array", "items": {"type": "string"}}},
-                   "required": ["criteria"]}
+CRITERIA_SCHEMA = {"type": "object", "properties": {"criteria": {"type": "array", "items": {"type": "string"}},
+                                                    "visual": {"type": "boolean"}}, "required": ["criteria", "visual"]}
 VERDICT_SCHEMA = {
     "type": "object",
     "properties": {
@@ -149,6 +153,7 @@ VERDICT_SYSTEM += i18n.t("prompts.supervise.done_rule") + donecheck.RULE
 CRITERIA_SYSTEM += "\n\nOver every screenshot rule: " + proofshot.MAIL_RULE
 VERDICT_SYSTEM += "\n\nOver every screenshot rule above and in the requirements list: " + proofshot.MAIL_RULE
 CRITERIA_SYSTEM += (i18n.t("prompts.supervise.criteria_reqs"))
+CRITERIA_SYSTEM += checkpoint.ASK
 VERDICT_SYSTEM += (i18n.t("prompts.supervise.verdict_reqs"))
 PROOF_ITEM = i18n.t("prompts.supervise.proof_item", store=proofshot.shown())
 HELD_ITEM = (i18n.t("prompts.supervise.held_item"))
@@ -202,7 +207,7 @@ def judge_bin(default) -> str:
     return os.environ.get("DISPATCH_JUDGE_BIN") or default
 
 
-def _ask(claude, system, request, schema, timeout=JUDGE_TIMEOUT_S, model=JUDGE_MODEL) -> dict:
+def _ask(claude, system, request, schema, timeout=JUDGE_TIMEOUT_S, model=JUDGE_MODEL, source="supervise") -> dict:
     """One claude -p call with no tools, no CLAUDE.md, no memory; returns the structured answer and its cost."""
     env = {k: v for k, v in os.environ.items()
            if not (k == "CLAUDECODE" or k.startswith("CLAUDE_CODE_") or k == "DISPATCH_JOB")}
@@ -213,6 +218,7 @@ def _ask(claude, system, request, schema, timeout=JUDGE_TIMEOUT_S, model=JUDGE_M
     r = subprocess.run(cmd, cwd=tempfile.gettempdir(), env=env, stdin=subprocess.DEVNULL, capture_output=True,
                        text=True, timeout=timeout)
     data = json.loads(r.stdout.strip().splitlines()[-1])
+    tokens.note(source, data.get("usage"), model)
     out = data.get("structured_output")
     if out is None:
         res = data.get("result") or ""
@@ -257,6 +263,7 @@ def begin(job, chain, claude) -> dict:
         out = _ask(claude, CRITERIA_SYSTEM, "\n\n".join(parts), CRITERIA_SCHEMA, CRITERIA_TIMEOUT_S)
         rec["criteria"] = [" ".join(c.split()) for c in out.get("criteria") or [] if c.strip()][:6] or inherited
         rec["cost"] += out.get("cost") or 0
+        rec["visual"] = out.get("visual")
     except Exception as e:                       # noqa: BLE001 (supervision must never stop the job itself)
         rec["error"] = f"criteria: {e!r}"[:300]
     rec["criteria"] = no_live_codes(proof_criteria(gate_criteria(rec["criteria"], job.get("prompt")), job.get("prompt")), job)
@@ -438,6 +445,7 @@ def check(job, final_text, log: Path, claude, can_wait=True, transcript=None) ->
     body = deliver.substantive(final_text, log)
     out = self_prob(job, self_report(self_deploy(job, self_do(out, final_text), final_text), files, body), files, body)
     out = self_reqs(job, self_done(job, self_proof(job, out, final_text, body, log), final_text, body, log), log)
+    out = self_look(job, out)
     return {**out, "at": time.time()}
 
 
@@ -448,11 +456,21 @@ DEFER_RESTART = re.compile(i18n.pattern("patterns.supervise.defer_restart"), re.
 HANDED_IN = re.compile(r"\bQ\d{8}-\d{6}-[0-9a-f]{4}\b")      # core/mergeq.py submit's receipt
 
 
+def handed_in(job) -> bool:
+    """JOB has a branch in the merge queue's records, whether or not its report names the receipt (2026-12-15: reports
+ without the number were sent back to run a redeploy their own instructions forbid)."""
+    try:
+        from core import mergeq
+        return any(r.get("job") == job.get("id") for r in mergeq.items())
+    except Exception:                             # noqa: BLE001
+        return False
+
+
 def self_deploy(job, out, final_text) -> dict:
-    """A job on the Tenth Legion service's own code whose report leaves the restart for later is sent back to run
- `./tenthlegionctl redeploy` itself (dispatch.DEPLOY_NOTE); a report carrying the redeploy readback passes."""
+    """A job on the Tenth Legion service's own code whose report leaves going live for later is sent back to hand
+ its branch to the merge queue itself; one handed in, or a report carrying a redeploy readback, passes."""
     text = final_text or ""
-    if HANDED_IN.search(text):                    # in the merge queue: it restarts the service once for the whole batch
+    if HANDED_IN.search(text) or handed_in(job):  # in the merge queue: it restarts the service once for the whole batch
         return out
     if any(w in text for w in i18n.pattern("patterns.supervise.restarted").split("|")) or not DEFER_RESTART.search(text):
         return out
@@ -557,6 +575,18 @@ def self_proof(job, out, final_text, body, log=None) -> dict:
     if out.get("verdict") in ("done", "need_user"):
         out.update(verdict="continue", need="", why=i18n.t("prompts.supervise.proof_why", miss=miss[0][:80]))
     return out
+
+
+def self_look(job, out) -> dict:
+    """Rule 15: visual work is not done before its last checkpoint passed (checkpoint.py); pictures still being looked
+ at are waited for, a few minutes at most. A job that stops for the user before any picture exists is left alone."""
+    if out.get("verdict") not in ("done", "need_user") or not checkpoint.card(job["id"]):
+        return out
+    if out["verdict"] == "need_user" and not checkpoint.rows_of(checkpoint.key_of(job["id"])):
+        return out
+    checkpoint.settled(job["id"])
+    owes = checkpoint.lacking(job["id"])
+    return dict(out, verdict="continue", need="", why=owes[:120], missing=(out.get("missing") or []) + [owes]) if owes else out
 
 
 def self_done(job, out, final_text, body, log=None) -> dict:

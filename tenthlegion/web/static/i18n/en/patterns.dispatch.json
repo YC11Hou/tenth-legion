@@ -54,7 +54,7 @@
  "patterns.dispatch.empty_words": "",
  "patterns.donecheck.claim_all": "\\ball (?:done|finished|completed|set)\\b|\\beverything (?:is )?(?:done|finished|complete)\\b|\\bnothing (?:else )?(?:left|remaining)\\b",
  "patterns.donecheck.claim_done": "\\b(?:has been|have been|is now|all) (?:done|completed|finished|submitted)\\b|\\bsuccessfully (?:submitted|completed|signed|uploaded)\\b",
- "patterns.donecheck.done_page": "\\b(success(ful(ly)?)?|submitted|completed|thank you)\\b",
+ "patterns.donecheck.done_page": "\\b(success(ful(ly)?)?|submitted|completed|thank you)\\b|\\bset-?up is (?:now )?(?:done|complete|finished)\\b",
  "patterns.donecheck.generic": "^(success|completed|done)$",
  "patterns.donecheck.hedge": "\\b(?:not|no|if|whether|unless|until)\\s*$",
  "patterns.donecheck.loading": "loading|please wait",

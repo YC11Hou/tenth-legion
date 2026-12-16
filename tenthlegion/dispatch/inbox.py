@@ -110,6 +110,8 @@ def hook_settings(python, script, turn_hook=False) -> str:
     draftcheck.merge(hooks, python)
     from core import publicgate  # whatever makes something public passes the one privacy gate first
     publicgate.merge(hooks, python)
+    from core import ctxbudget  # a compaction keeps the task, his words and the checklist word for word
+    ctxbudget.merge(hooks, python)
     return json.dumps({"hooks": hooks})
 
 

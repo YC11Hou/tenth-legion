@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -53,6 +54,18 @@ def _since(job) -> float:
     return 0.0
 
 
+def _older(path, t0) -> bool:
+    """PATH was committed before T0: a merge only rewrote the file, so its fresh birth time says nothing (2026-12-16)."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    try:
+        r = subprocess.run(["git", "log", "--diff-filter=A", "--format=%ct", "--", f":(literal){path.name}"], cwd=path.parent, env=env,
+                           capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    added = [int(x) for x in r.stdout.split() if x.isdigit()]
+    return bool(added) and min(added) < t0
+
+
 def reports(job, since=None) -> list:
     """Report files JOB produced in its project folder, newest first: a.pdf written or a.md created at or after it
  started; a.md beside a same-named.pdf is left out (the PDF is the report)."""
@@ -80,7 +93,13 @@ def reports(job, since=None) -> list:
             break
     pdfs = {p.with_suffix("") for _, p in found if p.suffix.lower() == ".pdf"}
     out = [p for _, p in sorted(found, reverse=True) if not (p.suffix.lower() == ".md" and p.with_suffix("") in pdfs)]
-    return out[:MAX_FILES]
+    kept = []
+    for p in out:
+        if len(kept) == MAX_FILES:
+            break
+        if p.suffix.lower() == ".pdf" or not _older(p, t0):
+            kept.append(p)
+    return kept
 
 
 def is_stub(text) -> bool:

@@ -9,7 +9,7 @@ const Icon = (name, cls = "") => `<svg${cls ? ` class="${cls}"` : ""} viewBox="0
 Icon.MARKS = [["✅✔", "done", "ok"], ["❌✖", "fail", "bad"], ["⚠🚨", "alert", "warn"], ["▶➡", "play"], ["⏸", "pause"], ["⏹🛑⛔", "halt"],
   ["⏳⏰⏱🕘🐢", "clock"], ["📦🗜", "box"], ["🔎🔍", "search"], ["🧭", "target"], ["📌", "pin"], ["🔒🔐", "lock"],
   ["🔑", "key"], ["📎", "clip"], ["🔊🗣🎙", "wave"], ["🌙", "moon"], ["☀", "sun"], ["🗑🧹", "trash"], ["📱🖥", "device"],
-  ["🔁🔄", "refresh"], ["🔭🛰", "radar"], ["📨📩", "mail"], ["🔧", "gear"], ["🙋✋", "flag"], ["🤖", "back"]];
+  ["🔁🔄", "refresh"], ["🔭🛰", "radar"], ["📨📩📬", "mail"], ["🔧", "gear"], ["🙋✋", "flag"], ["🤖", "back"]];
 Icon.marks = (html) => {
   const of = Icon.of || (Icon.of = new Map(Icon.MARKS.flatMap(([set, name, tone]) => [...set].map((c) => [c, Icon(name, `mk-ic${tone ? " " + tone : ""}`)]))));
   const any = Icon.any || (Icon.any = new RegExp(`[${[...of.keys()].join("")}]\\uFE0F?`, "gu"));

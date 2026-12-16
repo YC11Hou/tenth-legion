@@ -1,0 +1,384 @@
+"""The look itself: pictures registered at a checkpoint (dispatch/checkpoint.py) are opened and judged within minutes.
+
+The overseer knew a job was running, not what it made. Here a
+read-only Opus call opens the new pictures beside the version he approved and holds them against each of his words in
+the ledger, the rules for such work and the earlier verdicts.
+
+1. tick runs on its own thread in the service (ops.looks_keeper), never on the event loop. It is called when the
+ store changed or a minute passed, and asks the model only for rows in state `pending`: no new picture, no call.
+2. The model proposes, code decides (settle): `back` stands only on a finding that quotes words he really said, names a
+ listed rule, or departs from a version he approved. Taste never sends work back.
+3. Back -> dispatch.follow with what was seen, his words and the change; the stage stays shut in checkpoint.py. Pass ->
+ nothing is said: the agent reads it with `wait`, he is not disturbed.
+4. He hears one line only when the whole direction was off, a stage slips, or looking itself keeps failing; at night or
+ in an interview the line waits (aloud), the send-back does not.
+5. Cost: at most one call per registration, DAY_CAP a day, tokens of every call kept on its row (stats).
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import datetime
+from pathlib import Path
+
+from core import i18n, localtz, tokens
+
+from . import keeper, ledger, view
+
+MODEL = os.environ.get("TENTHLEGION_LOOKS_MODEL") or "opus"
+TIMEOUT_S = 420
+DAY_CAP = int(os.environ.get("TENTHLEGION_LOOKS_DAY") or 60)
+EVERY_S, STAT_S = 60, 10            # a round at least this often (due times) / how often the store is stat'ed
+RETRY_S = (0, 120, 600, 1800)       # wait before the next try of a look that failed
+TELL_TRIES, TELL_BACKS = 3, 4       # failures / send-backs of one stage he is told about
+NUDGE_S = 1200                      # between the two reminders, and before he is told
+SLIP_MIN = 30                       # an agent's own new time is worth a line from this much later
+SAID_CHARS, TASK_CHARS, RULES = 6000, 3500, 12
+QUOTE_MIN = 4                       # characters of his a finding must quote; one common word grounds nothing
+SCHEMA = {"type": "object", "properties": {
+    "verdict": {"type": "string", "enum": ["pass", "back"]}, "major": {"type": "boolean"}, "summary": {"type": "string"},
+    "findings": {"type": "array", "items": {"type": "object", "properties": {
+        "shown": {"type": "string"}, "basis": {"type": "string", "enum": ["his", "rule", "approved", "taste"]},
+        "quote": {"type": "string"}, "fix": {"type": "string"}, "must": {"type": "boolean"}},
+        "required": ["shown", "basis", "quote", "fix", "must"]}}},
+    "required": ["verdict", "major", "summary", "findings"]}
+
+
+def enabled() -> bool:
+    return os.environ.get("TENTHLEGION_LOOKS", "1") not in ("", "0", "false", "no")
+
+
+# ---------------------------------------------------------------- what the judge is given
+
+def matter_of(d, job):
+    """The open matter JOB's chain belongs to, or None."""
+    roots = view.roots(d, job)
+    return next((it for it in ledger.items() if roots & set(it["jobs"])), None)
+
+
+def family(d, c) -> list:
+    """The jobs of card C, oldest first, with the jobs they came from: 5980 alone only said "go on"."""
+    out, seen = [], set()
+    def read(i):
+        try:
+            return d.read_job(i)
+        except Exception:                           # noqa: BLE001 a record that is gone
+            return None
+    for i in c["jobs"]:
+        for x in view.roots(d, read(i) or {"id": i}) - seen:
+            seen.add(x)
+            out += [j for j in [read(x)] if j]
+    return sorted(out, key=lambda j: j.get("created") or "")
+
+
+def said_of(it, until) -> list:
+    return [(s["at"][:16].replace("T", " "), " ".join(s["words"].split())) for s in (it or {}).get("said") or [] if s["at"] <= until]
+
+
+def told_of(jobs, until) -> list:
+    """What the agents were handed, newest last, the judge's own send-backs left out (they are listed as verdicts)."""
+    mine, out = i18n.t("prompts.looks.head"), [" ".join((jobs[0].get("prompt") or "").split())[:1500]] if jobs else []
+    late = [(f.get("at") or "", f["text"]) for j in jobs for f in j.get("followups") or [] if not f["text"].startswith(mine)]
+    return out + [f"{at[:16].replace('T', ' ')} {' '.join(t.split())[:700]}" for at, t in sorted(late) if at <= until][-5:]
+
+
+def rules_for(d, text, until) -> list:
+    """Library rules about visual work that this work's words reach, the newest RULES of them known by UNTIL."""
+    out = []
+    for r in d.requirements.rules():
+        at = (re.findall(r"\d{4}-\d\d-\d\d \d\d:\d\d", r["source"]) or [""])[0]
+        if r["keywords"] and d.checkpoint.mentions(" ".join(r["keywords"])) and any(k in text for k in r["keywords"]) and at <= until.replace("T", " "):
+            out.append((at, r))
+    return [r for _, r in sorted(out, key=lambda x: x[0])][-RULES:]
+
+
+def refs_of(it, rows, data) -> list:
+    """[(image, how it stands)]: the newest version he approved and the newest he turned down; with none approved, the
+ last picture of this work that passed."""
+    mine = [r for r in data["refs"] if it and r["matter"] == it["id"] and Path(r["image"]).exists()]
+    out = [next(r for r in reversed(mine) if r["kind"] == k) for k in ("liked", "disliked") if any(r["kind"] == k for r in mine)]
+    got = [(r["image"], r["kind"], r) for r in out]
+    last = next((r for r in reversed(rows) if r["state"] == "pass" and Path(r["images"][0]).exists()), None)
+    if last and not any(k == "liked" for _, k, _ in got):
+        got.append((last["images"][0], "passed", {}))
+    return got
+
+
+def brief(d, row, data=None) -> dict:
+    """{request, said, rules, refs, title, job}: all the judge gets for ROW, from what was known when it was registered."""
+    cp, data = d.checkpoint, data or d.checkpoint.index()
+    c, rows = data["cards"][row["card"]], [r for r in cp.rows_of(row["card"], data) if r["id"] != row["id"]]
+    job, jobs, until = d.read_job(c["job"]), family(d, c), row["at"]
+    it = matter_of(d, job)
+    said, told = said_of(it, until), told_of(jobs, until)
+    keep, n = [], 0
+    for at, w in reversed(said):                    # the newest words always fit; they override the older ones
+        n += len(w) + 20
+        if n > SAID_CHARS:
+            break
+        keep.insert(0, f"- {at} \u300c{w}\u300d")
+    rules = rules_for(d, "\n".join([w for _, w in said] + told + [(it or {}).get("title") or ""]), until)
+    before = [cp.row_text(r) for r in rows if r.get("verdict") and not r["verdict"].get("carried")][-4:]
+    return {"job": job, "it": it, "title": (it or {}).get("title") or " ".join((job.get("prompt") or "").split())[:60], "said": [w for _, w in said] + told,
+            "rules": rules, "refs": refs_of(it, rows, data), "lines": {"said": keep, "task": told, "rules": [f"{r['id']}: {r['rule'][:260]}" for r in rules], "before": before}}
+
+
+def request(b, row, new, refs) -> str:
+    none = i18n.t("prompts.looks.none")
+    return i18n.t("prompts.looks.request", title=b["title"], project=b["job"].get("project"), stage=row["stage"], note=row.get("note") or none,
+                  new="\n".join(new), refs="\n".join(refs) or none, **{k: "\n".join(v)[-TASK_CHARS if k == "task" else 0:] or none for k, v in b["lines"].items()})
+
+
+def media():
+    p = str(Path(__file__).resolve().parents[2] / "skills" / "daily-check")
+    if p not in sys.path:
+        sys.path.append(p)
+    import media as m
+    return m
+
+
+def look(d, row, data=None, ask=None) -> dict:
+    """One call over ROW's pictures; {verdict..., secs, cost, tokens}. Raises on any failure."""
+    b, t0 = brief(d, row, data), time.time()
+    with tempfile.TemporaryDirectory(prefix="tenthlegion-look-") as tmp:
+        def put(src, label, crops):
+            sub = Path(tmp) / label
+            sub.mkdir()
+            got = media().prepare_images(src, sub)
+            return [str(p) for p in (got if crops else got[:1])]
+        new = [p for i, x in enumerate(row["images"], 1) for p in put(x, f"new{i}", len(row["images"]) == 1)]
+        refs = [i18n.t("prompts.looks." + k, path=put(x, f"ref{i}", False)[0], at=(r.get("at") or "")[:16].replace("T", " "), words=r.get("words") or "")
+                for i, (x, k, r) in enumerate(b["refs"], 1)]
+        out, use = (ask or ask_default(d))(i18n.t("prompts.looks.system"), request(b, row, new, refs), SCHEMA, tmp, len(new) + len(refs))
+    return dict(settle(out, b), secs=round(time.time() - t0, 1), **use)
+
+
+def ask_default(d):
+    """A read-only Opus call: only Read, no MCP, no CLAUDE.md, no memory, no session kept."""
+    def ask(system, text, schema, cwd, images):
+        env = {k: v for k, v in os.environ.items() if not (k == "CLAUDECODE" or k.startswith("CLAUDE_CODE_") or k == "DISPATCH_JOB")}
+        env.update(CLAUDE_CODE_DISABLE_CLAUDE_MDS="1", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1")
+        r = subprocess.run([d.supervise.judge_bin(d.claude_bin()), "-p", text, "--model", MODEL, "--tools", "Read", "--allowedTools=Read", "--max-turns",
+                            str(4 + images), "--strict-mcp-config", "--system-prompt", system, "--no-session-persistence", "--disable-slash-commands",
+                            "--output-format", "json", "--json-schema", json.dumps(schema)],
+                           cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=TIMEOUT_S)
+        data = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
+        if r.returncode or data.get("is_error") or not (data.get("structured_output") or data.get("result")):
+            raise RuntimeError(str(data.get("result") or r.stderr or "no answer")[:200])
+        res = data.get("result") or ""
+        out = data.get("structured_output") or json.loads(res[res.find("{"):res.rfind("}") + 1])
+        u = data.get("usage") or {}
+        tokens.note("overseer", u, MODEL)
+        return out, {"cost": round(data.get("total_cost_usd") or 0, 4), "turns": data.get("num_turns"), "tokens": {
+            "in": u.get("input_tokens", 0), "cache_write": u.get("cache_creation_input_tokens", 0), "cache_read": u.get("cache_read_input_tokens", 0),
+            "out": u.get("output_tokens", 0)}}
+    return ask
+
+
+def settle(out, b) -> dict:
+    """Rule 2: a finding is binding only on a ground that exists; `back` without one becomes a pass with remarks."""
+    if out.get("verdict") not in ("pass", "back"):
+        raise RuntimeError("no verdict")
+    words, ids = ledger.norm("\n".join(b["said"])), {r["id"] for r in b["rules"]}
+    found = []
+    for f in (out.get("findings") or [])[:6]:
+        q = ledger.norm(f.get("quote"))
+        ok = {"his": len(q) >= QUOTE_MIN and q in words, "rule": str(f.get("quote") or "").strip() in ids,
+              "approved": any(k == "liked" for _, k, _ in b["refs"])}.get(f.get("basis"), False)
+        found.append(dict({k: f.get(k) or "" for k in ("shown", "basis", "quote", "fix")}, must=bool(f.get("must")) and ok))
+    back = out["verdict"] == "back" and any(f["must"] for f in found)
+    return {"verdict": "back" if back else "pass", "said": out["verdict"], "major": back and bool(out.get("major")), "summary": out.get("summary") or "",
+            "findings": found}
+
+
+# ---------------------------------------------------------------- the round
+
+def reason(f) -> str:
+    return i18n.t("prompts.looks.basis_" + f["basis"], quote=f["quote"])
+
+
+def back_text(cp, row) -> str:
+    v = row["verdict"]
+    must = [f for f in v["findings"] if f["must"]]
+    return i18n.t("prompts.looks.back", id=row["id"], stage=cp.name(row["stage"]), step=row["stage"], summary=v["summary"], tool=cp.tool(),
+                  items="\n".join(i18n.t("prompts.looks.item", i=i, shown=f["shown"].rstrip("\u3002. "), basis=reason(f), fix=f["fix"].rstrip("\u3002. ")) for i, f in enumerate(must, 1)))
+
+
+def clock(ts) -> str:
+    at = datetime.fromtimestamp(ts, localtz.zone())
+    return f"{at:%H:%M} {localtz.abbr(at)}"
+
+
+def take(d, now):
+    """Today's allowance for one more look; "cap" the first time it is used up, False after that."""
+    day = ledger.now_iso(now)[:10]
+
+    def go(x):
+        t = x["days"].setdefault(day, {"looks": 0, "told": False})
+        for old in sorted(x["days"])[:-31]:
+            x["days"].pop(old)
+        if t["looks"] < DAY_CAP:
+            t["looks"] += 1
+            return True
+        first, t["told"] = not t["told"], True
+        return "cap" if first else False
+    return d.checkpoint.edit(go)
+
+
+def judge(d, row, ask, now) -> list:
+    """Look at one pending ROW, write the verdict, send back; the lines for him."""
+    cp = d.checkpoint
+
+    def put(**kw):
+        def go(x):
+            r = next((r for r in x["rows"] if r["id"] == row["id"]), None)
+            if r is None or r["state"] != cp.PENDING:      # replaced by a newer picture meanwhile
+                return None
+            r.update(kw)
+            return dict(r)
+        return cp.edit(go)
+    try:
+        v = look(d, row, ask=ask)
+    except Exception as e:                          # noqa: BLE001 quota, network, a picture gone: it stays shut and is tried again
+        n = row["tries"] + 1
+        put(tries=n, next=now + RETRY_S[min(n, len(RETRY_S) - 1)], error=f"{type(e).__name__}: {e}"[:200])
+        if n == TELL_TRIES:
+            b = brief(d, row)
+            return [(b["job"].get("origin"), i18n.t("server.looks.broken", title=b["title"], stage=cp.name(row["stage"]), n=n, why=str(e)[:60]))]
+        return []
+    got = put(state=cp.BACK if v["verdict"] == "back" else cp.PASS, verdict=v, judged=cp.iso())
+    if not got:
+        return []
+    k = row["card"]
+
+    def again(x):                                   # the clock of the next pictures starts with the verdict
+        x["cards"][k].update(since=now, frozen=frozen(d, d.read_job(x["cards"][k]["job"]), now), asked=0)
+        return sum(r["state"] == cp.BACK and r["stage"] == row["stage"] for r in cp.rows_of(k, x))
+    backs = cp.edit(again)
+    if v["verdict"] == "pass":
+        return []
+    job = d.read_job(cp.index()["cards"][k]["job"])
+    if job["status"] in d.LIVE or job["status"] == "done":
+        d.follow(job["id"], back_text(cp, got))
+    title = brief(d, row)["title"]
+    if backs == TELL_BACKS:
+        return [(job.get("origin"), i18n.t("server.looks.again", title=title, stage=cp.name(row["stage"]), n=backs, summary=v["summary"]))]
+    return [(job.get("origin"), i18n.t("server.looks.major", title=title, stage=cp.name(row["stage"]), summary=v["summary"]))] if v["major"] else []
+
+
+def frozen(d, job, now) -> float:
+    return d.governor.frozen_secs(job, now)
+
+
+def chase(d, k, c, now) -> list:
+    """A stage past its time: two reminders to the agent, then one line to him; an agent's own later time, one line."""
+    cp, job = d.checkpoint, d.read_job(c["job"])
+    title = lambda: brief_title(d, job)             # noqa: E731
+    out, moved = [], c.get("moved")
+    if moved:
+        cp.edit(lambda x: x["cards"][k].pop("moved", None))
+        if moved["min"] >= SLIP_MIN:
+            out.append((job.get("origin"), i18n.t("server.looks.moved", title=title(), stage=cp.name(moved["stage"]), at=clock(moved["to"]), min=moved["min"], why=moved["why"])))
+    if job["status"] != "running" or job.get("paused"):
+        return out
+    over, asked = cp.late(k, c, frozen(d, job, now), now), c.get("asked") or 0
+    if over <= asked * NUDGE_S or asked > 2:
+        return out
+    s = cp.stage_now(k)
+    at = clock(now - over)
+    cp.edit(lambda x: x["cards"][k].update(asked=asked + 1))
+    if asked < 2:
+        d.follow(job["id"], i18n.t("prompts.looks.late", stage=cp.name(s), step=s, at=at, tool=cp.tool()))
+    else:
+        out.append((job.get("origin"), i18n.t("server.looks.silent", title=title(), stage=cp.name(s), at=at)))
+    return out
+
+
+def brief_title(d, job) -> str:
+    it = matter_of(d, job)
+    return (it or {}).get("title") or " ".join((job.get("prompt") or "").split())[:60]
+
+
+def tick(d, ask=None, now=None) -> list:
+    """One round; returns [(origin, chat line)]. No pending row: no model call."""
+    if not enabled() or not d.checkpoint.mark():
+        return []
+    out, data = [], d.checkpoint.index()
+    for row in [r for r in data["rows"] if r["state"] == d.checkpoint.PENDING]:
+        t = now or time.time()
+        if t < row.get("next", 0):
+            continue
+        room = take(d, t)
+        if room is not True:
+            out += [(None, i18n.t("server.looks.cap", n=DAY_CAP))] if room else []
+            break
+        try:
+            out += judge(d, row, ask, t)
+        except Exception as e:                      # noqa: BLE001 one work never stops the others
+            print(f"looks: {row['id']} {type(e).__name__}: {e}", file=sys.stderr)
+    for k, c in d.checkpoint.index()["cards"].items():
+        try:
+            out += chase(d, k, c, now or time.time()) if not c.get("off") else []
+        except Exception as e:                      # noqa: BLE001
+            print(f"looks: {k} {type(e).__name__}: {e}", file=sys.stderr)
+    return aloud(d, out, now or time.time())
+
+
+def aloud(d, out, now) -> list:
+    """OUT now, or kept on disk for his waking hours / until his interview is over; the send-back itself never waits."""
+    talk = keeper.speaking(now)
+    if not out and not (talk and d.checkpoint.index()["lines"]):
+        return []
+
+    def go(x):
+        x["lines"] += [list(line) for line in out]
+        if not talk:
+            return []
+        said, x["lines"] = x["lines"], []
+        return [tuple(line) for line in said]
+    return d.checkpoint.edit(go)
+
+
+# ---------------------------------------------------------------- the version he approved, and what it costs
+
+def keep_ref(d, mid, image, kind, words) -> dict:
+    """Remember IMAGE as a version he approved / turned down, on words of his that stand in matter MID."""
+    it, src = ledger.load(mid), Path(image).expanduser()
+    hit = next((s for s in reversed(it["said"]) if len(ledger.norm(words)) >= 4 and ledger.norm(words) in ledger.norm(s["words"])), None)
+    if not hit:
+        raise ledger.LedgerError(f"these words are not among what he said about {mid}; add the message first (`more {mid} --msg ID`)")
+    if not src.is_file() or not d.checkpoint.is_image(src):
+        raise ledger.LedgerError(f"not a PNG / JPEG / WebP picture: {src}")
+    folder = d.checkpoint.store() / "refs"
+    folder.mkdir(parents=True, exist_ok=True)
+
+    def go(x):
+        dst = folder / f"{mid}-{kind}-{len(x['refs']) + 1}{src.suffix.lower()}"
+        shutil.copyfile(src, dst)
+        x["refs"].append({"matter": mid, "image": str(dst), "kind": kind, "words": words, "at": hit["at"]})
+        return x["refs"][-1]
+    return d.checkpoint.edit(go)
+
+
+def stats(d, days=7) -> str:
+    """Looks a day, their tokens and cost, from the rows themselves."""
+    by = {}
+    for r in d.checkpoint.index()["rows"]:
+        v = r.get("verdict") or {}
+        if not v.get("tokens"):
+            continue
+        t = by.setdefault(r["at"][:10], {"n": 0, "back": 0, "ctx": 0, "out": 0, "cost": 0.0, "secs": 0.0})
+        t["n"] += 1
+        t["back"] += v["verdict"] == "back"
+        t["ctx"] += sum(v["tokens"][k] for k in ("in", "cache_write", "cache_read"))
+        t["out"] += v["tokens"]["out"]
+        t["cost"] += v.get("cost") or 0
+        t["secs"] += v["secs"]
+    return "\n".join(f"{day}: {t['n']} looks, {t['back']} sent back, {t['ctx'] // t['n']} tokens read and {t['out'] // t['n']} written per look, "
+                     f"{t['secs'] / t['n']:.0f} s each, ${t['cost']:.2f}" for day, t in sorted(by.items())[-days:]) or "no looks yet"

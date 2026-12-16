@@ -54,7 +54,7 @@
  "patterns.dispatch.empty_words": "无|空|略",
  "patterns.donecheck.claim_all": "全部(都)?(已)?(办|做|完成|搞定|弄)|都(已经?)?(办|做|弄|搞)(完|好|定)|都(已经?)?完成|所有[^，。；\\n]{0,6}(都)?(已)?(完成|办完|办好|做完)|没有?(别的|其他|剩下的?)[^，。；\\n]{0,4}(要办|要做|待办)|不用再(做|办|管)",
  "patterns.donecheck.claim_done": "(已|已经|都)(办完|办好|完成|搞定|做完|提交|授权|签署|上传)|(办|做|弄)完了|任务已完成|(提交|授权|签署|上传|采集|查询|自证)(成功|完成)",
- "patterns.donecheck.done_page": "(提交|授权|签署|签名|申报|上传|采集|支付|付款|缴费|预约|报名|开通|办理|认证|验证|核验|登记|注册|查询|自证)(已)?(成功|完成|通过)|已(提交|授权|签署|完成|上传|办理|开通|生效|支付|付款|采集|认证|通过|核验)|全部完成|\\b(success(ful(ly)?)?|submitted|completed|thank you)\\b",
+ "patterns.donecheck.done_page": "(提交|授权|签署|签名|申报|上传|采集|支付|付款|缴费|预约|报名|开通|办理|认证|验证|核验|登记|注册|查询|自证)(已)?(成功|完成|通过)|已(提交|授权|签署|完成|上传|办理|开通|生效|支付|付款|采集|认证|通过|核验)|全部完成|\\b(success(ful(ly)?)?|submitted|completed|thank you)\\b|设置(?:已|已经)?完成(?:了|[!！。，]|$)|\\bset-?up is (?:now )?(?:done|complete|finished)\\b",
  "patterns.donecheck.generic": "^(任务|全部|所有|操作|流程)?(已)?(完成|成功)[!！。.]?$|^(success|completed|done)$",
  "patterns.donecheck.hedge": "(未|没|没有|不|尚未|还没|待|是否|能否|如果|若|要是|才算|再说|之前|以后)[^，。；\\n]{0,3}$",
  "patterns.donecheck.loading": "加载中|正在加载|载入中|努力加载|拼命加载|请稍候|请稍等|loading|please wait",

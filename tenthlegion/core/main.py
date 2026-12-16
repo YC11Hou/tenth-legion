@@ -19,7 +19,7 @@ from .nightly import Nightly
 from .autopush import AutoPush
 from . import mergeq
 from .starve import Starve, freeze_agents
-from .ops import (announce_restart, code_reloader, veil_keeper, dispatch_watcher, grant_permissions, overseer_keeper, reminder_keeper, standing_keeper,
+from .ops import (announce_restart, code_reloader, token_keeper, veil_keeper, dispatch_watcher, grant_permissions, looks_keeper, overseer_keeper, reminder_keeper, standing_keeper,
                   start_net_backlog)
 from . import backlog
 from . import memsync
@@ -197,7 +197,9 @@ def main():
     threading.Thread(target=standing_keeper, args=(channels,), name="standing-keeper", daemon=True).start()
     threading.Thread(target=reminder_keeper, args=(channels,), name="reminder-keeper", daemon=True).start()
     threading.Thread(target=overseer_keeper, args=(channels,), name="overseer-keeper", daemon=True).start()
+    threading.Thread(target=looks_keeper, args=(channels,), name="looks-keeper", daemon=True).start()
     threading.Thread(target=veil_keeper, name="veil-keeper", daemon=True).start()   #: records veiled in place
+    threading.Thread(target=token_keeper, args=(channels,), name="token-keeper", daemon=True).start()   # token use, weekly pace
     if cfg.get("timeline_details_watch", True):
         DetailWatch(cfg, details_sink(channels, workers)).start()
     if (cfg.get("inbox_watch") or {}).get("enabled", True):

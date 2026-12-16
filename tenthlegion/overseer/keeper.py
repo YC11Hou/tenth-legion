@@ -36,7 +36,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from core import i18n, localtz
+from core import i18n, localtz, tokens
 
 from . import intake, ledger, planner, probes, view
 
@@ -170,7 +170,7 @@ def facts(job) -> str:
 
 def ask_default(d):
     """Placing and comparing go to the small judge model; deciding the next step to the strongest one."""
-    return lambda system, request, schema: d.supervise._ask(d.supervise.judge_bin(d.claude_bin()), system, request, schema,
+    return lambda system, request, schema: d.supervise._ask(d.supervise.judge_bin(d.claude_bin()), system, request, schema, source="overseer",
                                                             **({"model": "opus"} if schema is planner.PLAN else {}))
 
 
@@ -595,6 +595,11 @@ def push_text(it, job, why, n) -> str:
                   max=planner.PLAIN_MAX, last=ledger._clip((job.get("progress") or "")[-300:], 300))
 
 
+def own_work(d, jobs) -> bool:
+    """Everything done on this matter so far is work on Tenth Legion's own code."""
+    return bool(jobs) and all(Path(j.get("cwd") or "/") == d.WORKSPACE for j in jobs)
+
+
 def take_up(d, it, jobs, now, room) -> bool:
     """A chain that broke off is continued as it was, by rule, PLAIN_MAX times without progress; then planner.py looks
  for another way. True when continued."""
@@ -836,6 +841,7 @@ def tick(d, ask=None, now=None) -> list:
     ask = ask or ask_default(d)
     out, over, room = [], [], 0 if engaged() else PUSH_ROUND      # an interview: no new agent on this Mac
     _round["plans"] = 0
+    fast = tokens.pace(now)["hold"]
     ln = lane(now, readback_due(now))
     try:
         intake.run(d, ask, now, budget)
@@ -857,10 +863,12 @@ def tick(d, ask=None, now=None) -> list:
                 it = answered(d, it, jobs, ask, now, ln)
                 out += thaw(d, it, jobs, table, now)
                 nudge(d, it, jobs, now)
-                lines, on = [], take_up(d, it, jobs, now, room)
-                if not on:
-                    lines, on = replan(d, it, jobs, ask, now, room)
-                    own_step(d, ledger.load(it["id"]), now, jobs)
+                lines, on = [], False
+                if not (fast and own_work(d, jobs)):     # the week's quota runs ahead of the clock (core/tokens.py)
+                    on = take_up(d, it, jobs, now, room)
+                    if not on:
+                        lines, on = replan(d, it, jobs, ask, now, room)
+                        own_step(d, ledger.load(it["id"]), now, jobs)
                 room -= on
                 reach_him(d, it, jobs, now)
                 out += lines

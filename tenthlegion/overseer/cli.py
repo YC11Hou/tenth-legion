@@ -10,6 +10,8 @@
  cli.py req ID N met|open|him|claimed|void [--how H --result R --ref REF --asked HIS_WORDS --shown WHAT_IT_SHOWS]
  cli.py next ID tenthlegion|agent|him|none "WHAT"
  cli.py close ID "WHY" | reopen ID "WHY" | merge ID INTO
+ cli.py liked|disliked ID IMAGE --words HIS_WORDS the version he approved / turned down, held beside later drafts
+ cli.py looks checkpoints of visual work: every verdict, looks and tokens a day
  cli.py tick one keeper round now, printing the lines instead of sending them
  cli.py seed FILE opening entries (once, into an empty ledger)
 
@@ -30,7 +32,7 @@ for p in (str(HERE.parent / "dispatch"), str(HERE.parent)):
         sys.path.insert(0, p)
 sys.path[:] = [p for p in sys.path if Path(p or ".").resolve() != HERE]
 import dispatch  # noqa: E402
-from overseer import keeper, ledger, view  # noqa: E402
+from overseer import keeper, ledger, looks, view  # noqa: E402
 
 
 def said(ids) -> list:
@@ -91,6 +93,9 @@ def main(argv=None):
     for name in ("close", "reopen"):
         q = sub.add_parser(name); q.add_argument("id"); q.add_argument("why")
     q = sub.add_parser("merge"); q.add_argument("id"); q.add_argument("into")
+    for name in ("liked", "disliked"):
+        q = sub.add_parser(name); q.add_argument("id"); q.add_argument("image"); q.add_argument("--words", required=True)
+    sub.add_parser("looks")
     sub.add_parser("tick")
     sub.add_parser("seed").add_argument("file")
     a = ap.parse_args(argv)
@@ -98,6 +103,13 @@ def main(argv=None):
         if a.cmd == "find":
             print("\n".join(f"{r['id']} {r['created'][:10]} {r['title']}" + (f" [closed {r['closed']['at'][:10]}]" if r.get("closed") else "")
                             for r in ledger.find(a.words)) or "nothing found")
+            return 0
+        if a.cmd == "looks":
+            print(looks.stats(dispatch) + "\n\n" + dispatch.checkpoint.show())
+            return 0
+        if a.cmd in ("liked", "disliked"):
+            r = looks.keep_ref(dispatch, a.id, a.image, a.cmd, a.words)
+            print(f"{a.cmd}: {r['image']} ({r['at'][:16]})")
             return 0
         if a.cmd == "add":
             it = ledger.new(a.title, said(a.msg), a.req, a.job, due=a.due)

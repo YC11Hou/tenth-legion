@@ -32,6 +32,10 @@ exit), when:
  fetch of a qrlogin link, a longrun watcher for his scan; a browser navigation to such a page too) while he has not
  said he is at hand (selfdo.at_hand): denied in the background too (a keeper
  refreshed GovID codes while he slept). The job ends on his step, pending.py makes it one reminder.
+ 10. it is the third wait in a row (a sleep of WAIT_S or more, or another look at a background command's output file)
+ with no work in between, in a job running in the terminal: one background command waits for the condition, the
+ turn ends on it and the session goes on when it exits. Each look reads the whole conversation again
+ (2026-12-15: 1,651 looks at ~311K tokens each, 13% of the day).
 Quoted strings and heredoc bodies are ignored (a commit message saying "until" is not a loop). Calls already in the
 background pass. Any internal error allows the call (never wedge an agent). Every denial is appended to
 tenthlegion/state/waitguard.log. Python 3.9 compatible.
@@ -53,6 +57,7 @@ HERE = Path(__file__).resolve().parent
 LOG = jvhome.own_state("waitguard.log")
 LIMIT_S = 120
 LIMIT_MS = LIMIT_S * 1000
+WAIT_S, ROW, TAIL = 15, 2, 400_000      # rule 10: what counts as a wait, how many may stand in a row, transcript bytes read
 # The rule every dispatched agent gets in its system prompt (dispatch.SYSTEM_NOTE); the hook enforces it.
 RULE = (
     "Long commands: never sit idle on one foreground command. Any command expected to take more than about "
@@ -71,6 +76,7 @@ FOR = re.compile(SEP + r"for\s+\w+\s+in\s+(.*?)\s*;?\s*do\b(.*?)\bdone\b", re.S)
 SLEEP = re.compile(SEP + r"sleep\s+([0-9.]+)([smhd]?)\b")
 FULL_SUITE = re.compile(r"tests/run\.py\s+(?:(?:-j\s+\d+|--skip-fresh)\s+)*(all|free)\b")
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?\n\s*\2\b", re.S)
+PEEK = re.compile(r"^\s*(?:cat|tail|head|wc|ls)\b[^;&|]*/tasks/\S+\.output\S*\s*(?:\|[^;&|]*)?$")
 QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
 RUN_CALL = re.compile(r"tests/run\.py((?:\s+(?:-j\s+\d+|--skip-fresh))*)((?:\s+(?:\d+|\$\{?\w+\}?)(?=\s|$|[;|)&]))+)")
 TAIL_FOLLOW = re.compile(SEP + r"tail\s+(?:[^;&|\n]*\s)?(?:-[a-zA-Z0-9]*[fF][a-zA-Z0-9]*|--follow\S*)(?:\s|$)")
@@ -199,6 +205,59 @@ def _at_hand() -> bool:
         return False
 
 
+def waits(tool_input) -> bool:
+    """This foreground Bash call only passes time: it sleeps WAIT_S or more, or looks at a background command's output."""
+    if tool_input.get("run_in_background"):
+        return False
+    command = str(tool_input.get("command") or "")
+    text = code(command)
+    return PEEK.match(command) is not None or max(
+        [sleeps(text)] + [loop_items(w) * sleeps(b) for w, b in FOR.findall(text)]) >= WAIT_S
+
+
+def waited(transcript) -> int:
+    """Waits in a row at the end of the main conversation; anything else the agent did or was told ends the row."""
+    with open(transcript, "rb") as fh:
+        fh.seek(max(0, os.fstat(fh.fileno()).st_size - TAIL))
+        lines = fh.read().decode("utf-8", "ignore").splitlines()
+    n = 0
+    for line in reversed(lines):
+        if '"tool_use"' not in line and '"user"' not in line:
+            continue
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        if d.get("isSidechain") or d.get("type") not in ("assistant", "user"):
+            continue
+        content = (d.get("message") or {}).get("content")
+        if d["type"] == "user":
+            if isinstance(content, str) or any(b.get("type") == "text" for b in content or []):
+                return n
+            continue
+        for b in content or []:
+            if b.get("type") == "tool_use":
+                if b.get("name") != "Bash" or not waits(b.get("input") or {}):
+                    return n
+                n += 1
+    return n
+
+
+def idle_row(event) -> str | None:
+    """Rule 10; only where ending the turn keeps the session open (a terminal job's main agent)."""
+    job = os.environ.get("DISPATCH_JOB")
+    if not job or event.get("agent_id") or not waits(event["tool_input"]):
+        return None
+    from core import tokens
+    if not tokens.on("wait"):
+        return None
+    record = Path(os.environ.get("DISPATCH_STATE") or jvhome.state("dispatch")) / f"{job}.json"
+    if not json.loads(record.read_text(encoding="utf-8")).get("tty"):
+        return None
+    n = waited(event["transcript_path"])            # this very call may already stand at the end of it
+    return i18n.t("prompts.waitguard.idle_row", n=n) if n >= ROW + 1 else None
+
+
 def follows(command) -> bool:
     """True when COMMAND runs `tail -f` / `-F`, at top level or inside a `sh -c "…"` script."""
     if TAIL_FOLLOW.search(code(command)):
@@ -282,7 +341,7 @@ def main():
         event = json.load(sys.stdin)
         tool_input, reason = event.get("tool_input") or {}, None
         if event.get("tool_name") == "Bash" and tool_input.get("command"):
-            reason = verdict(tool_input)
+            reason = verdict(tool_input) or idle_row(event)
         elif str(event.get("tool_name") or "").startswith("mcp__") and tool_input.get("url"):
             live = live_code(url=str(tool_input["url"]))
             reason = i18n.t("prompts.waitguard.live_code", what=live) if live else None

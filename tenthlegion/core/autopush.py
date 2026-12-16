@@ -57,11 +57,18 @@ PRIVATE_PATHS = ("*config.local.*", "*projects.local.*", ".env", "*/.env", "*.se
                  "*cookies*.json", "*credentials*.json", "*token*.json", "*.pem", "*.p12", "*.p8", "*.key", "id_rsa*",
                  "tenthlegion/state/*", "*/state/*.json", "tests/private/*", "data/private/*", "*secrets-local.txt",
                  "context/PREFERENCES.md", "context/MAP.md", "context/LESSONS.md", "context/RECENT.md")
+# Names the list above takes for a secret, by exact path (2026-12-16: interface texts about token use held every push).
+# Only the name is let through: their content is scanned line by line like any other file's.
+NOT_PRIVATE = frozenset(f"tenthlegion/web/static/i18n/{c}/server.tokens.json" for c in ("en", "zh-CN"))
 CREDENTIALS = (r"sk-ant-[A-Za-z0-9_-]{8}", r"ghp_[A-Za-z0-9]{20}", r"github_pat_[A-Za-z0-9_]{20}", r"xox[bp]-[0-9A-Za-z]",
                r"AKIA[0-9A-Z]{16}", r"-----BEGIN [A-Z ]*PRIVATE KEY-----", r"[0-9]{8,10}:[A-Za-z0-9_-]{35}",
                r"[MN][A-Za-z0-9_-]{23,27}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}")
 IMAGES = ("*.png", "*.jpg", "*.jpeg", "*.heic", "*.gif", "*.webp", "*.pdf", "*.mov", "*.mp4", "*.m4a", "*.wav")
 SCAN_SKIP = ("dev/tools/secrets-check.sh", "dev/tools/secrets-local.example.txt", "tenthlegion/core/autopush.py")
+
+
+def private_path(path) -> bool:
+    return path not in NOT_PRIVATE and any(fnmatch.fnmatch(path, g) or fnmatch.fnmatch(Path(path).name, g) for g in PRIVATE_PATHS)
 
 
 # ---------------------------------------------------------------- git helpers
@@ -202,7 +209,7 @@ class Scanner:
         self.allow = allowed()
 
     def path_hit(self, path):
-        if any(fnmatch.fnmatch(path, g) or fnmatch.fnmatch(Path(path).name, g) for g in PRIVATE_PATHS):
+        if private_path(path):
             return i18n.t("server.autopush.private_path")
         if self.public and any(fnmatch.fnmatch(path.lower(), g) for g in IMAGES):
             return i18n.t("server.autopush.public_media")

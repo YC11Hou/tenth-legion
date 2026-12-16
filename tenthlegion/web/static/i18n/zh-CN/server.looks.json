@@ -1,0 +1,8 @@
+{
+ "server.looks.major": "🖼️ {title}：「{stage}」的图我看了，方向偏了，已打回重做：{summary}",
+ "server.looks.again": "🖼️ {title}：「{stage}」已经打回 {n} 次还没过，会比原定晚。最近一次的问题：{summary}",
+ "server.looks.moved": "🖼️ {title}：「{stage}」改到 {at} 出（晚 {min} 分钟）。原因：{why}",
+ "server.looks.silent": "🖼️ {title}：「{stage}」原定 {at} 出，催了两次还没有图，会比原定晚。",
+ "server.looks.broken": "🖼️ {title}：「{stage}」的图审了 {n} 次都没审成（{why}），先压着不放行，我会接着重试。",
+ "server.looks.cap": "🖼️ 今天审稿已到 {n} 次上限，剩下的图明天接着审；在那之前这些单不会正式渲染或上线。"
+}

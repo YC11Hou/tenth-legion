@@ -44,7 +44,15 @@ SILENT_NUDGE = (f"[Runtime check: your last turn ended with NO_REPLY, so nothing
 SPARES = 3              # typed messages answered at once while the main session is mid-turn, see Brain
 SPARE_IDLE_S = 600      # an idle spare lane is closed after this
 JOIN_S = 15             # a typed message this soon after the main turn began is the same thought: it joins that turn
-COMPACT_AT = ((400_000, 300), (700_000, 45))    # (context tokens, quiet seconds): a lane compacts in a gap, see Brain
+COMPACT_AT = ((400_000, 300), (440_000, 45))    # (context tokens, quiet seconds): a lane compacts in a gap, before ctxbudget.CHAT_WINDOW
+
+
+def compact_quiet(s, quiet, lane):
+    """Compact the idle stream S of LANE when it is long and nobody has spoken for QUIET seconds."""
+    if s and s.alive() and any(s.context >= n and quiet >= q for n, q in COMPACT_AT) and s.compact():
+        log.info("brain lane %s: compacting at %s tokens after %.0f s quiet", lane, s.context, quiet)
+
+
 LANE_NOTE = (i18n.t("prompts.chat.lane_note"))
 SPOKEN_SCOPE = (i18n.t("prompts.chat.spoken_scope"))
 NUM_CHARS = set("0123456789" + "".join(i18n.table(c).get("patterns.chat.num_chars") or "" for c in i18n.LANGS))
@@ -414,9 +422,7 @@ class Brain:
     def compact_if_due(self, s):
         """the CLI auto-compacted the voice lane at 967k tokens inside a spoken turn, a 100 s silence
  before a one-word "yes". A long lane is compacted here instead, in a quiet gap, well before that limit."""
-        quiet = time.time() - self.active
-        if s and s.alive() and any(s.context >= n and quiet >= q for n, q in COMPACT_AT) and s.compact():
-            log.info("brain lane %s: compacting at %s tokens after %.0f s quiet", self.lane, s.context, quiet)
+        compact_quiet(s, time.time() - self.active, self.lane)
 
     def on_event(self, s, ev):
         if s is self.stream and self.to:
@@ -591,7 +597,7 @@ class ChatWorker(threading.Thread):
     def live_lanes(self, exclude):
         """(lane, his message, text written so far) of every lane mid-turn now but EXCLUDE (core.lanesync.live_block)."""
         out = []
-        if exclude != "main" and self.busy():
+        if exclude != "main" and self.busy() and not self.stream.compacting:
             out.append(("main", getattr(self, "said", ""), "\n".join(getattr(self.stream, "turn_texts", []))))
         out += [(b.lane, b.said, "\n".join(getattr(b.stream, "turn_texts", []))) for b in self.brains()
                 if b.lane != exclude and b.busy()]
@@ -635,6 +641,11 @@ class ChatWorker(threading.Thread):
                             ch.settle(self.chat_id)
                         except Exception:
                             log.exception("%s settle failed", ch.name)
+                    compact_quiet(s, time.time() - s.last_out, "main")
+                return
+            if s.compacting:            # no turn of his: nothing to show, nothing to time out but the process itself
+                if time.time() - s.turn_started > self.cfg["chat_timeout_min"] * 60:
+                    self.drop_stream()
                 return
             self.idle_ticks = 0
             if time.time() - s.turn_started > self.cfg["chat_timeout_min"] * 60:

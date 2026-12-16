@@ -14,6 +14,7 @@ import ai        # which AI each role runs on (ai/README.md)
 import dispatch  # project dispatch: finished jobs are reported back to the chat they came from
 import blocked  # dispatch/blocked.py: a channel only the user can unblock, told once, kept as a reminder
 import remindcheck  # dispatch/remindcheck.py: reminders Tenth Legion built, deleted once the matter no longer needs them
+from overseer import looks  # pictures of visual work, opened and judged at its checkpoints
 from overseer import keeper as overseer  # what he handed over, kept until it is really done
 import draftcheck  # dispatch/draftcheck.py: drafts Tenth Legion wrote (Outlook) and their Gmail copies, deleted once stale
 
@@ -21,7 +22,7 @@ from . import home as jvhome
 from . import backlog
 from . import backlog_audit
 from . import deploy
-from . import i18n, localtz, timeline_conf
+from . import i18n, localtz, timeline_conf, tokens
 from .claude import ClaudeRunner, claude_env
 from .config import TENTHLEGION, RESTART_FILE, STATE_DIR, WORKSPACE, log, read_json, write_json
 from .heartbeat import HEARTBEAT_LOCK, broadcast
@@ -401,6 +402,44 @@ def overseer_keeper(channels, stop_after=None):
         if stop_after is not None:
             return
         overseer.POKE.wait(min(overseer.EVERY_S, overseer.intake.QUIET_S + 10) if poked else overseer.EVERY_S)
+
+
+def token_keeper(channels, stop_after=None, tick=None):
+    """Token use (core/tokens.py): every SCAN_S a niced child counts what is new, reads the weekly pace and checks the
+ token-saving parts against how often jobs are sent back; what it prints is told in chat, a line each."""
+    tick = tick or (lambda: subprocess.run(["/usr/bin/nice", "-n", "15", sys.executable, tokens.__file__, "tick"],
+                                           capture_output=True, text=True, timeout=900).stdout)
+    while True:
+        try:
+            for text in filter(None, (x.strip() for x in (tick() or "").splitlines())):
+                broadcast([c for c in channels if c.name != "voice"], text)
+        except Exception:
+            log.exception("token round failed")
+        if stop_after is not None:
+            return
+        time.sleep(tokens.SCAN_S)
+
+
+def looks_keeper(channels, stop_after=None):
+    """Checkpoints of visual work (overseer/looks.py) on their own thread: one stat every looks.STAT_S; a round when the
+ store changed or a due time may have passed. A look takes a minute or two and never holds up anything else."""
+    by_name = {c.name: c for c in channels}
+    seen, last = None, 0.0
+    while True:
+        try:
+            mark = dispatch.checkpoint.mark()
+            if mark != seen or time.monotonic() - last >= looks.EVERY_S:
+                seen, last = mark, time.monotonic()
+                for origin, text in looks.tick(dispatch):
+                    try:
+                        _tell(channels, by_name, origin or overseer.WEB, text)
+                    except Exception:
+                        log.exception("looks notice failed: %s", text)
+        except Exception:
+            log.exception("looks round failed")
+        if stop_after is not None:
+            return
+        time.sleep(looks.STAT_S)
 
 
 def veil_keeper(every=60, stop_after=None):

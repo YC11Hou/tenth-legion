@@ -57,12 +57,20 @@ JOB_ID = re.compile(r"J\d{8}-\d{6}-[0-9a-f]{4}")
 # The note dispatch.py opens a resumed job with (its {result} is cut text, so brackets in it may not close), both languages.
 RESUMED = [tuple(re.sub(r"<NAME>.*", "", x).strip() for x in re.split(r"\{job_id\}|\{result\}", i18n.table(la)["prompts.dispatch.resume_head"]))
            for la in i18n.LANGS]
+# The overseer opens a step it gives out with a note naming the matter; up to that name, both languages.
+OVERSEEN = [re.compile(re.sub(r"<NAME>|\\{n\\}", ".{1,60}?", re.escape(i18n.table(la)[k].partition("{title}")[0])) + "(.+?)"
+                       + re.escape(i18n.table(la)[k].partition("{title}")[2].partition("{id}")[0]) + r"M\d")
+            for la in i18n.LANGS for k in ("prompts.overseer.push", "prompts.overseer.plan_task")]
 
 
 def title(rec, depth=8) -> str:
     """What REC is about, on one line: its task without the opening note that only says which job it continues; one that
- merely goes on after a break (liveness, a restart) has the title of the job it continues, never the note's own words."""
+ merely goes on after a break (liveness, a restart) has the title of the job it continues, never the note's own words;
+ a step the overseer gave out has the name of its matter."""
     text = " ".join((rec.get("prompt") or "").split())
+    matter = next((m for m in (x.match(text) for x in OVERSEEN) if m), None)
+    if matter:
+        return matter[1]
     before = (rec.get("decision") or {}).get("of")
     if not before:
         return text

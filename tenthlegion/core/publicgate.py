@@ -26,7 +26,6 @@ from __future__ import annotations
 import argparse
 import contextlib
 import fcntl
-import fnmatch
 import hashlib
 import json
 import os
@@ -250,7 +249,7 @@ class Rules:
         self.key = hashlib.sha1(json.dumps(stamp).encode()).hexdigest()[:16]
 
     def path(self, path):
-        if any(fnmatch.fnmatch(path, g) or fnmatch.fnmatch(Path(path).name, g) for g in autopush.PRIVATE_PATHS):
+        if autopush.private_path(path):
             yield "private_path", path, 0
         yield from self.text(path, "", path, plain=False)
 

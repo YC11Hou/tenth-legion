@@ -164,6 +164,7 @@
  "prompts.proofshot.sep": "；",
  "prompts.proofshot.tail": "。照 {EVIDENCE}/<日期>/ 存图、登记 INDEX.md，回报里用 ![名称](<绝对路径>) 附上",
  "prompts.proofshot.unlisted": "截图没登记在 {index}：{name}",
+ "prompts.requirements.below": "全文见下面的长期倾向",
  "prompts.requirements.chat_head": "[要求汇总（requirements.py）：下面这条消息涉及的事项的已有要求，回复 / 转述之前逐条过一遍，派单时这份清单会自动带给 agent]\n",
  "prompts.requirements.chat_ids": "\n- 相关条目：{join}",
  "prompts.requirements.chat_tail": "\n[要求汇总结束，以下是他的消息]",
@@ -217,7 +218,7 @@
  "prompts.supervise.bg_unreported": "后台任务 {join} 还没回报就结束了回合",
  "prompts.supervise.check_err": "验收调用出错：{e!r}",
  "prompts.supervise.criteria_reqs": "\n\nThe request may come with 「本事项完整要求清单」 (Tenth Legion's requirements gathered from this matter's and like matters' earlier rules, his preferences, lessons and words). Turn the items that apply to this job's deliverable into checklist items; leave out the ones that do not apply.",
- "prompts.supervise.deploy_missing": "改了服务加载的代码却把重启留给别人：提交后自己跑 `./tenthlegionctl redeploy`，把它最后一行读回结果写进回报",
+ "prompts.supervise.deploy_missing": "改了服务加载的代码却把上线留给别人：在自己的分支提交后用 `python3 tenthlegion/core/mergeq.py submit --title \"...\"` 交进合并队列（整批只重启一次服务），把收据（Q…）写进回报",
  "prompts.supervise.deploy_why": "回报写着要等服务重启，没有自己安全重启并读回",
  "prompts.supervise.dirty_before": "开始时就已经未提交的文件（不是本任务改的）：\n",
  "prompts.supervise.done_err": "完成核验出错：{e!r}",
@@ -259,7 +260,7 @@
  "prompts.supervise.selfdo_why": "把能自己做的事推给了 <NAME>：{hits}",
  "prompts.supervise.sep": "；",
  "prompts.supervise.substantive": "最后一条消息只是计时器 / 收尾说明，发回对话的正文改取本任务最后一条实质汇报：\n",
- "prompts.supervise.system_note": "Tenth Legion supervises this job for <NAME>. Ending your turn means you are reporting the task finished: the supervisor then checks the work against the request and the evidence (git changes, commands, your final message), and if anything is missing it sends you back to finish it, in messages headed '[dispatch supervisor {v1}]'. Do not end a turn to wait for background work: wait for it within the turn, or keep working until it reports. When you stop on something only <NAME> can answer (a value, a choice), write the question and every option verbatim (e.g. all entries of the dropdown): Tenth Legion puts it to him in chat as it stands. If the job writes a report file (.pdf /.md), your final message must itself carry the report's conclusions (conclusion first, then the key facts) and attach the file as `![name](<absolute path>)`; a final message that only points to an earlier one ('上面那条汇报就是最终结果') is sent back.",
+ "prompts.supervise.system_note": "Tenth Legion supervises this job for <NAME>. Ending your turn means you are reporting the task finished: the supervisor then checks the work against the request and the evidence (git changes, commands, your final message), and if anything is missing it sends you back to finish it, in messages headed '[dispatch supervisor {v1}]'. While a background command (run_in_background) of yours is still running, ending your turn is not a report: the session stays open and you go on with its output the moment it exits. So work on everything else first; when only that wait is left, end the turn with one line naming what you wait for, instead of sleeping and looking again (every look reads the whole conversation again). When you stop on something only <NAME> can answer (a value, a choice), write the question and every option verbatim (e.g. all entries of the dropdown): Tenth Legion puts it to him in chat as it stands. If the job writes a report file (.pdf /.md), your final message must itself carry the report's conclusions (conclusion first, then the key facts) and attach the file as `![name](<absolute path>)`; a final message that only points to an earlier one ('上面那条汇报就是最终结果') is sent back.",
  "prompts.supervise.this_task": "本次任务（项目 {project}）：\n{prompt}",
  "prompts.supervise.tool_counts": "工具调用次数：",
  "prompts.supervise.unpushed": "还没推送到远端的 commit：\n",
@@ -287,5 +288,6 @@
  "prompts.tripjob.rule": "<NAME> is away on a trip: an interview / written test / assessment whose date falls inside the travel window is never a 「重要事项」 reminder (add_reminder.swift and the jobhunt reminder gate refuse it) and never a 「去不去 / 等你定 / 你选」 question for him. One that can move to after he is back is moved; one the other side will not move is simply let pass with no reply, for this session only: never a permanent give-up, never an abandon mark on the company, its later sessions after the trip go on as usual. Report it as one line 「旅途中这一场不参加 / 已改到回来后」, not as a choice.",
  "prompts.waitguard.heavy": "Blocked by Tenth Legion heavy lock: {unlocked}. Simulators, xcodebuild and XCUITest run for one agent at a time on this Mac. Wrap it so it queues for the Mac-wide slot: `python3 {v2} run -- <the same command>` with run_in_background: true; for several calls in a row take a lease first: `python3 …/heavylock.py hold --minutes 20` (exit 75 = still queued, run it again, your place is kept), then `heavylock.py release` when done. In the main checkout `tests/run.py … 33` queues by itself.",
  "prompts.waitguard.live_code": "Tenth Legion waitguard 拦下：{what} 会打开、刷新或守着一个只有 <NAME> 当场批准才能过的登录码（GovID / 扫码 / 手机批准），而他默认不在场。不要打开、不要后台守候。把其余能做的做完就结束本单，在最后写清这一步：做什么、在哪里做、死线；Tenth Legion 会把它记进「重要事项」，他说现在要办时再开码。",
+ "prompts.waitguard.idle_row": "Blocked by Tenth Legion waitguard: this is wait number {n} in a row with no work in between, and every look reads the whole conversation again. Put the condition you are waiting for into ONE background command (`until <condition>; do sleep 15; done; tail -20 <log>` with run_in_background: true; one that is already running needs no second one), then do any other part of the task that is left. When nothing else is left, end your turn with one line naming what you wait for: while a background command of yours runs, the session stays open, nobody judges the job, and you go on with its output the moment it exits.",
  "prompts.waitguard.serial": "Blocked by Tenth Legion waitguard: {serial}. Pass every benchmark number to ONE call, e.g. `python3 tests/run.py --skip-fresh 2 8 12` with run_in_background: true: it runs them in parallel, as many at once as this Mac's live headroom allows (tests/README.md 4 第 13 条), so a set takes about as long as its slowest benchmark instead of their sum. To retry one flaky benchmark, rerun just that number once."
 }

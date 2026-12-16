@@ -262,13 +262,29 @@ NUM = re.compile(r"(?<![\d.])\d{1,3}\.\d{4,}(?![\d])")
 BNUM = re.compile(rb"(?<![\d.])\d{1,3}\.\d{4,}(?![\d])")
 
 
+ESCAPES = re.compile(r"(?:\x1b|\\+(?:u001b|x1b|033))\[[0-9;?]*[A-Za-z]|\\+u[0-9a-fA-F]{4}|%[0-9A-Fa-f]{2}")
+APART = re.compile(r"(?<![A-Za-z0-9_])\d|\][^\[\],]*\w[^\[\],]*\[")      # another number, or a named second list
+NAMED = re.compile(r"(?i)(?<![a-z])(?:lat|lon|lng)[a-z]*\W*$")                 # the second number is called latitude / longitude
+
+
+def _joined(gap) -> bool:
+    """Whether the text between two numbers lets them be one point: a score and the next metric, or the last mean and
+ the first deviation, are not (2026-12-14: video scores and image statistics were zeroed as coordinates)."""
+    if len(gap) > COORD_GAP:
+        return False
+    gap = ESCAPES.sub(" ", gap.decode("utf-8", "replace") if isinstance(gap, (bytes, bytearray)) else gap)
+    return bool(NAMED.search(gap)) or not APART.search(gap)
+
+
 def _coord_spans(matches):
-    """Spans of numbers that form a (lat, lon) pair inside the box, in either order, within COORD_GAP characters."""
+    """Spans of numbers that form a (lat, lon) pair inside the box, in either order, within COORD_GAP characters. A
+ negative number is outside the box."""
     out, prev = set(), None
     for m in matches:
-        v = float(m.group(0))
-        kind = "lat" if LAT[0] <= v <= LAT[1] else "lon" if LON[0] <= v <= LON[1] else None
-        if kind and prev and prev[0] != kind and m.start() - prev[1].end() <= COORD_GAP:
+        v, text_, a = float(m.group(0)), m.string, m.start()
+        sign = text_[a - 1:a] in ("-", b"-") and not text_[max(0, a - 2):max(0, a - 1)].isdigit()
+        kind = None if sign else "lat" if LAT[0] <= v <= LAT[1] else "lon" if LON[0] <= v <= LON[1] else None
+        if kind and prev and prev[0] != kind and _joined(text_[prev[1].end():a]):
             out.update({prev[1].span(), m.span()})
         prev = (kind, m) if kind else None
     return out

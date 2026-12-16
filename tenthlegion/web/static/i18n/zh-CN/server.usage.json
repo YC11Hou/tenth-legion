@@ -1,0 +1,21 @@
+{
+ "server.tokens.hold": "⏳ 本周 token 额度已用 {used}%，比时间进度快了 {ahead} 个百分点（{when} 重置）。Tenth Legion 自己改进自己的单先停，你交代的事照常。",
+ "server.tokens.go": "✅ token 用量回到时间进度附近（已用 {used}%，{when} 重置），Tenth Legion 自己的改进单继续。",
+ "server.tokens.worse": "⚠️ 省 token 的改动上线后，单子平均被打回 {rate} 次（{n} 单），之前是 {before} 次，已自动退回旧做法。",
+ "server.tokens.row": "{name}：{total} 百万 token（{share}%），{calls} 次调用，平均每次带 {ctx}k",
+ "server.tokens.peak": "，最高 {peak}k",
+ "server.tokens.none": "{day} 没有用量记录",
+ "server.tokens.by_source": "按来源：",
+ "server.tokens.by_project": "按项目：",
+ "server.tokens.by_session": "用得最多的会话：",
+ "server.tokens.source.chat": "主会话和通道",
+ "server.tokens.source.job": "派单",
+ "server.tokens.source.follow": "派单续跑",
+ "server.tokens.source.overseer": "统筹",
+ "server.tokens.source.initiative": "闲时主动",
+ "server.tokens.source.standing": "常驻线",
+ "server.tokens.source.supervise": "监督",
+ "server.tokens.source.heartbeat": "心跳",
+ "server.tokens.source.subagent": "子 agent",
+ "server.tokens.source.other": "其他小调用"
+}

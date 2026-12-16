@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""What a compaction must never lose (no tokens wasted, and not the smallest loss of function:
+an agent that cannot see its context will not do).
+
+A long session is compacted by the CLI (a dispatched job at ~367K tokens, measured) and its first message, the task
+as he gave it, is then only what the summary says about it. One hook, `ctxbudget.py hook [PART]`, merged into every
+agent (inbox.hook_settings) and chat lane (claude.chat_settings):
+1. PreCompact tells the summary what to keep and writes the whole record (every message of his, every note the agent
+ wrote, files changed, last to-do list) to STATE/compact/<session>.md, so nothing has to be taken from the summary.
+2. SessionStart after a compaction puts back, word for word and from the records: the task, the tasks of the jobs this
+ one continues, every later message of his (also one that never reached a job that stopped), the acceptance
+ checklist, what the supervisor sent back, files changed, the to-do list and the agent's last notes, with the paths
+ of the full record and the raw transcript. The requirements and standing preferences sit in the system prompt,
+ which a compaction never touches.
+The CLI cuts one hook's output to a 2 KB preview past ~10,000 characters (measured 2026-12-16), so PARTS entries each
+return one numbered piece.
+3. env: the window is pinned for every dispatched agent. The CLI compacted most of them at ~367K but, on the same day
+ and version, let others run to 500-965K (2026-12-15: 1,387 calls past 370K, a quarter of the day's tokens). Pinned
+ at the point most already had, and no lower: below it a compaction costs more than it saves
+ (dev/plan/2026-12-16-token-budget.md). Chat lanes compact between turns
+ (chat.COMPACT_AT; the main session too since 12/16, it had no rule and reached 656K); CHAT_WINDOW is their ceiling.
+Switches: `tokens.py switch keep|window off`. Python 3.9, stdlib only; a failure
+never stops a session.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+    sys.path.append(str(Path(__file__).resolve().parents[1]))
+from core import home, tokens  # noqa: E402
+
+WINDOW = {"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000"}     # the CLI compacts ~33K before it
+CHAT_WINDOW = {"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "500000"}   # ~467K, above chat.COMPACT_AT: only a turn that never pauses meets it
+PART, PARTS = 9_300, 5
+TASK_MAX, EARLIER_MAX, SAID_MAX, NOTE_MAX = 14_000, 6_000, 2_500, 1_200   # characters put back of one text of each kind
+CHAT_KEEP, NOTES_KEEP, FILES_KEEP = 12, 5, 60
+ENVELOPE = re.compile(r"^Conversation info \(untrusted metadata\):\n```json\n.*?\n```\n\n", re.S)
+WRITES = ("Edit", "Write", "MultiEdit", "NotebookEdit")
+KEEP = """Keep all of this in the summary, in the language it was written in:
+1. The goal of the task and every requirement, limit and correction the user gave, quoted word for word.
+2. The complete list of steps: what is done (with file paths, commit ids, queue receipts, measured numbers), what is
+   not done yet, and the step in progress with the exact next action.
+3. Decisions already made and why, approaches that failed and must not be tried again, and every file, date, number or
+   source found to be outdated or wrong, by name, with what holds instead.
+4. Anything running in the background and how to read its result; worktree, branch and file paths in use."""
+
+
+def env(chat=False) -> dict:
+    """What every dispatched agent's (CHAT: every chat lane's) environment gets on top; {} with the part switched off."""
+    return dict(CHAT_WINDOW if chat else WINDOW) if tokens.on("window") else {}
+
+
+def merge(hooks, python) -> dict:
+    """HOOKS (a --settings hooks table) plus this module's entries."""
+    def cmd(*args):
+        return {"type": "command", "timeout": 30, "command": " ".join([json.dumps(python), json.dumps(str(Path(__file__).resolve())), "hook", *args])}
+    hooks.setdefault("PreCompact", []).append({"hooks": [cmd()]})
+    hooks.setdefault("SessionStart", []).append({"matcher": "compact", "hooks": [cmd(str(i)) for i in range(1, PARTS + 1)]})
+    return hooks
+
+
+def _cut(text, n) -> str:
+    """TEXT whole, or its head and tail with the gap named: a requirement often stands at the end."""
+    text = (text or "").strip()
+    return text if len(text) <= n else f"{text[:n * 2 // 3]}\n[... {len(text) - n} characters left out here, whole in the full record ...]\n{text[-(n // 3):]}"
+
+
+def _texts(message) -> str:
+    c = (message or {}).get("content")
+    if isinstance(c, str):
+        return c
+    return "\n".join(b.get("text") or "" for b in c or [] if isinstance(b, dict) and b.get("type") == "text")
+
+
+def read(transcript) -> dict:
+    """{"said": his typed messages, "notes": what the agent wrote, "files": paths it changed, "todo": its last list}."""
+    out = {"said": [], "notes": [], "files": [], "todo": []}
+    with open(transcript, encoding="utf-8", errors="ignore") as fh:
+        for line in fh:
+            if '"user"' not in line and '"assistant"' not in line:
+                continue
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if r.get("isMeta") or r.get("isSidechain") or r.get("isCompactSummary"):
+                continue
+            text = _texts(r.get("message")).strip()
+            if r.get("type") == "user" and text and not text.startswith(("<command-name>", "<local-command", "/compact")):
+                out["said"].append(ENVELOPE.sub("", text))
+            elif r.get("type") == "assistant":
+                if text:
+                    out["notes"].append(text)
+                for b in r["message"].get("content") or []:
+                    if not isinstance(b, dict) or b.get("type") != "tool_use":
+                        continue
+                    arg = b.get("input") or {}
+                    path = arg.get("file_path") or arg.get("notebook_path")
+                    if b.get("name") in WRITES and path:
+                        out["files"] = [f for f in out["files"] if f != path] + [path]
+                    elif b.get("name") == "TodoWrite" and arg.get("todos"):
+                        out["todo"] = [f"[{t.get('status')}] {t.get('content')}" for t in arg["todos"]]
+    return out
+
+
+def _job(j, title, n) -> list:
+    out = [f"## {title}", _cut(j.get("prompt"), n)]
+    for i, f in enumerate(j.get("followups") or [], 1):
+        late = "" if f.get("delivered") else " [this one had not reached the agent yet]"
+        out.append(f"Follow-up {i} ({str(f.get('at') or '')[5:16]}){late}: {_cut(f.get('text'), SAID_MAX if n < 10**6 else n)}")
+    return out
+
+
+def job_block(job, earlier=(), big=False) -> list:
+    """The records of a dispatched JOB that its session needs back, with the jobs it continues before it."""
+    whole = 10 ** 6
+    out = []
+    for e in earlier:
+        out += _job(e, f"The earlier job this one continues ({e.get('id')}): its task still holds", whole if big else EARLIER_MAX)
+    out += _job(job, "The task, as it was given (a later follow-up wins over an earlier line)", whole if big else TASK_MAX)
+    sup = job.get("supervise") or {}
+    if sup.get("criteria"):
+        out += ["## Acceptance checklist"] + [f"{i}. {c}" for i, c in enumerate(sup["criteria"], 1)]
+    back = next((r for r in reversed(sup.get("rounds") or []) if r.get("verdict") == "continue" and r.get("missing")), None)
+    if back:
+        out += ["## Sent back by the supervisor last time for"] + [f"- {m}" for m in back["missing"]]
+    return out
+
+
+def work_block(w, big=False) -> list:
+    """What the transcript itself says was done."""
+    cut = (lambda t, n: t) if big else _cut
+    out = []
+    if w["files"]:
+        out += ["## Files changed in this session, latest last"] + (w["files"] if big else w["files"][-FILES_KEEP:])
+    if w["todo"]:
+        out += ["## The to-do list as it last stood"] + w["todo"]
+    if w["notes"]:
+        out += ["## What you wrote, latest last"] + [f"- {cut(t, NOTE_MAX)}" for t in (w["notes"] if big else w["notes"][-NOTES_KEEP:])]
+    return out
+
+
+def record_path(session) -> Path:
+    return home.state("compact") / f"{re.sub(r'[^A-Za-z0-9-]', '', str(session))}.md"
+
+
+def gather(payload, environ, big=False) -> str:
+    """The text put back; BIG = the full record, nothing cut."""
+    name = environ.get("DISPATCH_JOB")
+    try:
+        w = read(payload["transcript_path"])
+    except OSError:                                  # a fork compacted before its file exists: the records still hold the task
+        w = {"said": [], "notes": [], "files": [], "todo": []}
+    if name:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dispatch"))
+        import dispatch                              # its reader: the record on disk holds codes
+        job = dispatch.read_job(name)
+        body = job_block(job, dispatch.chain(job), big)
+    else:
+        said = w["said"] if big else w["said"][-CHAT_KEEP:]
+        body = ["## The latest messages of this conversation as they came in, oldest first (ones already answered need no "
+                "second answer)"] + [f"{i}. {t if big else _cut(t, SAID_MAX)}" for i, t in enumerate(said, 1)]
+    if big:
+        return "\n".join([f"# Session {payload.get('session_id')}"] + body + work_block(w, True) + ["## Every message received"] + w["said"])
+    head = ["From the records, word for word; it wins over the summary. Go on with the step in progress: do not start over, do not redo what is done.",
+            f"Anything missing here: the full record is {record_path(payload.get('session_id'))}, the raw transcript with every "
+            f"command output is {payload['transcript_path']} (grep it, do not read it whole)."]
+    return "\n".join(head + body + work_block(w))
+
+
+def pieces(text) -> list:
+    """TEXT in at most PARTS pieces of PART characters, broken at line ends where one is near."""
+    out = []
+    while text and len(out) < PARTS:
+        if len(out) == PARTS - 1:
+            text = _cut(text, PART - 100)
+        end = len(text) if len(text) <= PART else max(text.rfind("\n", PART // 2, PART), 0) or PART
+        out.append(text[:end])
+        text = text[end:].lstrip("\n")
+    return out
+
+
+def hook(part=None, stdin=sys.stdin, environ=os.environ) -> str:
+    try:
+        payload = json.load(stdin)
+        if not tokens.on("keep"):
+            return ""
+        if payload.get("hook_event_name") == "PreCompact":
+            path = record_path(payload["session_id"])
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(gather(payload, environ, big=True), encoding="utf-8")
+            return KEEP
+        if payload.get("hook_event_name") == "SessionStart" and payload.get("source") == "compact" and part:
+            rows = pieces(gather(payload, environ))
+            return f"[After the compaction, part {part} of {len(rows)}; read the parts in number order]\n{rows[part - 1]}" if part <= len(rows) else ""
+    except Exception as e:                           # noqa: BLE001 (the summary alone still carries the session)
+        print(f"ctxbudget: {type(e).__name__}: {e}", file=sys.stderr)
+        if not part:
+            return KEEP
+    return ""
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["hook"]:
+        print(hook(int(sys.argv[2]) if len(sys.argv) > 2 else None), end="")
+    else:
+        print(__doc__)

@@ -115,6 +115,7 @@ from zoneinfo import ZoneInfo
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import inbox  # noqa: E402 (follow-ups to running jobs)
 import terminal  # noqa: E402 (the job runs in the real Claude Code terminal; its bytes are kept as is)
+import checkpoint  # noqa: E402 (Checkpoint: visual work is looked at as a draft, before the render and when finished)
 import supervise  # noqa: E402 (supervise: checklist at the start, verdict at every turn end, sent back until done)
 import liveness  # noqa: E402 (liveness: a job that stopped without ending its turn is pushed on or resumed)
 import longrun  # noqa: E402 (background long tasks: what an agent leaves running is registered, watched, reported in chat)
@@ -129,6 +130,7 @@ import scheduled  # noqa: E402 (timed dispatch: run --at keeps the job on disk, 
 from scheduled import localtz  # noqa: E402 
 from core import home as jvhome  # noqa: E402 (the data root)
 from core import veil  # noqa: E402 
+from core import ctxbudget  # noqa: E402 (when an agent compacts, and what it must not lose then)
 import ai  # noqa: E402 (which AI runs the agents and the small judgements: one setting, ai/README.md)
 from core import i18n, owner  # noqa: E402 (interface language: the relay and the brief follow `language` in config)
 from core import privacy  # noqa: E402 (no agent opens System Settings: `open` shim and flag in its environment)
@@ -1040,6 +1042,8 @@ def follow(job_id, text, origin=None, mcp=(), urgent=False) -> dict:
     job = read_job(job_id)
     reconcile(job)
     urgent = bool(urgent) and not line_of(job)
+    with contextlib.suppress(Exception):             # these words turn a running job into visual work
+        text += checkpoint.joined(job, text) if job["status"] in LIVE else ""
     with locked():
         job = read_job(job_id)
         live = job["status"] in LIVE
@@ -1285,6 +1289,10 @@ def prepare(job_id, back) -> dict:
     if supervise.enabled():
         job = update_job(job_id, supervise=dict(supervise.begin(job, chain(job), supervise.judge_bin(claude_bin())),
                          base=supervise.baseline(job["cwd"], terminal.transcript_path(job["cwd"], job["session"]))))
+    try:     # visual work gets its three checkpoints; the checklist call above said whether it is
+        checkpoint.begin(job, chain(job), (job.get("supervise") or {}).get("visual"))
+    except Exception:                # noqa: BLE001 (a broken store never stops a dispatch)
+        pass
     return update_job(job_id, mcp=mcp_scope(job))
 
 
@@ -1296,9 +1304,10 @@ def worker_note(job) -> str:
         import pref_service
         from_prefs = pref_service.context(["dispatch"])
     with contextlib.suppress(Exception):
-        reqs = requirements.for_job(job)["block"]
+        from core import tokens
+        reqs = requirements.for_job(job, full=from_prefs if tokens.on("prefs_once") else "")["block"]
     return "\n\n".join(x for x in (system_note(), testskip.system_note(job), deploy_note(job), inbox.system_note(job), supervise.system_note(job) if job.get("supervise")
-                                   else "", longrun.system_note(Path(__file__).resolve()),
+                                   else "", checkpoint.system_note(job), longrun.system_note(Path(__file__).resolve()),
                                    blocked.system_note(Path(blocked.__file__).resolve()), sibling_note(job),
                                    toolset.system_note(job["mcp"]), localtz.note(), reqs, from_prefs) if x)
 
@@ -1318,6 +1327,7 @@ def work(job_id):
         env = privacy.guarded({k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")})
         env[inbox.HOOK_ENV] = job_id
         env["CLAUDE_CODE_SUBAGENT_MODEL"] = SUBAGENT_MODEL
+        env.update(ctxbudget.env())
         was = back if back.get("at") == "parked" else {}
         if not was:                                  # told to make way while the checklist was written
             governor.wait_admitted(sys.modules[__name__], job_id, aside=lambda: step_aside(job_id, "ready"))
@@ -1486,7 +1496,7 @@ def work_terminal(job_id, job, note, env, deadline, timed_out, live, switch=Fals
     cols, rows = terminal.start_size(STATE / terminal.LAST_SIZE)
     terminal.trust(job["cwd"])      # a folder never opened in Claude Code would hold the TUI on its trust dialog
     term = live["pty"] = terminal.Pty(cmd, job["cwd"], dict(terminal.clean_env(env, (cols, rows)),
-                                      CLAUDE_CODE_SUBAGENT_MODEL=SUBAGENT_MODEL), tty_path, (cols, rows))
+                                      CLAUDE_CODE_SUBAGENT_MODEL=SUBAGENT_MODEL, **ctxbudget.env()), tty_path, (cols, rows))
     update_job(job_id, claude_pid=term.pid, tty={"cols": cols, "rows": rows, "resizable": True, "marks": True})
     typer = term.type
 

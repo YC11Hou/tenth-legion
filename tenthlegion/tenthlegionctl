@@ -250,6 +250,7 @@ case "$cmd" in
   restart) launchctl kickstart -k "$DOMAIN/$LABEL"; echo restarted ;;
   redeploy) exec "$PYTHON" "$HERE/core/deploy.py" redeploy "$@" ;;
   ai) exec "$PYTHON" "$HERE/ai/setup.py" "$@" ;;
+  tokens) exec "$PYTHON" "$HERE/core/tokens.py" "$@" ;;
   backlog) exec "$PYTHON" "$HERE/core/backlog.py" "$@" ;;
   deploy-status) exec "$PYTHON" "$HERE/core/deploy.py" status ;;
   tz)

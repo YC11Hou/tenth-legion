@@ -1,0 +1,21 @@
+{
+ "server.tokens.hold": "⏳ {used}% of this week's token quota is used, {ahead} points ahead of the clock (resets {when}). Tenth Legion's work on its own code waits; everything you ask for goes on.",
+ "server.tokens.go": "✅ Token use is back near the clock ({used}% used, resets {when}); Tenth Legion's own improvement work goes on.",
+ "server.tokens.worse": "⚠️ Since the token-saving changes went live, jobs were sent back {rate} times on average ({n} jobs), {before} before; the old behaviour is back.",
+ "server.tokens.row": "{name}: {total}M tokens ({share}%), {calls} calls, {ctx}k context per call",
+ "server.tokens.peak": ", peak {peak}k",
+ "server.tokens.none": "no token records for {day}",
+ "server.tokens.by_source": "By source:",
+ "server.tokens.by_project": "By project:",
+ "server.tokens.by_session": "Biggest sessions:",
+ "server.tokens.source.chat": "main session and lanes",
+ "server.tokens.source.job": "dispatched jobs",
+ "server.tokens.source.follow": "jobs continued",
+ "server.tokens.source.overseer": "overseer",
+ "server.tokens.source.initiative": "initiative",
+ "server.tokens.source.standing": "standing lines",
+ "server.tokens.source.supervise": "supervisor",
+ "server.tokens.source.heartbeat": "heartbeat",
+ "server.tokens.source.subagent": "subagents",
+ "server.tokens.source.other": "other small calls"
+}

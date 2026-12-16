@@ -301,8 +301,9 @@ HEAD = i18n.t("prompts.requirements.head")
 INFER = (i18n.t("prompts.requirements.infer"))
 
 
-def block(g, text="") -> str:
-    """The section put into the agent's system prompt."""
+def block(g, text="", full="") -> str:
+    """The section put into the agent's system prompt. A preference FULL (the preferences block below it) spells out is
+ only named here: the cut copy said less than the one it repeated."""
     if not (g["rules"] or g["prefs"] or g["lessons"] or g["said"]):
         return ""
     want = terms(text)
@@ -315,7 +316,7 @@ def block(g, text="") -> str:
                 for i, r in enumerate(g["rules"], 1)]
     if g["prefs"]:
         out.append(i18n.t("prompts.requirements.h2"))
-        out += [f"{i}. [{p['id']}] {_short(p['text'], 260)}" for i, p in enumerate(g["prefs"], 1)]
+        out += [f"{i}. [{p['id']}] {i18n.t('prompts.requirements.below') if p['text'] in full else _short(p['text'], 260)}" for i, p in enumerate(g["prefs"], 1)]
     if g["lessons"]:
         out.append(i18n.t("prompts.requirements.h3"))
         out += [f"{i}. [{u['id']}] {_best_part(u['text'], want)}" for i, u in enumerate(g["lessons"], 1)]
@@ -325,11 +326,11 @@ def block(g, text="") -> str:
     return "\n".join(out)
 
 
-def for_job(job) -> dict:
+def for_job(job, full="") -> dict:
     """The job's requirement record: what block and the supervisor use."""
     text = "\n".join([job.get("prompt") or ""] + [f.get("text") or "" for f in job.get("followups") or []])
     g = gather(text, job.get("project"), exclude={job.get("id")})
-    return {"kinds": g["kinds"], "earlier": g["earlier"], "items": items(g), "block": block(g, text)}
+    return {"kinds": g["kinds"], "earlier": g["earlier"], "items": items(g), "block": block(g, text, full)}
 
 
 def warm():

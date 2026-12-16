@@ -113,6 +113,8 @@ def chat_settings(workspace):
     draftcheck.merge(hooks, sys.executable)
     from . import publicgate    # whatever makes something public passes the one privacy gate first
     publicgate.merge(hooks, sys.executable)
+    from . import ctxbudget     # what a compaction must keep
+    ctxbudget.merge(hooks, sys.executable)
     return json.dumps({"permissions": {"deny": deny}, "hooks": hooks})
 
 
@@ -219,7 +221,8 @@ class ClaudeStream:
             "--effort", runner.cfg.get("chat_effort", "high"), "--settings", settings or chat_settings(cwd)]
         if not persist:
             cmd.append("--no-session-persistence")
-        env = {**claude_env(), "CLAUDE_CODE_SUBAGENT_MODEL": self.subagent_model,   # chat only, never the heartbeat
+        from . import ctxbudget
+        env = {**claude_env(), **ctxbudget.env(chat=True), "CLAUDE_CODE_SUBAGENT_MODEL": self.subagent_model,   # chat only, never the heartbeat
                "DISPATCH_FROM_CHAT": "1"}   # dispatch.py asked_now: what it dispatches here is the user's own
         log.info("claude stream start cwd=%s resume=%s session=%s", cwd, resume, session_id)
         self.proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.PIPE,

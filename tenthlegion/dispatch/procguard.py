@@ -249,9 +249,21 @@ def browser_verdict(command):
         return None
 
 
+def look_verdict(command):
+    """A visual job renders and goes live only after its pictures were looked at."""
+    if not re.search(r"push|deploy|submit|render|\.(?:mp4|mov|webm|gif|pptx|pdf)\b", command, re.I):
+        return None                             # nothing it could refuse: spare every other call the import
+    try:
+        sys.path.insert(0, str(HERE))
+        import checkpoint
+        return checkpoint.denied(command, os.environ.get("DISPATCH_JOB"))
+    except Exception:                           # noqa: BLE001 (fail open)
+        return None
+
+
 def verdict(command):
     """None to allow, or the reason a Bash command is denied."""
-    other = phone_verdict(command) or settings_verdict(command) or browser_verdict(command)
+    other = phone_verdict(command) or settings_verdict(command) or browser_verdict(command) or look_verdict(command)
     if other:
         return other
     if not KILLERS.search(command):

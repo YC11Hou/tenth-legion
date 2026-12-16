@@ -1,0 +1,18 @@
+{
+ "prompts.checkpoint.stage_draft": "分镜 / 首版草稿",
+ "prompts.checkpoint.stage_prerender": "正式渲染 / 上线前",
+ "prompts.checkpoint.stage_final": "成品",
+ "prompts.checkpoint.contract": "Visual work: checkpoints. This job makes something <NAME> judges by how it looks, so Tenth Legion looks at it at three points, long before he does:\n1. `draft`（分镜 / 首版草稿）: the storyboard or the first version, as rough as it is, by {at} his time (about {draft} min of work).\n2. `prerender`（正式渲染 / 上线前）: the piece as it will be, right before the formal render or before anything goes live (push, deploy, hand-in); within {prerender} min after the draft passed.\n3. `final`（成品）: the finished piece itself (frames taken from the finished film; a screenshot of the live page); within {final} min after that.\nAt each point make 1 to {n} pictures that show the whole of it (a film: one sheet of frames across its length; a page: its forms side by side; a deck: one sheet of its slides) and register them: `{tool} add draft IMAGE... --note \"what this is\"`. They are copied to {folder}; nothing else needs to be sent to anyone.\nThen go on with work that does not depend on the look, and run `{tool} wait` before anything that does. The verdict comes within a few minutes: `pass`, or `back` with what is off and what to change, also sent to you as a follow-up. Sent back: fix it and register the new pictures under the same stage. The same picture is never looked at twice.\nUntil `prerender` has passed, films and decks written into a delivery folder and pushes / deploys are refused; a command that only makes the next picture to register may start with `{mark}`. Until `final` has passed the job is not done. When a stage needs longer, say so beforehand: `{tool} due STAGE \"YYYY-MM-DD HH:MM\" --why \"...\"` (his time).\nBefore you register, hold your own pictures against every word of his in this task and the version he approved; never go back to a look he turned down.",
+ "prompts.checkpoint.where": "\nThis work already passed some checkpoints before this round; the next one is: {stage}. `show` lists the verdicts so far.",
+ "prompts.checkpoint.no_card": "{job} 不在视觉检查点约定里，不用登记。",
+ "prompts.checkpoint.bad_image": "登记不了：{files}。要 1 到 {n} 张存在的 PNG / JPEG / WebP 图；视频先抽帧拼成一张。",
+ "prompts.checkpoint.seen_before": "这组图在「{stage}」已经审过，同一张图不审第二次。请交这一步真正的新图。",
+ "prompts.checkpoint.order": "「{want}」还没通过，不能进「{stage}」。先登记并通过「{want}」。",
+ "prompts.checkpoint.added": "{row}\n已存好，几分钟内审完。先做不依赖画面的部分；要用到结论时运行 `{tool} wait`。",
+ "prompts.checkpoint.again": "{row}\n这组图已经登记过，不重复审。",
+ "prompts.checkpoint.denied": "检查点：「{stage}」还没通过，正式渲染和上线先不做。把这一步的图登记上：`{tool} add {step} 图片...`，再 `{tool} wait` 等结论。如果这条命令只是为了做出要登记的图，在命令最前面加 `{mark}`。",
+ "prompts.checkpoint.denied_wait": "检查点：「{stage}」的图正在审，几分钟内有结论：`{tool} wait`。通过之后再正式渲染或上线。如果这条命令只是为了做出要登记的图，在命令最前面加 `{mark}`。",
+ "prompts.checkpoint.owes": "视觉检查点「{stage}」还没有登记图：做出这一步的抽帧图或截图，运行 `{tool} add {step} 图片...`，再 `{tool} wait` 等到通过",
+ "prompts.checkpoint.owes_look": "视觉检查点「{stage}」的图还没审完：运行 `{tool} wait` 等结论，通过后再交",
+ "prompts.checkpoint.owes_back": "视觉检查点「{stage}」被打回，还没改好重新登记：{why}"
+}
