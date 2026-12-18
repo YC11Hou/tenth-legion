@@ -19,5 +19,11 @@
   "server.promise.only_time": "只报了时间，东西还没给到",
   "server.promise.proof_how": "约好的东西已发到他的聊天",
   "server.promise.proof": "{what}，{at} 已发出",
-  "server.promise.sep": "、"
+  "server.promise.sep": "、",
+  "server.promise.why_resumed": "已把 {project} 的 agent 接回来接着做（{id}）",
+  "server.promise.why_unplaced": "找不到在做它的 agent，也对不上总账里的事，派不出去",
+  "server.promise.why_refused": "想接回 {project} 的 agent，没派出去：{why}",
+  "server.promise.stuck_on": "现在在做它的是 {project} 的 {id}。",
+  "server.promise.stuck": "❓ {what}原说 {was} 给你，已经改了 {n} 次时间还没交到，我不再自己往后改。原因：{why}。{on}要接着等、换个做法，还是这件先不要了？",
+  "server.promise.stuck_now": "❓ {what}原说 {was} 给你，现在派不出人接着做。原因：{why}。{on}要换个做法，还是这件先不要了？"
 }

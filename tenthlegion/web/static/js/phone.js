@@ -59,7 +59,8 @@ const Phone = (() => {
     // A short screen shows fewer recent chats (the rest stay under "View all"), so "View all" is always fully visible above the list's edge.
     const list = drawer.querySelector(".md-scroll");
     const fit = () => {
-      const all = list.querySelector("#md-recent .cv-all"), rows = [...list.querySelectorAll("#md-recent .cv-row")];
+      // The Agent heading and its first agent, whole, show in the first view too, as on the web page; the App's screen cut it (M0003, 12/18).
+      const head = list.querySelector("#md-agents-h"), job = list.querySelector("#md-agents .md-job"), all = head && head.querySelector(".md-n") ? job || head : list.querySelector("#md-recent .cv-all"), rows = [...list.querySelectorAll("#md-recent .cv-row")];
       rows.forEach((r) => { if (r.dataset.fit) { r.hidden = false; delete r.dataset.fit; } });
       if (!all || !list.clientHeight) return;
       const edge = list.getBoundingClientRect().bottom - 18 + list.scrollTop;
@@ -67,7 +68,15 @@ const Phone = (() => {
         const r = shown.pop(); r.hidden = true; r.dataset.fit = "1";
       }
     };
-    const more = () => list.toggleAttribute("data-more", list.scrollHeight - list.scrollTop - list.clientHeight > 34);
+    // A row the edge would cut is not shown at all: everything from its top down is clear, the 12px above it fade, so the list
+    // ends on whole rows and room, the same on the phone page and in the App (M0003, 12/18 C81 / C82).
+    const more = () => {
+      const on = list.scrollHeight - list.scrollTop - list.clientHeight > 34, edge = list.getBoundingClientRect().bottom;
+      list.toggleAttribute("data-more", on);
+      const cut = on && [...list.querySelectorAll("#md-recent .cv-row, #md-recent .cv-all, #md-agents-h, #md-agents .md-job, #md-agents .md-none")]
+        .map((e) => e.getBoundingClientRect()).find((r) => r.height && r.top < edge && r.bottom > edge - 12);
+      list.style.setProperty("--md-fade", `${cut ? Math.max(0, Math.round(edge - cut.top) + 2) : 0}px`);
+    };
     const lay = () => { fit(); more(); };
     layDrawer = lay;
     list.addEventListener("scroll", more, { passive: true });

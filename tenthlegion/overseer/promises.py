@@ -48,6 +48,7 @@ STEADY_S, PLAIN_S = 4, 15       # unchanged this long; a kind whose end cannot b
 BUSY_S = 40                     # a turn going on in the conversation may be sending the piece itself: waited for at most this
 TRIES, RETRY_S = 3, 20
 STEP_MIN = 10                   # a new time is at least this far away, more with every slip
+SLIPS_MAX = 2                   # moved at most this often; the next miss is put to him as a question, never moved again
 AHEAD_S, KEEP_S = 14 * 86400, 14 * 86400
 NIGHT = (23, 8)                 # from the second slip on, nobody is told new times through the night
 JOBS_MAX, FILES_MAX = 8, 14
@@ -380,7 +381,7 @@ def record(d, row, p, now):
         if old:
             if abs(old["at"] - p["at"]) >= 60:
                 old["moves"] = old["moves"] + [{"from": old["at"], "to": p["at"], "why": "said", "msg": row["id"], "at": row["ts"]}]
-                old.update(at=p["at"], looked=0, slips=0)
+                old.update(at=p["at"], looked=0, slips=0, stuck=None)
             old.update(msg=row["id"], said=ledger.ts_of(row["ts"]), job=p["job"] or old["job"], files=p["files"] or old["files"])
             old["msgs"] = [*(old.get("msgs") or []), row["id"]][-20:]
             return dict(old)
@@ -773,6 +774,49 @@ def look_ahead(d, r, job, ask, now):
     put(r["id"], ahead={"for": r["at"], "keeps": keeps, "at": at, "why": held or why, "state": f["state"]})
 
 
+def matter_of(r):
+    """The ledger matter this promise is a piece of: its title opens the promise's words, or nearly all of it is there."""
+    best, score = None, 0.0
+    for it in ledger.items():
+        if it.get("closed"):
+            continue
+        t = ledger.norm(it["title"])
+        k = 1.0 if t and ledger.norm(r["what"]).startswith(t) else like(it["title"], r["what"])
+        if k > score:
+            best, score = it, k
+    return best if score >= 0.8 else None
+
+
+def resume(d, r, job) -> tuple:
+    """(job, why not): nobody is on the piece. Its own session is taken up again, else the newest work of its matter
+ (bound only, when that runs); the job id goes on the promise. Nothing to take up: (None, the reason)."""
+    if not job:
+        it = matter_of(r)
+        job = leaf(d, {"job": it["jobs"][-1]}) if it and it.get("jobs") else None
+        if not job:
+            return None, i18n.t("server.promise.why_unplaced")
+        if job["status"] in d.LIVE:
+            put(r["id"], job=job["id"])
+            return job, ""
+    if job["status"] in d.LIVE:
+        return job, ""
+    try:
+        folder(r).mkdir(parents=True, exist_ok=True)
+        got = d.follow(job["id"], i18n.t("prompts.promise.resume", what=r["what"], at=clock(r["first"]), folder=folder(r)))
+    except Exception as e:                          # noqa: BLE001 (refused or broken: said, never moved silently)
+        return None, i18n.t("server.promise.why_refused", project=job["project"], why=ledger._clip(str(e), 100))
+    nxt = got.get("continued") or got.get("job") or job
+    put(r["id"], job=nxt["id"])
+    return nxt, ""
+
+
+def stuck(d, r, job, why, tell, now):
+    """Moved twice already, or nobody can be sent: one plain question to him, then only watched for the piece."""
+    on = i18n.t("server.promise.stuck_on", id=job["id"], project=job["project"]) if job else ""
+    tell(r["chan"], i18n.t("server.promise.stuck" if r["slips"] else "server.promise.stuck_now", what=r["what"], was=clock(r["first"]), n=r["slips"], why=why, on=on))
+    put(r["id"], stuck=ledger.now_iso(now), stuck_why=why)
+
+
 def late(d, r, job, tell, now):
     """Say the new time and the reason, once per time; the record moves with it."""
     a = r.get("ahead") or {}
@@ -780,6 +824,13 @@ def late(d, r, job, tell, now):
         f = facts(d, r, job)
         at, why = rule(r, f, now)
         a = {"at": at, "why": why, "state": f["state"]}
+    refused = ""
+    if a["state"] in ("ended", "nobody"):          # "picking it up now" while nobody was sent
+        job, refused = resume(d, r, job)
+        if job:
+            a = dict(a, state="resumed", why=i18n.t("server.promise.why_resumed", project=job["project"], id=job["id"]))
+    if refused or r["slips"] >= SLIPS_MAX:
+        return stuck(d, r, job, refused or a["why"], tell, now)
     at = round_up(max(a["at"], now + STEP_MIN * 60))
     local = datetime.fromtimestamp(at, localtz.zone())
     if r["slips"] and (local.hour >= NIGHT[0] or local.hour < NIGHT[1]):
@@ -866,6 +917,8 @@ def one_step(d, r, tell, busy, ask, now):
     done = job and job["status"] == "done" and job.get("notified")
     if r["kind"] == "words" and done:               # its report is the answer, and it is in the chat
         return close(r["id"], via="report")
+    if r.get("stuck"):                              # put to him already: no more new times, the piece still goes out
+        return None
     gone = r.get("job") and not r["slips"] and (not job or job["status"] not in d.LIVE) and now - ledger.ts_of((job or {}).get("finished") or "") > 90 and not places(r, job)
     if (not job or job["status"] not in d.LIVE) and settling(r, job, now):
         return None
@@ -914,7 +967,7 @@ def tick(d, tell, busy=lambda chan: False, ask=None, now=None):
 
 def overtime(d, r, tell, now):
     r = next((x for x in load()["rows"] if x["id"] == r["id"]), None)
-    if r and urgent(r, now) and now - r["at"] >= 20:
+    if r and urgent(r, now) and now - r["at"] >= 20 and not r.get("stuck"):
         late(d, r, leaf(d, r), tell, now)
 
 

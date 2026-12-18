@@ -63,6 +63,27 @@ const Commands = (() => {
     P.box.hidden = false;
     P.ta.setAttribute("aria-expanded", "true");
     mark(true);
+    halo();
+  }
+
+  // The palette's top edge never slices a line of text: the line it cuts is covered whole in the page colour (--halo on the
+  // panel, read by its --sh-halo); an image or a gap between lines gets no cover at all (M0003, 12/18 C81-C84).
+  function halo() {
+    const b = P.box, chat = document.querySelector("#chat");
+    if (!b || b.hidden || !chat) return;
+    const top = b.getBoundingClientRect().top - new DOMMatrix(getComputedStyle(b).transform).m42, rg = document.createRange();   // where it lands, not mid slide-in
+    let cut = 0;
+    for (const m of chat.querySelectorAll(".msg")) {
+      const r = m.getBoundingClientRect();
+      if (r.bottom <= top || r.top >= top) continue;
+      const w = document.createTreeWalker(m, NodeFilter.SHOW_TEXT);
+      for (let n; (n = w.nextNode());) {
+        if (!n.data.trim()) continue;
+        rg.selectNodeContents(n);
+        for (const q of rg.getClientRects()) if (q.top < top - 0.5 && q.bottom > top + 0.5) cut = Math.max(cut, top - q.top);
+      }
+    }
+    b.style.setProperty("--halo", `${cut ? Math.ceil(cut) + 4 : 0}px`);
   }
 
   function mark(scroll) {
@@ -148,6 +169,8 @@ const Commands = (() => {
     P.ta.addEventListener("focus", () => load());
     P.ta.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== P.ta) close(); }, 0));
     dock.addEventListener("submit", close, true);
+    addEventListener("scroll", () => { if (!P.box.hidden) halo(); }, { capture: true, passive: true });
+    P.box.addEventListener("animationend", halo);
     P.box.addEventListener("pointerdown", (e) => e.preventDefault());      // keep focus (and the iOS keyboard) in the textarea
     P.box.addEventListener("click", (e) => { const o = e.target.closest(".cmd-opt"); if (o) complete(+o.dataset.i, false); });
     P.box.addEventListener("mousemove", (e) => {

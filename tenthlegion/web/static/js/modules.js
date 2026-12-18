@@ -207,13 +207,15 @@ const Modules = (() => {
 
   // ---- settings ----
   const perms = (m) => (m.permissions.length ? `<small>${t("ui.modules.may")}</small><ol>${m.permissions.map((p) => `<li>${esc(p.text)}</li>`).join("")}</ol>` : `<small>${t("ui.modules.mayNothing")}</small>`);
+  // One control at a time (a switch above Cancel / Open did the same thing twice): the switch, or while it asks
+  // what the module may do, only Cancel and Open.
   function row(m, i) {
     const state = m.sample ? "sample" : m.phase, on = m.phase === "on";
     const move = (d, at) => `<button type="button" class="mo-move ${d}" data-move="${d}" aria-label="${t("ui.modules." + d)}" title="${t("ui.modules." + d)}"${at ? " disabled" : ""}>${Icon("down")}</button>`;
     return `<div class="dk-set mo-row" data-id="${esc(m.id)}" data-phase="${state}"><div class="mo-what"><b>${Icon(m.icon)}<span>${esc(m.name)}</span></b>${m.note ? `<small>${esc(m.note)}</small>` : ""}
         <small class="mo-state" role="status"><i></i><span>${t("ui.modules." + state)}${m.why ? ` · ${esc(m.why)}` : ""}</span></small></div>
-      ${m.sample ? "" : move("up", i === 0) + move("down", i === rows.length - 1)}
-      <button type="button" class="dk-switch" role="switch" aria-checked="${on}" aria-label="${esc(m.name)}"${m.phase === "broken" || busy ? " disabled" : ""}><i></i></button>
+      ${m.sample || asking === m.id ? "" : move("up", i === 0) + move("down", i === rows.length - 1)}
+      ${asking === m.id ? "" : `<button type="button" class="dk-switch" role="switch" aria-checked="${on}" aria-label="${esc(m.name)}"${m.phase === "broken" || busy ? " disabled" : ""}><i></i></button>`}
       ${asking === m.id ? `<div class="mo-ask">${perms(m)}<div class="mo-keys"><button type="button" class="dk-pill dk-go" data-cancel>${t("ui.modules.cancel")}</button><button type="button" class="dk-pill dk-go mo-yes" data-yes>${t("ui.modules.turnOn")}</button></div></div>` : ""}</div>`;
   }
   function paint() {

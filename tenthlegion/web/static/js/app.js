@@ -354,7 +354,9 @@ const closeSheet = () => { $("#sheet").hidden = true; Jobs.closed(); };
 const closeLightbox = () => Lightbox.close();
 
 // A time is typed as 24-hour HH:MM in a plain field: the system time field follows the device locale and showed "12:30 PM" (M0003, 12/18).
-const timeIn = (id, v = "") => `<input type="text" class="hhmm" id="${id}" value="${esc(v)}" inputmode="numeric" maxlength="5" placeholder="${t("ui.app.timeHint")}" autocomplete="off" spellcheck="false" pattern="([01][0-9]|2[0-3]):[0-5][0-9]">`;
+const timeIn = (id, v = "", hint = "09:30") => `<input type="text" class="hhmm" id="${id}" value="${esc(v)}" inputmode="numeric" maxlength="5" placeholder="${t("ui.app.timeHintAt", { time: hint })}" autocomplete="off" spellcheck="false" pattern="([01][0-9]|2[0-3]):[0-5][0-9]">`;
+// The end field's example follows the start: half an hour after it (14:30 -> "e.g. 15:00"), never an example earlier than the start.
+const endHint = (a) => { const v = hhmm(a); if (!v) return "10:00"; const [h, m] = v.split(":").map(Number); return fmt(Math.min(h * 60 + m + 30, 23 * 60 + 59)); };
 // What a time field holds, as HH:MM (930 -> 09:30, 9 -> 09:00), or "" when it is empty or no time of day.
 function hhmm(el) {
   const d = String(el?.value || "").replace(/\D/g, "");
@@ -367,10 +369,12 @@ document.addEventListener("input", (e) => {
   if (!el.classList?.contains("hhmm")) return;
   const d = el.value.replace(/\D/g, "").slice(0, 4);
   el.value = d.length > 2 ? `${d.slice(0, 2)}:${d.slice(2)}` : d;
+  const end = el.id === "s-a" && document.getElementById("s-b");
+  if (end) end.placeholder = t("ui.app.timeHintAt", { time: endHint(el) });
 });
 document.addEventListener("focusout", (e) => { const el = e.target; if (el.classList?.contains("hhmm") && el.value) el.value = hhmm(el) || el.value; });
 // The two ends of a slot, each under its name.
-const slotFields = (a = "", b = "") => `<div class="two"><label class="tfield"><span>${t("ui.app.slotStart")}</span>${timeIn("s-a", a)}</label><label class="tfield"><span>${t("ui.app.slotEnd")}</span>${timeIn("s-b", b)}</label></div>`;
+const slotFields = (a = "", b = "") => `<div class="two"><label class="tfield"><span>${t("ui.app.slotStart")}</span>${timeIn("s-a", a)}</label><label class="tfield"><span>${t("ui.app.slotEnd")}</span>${timeIn("s-b", b, endHint({ value: a }))}</label></div>`;
 
 function moreSheet(r) {
   const now = sgtNow(), t = fmt(now.h * 60 + now.m);

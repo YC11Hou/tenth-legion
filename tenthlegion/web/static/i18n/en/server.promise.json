@@ -19,5 +19,11 @@
   "server.promise.only_time": "only a time was given, not the thing itself",
   "server.promise.proof_how": "the promised piece is in the chat",
   "server.promise.proof": "{what}, sent at {at}",
-  "server.promise.sep": ", "
+  "server.promise.sep": ", ",
+  "server.promise.why_resumed": "the {project} agent has been taken up again to finish it ({id})",
+  "server.promise.why_unplaced": "no agent is on it and it matches nothing in the ledger, so nobody could be sent",
+  "server.promise.why_refused": "taking up the {project} agent again was refused: {why}",
+  "server.promise.stuck_on": "It is now with {project}, {id}. ",
+  "server.promise.stuck": "❓ {what} was due {was} and has been moved {n} times without arriving; I will not move it again on my own. Reason: {why}. {on}Wait longer, try another way, or drop it?",
+  "server.promise.stuck_now": "❓ {what} was due {was} and nobody can be sent to finish it. Reason: {why}. {on}Try another way, or drop it?"
 }

@@ -235,6 +235,21 @@
   :root:not([data-native="ios"]) .jd-sec { display: flex; gap: 6px; padding: 0 10px 2px; font: 500 var(--fs-sub)/18px var(--sans); letter-spacing: 0; color: var(--text-3); }
   :root:not([data-native="ios"]) .jd-sec span { font-weight: 500; font-variant-numeric: tabular-nums; }
   :root:not([data-native="ios"]) .jd-row + .jd-sec { margin-top: 16px; }
+  /* The rail reads as one size step up and never cuts the project: the name has the
+ whole first line in 13px, the task stays 14px, the line under it 13px; time used goes on its own foot line, right, named "Used" */
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row .actor { grid-column: 1 / -1; font: 500 var(--fs-sub)/18px var(--sans); color: var(--text-2); }
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row > .jst:not(.running) { grid-column: 1; grid-row: 3; justify-self: start; align-self: end; margin-left: 16px; }   /* Starting / Failed: on the foot, the name keeps its line */
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row > .jst.waits { grid-column: 3; justify-self: end; }
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row .actor { display: flex; align-items: baseline; min-width: 0; white-space: nowrap; }   /* one line: the whole width is the name's, so "jarvi..." is gone */
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row .actor .an { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row .actor .ax { display: block; flex: none; white-space: pre; }   /* "· No. 4's pending item" stays on the name's line; only a name too long for the rest is cut */
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row .actor::before { flex: none; align-self: center; }
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-now { grid-column: 1 / -1; grid-row: 3; font-size: var(--fs-sub); }   /* "In progress…" keeps the whole width, as before */
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row > .jd-el { grid-column: 1 / -1; grid-row: 4; justify-self: end; font-size: var(--fs-sub); white-space: nowrap; }
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row > .jd-el:empty { display: none; }
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-el .jd-k { display: inline; margin-right: 4px; }
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-now .jd-eta { margin-left: 0; padding-left: 0; font-size: inherit; }
+  :root:not([data-native="ios"]) .jobs-dock.rail :is(.jd-eta, .jd-el) .jd-k { font-size: inherit; color: var(--text-3); }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row:is(:hover, :focus-visible, .asking)::before,
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row:is(:hover, :focus-visible, .asking) + .jd-row::before { opacity: 0; }
 }
@@ -285,7 +300,8 @@
 /* ⌘K like ChatGPT's search: about centred, 720 wide, 48 px rows; the page behind is dimmed like every dialog, a full chat behind otherwise reads into the results (M0003, 12/18) */
 #dk-search.dk-scrim { padding-top: max(8vh, calc(50vh - 230px)); }
 #dk-search .dk-dialog { width: min(720px, calc(100vw - 48px)); height: min(460px, 64vh); }
-#dk-search .dk-found { flex: 1; min-height: 0; }
+#dk-search .dk-found { flex: 1; min-height: 0; padding-bottom: 16px; }
+#dk-search .dk-found[data-more] { -webkit-mask-image: linear-gradient(to bottom, var(--white) calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, var(--white) calc(100% - 28px), transparent); }   /* more rows below: the cut one fades, never a hard half line (M0003, 12/18) */
 .dk-hit.dk-conv { min-height: 48px; flex-direction: row; align-items: center; gap: 10px; }
 .dk-dialog { width: min(680px, calc(100vw - 48px)); max-height: 64vh; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--r-l);
   background: var(--surface); box-shadow: var(--sh-3); animation: dk-pop var(--t-fast) var(--ease); }

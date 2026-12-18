@@ -192,7 +192,10 @@ const Jobs = (() => {
     }
     const b = r.brief || {}, rem = eta(r);
     if (!(b.doing || b.said) && !rem) return "";
-    const text = b.doing ? Icon.marks(esc(b.doing)) : b.said ? `<i>${esc(b.said)}</i>` : "";   // the Chinese brief once there is one; it catches up within a minute
+    // An agent's own latest words stand in until the brief comes, but only in the page's language: an English sentence in the
+    // Chinese page read as a slip (M0003, 12/18), so there the row says it is at work until the Chinese brief catches up.
+    const said = b.said && (!/^zh/.test((window.I18N && window.I18N.lang) || "zh") || /[\u3400-\u9fff]/.test(b.said)) ? `<i>${esc(b.said)}</i>` : b.said ? t("ui.jobs.atWork") : "";
+    const text = b.doing ? Icon.marks(esc(b.doing)) : said;   // the Chinese brief once there is one; it catches up within a minute
     return `<span class="jd-now">${b.of ? bar(b.done, b.of) : ""}<span class="jd-doing">${text}</span>${rem}</span>`;
   }
   const bar = (n, of) => `<span class="jb-bar" title="${t("ui.jobs.checklist", { n, of })}"><i style="width:${Math.round((100 * n) / of)}%"></i></span><span class="jb-n">${n}/${of}</span>`;
@@ -472,5 +475,5 @@ const Jobs = (() => {
     if (cur && id === cur.id && live(cur)) reload();
   }
 
-  return { t0, total, waits, setRows, patched, render, openJob, linkify, names, wire, onJob, closed, get rows() { return rows; }, lose, get goodAt() { return goodAt; }, get at() { return listAt; }, get lost() { return !!lostAt && Date.now() - lostAt >= LOST_MS; } };
+  return { t0, total, waits, nowLine, setRows, patched, render, openJob, linkify, names, wire, onJob, closed, get rows() { return rows; }, lose, get goodAt() { return goodAt; }, get at() { return listAt; }, get lost() { return !!lostAt && Date.now() - lostAt >= LOST_MS; } };
 })();

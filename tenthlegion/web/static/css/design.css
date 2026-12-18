@@ -179,6 +179,16 @@
 :root body .cmd-head { padding: 8px 12px 6px; }
 :root body .cmd-group + .cmd-group { margin-top: 8px; padding-top: 8px; }
 :root[data-form="phone"] body .cmd-opt { min-height: 44px; padding: 12px; }
+/* Desktop rows 44 apart as ChatGPT's own menus (its "+" menu, measured 12/18), the list still ending on a whole row: 8 + 32 head + 7 x 44 + 16 + 32 head + 44 = 440.
+ Above its top edge a halo of the page colour fades the chat out, so no half line of text shows over the panel (M0003, 12/18) */
+:root body .cmd-pal { --sh-halo: 0 calc(8px - var(--halo, 0px)) 4px 8px var(--bg); box-shadow: var(--lg-shadow), var(--sh-halo); }   /* declared here too, so --halo set on the panel is the one read */
+@media (min-width: 768px) {
+  :root:not([data-form="phone"]) body .cmd-opt { min-height: 44px; padding: 12px; }
+  :root:not([data-form="phone"]) body .cmd-pal { box-shadow: var(--sh-2), var(--sh-halo); }
+}
+@media (min-width: 768px) and (min-height: 900px) {   /* a window under 900 high keeps 404, which still ends on a whole row there */
+  :root:not([data-form="phone"]) body .cmd-pal { max-height: min(440px, calc(100dvh - var(--tabs-b) - var(--tabh) - 12px - var(--dockh) - var(--compose-x, 0px) - 84px - env(safe-area-inset-top, 0px))); }
+}
 /* 3. Nothing urgent is not a warning: the amber card only when there is something in it */
 :root body #hb .hb-card.urgent.calm { background: var(--surface); border-color: var(--hair); box-shadow: var(--ring); }
 :root[data-form="phone"] body #hb .hb-card.urgent.calm { border: 0; box-shadow: var(--ring-in); }
@@ -210,6 +220,7 @@
 /* 11. A time field is a text field: the same box, never wider than its column (iOS gives it a width of its own and draws it blank when empty), its name above */
 /* 24-hour HH:MM typed in (app.js timeIn), in the ink of every other field, not the system's grey (M0003, 12/18) */
 :root body input.hhmm { -webkit-appearance: none; appearance: none; min-width: 0; min-height: 48px; text-align: left; color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+:root body #sheet-body :is(input, textarea)::placeholder, :root body #sheet-body p.muted.small, :root body #sheet-body .tfield > span { color: var(--text-sheet); opacity: 1; }   /* the sheet's examples and its note: the second ink, readable in dark too (was --text-3 on the raised sheet; M0003, 12/18) */
 :root body .sheet-body .two > * { min-width: 0; }
 .tfield { display: grid; gap: 4px; font: 400 var(--fs-sub)/1.5 var(--sans); color: var(--text-2); }
 /* 12. Where a tint already lies under the small grey words (a chosen row, a key cap, the agent strip) they take a step up, so they stay at 4.5: 1 there too */
@@ -232,7 +243,11 @@
   background: transparent; box-shadow: none; color: var(--text-2); cursor: pointer; }
 :root body :is(.dk-x, .cv-x, .vl-x, .vl-call, .ov-x, .fv-x):hover { background: var(--track); color: var(--text); }
 :root body :is(.dk-x, .cv-x, .vl-x, .vl-call, .ov-x, .fv-x) svg { width: var(--icon-m); height: var(--icon-m); stroke-width: var(--line-m); }
-:root[data-form="phone"] body :is(.dk-x, .cv-x, .vl-x, .vl-call, .ov-x, .fv-x) { width: 40px; height: 40px; background: var(--m-btn); box-shadow: var(--m-btn-edge); color: var(--text); }
+/* Two keys, as ChatGPT's web page and iOS app: on a computer the bare cross above, on the phone a round grey disc. The phone's disc is one
+ flat see-through grey, so it reads alike on a page and on a sheet, light and dark (12/18: the raised --m-btn disc was white on the page,
+ all but gone on a dark sheet), no ring, no lift */
+:root[data-form="phone"] body :is(.dk-x, .cv-x, .vl-x, .vl-call, .ov-x, .fv-x) { width: 40px; height: 40px; background: var(--m-close);
+  box-shadow: none; color: var(--text); }
 :root[data-form="phone"] body .sheet-card:not(:has(.jsheet.tty)) .ov-x { top: 12px; }   /* the larger key ends where the old one did, clear of the first field */
 :root:not([data-form="phone"]) body .fv-btn { width: 36px; height: 36px; }   /* the file viewer's other keys the same size */
 :root:not([data-form="phone"]) body .fv-btn svg { width: var(--icon-m); height: var(--icon-m); stroke-width: var(--line-m); }

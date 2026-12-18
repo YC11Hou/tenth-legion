@@ -64,6 +64,9 @@ const Desk = (() => {
       dlg.innerHTML = `<div class="dk-dialog" role="dialog" aria-modal="true" aria-label="${t("ui.desk.searchChats")}"><label class="dk-field">${ICON.search}<input id="dk-q" type="search" placeholder="${t("ui.desk.searchAll")}" autocomplete="off"><kbd>esc</kbd></label><div id="dk-found" class="dk-found"></div></div>`;
       document.body.append(dlg);
       $("#dk-q").addEventListener("input", typed);
+      const found = $("#dk-found"), more = () => found.toggleAttribute("data-more", found.scrollHeight - found.scrollTop - found.clientHeight > 2);
+      found.addEventListener("scroll", more, { passive: true });   // the row the edge cuts fades out; at the end nothing fades (M0003)
+      new MutationObserver(more).observe(found, { childList: true });
       $("#dk-q").addEventListener("keydown", (e) => {
         if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); move(e.key === "ArrowDown" ? 1 : -1); }
         else if (e.key === "Enter" && !e.isComposing) { const on = $("#dk-found .dk-hit.on"); if (on) jump(on); }
