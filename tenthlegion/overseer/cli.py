@@ -8,10 +8,13 @@
  cli.py check ID read the real results now (probes) and print the matter
  cli.py add --title T [--msg ID]... --req R... [--job J]... [--due "YYYY-MM-DDTHH:MM:SS"]
  cli.py more ID [--msg ID]... [--req R]... [--void N]... [--job J]... a supplement or correction
+ cli.py unlink ID JOB "WHY" a job that is none of this matter: off it for good, what it proved is judged again
  cli.py req ID N met|open|him|claimed|void [--how H --result R --ref REF --asked HIS_WORDS --shown WHAT_IT_SHOWS]
  cli.py next ID tenthlegion|agent|him|none "WHAT"
  cli.py close ID "WHY" | reopen ID "WHY" | merge ID INTO
  cli.py liked|disliked ID IMAGE --words HIS_WORDS the version he approved / turned down, held beside later drafts
+ cli.py judged CID pass|back --why WHAT_YOU_SAW your own verdict on a waiting picture (the day's looks are used up)
+ cli.py promises [--all] what he was told he would get and when, sent or still open
  cli.py looks checkpoints of visual work: every verdict, looks and tokens a day
  cli.py tick one keeper round now, printing the lines instead of sending them
  cli.py seed FILE opening entries (once, into an empty ledger)
@@ -33,7 +36,7 @@ for p in (str(HERE.parent / "dispatch"), str(HERE.parent)):
         sys.path.insert(0, p)
 sys.path[:] = [p for p in sys.path if Path(p or ".").resolve() != HERE]
 import dispatch  # noqa: E402
-from overseer import keeper, ledger, looks, view  # noqa: E402
+from overseer import keeper, ledger, looks, promises, view  # noqa: E402
 
 
 def said(ids) -> list:
@@ -93,10 +96,13 @@ def main(argv=None):
     q = sub.add_parser("next"); q.add_argument("id"); q.add_argument("who", choices=("tenthlegion", "agent", "him", "none")); q.add_argument("what", nargs="?", default="")
     for name in ("close", "reopen"):
         q = sub.add_parser(name); q.add_argument("id"); q.add_argument("why")
+    q = sub.add_parser("unlink"); q.add_argument("id"); q.add_argument("job"); q.add_argument("why")
     q = sub.add_parser("merge"); q.add_argument("id"); q.add_argument("into")
     for name in ("liked", "disliked"):
         q = sub.add_parser(name); q.add_argument("id"); q.add_argument("image"); q.add_argument("--words", required=True)
     sub.add_parser("looks")
+    sub.add_parser("promises").add_argument("--all", action="store_true")
+    q = sub.add_parser("judged"); q.add_argument("id"); q.add_argument("verdict", choices=("pass", "back")); q.add_argument("--why", required=True)
     sub.add_parser("tick")
     sub.add_parser("seed").add_argument("file")
     a = ap.parse_args(argv)
@@ -108,6 +114,13 @@ def main(argv=None):
         if a.cmd == "looks":
             print(looks.stats(dispatch) + "\n\n" + dispatch.checkpoint.show())
             return 0
+        if a.cmd == "promises":
+            print(promises.text(a.all))
+            return 0
+        if a.cmd == "judged":
+            r = looks.judged(dispatch, a.id, a.verdict, a.why)
+            print(f"{r['id']} -> {r['state']}")
+            return 0
         if a.cmd in ("liked", "disliked"):
             r = looks.keep_ref(dispatch, a.id, a.image, a.cmd, a.words)
             print(f"{a.cmd}: {r['image']} ({r['at'][:16]})")
@@ -117,7 +130,7 @@ def main(argv=None):
         elif a.cmd == "more":
             it = ledger.add_said(a.id, said(a.msg), a.req, a.void)
             for j in a.job:
-                it = ledger.add_job(a.id, j)
+                it = ledger.add_job(a.id, j, by_hand=True)
         elif a.cmd == "req":
             it = ledger.set_req(a.id, a.n, a.state, a.how, a.result, a.ref, asked=a.asked, shown=a.shown)
         elif a.cmd == "next":
@@ -127,6 +140,11 @@ def main(argv=None):
             keeper.tell(a.id, "done@" + it["closed"]["at"][:16], None)      # Tenth Legion closed it in a turn: it says so itself
         elif a.cmd == "reopen":
             it = ledger.reopen(a.id, a.why)
+        elif a.cmd == "unlink":
+            chains = {r: view.chain_ids(dispatch, r) for r in ledger.load(a.id)["jobs"]}
+            root = a.job if a.job in chains else next((r for r, ids in chains.items() if a.job in ids), a.job)
+            it, lost = ledger.unlink(a.id, root, a.why, chains.get(root) or ())
+            print(f"{root} is off {a.id}; requirements that rested on it: {', '.join(map(str, lost)) or 'none'}\n")
         elif a.cmd == "merge":
             it = ledger.merge(a.id, a.into)
         elif a.cmd == "seed":

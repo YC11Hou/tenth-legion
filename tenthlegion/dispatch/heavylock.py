@@ -200,17 +200,21 @@ def _gov_ok(started, say) -> bool:
 
 
 LANE = DIR / "slot-testrun.lock"   # runlock.LOCK: the Mac's one tests/run.py lane
+GATE = Path(os.environ.get("TENTHLEGION_GATE_DIR") or main_root() / "tests/private/gate")   # tests/gate.py gate_dir: its slot-gate-*.lock
 LANE_WAIT_SEC = 1800               # a simulator job waits this long at most for a running test lane to end
 
 
 def lane_busy(started=None) -> str:
     """Why simulators must not start beside a running tests/run.py ("" = they may): the lane holder's benchmarks and a
  booting simulator together drove load to 100-449 (repros run beside test runs).
+ The same for a batch of the merge queue, whose gate holds its own lock and not the lane (found 2026-12-17).
  A run's own 33 (it holds the lane, HELD_ENV set) passes; after LANE_WAIT_SEC the load gate alone decides."""
     if os.environ.get("TENTHLEGION_TESTRUN_HELD") or os.environ.get("TENTHLEGION_HEAVY_GOV") == "0":
         return ""
     if started is not None and time.time() - started >= LANE_WAIT_SEC:
         return ""
+    if any(holder(p) for p in sorted(GATE.glob("slot-gate-*.lock"))):
+        return "the merge queue's gate is testing a batch"
     h = holder(LANE)
     return f"test lane in use by {h.get('owner') or 'pid ' + str(h.get('pid'))} ({h.get('label', '')[:60]})" if h else ""
 

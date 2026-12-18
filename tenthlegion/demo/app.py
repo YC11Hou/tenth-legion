@@ -475,7 +475,7 @@ class Demo:
             "/api/presence": lambda q: {"front": []},
         }.items():
             r.add_get(path, say(make))
-        for path in ("/api/presence", "/api/client/metrics", "/api/client/crash", "/api/device/report", "/api/auth/logout", "/api/report"):
+        for path in ("/api/presence", "/api/client/metrics", "/api/client/crash", "/api/client/error", "/api/device/report", "/api/auth/logout", "/api/report"):
             r.add_post(path, say(lambda q: {"ok": True}))           # taken and dropped
         r.add_get("/", self.index)
         r.add_get("/api/chat", self.chat_get)

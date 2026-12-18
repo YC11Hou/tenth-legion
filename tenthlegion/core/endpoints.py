@@ -39,11 +39,11 @@ from core import veil  # noqa: E402
 
 KINDS = {   # kind -> (label he would use, carries him around)
     "ios-app": ("iPhone App", True),
-    "phone-web": (i18n.t("server.endpoints.kind_phone_web"), True),
+    "phone-web": ("server.endpoints.kind_phone_web", True),
     "mac-app": ("Mac App", False),
-    "desktop-web": (i18n.t("server.endpoints.kind_desktop_web"), False),
+    "desktop-web": ("server.endpoints.kind_desktop_web", False),
 }
-CHANNEL_KINDS = {"discord": "Discord", "voice": i18n.t("server.endpoints.kind_voice"), "telegram": "Telegram"}
+CHANNEL_KINDS = i18n.Words({"discord": "Discord", "voice": "server.endpoints.kind_voice", "telegram": "Telegram"})
 FRESH_S = 10 * 60          # a fix this young is where he is now
 RECENT_S = 60 * 60         # up to this old: where he was a little while ago, said as such
 KEEP_HISTORY = 30          # last fixes per endpoint, for reading a real device back (never sent anywhere)
@@ -194,10 +194,10 @@ class Endpoints:
         tag = label[5:] if label.startswith("link:") else hashlib.sha256(session_key.encode()).hexdigest()[:10]
         eid = f"{kind}:{tag}"
         link_device = link_device or {}
-        name = _text(link_device.get("name") or client.get("name") or KINDS[kind][0], 60)
+        name = _text(link_device.get("name") or client.get("name") or i18n.t(KINDS[kind][0]), 60)
         with self.edit() as data:
             ep = data["endpoints"].setdefault(eid, {"id": eid, "kind": kind, "first": now, "caps": {}})
-            ep.update({"form": KINDS[kind][0], "mobile": KINDS[kind][1], "name": name, "last": now,
+            ep.update({"form": i18n.t(KINDS[kind][0]), "mobile": KINDS[kind][1], "name": name, "last": now,
                        "model": _text(link_device.get("model") or client.get("model") or "", 60),
                        "via": "link" if label.startswith("link:") else (label.split(":")[0] or "session")})
             if client.get("caps"):

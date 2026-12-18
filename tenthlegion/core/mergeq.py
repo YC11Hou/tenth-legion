@@ -7,6 +7,7 @@ failed or frozen agent held everybody. Now an agent hands its branch in and ends
 
  mergeq.py submit [--branch B] [--files F...] --title T [--job J] hand in a branch, or chosen files of a checkout
  mergeq.py round run one round now (the service does it by itself)
+ mergeq.py wait ID [--minutes N] end once the branch is live or came back, and print which
  mergeq.py status | drop ID
 
 1. submit: the branch must be committed, hold new commits, pass the secrets check, and carry its own cases: a feat / fix
@@ -31,6 +32,7 @@ import fcntl
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -52,12 +54,14 @@ def main_root(start=HERE.parents[1]) -> Path:
 sys.path.append(str(HERE.parent))
 from core import home as jvhome  # noqa: E402 (the data root)
 MAIN = Path(os.environ.get("TENTHLEGION_MERGEQ_REPO") or main_root())
+APPLE_PYC = Path.home() / "Library/Caches/com.apple.python"      # where the system Python keeps bytecode, by source path
 STATE = Path(os.environ.get("TENTHLEGION_MERGEQ_STATE") or (jvhome.own_state("mergeq") if jvhome.root() else MAIN / "tenthlegion/state/mergeq"))
 QUEUE, ROUNDS, LOGS = STATE / "queue.json", STATE / "rounds.jsonl", STATE / "logs"
 TRUNK = os.environ.get("TENTHLEGION_MERGEQ_TRUNK") or "main"
 SELF_SEC, GATE_SEC = 60, 180          # one agent's own check, one batch's gate
 LOCK_SEC = 1800                       # a round queues this long for the gate lock: after 300 s it used to run beside the other (load 15 -> 30)
 GATHER_SEC = 60                       # a round waits this long after the newest hand-in, so branches go together
+LOST_SEC = 45 * 60                    # merged this long ago with no round on record: its round died, nobody waits on it
 CODE = ("tenthlegion/", "skills/", "dev/")
 SERVED = re.compile(r"^(tenthlegion|skills)/.*\.py$")
 
@@ -226,6 +230,7 @@ def checkout(name, sha):
         yield wt
     finally:
         git("worktree", "remove", "--force", str(wt), check=False)
+        shutil.rmtree(APPLE_PYC / str(wt).lstrip("/"), ignore_errors=True)      # its bytecode, kept there by Python
         git("worktree", "prune", check=False)
 
 
@@ -325,9 +330,8 @@ def merge(root, row) -> str:
 def forget_bytecode(root, files):
     """Drop the compiled copies of FILES: Python trusts one whose source has the same size and second, so switching
  branches within a second would run the other branch's code."""
-    apple = Path.home() / "Library/Caches/com.apple.python"
     for f in (Path(root) / f for f in files if f.endswith(".py")):
-        for d in (f.parent / "__pycache__", apple / str(f.parent).lstrip("/")):
+        for d in (f.parent / "__pycache__", APPLE_PYC / str(f.parent).lstrip("/")):
             for old in d.glob(f.stem + ".*.pyc"):
                 old.unlink(missing_ok=True)
 
@@ -555,6 +559,8 @@ def publish(base, new, keep=()):
         p = MAIN / f
         if text is None:
             p.unlink(missing_ok=True)
+            with contextlib.suppress(OSError):      # as git does: no empty folder stays behind the last file of it
+                os.removedirs(p.parent)
         elif text != cur:
             p.parent.mkdir(parents=True, exist_ok=True)
             tmp = p.with_name(p.name + f".mq{os.getpid()}")
@@ -615,6 +621,40 @@ def go_live(base, new, rec, rows, root, say):
         back(rec, row, "the live check failed after this batch went up, so it was taken back:\n" + (out or line))
 
 
+# ---------------------------------------------------------------- what became of a branch
+
+def outcome(row, now=None, rounds=None) -> dict:
+    """{open, text}: a branch is settled once it is live (its round over: restart and live check done), sent back, dropped or
+ replaced. `merged` alone is not settled: the live check can still take it back."""
+    now, st = now or time.time(), row["status"]
+    head = f"{row['id']} ({row['branch']}): "
+    if st == "queued":
+        return {"open": True, "text": head + "waiting for its round or being tested"}
+    if st != "merged":
+        return {"open": False, "text": head + (f"came back, not live. {row.get('why') or ''}"[:1500] if st == "back" else st)}
+    if rounds is None:
+        rounds = ROUNDS.read_text().splitlines()[-200:] if ROUNDS.exists() else []
+    rec = next((r for r in map(json.loads, reversed(rounds)) if row["id"] in r["merged"]), None)
+    if rec:
+        return {"open": False, "text": head + f"live on {TRUNK}, head {str(rec.get('head'))[:9]}, {rec.get('redeploy') or 'no restart needed'}; "
+                                              f"live check: {rec.get('smoke') or 'not run'}"}
+    if now - (row.get("done") or now) > LOST_SEC:
+        return {"open": False, "text": head + f"merged as {str(row.get('head'))[:9]}, but its round left no record of the restart: check the live service"}
+    return {"open": True, "text": head + f"merged as {str(row.get('head'))[:9]}, restart and live check not over yet"}
+
+
+def wait(qid, minutes=60, every=10, say=print) -> int:
+    """0 live, 1 came back / dropped, 2 no such id or still open after MINUTES. For a background command: its end wakes the agent."""
+    end = time.time() + minutes * 60
+    while True:
+        row = next((r for r in items() if r["id"] == qid), None)
+        got = outcome(row) if row else {"open": False, "text": f"no such hand-in: {qid}"}
+        if not got["open"] or time.time() >= end:
+            say(got["text"] + (f" (still open after {minutes:g} min)" if got["open"] else ""))
+            return 2 if got["open"] or not row else 0 if row["status"] == "merged" else 1
+        time.sleep(max(0.05, min(every, end - time.time())))
+
+
 # ---------------------------------------------------------------- service side
 
 def call_back(row):
@@ -662,7 +702,7 @@ class Keeper(threading.Thread):
             rec = json.loads(line)
             if rec["id"] in seen:
                 continue
-            told.write_text("\n".join(seen := [*seen[-200:], rec["id"]]))
+            told.write_text("\n".join(seen := [*seen, rec["id"]]))      # never cut: an id dropped here is a round told again
             rows = {r["id"]: r for r in items()}
             for qid in rec["back"]:
                 qid in rows and call_back(rows[qid])
@@ -707,6 +747,9 @@ def main(argv=None) -> int:
     r.add_argument("--no-deploy", action="store_true")
     sub.add_parser("status")
     sub.add_parser("drop").add_argument("id")
+    w = sub.add_parser("wait")
+    w.add_argument("id")
+    w.add_argument("--minutes", type=float, default=60)
     a = ap.parse_args(argv)
     if a.cmd == "submit":
         try:
@@ -714,10 +757,13 @@ def main(argv=None) -> int:
         except Refused as e:
             print(f"refused: {e}")
             return 1
-        print(f"handed in: {row['id']} {row['branch']} {row['sha'][:9]}; the queue tests and ships it with the others, you can end")
+        print(f"handed in: {row['id']} {row['branch']} {row['sha'][:9]}; the queue tests and ships it with the others, you can end. "
+              f"Only if you need its live result: run `python3 tenthlegion/core/mergeq.py wait {row['id']}` once with run_in_background, it ends when the branch is live or came back")
     elif a.cmd == "round":
         rec = round_once(deploy=not a.no_deploy)
         return 1 if rec and (rec.get("error") or rec["back"]) else 0
+    elif a.cmd == "wait":
+        return wait(a.id, a.minutes)
     elif a.cmd == "drop":
         update(a.id, status="dropped", done=time.time())
     else:

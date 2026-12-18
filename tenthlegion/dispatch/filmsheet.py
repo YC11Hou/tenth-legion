@@ -74,7 +74,7 @@ def sheets(film, folder) -> list:
     film, folder = Path(film), Path(folder)
     raw = folder / "frames"
     raw.mkdir(parents=True, exist_ok=True)
-    log = run(tool("ffmpeg"), "-hide_banner", "-y", "-i", film, "-an", "-filter_complex",
+    log = run(tool("ffmpeg"), "-hide_banner", "-y", "-filter_complex_threads", "2", "-threads", "4", "-i", film, "-an", "-filter_complex",
               f"[0:v:0]fps={FPS},scale=520:-2,split[a][b];[b]select='eq(n,0)+gt(scene,{CUT})',showinfo[c]",
               "-map", "[a]", "-q:v", "3", raw / "%06d.jpg", "-map", "[c]", "-f", "null", "-")
     frames = sorted(raw.glob("*.jpg"))

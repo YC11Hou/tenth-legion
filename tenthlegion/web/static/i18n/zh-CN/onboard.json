@@ -121,5 +121,7 @@
   "onboard.btn.status.no": "未开启",
   "onboard.btn.status.unknown": "未知",
   "onboard.btn.status.enabled": "开启",
-  "onboard.btn.status.disabled": "已关闭"
+  "onboard.btn.status.disabled": "已关闭",
+  "onboard.opt.true": "是",
+  "onboard.opt.false": "否"
 }

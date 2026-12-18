@@ -8,10 +8,17 @@
 // first line after the outage says how long it was down and which messages are being answered (server.py chat_outage).
 const Reach = (() => {
   const KEY = "tenthlegion.reach";
-  const cfg = { probeTimeout: 6000, gap: 3000, confirm: 15000, every: 10000, web: "https://captive.apple.com/hotspot-detect.html" };   // tests shorten it
-  let st = { down: false, since: 0, kind: "", seen: 0, tz: "", abbr: "", sent: [] }, deps = null, timer = 0, fails = 0, first = 0, probing = false;
+  const cfg = { probeTimeout: 6000, gap: 3000, confirm: 15000, every: 10000, flap: 5000, keep: 30000, web: "https://captive.apple.com/hotspot-detect.html" };   // tests shorten it
+  let st = { down: false, since: 0, kind: "", seen: 0, tz: "", abbr: "", sent: [] }, deps = null, timer = 0, fails = 0, first = 0, probing = false, upAt = 0;
 
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { /* private storage */ } };
+  // Every answer of the Mac moves `seen`: alone it is stored once per cfg.keep. WebKit keeps every write in a log it cannot
+  // shrink while the page is open (TenthLegion.app, 12/17: 33,000 writes in 35 h, 1 GB).
+  let kept = "", keptSeen = 0;
+  const save = (now) => {
+    const s = JSON.stringify({ ...st, seen: 0 });
+    if (s === kept && Math.abs(st.seen - keptSeen) < (now === true ? 1 : cfg.keep)) return;
+    try { localStorage.setItem(KEY, JSON.stringify(st)); kept = s; keptSeen = st.seen; } catch (e) { /* private storage */ }
+  };
   const read = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } };
   const phone = () => window.tenthlegionShell === "ios" || /iPhone|iPad|Android/i.test(navigator.userAgent);
   const dev = () => (phone() ? t("ui.reach.devPhone") : t("ui.reach.devHere"));
@@ -30,7 +37,7 @@ const Reach = (() => {
   function paint() {
     const b = document.getElementById("mac-off");
     if (!b) return;
-    if (!st.down) { b.hidden = true; b.dataset.open = ""; return; }   // the next outage starts folded
+    if (!st.down) { b.hidden = true; return; }
     remember();
     save();
     wireBanner(b);
@@ -67,6 +74,13 @@ const Reach = (() => {
     if (b && top && !b.hidden) b.style.top = Math.round(top.getBoundingClientRect().height) + "px";
   }
 
+  // A new outage starts folded. One that only a lone answer interrupted (gone again within cfg.flap) is the same one: the
+  // details he had just opened stay open.
+  function refold() {
+    const b = document.getElementById("mac-off");
+    if (b && first - upAt > cfg.flap) b.dataset.open = "";
+  }
+
   // ------------------------------------------------------------ probing
   async function hit(url, opt) {
     const c = new AbortController(), t = setTimeout(() => c.abort(), cfg.probeTimeout);
@@ -101,7 +115,7 @@ const Reach = (() => {
       if (fails >= 2 && Date.now() - first >= cfg.confirm) {   // not a restart of the service (a few seconds)
         const kind = (await webUp()) ? "mac" : "phone";
         // since: the last contact when the page was live (events every 20 s), else the first failure seen
-        if (!st.down) { st.down = true; st.since = st.seen && first - st.seen < 45000 ? st.seen : first; }
+        if (!st.down) { refold(); st.down = true; st.since = st.seen && first - st.seen < 45000 ? st.seen : first; }
         st.kind = kind;
         save();
         paint();
@@ -125,6 +139,7 @@ const Reach = (() => {
     if (!st.down) { save(); return; }
     const out = { down: st.since, up: Date.now(), kind: st.kind };
     st.down = false;
+    upAt = out.up;
     remember();
     // What waited out the outage here (also what the outbox already sent on reopening), after what a drop just before it left unreported.
     const left = st.sent || [], known = new Set(left.map((e) => e.cid));
@@ -173,7 +188,8 @@ const Reach = (() => {
     addEventListener("online", () => { if (st.down || fails) probe(); });
     addEventListener("offline", trouble);
     addEventListener("resize", place);
-    document.addEventListener("visibilitychange", () => { if (!document.hidden && (st.down || fails)) probe(); });
+    document.addEventListener("visibilitychange", () => { if (document.hidden) save(true); else if (st.down || fails) probe(); });
+    addEventListener("pagehide", () => save(true));
     setInterval(() => { if (st.down) paint(); }, 30000);   // the minutes count up
   }
 

@@ -12,11 +12,15 @@ agent (inbox.hook_settings) and chat lane (claude.chat_settings):
  one continues, every later message of his (also one that never reached a job that stopped), the acceptance
  checklist, what the supervisor sent back, files changed, the to-do list and the agent's notes (12/16: of the last five
  alone, steps finished early were lost in three live jobs), with the paths
- of the full record and the raw transcript. The requirements and standing preferences sit in the system prompt,
- which a compaction never touches.
+ of the full record and the raw transcript.
+ The requirements and standing preferences sit in the system prompt, which a compaction records anew.
+3. SessionStart on a resume: until that next compaction the CLI goes on sending the system prompt it recorded when the
+ session began (2.1.351, --system-prompt-snapshot), so a job going on in an older session did not see its own
+ checklist, key and requirements. own_note hands over what its note says and the recorded one does not. Sending a
+ new system prompt instead would write the whole history to the cache again.
 The CLI cuts one hook's output to a 2 KB preview past ~10,000 characters (measured 2026-12-16), so PARTS entries each
 return one numbered piece.
-3. env: the window is pinned for every dispatched agent. The CLI compacted most of them at ~367K but, on the same day
+4. env: the window is pinned for every dispatched agent. The CLI compacted most of them at ~367K but, on the same day
  and version, let others run to 500-965K (2026-12-15: 1,387 calls past 370K, a quarter of the day's tokens). Pinned
  at the point most already had, and no lower: below it a compaction costs more than it saves
  (dev/plan/2026-12-16-token-budget.md). Chat lanes compact between turns
@@ -26,6 +30,7 @@ never stops a session.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -42,6 +47,7 @@ PART, PARTS = 9_300, 8
 TASK_MAX, EARLIER_MAX, SAID_MAX, NOTE_MAX = 14_000, 6_000, 2_500, 4_000   # characters put back of one text of each kind, once the whole does not fit
 CHAT_KEEP, NOTES_ALL, FILES_KEEP = 12, 24_000, 60
 ENVELOPE = re.compile(r"^Conversation info \(untrusted metadata\):\n```json\n.*?\n```\n\n", re.S)
+OWN = "## This session goes on with a new job,"
 WRITES = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 KEEP = """Keep all of this in the summary, in the language it was written in:
 1. The goal of the task and every requirement, limit and correction the user gave, quoted word for word.
@@ -52,9 +58,13 @@ KEEP = """Keep all of this in the summary, in the language it was written in:
 4. Anything running in the background and how to read its result; worktree, branch and file paths in use."""
 
 
-def env(chat=False) -> dict:
-    """What every dispatched agent's (CHAT: every chat lane's) environment gets on top; {} with the part switched off."""
-    return dict(CHAT_WINDOW if chat else WINDOW) if tokens.on("window") else {}
+def env(chat=False, spared=0) -> dict:
+    """What every dispatched agent's (CHAT: every chat lane's) environment gets on top; {} with the part switched off.
+ SPARED: tokens its opening carries less than usual. The window shrinks by the same, so the room to work stays exactly
+ as it was; left alone, a lighter opening only fills up with more history and a call costs nearly the same."""
+    if not tokens.on("window"):
+        return {}
+    return {k: str(int(v) - spared) for k, v in (CHAT_WINDOW if chat else WINDOW).items()}
 
 
 def merge(hooks, python) -> dict:
@@ -62,7 +72,7 @@ def merge(hooks, python) -> dict:
     def cmd(*args):
         return {"type": "command", "timeout": 30, "command": " ".join([json.dumps(python), json.dumps(str(Path(__file__).resolve())), "hook", *args])}
     hooks.setdefault("PreCompact", []).append({"hooks": [cmd()]})
-    hooks.setdefault("SessionStart", []).append({"matcher": "compact", "hooks": [cmd(str(i)) for i in range(1, PARTS + 1)]})
+    hooks.setdefault("SessionStart", []).append({"matcher": "compact|resume", "hooks": [cmd(str(i)) for i in range(1, PARTS + 1)]})
     return hooks
 
 
@@ -154,6 +164,59 @@ def work_block(w, big=False, room=NOTES_ALL) -> list:
     return out
 
 
+def recorded(transcript) -> str:
+    """The system prompt the CLI recorded for this session and sends on every resume; "" when it keeps none."""
+    last = ""
+    with open(transcript, encoding="utf-8", errors="ignore") as fh:
+        for line in fh:
+            if '"prompt_snapshot"' in line:
+                with contextlib.suppress(ValueError, KeyError, TypeError):
+                    a = json.loads(line)["attachment"]
+                    last = "\n".join(a.get("systemPrompt") or []) or last if a["type"] == "prompt_snapshot" else last
+    return last
+
+
+def news(note, known) -> list:
+    """The lines of NOTE that stand nowhere in KNOWN, under their paragraph's first line; a paragraph that opens
+ differently is given whole, so a checklist is never missing the items an older one happened to share."""
+    def flat(x):
+        return re.sub(r"^\s*\d+\.\s|\s", "", x)
+    have, out = {flat(x) for x in known.splitlines()}, []
+    for para in note.split("\n\n"):
+        rows = [x for x in para.splitlines() if x.strip()]
+        new = [x for x in rows if flat(x) not in have]
+        if new:
+            out += rows if new[0] == rows[0] else [rows[0][:300]] + new
+    return out
+
+
+def _untraced(known) -> str:
+    """KNOWN with its preferences worded as worker_note words them now, so an older session is not handed them all again."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "skills" / "preferences"))
+    import pref_service
+    return pref_service.untraced(known)
+
+
+def own_note(dispatch, job, transcript) -> list:
+    """What JOB was told that the older session it goes on in does not know; [] in a session it opened itself."""
+    try:
+        known = recorded(transcript)
+        if not known or (job.get("key") and job["key"] in known):
+            return []
+        rows = news(dispatch.worker_note(job), known + "\n" + _untraced(known))
+    except Exception as e:                           # noqa: BLE001 (the rest is put back all the same)
+        print(f"ctxbudget: {type(e).__name__}: {e}", file=sys.stderr)
+        return []
+    return rows and [f"{OWN} {job['id']}. The system prompt was recorded when this session began, for an earlier job; below is what is "
+                     "new or different now, and it wins: the earlier job's key, acceptance checklist and list of agents at work no longer hold."] + rows
+
+
+def given(job_id, transcript) -> bool:
+    """own_note already stands in the context: handed over on an earlier resume of this job."""
+    with open(transcript, encoding="utf-8", errors="ignore") as fh:
+        return any(f"{OWN} {job_id}." in line and '"attachment"' in line for line in fh)
+
+
 def record_path(session) -> Path:
     return home.state("compact") / f"{re.sub(r'[^A-Za-z0-9-]', '', str(session))}.md"
 
@@ -209,6 +272,12 @@ def hook(part=None, stdin=sys.stdin, environ=os.environ) -> str:
         if payload.get("hook_event_name") == "SessionStart" and payload.get("source") == "compact" and part:
             rows = pieces(gather(payload, environ))
             return f"[After the compaction, part {part} of {len(rows)}; read the parts in number order]\n{rows[part - 1]}" if part <= len(rows) else ""
+        if payload.get("hook_event_name") == "SessionStart" and payload.get("source") == "resume" and part and environ.get("DISPATCH_JOB"):
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dispatch"))
+            import dispatch
+            job, path = dispatch.read_job(environ["DISPATCH_JOB"]), payload["transcript_path"]
+            rows = [] if given(job["id"], path) else pieces("\n".join(own_note(dispatch, job, path)))
+            return f"[Part {part} of {len(rows)}; read the parts in number order]\n{rows[part - 1]}" if part <= len(rows) else ""
     except Exception as e:                           # noqa: BLE001 (the summary alone still carries the session)
         print(f"ctxbudget: {type(e).__name__}: {e}", file=sys.stderr)
         if not part:

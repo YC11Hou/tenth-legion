@@ -27,7 +27,7 @@ import uuid
 from pathlib import Path
 
 from . import store
-from .appserver import END, AppServer, RpcError
+from .appserver import END, AppServer, Lost, RpcError
 from .builtin import TOOLS, Builtin
 from .request import structured
 from core import i18n                                   # noqa: E402 (store puts tenthlegion/ on the path)
@@ -38,6 +38,9 @@ INIT = {"protocolVersion": 1, "clientInfo": {"name": "tenthlegion", "title": "Te
         "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}}
 BILLED = ("XAI_API_KEY", "META_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")        # a plan row never falls back to a key billed by use
 SIGN_IN_S, CHECK_TTL = 20, 60
+BEAT_S = 0.5
+SILENT_S = int(os.environ.get("API_TIMEOUT_MS") or 300000) / 1000       # no thought, word or tool for this long: it will not answer
+RETRIES = 4             # Grok asks a failing service again up to 50 times, half a minute apart at the end; its reason is told after this many
 PROOFS = store.STATE / "acp_gate.json"
 _signed: dict = {}
 
@@ -264,6 +267,8 @@ class Acp:
                 text, error = self.talk(prompt + ask, usage)
                 if schema and not error and structured(text, schema) is None:
                     text, error = self.talk("That was not the JSON object asked for. Reply with that object only.", usage)
+            except Lost:
+                raise
             except RpcError as e:
                 error = str(e)
             finally:
@@ -275,7 +280,8 @@ class Acp:
             forget()
             error = i18n.t("ai.error.acp_login", name=name, login=store.catalog.PROVIDERS[self.route.provider]["login"])
         elif not error and not text.strip():
-            error = f"{name} gave an empty answer. {self.app.tail()}"
+            print(self.app.tail(), file=sys.stderr)
+            error = i18n.t("ai.error.empty", name=name)
         self.save()
         return text, store.redact(error), structured(text, schema) if schema and not error else None, usage
 
@@ -283,7 +289,7 @@ class Acp:
         """Continues the conversation, or begins one; what a continued one replays is not shown again."""
         where = {"cwd": self.cwd, "mcpServers": servers}
         if self.thread:
-            self.app.ask("session/load", {**where, "sessionId": self.thread}, 120)
+            self.app.resume("session/load", {**where, "sessionId": self.thread}, 120)
         else:
             self.thread = self.app.ask("session/new", where, 120)["sessionId"]
         self.app.early.clear()
@@ -293,7 +299,7 @@ class Acp:
         """Sends a message and shows what comes back: (text of the last part, error)."""
         mine = self.app.send("session/prompt", {"sessionId": self.thread, "prompt": [{"type": "text", "text": prompt}]})
         self.emit.message_start()
-        part, kind, at = "", "", 0
+        part, kind, at, quiet = "", "", 0, 0
 
         def close():
             nonlocal kind
@@ -303,9 +309,21 @@ class Acp:
                 self.emit.assistant([{"type": "thinking", "thinking": part}])
             kind = ""
         while True:
-            ev = self.app.next(3600)
-            if ev is None:
+            ev = self.app.next(BEAT_S)
+            quiet = quiet + BEAT_S if ev is None else quiet if self.idle(ev) else 0         # beats, not the clock: this Mac may pause the whole run
+            if ev is None and quiet < SILENT_S:
                 continue
+            if ev is None:
+                close()
+                self.app.stop()
+                return part, f"API Error: no answer within {SILENT_S:g} s"
+            again = self.retries(ev)
+            if again:                           # what came so far is said anew: it must not stand twice in the answer
+                close()
+                part = ""
+            if again and (again.get("attempt") or 0) >= RETRIES:
+                self.app.stop()
+                return part, str(again.get("reason") or "no answer within the tries its program makes")
             if ev is END:
                 return part, f"{self.app.NAME} ended before it was done. {self.app.tail()}"
             if ev.get("method") == "tenthlegion/tool":
@@ -335,7 +353,18 @@ class Acp:
                     self.emit.delta(at, now, piece)
                 elif self.foreign(u):
                     self.stop()
-                    return part, f"stopped: {self.app.NAME} ran a tool of its own past Tenth Legion's safety gate"
+                    return part, i18n.t("ai.error.own_tool", name=store.catalog.PROVIDERS[self.route.provider]["name"])
+
+    @staticmethod
+    def idle(ev) -> bool:
+        """Grok's own notices (queue, titles, "trying again"): nothing of an answer."""
+        return ev is not END and str(ev.get("method")).startswith("_")
+
+    @staticmethod
+    def retries(ev) -> dict:
+        """Grok's notice that it asks its service again, {} for anything else."""
+        u = (ev.get("params") or {}).get("update") if isinstance(ev, dict) else None
+        return u if isinstance(u, dict) and u.get("sessionUpdate") == "retry_state" and u.get("type") == "retrying" else {}
 
     def foreign(self, u: dict) -> bool:
         """A tool that is not Tenth Legion's has begun to run. One the program refused or never had only ever fails."""

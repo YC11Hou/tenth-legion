@@ -1,0 +1,23 @@
+{
+  "server.promise.mark": "⏱️ 📦",
+  "server.promise.here": "📦 {what}好了{when}，点开就能看。{note}",
+  "server.promise.later": "（原定 {at}，晚了 {min} 分钟）",
+  "server.promise.look_runs": "我还在审这一版，有问题马上告诉你。",
+  "server.promise.look_back": "先给你看，这一版我审出了问题，正在改：{why}",
+  "server.promise.too_big": "文件太大，聊天里放不下，在这里：{path}",
+  "server.promise.late": "⏱️ {what}赶不上 {was} 了，改到 {at} 左右发到这里。原因：{why}。",
+  "server.promise.late_nobody": "⏱️ {what}赶不上 {was} 了，我马上接着办，先按 {at} 左右发到这里算，有变化会提前说。原因：{why}。",
+  "server.promise.fixed": "{what}（修正版）",
+  "server.promise.fix_at": "⏱️ 刚发的{what}我审出了问题，正在改：{why}。修正版 {at} 左右发到这里。",
+  "server.promise.already": "「{what}」{at} 已发到这里",
+  "server.promise.why_net": "现在连不上网，做这件事的 agent 停着，网一恢复就接着做",
+  "server.promise.why_nobody": "现在没有 agent 在做这件事",
+  "server.promise.why_ended": "{project} 的 agent {at} 已经结束，但东西没放到约好的地方",
+  "server.promise.why_paused": "电脑正忙，{project} 的 agent 在排队或暂停，轮到就接着做",
+  "server.promise.why_live": "{project} 的 agent 还在做，没做完",
+  "server.promise.why_look": "审稿没通过，正在改",
+  "server.promise.only_time": "只报了时间，东西还没给到",
+  "server.promise.proof_how": "约好的东西已发到他的聊天",
+  "server.promise.proof": "{what}，{at} 已发出",
+  "server.promise.sep": "、"
+}

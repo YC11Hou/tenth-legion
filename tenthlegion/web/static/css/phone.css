@@ -73,7 +73,6 @@
 :root[data-form="phone"] .msg pre { font-size: var(--fs-sub); line-height: 20px; border-radius: var(--r-m); padding: 12px 12px;
   background: var(--surface-2); box-shadow: var(--ring-in); }
 :root[data-form="phone"] .msg table { font-size: var(--fs-ui); }
-:root[data-form="phone"] .msg :is(td, th) { padding: 8px 12px; }
 :root[data-form="phone"] .msg :is(b, strong) { font-weight: 600; }
 :root[data-form="phone"] .msg.m-flash { animation: m-flash var(--t-pulse) var(--ease); }
 @keyframes m-flash { 0%, 30% { background: var(--accent-wash); box-shadow: 0 0 0 8px var(--accent-wash); } }
@@ -140,7 +139,8 @@
 /* one grid for the whole drawer: rows inset 8, icons on the 29 px centre line, text at 50; 44 px rows, 2 px apart, 10 px corners */
 :root[data-form="phone"] .m-drawer.md-fit { width: max-content; max-width: none; }
 .md-rule { height: 1px; margin: 8px 10px; border: 0; background: var(--hair); }
-.md-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 8px 16px; -webkit-overflow-scrolling: touch; }
+.md-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 8px 32px; -webkit-overflow-scrolling: touch; }
+.md-scroll[data-more] { -webkit-mask-image: linear-gradient(to bottom, var(--white) calc(100% - 18px), transparent); mask-image: linear-gradient(to bottom, var(--white) calc(100% - 18px), transparent); }   /* only while rows lie below: the one the footer would cut fades out; at the end nothing is greyed (M0003, 12/18) */
 .md-label { display: flex; align-items: baseline; gap: 8px; margin: 16px 10px 6px; font: 500 var(--fs-sub)/18px var(--sans); color: var(--text-3); }
 .md-n { display: block; font-weight: 400; line-height: 1.5; color: var(--text-3); }   /* its own line: the total is a sentence */
 .md-group { display: grid; gap: 2px; }
@@ -304,13 +304,12 @@
 /* settings on the phone: the shared dialog as a full-height sheet, sections as a scrolling tab row */
 :root[data-form="phone"] #dk-menu.dk-scrim { align-items: stretch; padding: calc(12px + env(safe-area-inset-top, 0px)) 0 0; }
 :root[data-form="phone"] .dk-settings { flex-direction: column; width: 100%; height: auto; border-radius: var(--r-l) var(--r-l) 0 0; }
-:root[data-form="phone"] .dk-settings .dk-nav { order: 2; flex-direction: row; width: auto; gap: 6px; padding: 0 16px 12px; overflow-x: auto; box-shadow: inset 0 -1px 0 var(--hair); scrollbar-width: none; }
-:root[data-form="phone"] .dk-settings .dk-nav button { flex: none; height: 34px; padding: 0 12px; border-radius: var(--r-full); font-size: var(--fs-body); }
+:root[data-form="phone"] .dk-settings .dk-nav { order: 2; flex-direction: row; width: auto; gap: 2px; padding: 0 10px 12px; overflow-x: auto; box-shadow: inset 0 -1px 0 var(--hair); scrollbar-width: none; }
+:root[data-form="phone"] .dk-settings .dk-nav button { flex: none; height: 34px; padding: 0 10px; border-radius: var(--r-full); font-size: var(--fs-body); }
 :root[data-form="phone"] .dk-settings .dk-pane { display: contents; }
 :root[data-form="phone"] .dk-settings .dk-pane header { order: 1; height: 56px; margin: 0; padding: 0 12px 0 20px; }
 :root[data-form="phone"] .dk-settings .dk-rows { order: 3; margin: 16px; overflow: auto; }
-:root[data-form="phone"] .dk-settings .dk-x { width: 40px; height: 40px; border-radius: 50%; }
 :root[data-form="phone"] .dk-set { flex-wrap: wrap; min-height: 64px; }
-:root[data-form="phone"] .dk-set b, :root[data-form="phone"] .dk-set small { font-size: var(--fs-body); }
+:root[data-form="phone"] .dk-set b { font-size: var(--fs-body); }
 .m-new { display: none; }
 :root[data-form="phone"] .m-new svg { width: var(--icon-m); height: var(--icon-m); fill: none; stroke: currentColor; stroke-width: var(--line-m); stroke-linecap: round; stroke-linejoin: round; }

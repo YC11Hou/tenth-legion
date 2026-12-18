@@ -6,11 +6,16 @@ in four minutes the phone
 was sent 20 MB of two screenshots, eight times each, and a 140 KB panel event every 2-3 s (3.2 MB a minute), so his
 messages and their receipts waited behind them. Python 3.9, stdlib + macOS `sips`.
 """
+import base64
+import json
 import mimetypes
+import os
+import re
 import shutil
 import subprocess
 import tempfile
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -84,6 +89,63 @@ def warm(path: Path):
         COVERS.submit(cover, path)
 
 
+STREAM_KEEP_S = 7 * 86400        # a streaming copy nobody watched for this long goes (it is as big as the video)
+
+
+def stream(path: Path) -> dict:
+    """What a page needs to feed the video PATH to its player itself (js/clips.js): type with codecs, seconds, the copy's
+ head (base64) and parts [start s, length s, offset, bytes], each beginning at a key frame. The copy beside the small ones is
+ cut, not re-encoded (an 18 MB film: 0.1 s). {} when it cannot be cut: the page then fetches the file whole."""
+    out = streamed(path)
+    index = out.with_suffix(".json")
+    if _made(index, path) and out.exists():
+        os.utime(out)
+        return json.loads(index.read_text())
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg or path.suffix.lower() not in VIDEO_TYPES:
+        return {}
+    out.parent.mkdir(exist_ok=True)
+    _drop_old_streams(path.parent.parent)
+    with tempfile.TemporaryDirectory(prefix="stream-", dir=out.parent) as tmp:
+        cut = ["/usr/bin/nice", "-n", "10", ffmpeg, "-loglevel", "error", "-y", "-i", str(path), "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy",
+               "-f", "hls", "-hls_time", "2", "-hls_playlist_type", "vod", "-hls_segment_type", "fmp4", "-hls_flags", "single_file",
+               "-master_pl_name", "master.m3u8", "film.m3u8"]
+        try:
+            done = subprocess.run(cut, capture_output=True, timeout=60, cwd=tmp)
+            info = {} if done.returncode else parts((Path(tmp) / "film.m3u8").read_text(), (Path(tmp) / "master.m3u8").read_text())
+        except (subprocess.TimeoutExpired, OSError):
+            return {}
+        if info:
+            (Path(tmp) / "film.m4s").replace(out)
+            at, size = info["head"]
+            info["head"] = base64.b64encode(out.read_bytes()[at:at + size]).decode()
+            index.write_text(json.dumps(info))
+    return info
+
+
+def streamed(path: Path) -> Path:
+    return path.parent / ".small" / (path.name + ".m4s")
+
+
+def parts(playlist: str, master: str) -> dict:
+    """The page's view of ffmpeg's single-file playlist; {} when a piece of it is missing (a codec it has no name for)."""
+    codecs, head = re.search(r'CODECS="([^"]+)"', master), re.search(r'#EXT-X-MAP:.*BYTERANGE="(\d+)@(\d+)"', playlist)
+    rows, at = [], 0.0
+    for secs, size, off in re.findall(r"#EXTINF:([\d.]+),[^\n]*\n#EXT-X-BYTERANGE:(\d+)@(\d+)", playlist):
+        rows.append([round(at, 3), float(secs), int(off), int(size)])
+        at += float(secs)
+    if not (codecs and head and rows):
+        return {}
+    return {"type": f'video/mp4; codecs="{codecs[1]}"', "secs": round(at, 3), "head": [int(head[2]), int(head[1])], "parts": rows}
+
+
+def _drop_old_streams(media: Path):
+    for f in media.glob("*/.small/*.m4s"):
+        if time.time() - f.stat().st_mtime > STREAM_KEEP_S:
+            f.unlink(missing_ok=True)
+            f.with_suffix(".json").unlink(missing_ok=True)
+
+
 def piece(path: Path, query) -> tuple:
     """(bytes, total size, content type) of the part ?at=N&n=BYTES of PATH, of its small copy with ?s=p."""
     src = small(path) if query.get("s") == "p" else path
@@ -100,6 +162,31 @@ def slim(row: dict) -> dict:
     if row.get("followups"):
         row = dict(row, followups=[dict(f, text=(f.get("text") or "")[:40]) for f in row["followups"]])
     return row
+
+
+LITE_WHOLE = 24_000         # bytes of steps the newest messages of a `lite` answer still carry
+
+
+def lite(items: list) -> list:
+    """ITEMS for a phone's list: the newest keep their steps, LITE_WHOLE bytes of them; an older trace keeps what its folded
+ card shows and its links to jobs, the page asks for the rest when the card is read (/api/chat/trace). Steps were 86 %
+ of the 400 KB that 120 missed messages cost his phone (2026-12-16), which gave up after 12 s and began again."""
+    out, left = [], LITE_WHOLE
+    for m in reversed(items):
+        steps = (m.get("trace") or {}).get("steps") or []
+        if steps and left > 0:
+            left -= len(json.dumps(steps, ensure_ascii=False).encode())
+        if steps and left <= 0:
+            m = dict(m, trace=_folded(m["trace"], steps))
+        out.append(m)
+    return out[::-1]
+
+
+def _folded(trace: dict, steps: list) -> dict:
+    edits = [s for s in steps if s.get("diff")]
+    return {**trace, "lite": len(steps), "steps": [{k: s[k] for k in ("id", "kind", "state", "jobs")  if k in s} for s in steps if s.get("jobs")],
+            "think": any(s.get("kind") == "think" and not s.get("none") for s in steps), "none": bool(steps[0].get("none")),
+            **({"edits": [len({s.get("arg") or s.get("id") for s in edits}), *(sum(s["diff"].get(k) or 0 for s in edits) for k in ("add", "del"))]} if edits else {})}
 
 
 class PanelFeed:

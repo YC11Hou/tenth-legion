@@ -11,6 +11,7 @@ from pathlib import Path
 
 from aiohttp import web
 
+import webindex
 from core import onboard, onboard_chat
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -21,7 +22,8 @@ def wire(r, blocking):
     async def page(request):
         """The conversation while a fresh install is being set up; afterwards /setup is the form, as before."""
         name = "setup.html" if request.path == "/setup" and onboard_chat.fresh() else "onboard.html"
-        return web.FileResponse(STATIC / name, headers={"Cache-Control": "no-cache"})
+        text = await blocking(lambda: webindex.filled((STATIC / name).read_text(encoding="utf-8")))
+        return web.Response(text=text, content_type="text/html", headers={"Cache-Control": "no-cache"})
 
     async def chat(request):
         return web.json_response(await blocking(onboard_chat.view))

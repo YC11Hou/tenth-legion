@@ -324,6 +324,8 @@ def model_title(said, reply, claude_bin):
         r = subprocess.run(cmd, cwd=tempfile.gettempdir(), env=env, stdin=subprocess.DEVNULL, capture_output=True,
                            text=True, timeout=TITLE_TIMEOUT_S)
         data = json.loads(r.stdout.strip().splitlines()[-1])
+        if data.get("is_error"):            # the AI's failure in its own words is no title
+            raise RuntimeError("the call failed")
         return clean_title((data.get("result") or "").strip().splitlines()[0])
     except Exception as err:
         log.warning("conversation title call failed (%s), using his first words", type(err).__name__)

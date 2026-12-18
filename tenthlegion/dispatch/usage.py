@@ -33,9 +33,9 @@ if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
 from core import i18n  # noqa: E402 interface language (core/i18n.py)
 
-LABEL = {"agent": i18n.t("server.usage.agent"), "frozen": i18n.t("server.usage.frozen"), "tenthlegion": i18n.t("server.usage.tenthlegion"),
-         "automation": i18n.t("server.usage.automation"), "orphan": i18n.t("server.usage.orphan"),
-         "wine": i18n.t("server.usage.wine"), "apps": i18n.t("server.usage.apps"), "system": i18n.t("server.usage.system"), "other": i18n.t("server.usage.other")}
+LABEL = i18n.Words({"agent": "server.usage.agent", "frozen": "server.usage.frozen", "tenthlegion": "server.usage.tenthlegion",
+         "automation": "server.usage.automation", "orphan": "server.usage.orphan",
+         "wine": "server.usage.wine", "apps": "server.usage.apps", "system": "server.usage.system", "other": "server.usage.other"})
 ORDER = list(LABEL)
 AUTOMATION_RE = re.compile(r"Chrome Auto\.app|/ms-playwright/|agent-browser|patchright|/mcps/|mcp-proxy", re.I)
 ORPHAN_RE = re.compile(r"tenthlegion/bin/claude\b|dispatch/dispatch\.py|tests/run\.py|tests/\d+-[\w-]+/|pytest", re.I)

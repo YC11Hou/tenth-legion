@@ -197,7 +197,7 @@ const Modules = (() => {
       let over = false;
       const end = (v) => { if (!over) { over = true; watch.disconnect(); done(v); } };
       sheet(`<h3>${esc(o.title || me.got.module.name)}</h3><form class="mo-form" novalidate>${o.text ? `<p class="muted">${esc(o.text)}</p>` : ""}${fieldsHtml(o.fields, o.values || {})}<p class="mo-err" role="alert" hidden></p>
-        <div class="two"><button class="btn primary">${esc(o.button || t(o.fields.length ? "ui.modules.save" : "ui.modules.ok"))}</button><button type="button" class="btn" data-no>${t("ui.modules.cancel")}</button></div></form>`);
+        <div class="two"><button type="button" class="btn" data-no>${t("ui.modules.cancel")}</button><button class="btn primary">${esc(o.button || t(o.fields.length ? "ui.modules.save" : "ui.modules.ok"))}</button></div></form>`);   // cancel left, the action right, as every dialog (M0003, 12/18)
       const form = $("#sheet-body .mo-form"), watch = new MutationObserver(() => { if ($("#sheet").hidden || !form.isConnected) end(null); });
       watch.observe($("#sheet"), { attributes: true, attributeFilter: ["hidden"] }); watch.observe($("#sheet-body"), { childList: true });
       form.querySelector("[data-no]").onclick = closeSheet;
@@ -214,7 +214,7 @@ const Modules = (() => {
         <small class="mo-state" role="status"><i></i><span>${t("ui.modules." + state)}${m.why ? ` · ${esc(m.why)}` : ""}</span></small></div>
       ${m.sample ? "" : move("up", i === 0) + move("down", i === rows.length - 1)}
       <button type="button" class="dk-switch" role="switch" aria-checked="${on}" aria-label="${esc(m.name)}"${m.phase === "broken" || busy ? " disabled" : ""}><i></i></button>
-      ${asking === m.id ? `<div class="mo-ask">${perms(m)}<div class="mo-keys"><button type="button" class="dk-pill dk-go mo-yes" data-yes>${t("ui.modules.turnOn")}</button><button type="button" class="dk-pill dk-go" data-cancel>${t("ui.modules.cancel")}</button></div></div>` : ""}</div>`;
+      ${asking === m.id ? `<div class="mo-ask">${perms(m)}<div class="mo-keys"><button type="button" class="dk-pill dk-go" data-cancel>${t("ui.modules.cancel")}</button><button type="button" class="dk-pill dk-go mo-yes" data-yes>${t("ui.modules.turnOn")}</button></div></div>` : ""}</div>`;
   }
   function paint() {
     if (!box || !box.isConnected) return;

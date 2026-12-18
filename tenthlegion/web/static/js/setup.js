@@ -22,14 +22,13 @@
 
   // The strings come with the conversation; before sign-in the page reads them from the same language pack.
   async function signedOut() {
-    const lang = navigator.language.toLowerCase().startsWith("zh") ? "zh-CN" : "en";
-    const pack = await fetch(`/static/i18n/${lang}/onboard.chat.json`).then((r) => r.json()).catch(() => ({}));
-    const text = (k, d) => pack["onboard.chat.ui." + k] || d;
-    $("su-title").textContent = text("title", "Set up Tenth Legion");
+    const pack = await fetch(`/static/i18n/${document.documentElement.lang}/onboard.chat.json`).then((r) => r.json()).catch(() => ({}));
+    const text = (k) => pack["onboard.chat.ui." + k] || "";
+    $("su-title").textContent = text("title") || document.title;
     $("su-form").hidden = $("su-all").hidden = $("su-later").hidden = $("su-wait").hidden = true;
-    $("su-log").replaceChildren(el("div", { class: "su-jv" }, el("p", {}, text("signin", "Sign in first, then we can start."))));
+    $("su-log").replaceChildren(el("div", { class: "su-jv" }, el("p", {}, text("signin"))));
     $("su-help").replaceChildren();
-    $("su-chips").replaceChildren(el("a", { href: "/", class: "main" }, text("signin_go", "Sign in")));
+    $("su-chips").replaceChildren(el("a", { href: "/", class: "main" }, text("signin_go")));
   }
 
   // **bold** and `code` inside one line of text; everything else is plain text.
@@ -93,7 +92,7 @@
   function draw(next) {
     if (!next.open && !next.messages.length) { location.replace("/"); return; }
     const before = st ? st.messages.length && st.messages[st.messages.length - 1].id : 0;
-    const whole = !st || !next.messages.some((m) => m.id === before);
+    const whole = !st || st.lang !== next.lang || !next.messages.some((m) => m.id === before);
     st = next;
     document.documentElement.lang = st.lang;
     document.title = $("su-title").textContent = st.ui.title;

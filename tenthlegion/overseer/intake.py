@@ -9,13 +9,17 @@ the messages are listed as `loose`, so nothing disappears silently.
 """
 from __future__ import annotations
 
+import re
+
 from core import i18n
 
-from . import ledger
+from . import ledger, promises, view
 
 QUIET_S, MAX_WAIT_S = 180, 900
-LOOSE_KEEP, BATCH = 60, 30
+LOOSE_KEEP, BATCH = 400, 30
 RETRY_S, TRIES = 1800, 4        # messages left unplaced are sorted again after this long, this many times in all
+DOWN_S, RECALL_S = 600, 3 * 86400        # the model answers nothing: tried again after this, not counted; how far back a lost matter is looked for
+BY_PLAN = re.compile(r"^overseer (M\d+)\b")     # planner.carry_out's reason on the job it started, read by dispatch/lineup.py too
 NOISE = ("\u23f8", "\u25b6", "\u23f9", "\U0001f422")      # status lines, left out of what a model reads
 LINK_S, QUOTE = 7200, 16         # his words handed on within this time; letters in a row that make a quote
 BY_RULE = "opened by rule"
@@ -42,7 +46,10 @@ def messages(since) -> list:
         for f in (web / "conv").glob("*.jsonl"):
             rows += ledger._lines(f)
     out = {r["id"]: r for r in rows if r.get("id") and r.get("role") in ("user", "tenthlegion")
-           and str(r.get("ts") or "") > since and (r.get("text") or "").strip()}
+           and str(r.get("ts") or "") > since and ((r.get("text") or "").strip() or r.get("atts"))}
+    for k, r in out.items():                        # a message of pictures only is a message too 
+        if not (r.get("text") or "").strip():
+            out[k] = dict(r, text=i18n.t("server.overseer.only_files", names=", ".join(str(a.get("url") or a.get("name") or "?") for a in r["atts"])))
     return sorted(out.values(), key=lambda r: r["ts"])
 
 
@@ -69,9 +76,11 @@ def chains(d, since, known) -> list:
     return sorted(out, key=lambda j: j["created"])
 
 
-def quoted(job, rows) -> bool:
-    """JOB was handed these words of his: its prompt or a supplement given within LINK_S after he said them quotes them."""
-    given = [(job["created"], job.get("prompt"))] + [(f.get("at"), f.get("text")) for f in job.get("followups") or []]
+def quoted(job, rows, later=False) -> bool:
+    """JOB was handed these words of his: its prompt or a supplement given within LINK_S after he said them quotes them.
+ LATER: only what came after its first task counts."""
+    first = [] if later and (job.get("decision") or {}).get("kind") != "follow" else [(job["created"], job.get("prompt"))]
+    given = first + [(f.get("at"), f.get("text")) for f in job.get("followups") or []]
     for s in rows:
         w = ledger.norm(s["words"])
         near = [ledger.norm(t) for at, t in given if 0 <= ledger.ts_of(at) - ledger.ts_of(s["at"]) <= LINK_S] if len(w) >= QUOTE else []
@@ -80,15 +89,81 @@ def quoted(job, rows) -> bool:
     return False
 
 
+def planned(job) -> str:
+    """The matter the planner started JOB for, "" when somebody else did."""
+    m = BY_PLAN.match(str((job.get("decision") or {}).get("why") or ""))
+    return m.group(1) if m else ""
+
+
+def foreign(d, it, job) -> bool:
+    """JOB, or a job its chain came from, was taken off matter IT or was planned for another one: words of his that it
+ quotes are an example or a hint there (M0004 and M0064,)."""
+    ids = view.roots(d, job)
+    if ids & ledger.barred(it):
+        return True
+    for i in ids:
+        try:
+            if planned(d.read_job(i)) not in ("", it["id"]):
+                return True
+        except d.DispatchError:
+            continue
+    return False
+
+
 def link(d, it, jobs):
     """Put the running job that was already handed this matter's words on the matter (a supplement to
- a running job looked like nobody's work and was dispatched again). Returns that job, None when there is none."""
-    have = {j["id"] for j in jobs}
+ a running job looked like nobody's work and was dispatched again). Returns that job, None when there is none. Words
+ its own jobs were given are theirs: another job that quotes them has them as an example (M0004,).
+ A job another matter holds was started for that one: only a supplement in words that one lacks puts it here too
+ (M0085,). One not sorted yet is returned, so nothing is started twice, but place decides where it
+ belongs (M0053,)."""
+    have, own = {j["id"] for j in jobs}, list(jobs)
+    for root in it["jobs"]:
+        try:
+            own.append(d.read_job(root))
+        except d.DispatchError:
+            continue
+    left = [s for s in it["said"] if not any(quoted(j, [s]) for j in own)]
+    if not left:
+        return None
     for j in d.live_jobs():
-        if j["id"] not in have and not j.get("standing") and not j.get("confine") and quoted(j, it["said"]):
+        if j["id"] in have or j.get("standing") or j.get("confine") or not quoted(j, left) or foreign(d, it, j):
+            continue
+        ids = view.roots(d, j)
+        hold = [x for x in ledger.items() if x["id"] != it["id"] and ids & set(x["jobs"])]
+        theirs = {s["msg"] for x in hold for s in x["said"] if s["msg"]}
+        if hold and not quoted(j, [s for s in left if s["msg"] not in theirs], later=True):
+            continue
+        if hold or j["created"] <= (ledger.meta().get("jobs_seen") or "") or (j.get("decision") or {}).get("kind") == "follow":
             ledger.add_job(it["id"], j["id"])
-            return j
+        return j
     return None
+
+
+def adopt(d, since):
+    """A job the planner started for a matter belongs to it, also when the service went down before that was written."""
+    known = {j for it in ledger.items() for j in it["jobs"]}
+    for j in chains(d, since, known):
+        if not planned(j):
+            continue
+        try:
+            it = ledger.add_job(planned(j), j["id"])
+        except ledger.LedgerError:
+            continue
+        if it.get("plans") and it["plans"][-1]["action"] == "dispatch" and not it["plans"][-1].get("job"):
+            ledger.update(it["id"], lambda x, j=j: x["plans"][-1].update(job=j["id"]))
+
+
+def recall(mid):
+    """Both copies of matter MID are gone: the messages of its time that no matter holds are sorted again, so it is
+ built anew from what he said."""
+    row = next((r for r in (ledger.read_json(ledger.home() / "index.json") or {}).get("rows") or [] if r["id"] == mid), {})
+    start = row.get("created") or ledger.now_iso(ledger.ts_of(ledger.now_iso()) - RECALL_S)
+    have = {s["msg"] for it in ledger.items() for s in it["said"]}
+    rows = [r for r in messages(ledger.now_iso(ledger.ts_of(start) - 1)) if his(r) and r["id"] not in have
+            and r["ts"] <= max(row.get("updated") or "9", start)]
+    ledger.edit_meta(lambda m: m.update(loose=([x for x in m.get("loose") or [] if x["msg"] not in {r["id"] for r in rows}]
+                                               + [{"msg": r["id"], "at": r["ts"], "n": 1, "next": 0} for r in rows])[-LOOSE_KEEP:]))
 
 
 def run(d, ask, now, budget):
@@ -97,6 +172,7 @@ def run(d, ask, now, budget):
     if not since:                                   # first start: history is seeded on purpose (cli.py seed), not guessed
         ledger.edit_meta(lambda x: x.update(seen=ledger.now_iso(now), jobs_seen=ledger.now_iso(now)))
         return
+    adopt(d, ledger.now_iso(ledger.ts_of(m.get("jobs_seen") or since) - 3600))
     again = {x["msg"]: x for x in m.get("loose") or [] if x.get("n", 1) < TRIES and x.get("next", 0) <= now}
     rows = [r for r in messages(min([since] + [ledger.now_iso(ledger.ts_of(x["at"]) - 1) for x in again.values()]))
             if not r["text"].startswith(NOISE)]
@@ -118,23 +194,25 @@ def run(d, ask, now, budget):
     try:
         ans = ask(i18n.t("prompts.overseer.intake_system"), request(opened, rows, mine, new), SCHEMA)
     except Exception as e:                          # noqa: BLE001
-        n = ledger.edit_meta(lambda x: x.update(intake_fail=x.get("intake_fail", 0) + 1, intake_error=type(e).__name__)
-                             or x["intake_fail"])
+        n = ledger.edit_meta(lambda x: x.update(intake_fail=x.get("intake_fail", 0) + 1, intake_error=type(e).__name__,
+                                                intake_since=x.get("intake_since") or now) or x["intake_fail"])
         if n < 3:
             return
+    m = ledger.meta()                               # nobody else got an answer either: the message is not to blame
+    down = ans is None and (m.get("model") or {}).get("ok", 0) <= (m.get("intake_since") or now)
     placed = place(ans or {"matters": [], "ignored": []}, mine, rows, new, {it["id"] for it in opened})
     for j in new:
         if j["id"] not in placed and j.get("origin"):
             by_rule(j, mine)
     gone = set((ans or {}).get("ignored") or []) | placed
-    tries = {r["id"]: (again.get(r["id"]) or {"n": 0}).get("n", 1) + 1 for r in mine}
-    loose = [{"msg": r["id"], "at": r["ts"], "n": tries[r["id"]], "next": now + RETRY_S} for r in mine if r["id"] not in gone]
+    tries = {r["id"]: (again.get(r["id"]) or {"n": 0}).get("n", 1) + (not down) for r in mine}
+    loose = [{"msg": r["id"], "at": r["ts"], "n": max(1, tries[r["id"]]), "next": now + (DOWN_S if down else RETRY_S)} for r in mine if r["id"] not in gone]
 
     def mark(x):
         x["seen"] = max([since] + [r["ts"] for r in mine])
         x["jobs_seen"] = new[-1]["created"] if new else x.get("jobs_seen") or since
         x["loose"] = ([o for o in x.get("loose") or [] if o["msg"] not in tries] + loose)[-LOOSE_KEEP:]
-        x["intake_fail"] = 0
+        x["intake_fail"] = x["intake_since"] = 0
     ledger.edit_meta(mark)
 
 
@@ -146,16 +224,31 @@ def request(opened, rows, mine, new) -> str:
     near = {i + k for i in at for k in range(6)}        # each message with what was said right after it
     talk = "\n".join(f"[{r['id'] if r['id'] in keep else 'reply ' + r['id']}] {r['ts'][5:16]} "
                      + (("HIM: " + r["text"][:1500]) if r["role"] == "user" else "Tenth Legion: " + r["text"][:500]) for i, r in enumerate(rows) if i in near or len(rows) <= 80)
-    jobs = "\n".join(f"{j['id']} [{j['project']}] {j['created'][5:16]}{'' if j.get('origin') else ' (timed)'} {' '.join((j.get('prompt') or '').split())[:400]}"
+    jobs = "\n".join(f"{j['id']} [{j['project']}] {j['created'][5:16]}{'' if j.get('origin') else ' (timed)'}{reason(j)} {' '.join((j.get('prompt') or '').split())[:400]}"
                      for j in new) or "(none)"
     return i18n.t("prompts.overseer.intake_request", items=items, talk=talk, jobs=jobs)
+
+
+def reason(job) -> str:
+    """Why JOB was started apart from the running ones, as whoever dispatched it put it."""
+    why = " ".join(str((job.get("decision") or {}).get("why") or "").split())
+    return f" (started apart because: {why[:120]})" if why else ""
+
+
+def fits(job, it, said, on) -> bool:
+    """Whether code lets the model's sorting put JOB on matter IT (None = a new one) with the rows SAID: not when it was
+ taken off there or planned for another matter, and not on a second one by words of a message the first has as well."""
+    if it and job["id"] in ledger.barred(it) or planned(job) not in ("", it["id"] if it else ""):
+        return False
+    rows = (it["said"] if it else []) + said
+    return not on or quoted(job, [s for s in rows if s["msg"] not in on]) or not quoted(job, rows)
 
 
 def place(ans, mine, rows, new, opened) -> set:
     """Carry out the model's sorting as far as it is sound; returns the ids of messages and jobs placed."""
     text = {r["id"]: r for r in mine}
     replies = {r["id"]: r for r in rows if r["role"] == "tenthlegion"}
-    fresh, done = {j["id"] for j in new}, set()
+    fresh, done, on = {j["id"]: j for j in new}, set(), {}      # on: the messages of the matter a job was placed on already
     for x in ans.get("matters") or []:
         said = []
         for s in x.get("said") or []:
@@ -163,32 +256,45 @@ def place(ans, mine, rows, new, opened) -> set:
             if r:
                 words = s.get("words") or ""
                 said.append(ledger.said_row(r["id"], r["ts"], words if words and words in r["text"] else r["text"]))
-        jobs = [j for j in x.get("jobs") or [] if j in fresh]
+        try:
+            old = ledger.load(x["item"]) if x.get("item") in opened else None
+        except ledger.LedgerError:
+            continue
+        jobs = [j for j in dict.fromkeys(x.get("jobs") or []) if j in fresh and fits(fresh[j], old, said, on.get(j))]
         if not said and not jobs:
             continue
-        reqs = []
+        reqs, waits = [], []
         for q in x.get("reqs") or []:
             one = {"text": q.get("text"), "probe": q.get("probe")}
             a = replies.get(q.get("answered_by"))
-            if a and not q.get("probe"):
+            named = promises.only_time(a["id"], a["text"]) if a and promises.asks_when(one["text"]) else []
+            if named:                               # told when, not given it yet: open until the piece is in the chat
+                waits.append((ledger._clip(one["text"], ledger.REQ_MAX), named, said[0]["words"] if said else ""))
+            elif a and not q.get("probe"):
                 one.update(state="met", proof={"at": a["ts"], "how": "answered in chat",
                                                "result": ledger._clip(a["text"], 120), "ref": f"msg:{a['id']}"})
             if str(one["text"] or "").strip():
                 reqs.append(one)
         try:
-            if x.get("item") in opened:
-                it = ledger.load(x["item"])
-                if x.get("title") and it["log"][0]["what"] == BY_RULE:      # its name was only the dispatch's first line
-                    ledger.update(it["id"], lambda r: r.update(title=ledger._clip(x["title"], 40)))
+            if old:
+                if x.get("title") and old["log"][0]["what"] == BY_RULE:     # its name was only the dispatch's first line
+                    ledger.update(old["id"], lambda r: r.update(title=ledger._clip(x["title"], 40)))
                 ledger.add_said(x["item"], said, reqs, x.get("void") or ())
                 for j in jobs:
                     ledger.add_job(x["item"], j)
+                it = ledger.load(x["item"])
             else:
-                ledger.new(x.get("title") or said[0]["words"], said, reqs or [said[0]["words"]], jobs,
+                it = ledger.new(x.get("title") or said[0]["words"], said, reqs or [said[0]["words"]], jobs,
                            due=x.get("due") if ledger.ts_of(x.get("due")) else None)
         except (ledger.LedgerError, IndexError):
             continue
+        for want, ids, asked in waits:
+            n = next((r["n"] for r in it["reqs"] if r["text"] == want), None)
+            if n:
+                promises.bind(it["id"], n, ids, asked)
         done |= {s["msg"] for s in said} | set(jobs)
+        for j in jobs:
+            on.setdefault(j, set()).update(s["msg"] for s in (old["said"] if old else []) + said)
     return done
 
 

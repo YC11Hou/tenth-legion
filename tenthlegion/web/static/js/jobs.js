@@ -28,6 +28,9 @@ const Jobs = (() => {
   const phoneForm = window.tenthlegionShell === "ios" || matchMedia("(max-width: 600px)").matches, OPEN_KEY = phoneForm ? "openPhone" : "open";
   let rows = [], held = [], standing = [], offline = [], sched = [], open = pref(OPEN_KEY, !phoneForm), cur = null, refetch = 0, infoOpen = false, chainOpen = pref("chain", false);
   let listAt = 0;               // when a list last came from the server (ms); 0 = none yet, so an empty panel is not "no agents"
+  // The list cannot be had since lostAt (event stream dropped, /api/jobs failed), no list since: after LOST_MS the one shown is old.
+  const LOST_MS = 4000;
+  let lostAt = 0, lostTimer = 0, goodAt = 0;   // goodAt: the last moment the list was known to be right
   let chainTop = null;          // where he scrolled the chain to; null = follow the newest line
   const asked = new Set();      // requests already announced (job id + time)
   const railMq = matchMedia("(min-width: 1180px)");
@@ -55,7 +58,10 @@ const Jobs = (() => {
   function foldRail(open) { railMan = open; syncRail(); }
 
   const label = (r) => r.actor || (r.seq ? t("ui.jobs.agentNo", { project: r.project, n: r.seq }) : t("ui.jobs.agent", { project: r.project }));   // same words as the chat's job chips
-  const t0 = (r) => r.started - ((r.now || Date.now() / 1000) - Date.now() / 1000);   // start on this device's clock
+  // The server's clock minus this device's, read once as a row comes in: read again at a later redraw, every age fell back to what it was then.
+  const skews = new WeakMap();
+  const skew = (r) => { if (!skews.has(r)) skews.set(r, r.now ? r.now - Date.now() / 1000 : 0); return skews.get(r); };
+  const t0 = (r) => r.started - skew(r);   // start on this device's clock
   // Time used in minutes, as a person reads it: "<1 min", "12 min", "1 h 5 min".
   const mins = (s) => { const m = Math.floor(Math.max(0, s) / 60); return m < 1 ? t("ui.jobs.minUnder1") : m < 60 ? t("ui.jobs.min", { n: m }) : m % 60 ? t("ui.jobs.hourMin", { h: Math.floor(m / 60), m: m % 60 }) : t("ui.jobs.hour", { h: Math.floor(m / 60) }); };
   const elapsed = (r) => (live(r) && !r.paused ? `<span class="mono" data-jel="${t0(r)}">${mins(Date.now() / 1000 - t0(r))}</span>` : mins(r.secs || 0));
@@ -63,7 +69,7 @@ const Jobs = (() => {
 
   // Remaining time: coarse on purpose (history errs by a factor of about two), so minutes round to 5 past ten and to 10
   // past an hour. A passed estimate reads "almost done" until the next refresh moves it.
-  const local = (t, r) => t - ((r.now || Date.now() / 1000) - Date.now() / 1000);
+  const local = (t, r) => t - skew(r);
   function left(s, bare = false) {
     if (s <= 0) return t("ui.jobs.almostDone");
     const m = Math.round(s / 60), about = (d) => (bare ? d : t("ui.jobs.about", { d }));
@@ -97,7 +103,8 @@ const Jobs = (() => {
   function total() {
     const on = rows.filter(live), wait = on.filter(waits).length;
     const half = (x) => `<span class="jd-half">${x}</span>`;       // a narrow panel breaks between the halves only
-    return on.length ? wait ? half(t("ui.jobs.totalHead", { n: on.length })) + half(t("ui.jobs.totalSplit", { doing: on.length - wait, wait })) : half(t("ui.jobs.total", { n: on.length })) : "";
+    const head = t("ui.jobs.totalHead", { n: on.length });         // its space stays outside: a half drops one at its end
+    return on.length ? wait ? half(head.trimEnd()) + head.slice(head.trimEnd().length) + half(t("ui.jobs.totalSplit", { doing: on.length - wait, wait })) : half(t("ui.jobs.total", { n: on.length })) : "";
   }
   const stateOf = (r) => (waits(r) ? `<span class="jst waits ${r.phase}">${t(r.phase === "paused" ? "ui.jobs.stPaused" : "ui.jobs.stWaiting")}</span>` : `<span class="jst ${r.status}">${STATUS[r.status] || r.status}</span>`);
 
@@ -240,7 +247,9 @@ const Jobs = (() => {
     const sec = (name, n) => ((side || standing.length || offline.length || sched.length) && n ? `<li class="jd-sec" aria-hidden="true">${name}<span>${n}</span></li>` : "");
     const list = unfold ? `<ol class="jd-list">${side && on.length ? `<li class="jd-sec jd-total">${total()}</li>` : sec(t("ui.jobs.secLive"), on.length)}${on.map(row).join("")}${sec(t("ui.jobs.secStandby"), idle.length)}${idle.map(standingRow).join("")}${sec(t("ui.jobs.held"), held.length)}${held.map(heldRow).join("")}${sec(t("ui.jobs.secSched"), sched.length)}${sched.map(schedRow).join("")}${sec(t("ui.jobs.secOff"), offline.length)}${offline.map(standingRow).join("")}</ol>` : "", old = $(".jd-list", el), top = old ? old.scrollTop : 0;
     const ledger = typeof Ledger !== "undefined" ? Ledger.bar() : "";   // what he handed over (js/overseer.js)
-    const head = [total(), idle.length ? t("ui.jobs.nStandby", { n: idle.length }) : "", held.length ? t("ui.jobs.nHeld", { n: held.length }) : "", sched.length ? t("ui.jobs.nSched", { n: sched.length }) : ""].filter(Boolean).join(" · ");
+    const asks = on.filter((r) => r.ask).length;
+    const head = [asks ? `<span class="jd-ask">${t("ui.jobs.nAsk", { n: asks })}</span>` : "", total(), idle.length ? t("ui.jobs.nStandby", { n: idle.length }) : "", held.length ? t("ui.jobs.nHeld", { n: held.length }) : "", sched.length ? t("ui.jobs.nSched", { n: sched.length }) : ""].filter(Boolean).join(" · ")
+      || (typeof Ledger !== "undefined" && Ledger.n ? `${t("ui.overseer.title")} · ${t("ui.overseer.nOpen", { n: Ledger.n })}` : "");   // matters on the ledger and no agent: the strip says so instead of standing empty
     const html = side
       ? `<div class="jd-head jd-rail-head" title="${head.replace(/<[^>]*>/g, "")}"><span class="jd-title">Agent</span>${run ? '<span class="pulse"></span>' : ""}<button type="button" class="rail-toggle" id="rail-close" aria-label="${t("ui.jobs.foldRail")}" title="${t("ui.jobs.foldRail")}">${Icon("rail")}</button></div>${ledger}${list}`
       : `<div class="jd-head" role="button" tabindex="0" aria-expanded="${open}">${run ? '<span class="pulse"></span>' : ""}<b>${head}</b><i class="jd-chev"></i></div>${unfold ? ledger : ""}${list}`;
@@ -262,10 +271,18 @@ const Jobs = (() => {
     (ev.rows || []).forEach((r) => has.set(r.id, r));
     return (ev.order || []).map((id) => has.get(id)).filter(Boolean);
   }
+  const changed = () => document.dispatchEvent(new CustomEvent("jobs:change"));   // the phone's open drawer redraws its rows (phone.js)
+  function lose(heardAt = 0) {   // heardAt: the event stream's last word (a list without changes is right until then)
+    if (lostAt) return;
+    lostAt = Date.now(); goodAt = Math.max(listAt, heardAt);
+    lostTimer = setTimeout(changed, LOST_MS + 50);
+  }
   function setRows(items) {
     if (!Array.isArray(items)) return;   // an answer without a list says nothing about the agents
     listAt = Math.max(Date.now(), listAt + 1);
+    lostAt = 0; clearTimeout(lostTimer);
     all = items;
+    items.forEach(skew);
     held = (items || []).filter((r) => r.kind === "pending");
     standing = (items || []).filter((r) => r.kind === "standing" && r.status !== "standing-off");
     offline = (items || []).filter((r) => r.kind === "standing" && r.status === "standing-off");
@@ -273,7 +290,7 @@ const Jobs = (() => {
     rows = (items || []).filter((r) => r.kind !== "pending" && r.kind !== "standing" && r.kind !== "scheduled");
     for (const r of rows) {
       const k = r.ask && live(r) ? `${r.id}@${r.ask.at}` : "";
-      if (k && !asked.has(k)) { asked.add(k); if (!(cur && cur.id === r.id && !$("#sheet").hidden)) toast(t("ui.jobs.askToast", { label: label(r) })); }
+      if (k && !asked.has(k)) asked.add(k);   // told on the strip under the chat (render: head), never by a banner over the chat (M0003, 12/18)
     }
     render();
     if (typeof Ledger !== "undefined") Ledger.poke();
@@ -282,7 +299,7 @@ const Jobs = (() => {
       if (r && (r.status !== cur.status || r.cost !== cur.cost || (r.brief && cur.brief && r.brief.key !== cur.brief.key)
         || (r.ask || {}).at !== (cur.ask || {}).at)) reload();
     }
-    document.dispatchEvent(new CustomEvent("jobs:change"));   // the phone's open drawer redraws its rows (phone.js)
+    changed();
   }
 
   // ------------------------------------------------------------ one job's sheet
@@ -357,6 +374,7 @@ const Jobs = (() => {
   function openJob(id) {
     cur = { id, pending: id };
     const r = rows.find((x) => x.id === id) || S.jobs[id];
+    if (r && r.tty) Term.soon(id);   // before the sheet is drawn
     if (r && r.task !== undefined) paint({ steps: [], ...r, task: r.task || "" });
     // The terminal's first bytes go before the folded details: asked for together, each made the other wait on the server.
     Term.first().then(() => cur && cur.id === id && cur.pending === id && show(id));
@@ -420,6 +438,18 @@ const Jobs = (() => {
       return false;
     };
     document.addEventListener("click", (e) => { if (e.target.closest("#app")) toggle(e); });
+    setTimeout(() => Term.ahead(), 2500);   // once the page has settled
+    // A row the mouse rests on, or is pressed, is about to be opened: its terminal's first bytes are fetched already.
+    let rest = 0;
+    const near = (e) => {
+      clearTimeout(rest);
+      const row = e.target.closest && e.target.closest("[data-open-job], [data-job-open]"), id = row && (row.dataset.openJob || row.dataset.jobOpen);
+      if (!id || !(rows.find((x) => x.id === id) || S.jobs[id] || {}).tty) return;
+      if (e.type === "pointerdown") Term.soon(id);
+      else if (e.pointerType === "mouse") rest = setTimeout(() => Term.soon(id), 50);
+    };
+    document.addEventListener("pointerover", near, { passive: true });
+    document.addEventListener("pointerdown", near, { passive: true });
     railMq.addEventListener("change", render);
     if ($("#app")) new MutationObserver(() => syncRail(true)).observe($("#app"), { attributes: true, attributeFilter: ["data-page", "hidden"] });
     document.addEventListener("keydown", (e) => {
@@ -432,6 +462,7 @@ const Jobs = (() => {
       $$("#jobs-dock [data-jel], .jsheet [data-jel]").forEach((x) => put(x, mins(now - +x.dataset.jel)));
       $$("#jobs-dock [data-jago], .jsheet [data-jago]").forEach((x) => put(x, dur(now - +x.dataset.jago)));
       $$("#jobs-dock [data-jeta], .jsheet [data-jeta]").forEach((x) => put(x, left(+x.dataset.jeta - now)));
+      Term.warm($$("#jobs-dock [data-open-job], [data-job-open]"), (e) => rows.find((r) => r.tty && r.id === (e.dataset.openJob || e.dataset.jobOpen)));
     }, 1000);
   }
 
@@ -441,5 +472,5 @@ const Jobs = (() => {
     if (cur && id === cur.id && live(cur)) reload();
   }
 
-  return { total, waits, setRows, patched, render, openJob, linkify, names, wire, onJob, closed, get rows() { return rows; }, get at() { return listAt; } };
+  return { t0, total, waits, setRows, patched, render, openJob, linkify, names, wire, onJob, closed, get rows() { return rows; }, lose, get goodAt() { return goodAt; }, get at() { return listAt; }, get lost() { return !!lostAt && Date.now() - lostAt >= LOST_MS; } };
 })();

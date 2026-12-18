@@ -138,7 +138,7 @@ const Voice = (() => {
   async function post(op, q, body, ms) {
     const got = await attempt(`/api/chat/voice/rec/${op}?` + new URLSearchParams(q), { method: "POST", body: body || "" }, ms);
     if (got.r.status === 401) { if (typeof showLogin === "function") showLogin(); throw new Error(t("ui.voice.signIn")); }
-    if (got.r.status !== 200 && got.r.status !== 409) throw new Error(got.data.error || `HTTP ${got.r.status}`);
+    if (got.r.status !== 200 && got.r.status !== 409) throw new Error(got.data.error || t("ui.app.httpErr", { n: got.r.status }));
     return got;
   }
 

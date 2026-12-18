@@ -16,6 +16,10 @@ and samples three probes, each against its own line (cfg `starve`, env overrides
  `discord_ack_s`, or not ready for `discord_down_s` once the process is up `min_uptime_s`; a breach of
  this probe alone counts only while load1 >= `discord_load_per_core` x cores (else it is the network)
 
+ disk no starvation, but the same watch, alert path and record: free space, once a minute; under 5% of the
+ disk (or `disk_gb`, if set) the rebuildable leftovers are swept by a child process and he is told (core/disk.py,
+ 2026-12-17 0.6 GB left)
+
 Mac sleep / wake is ignored: a wall-vs-monotonic jump over `sleep_jump_s` or an oversleep over `max_oversleep_s`
 drops the sample, resets every counter and opens a `wake_grace_s` grace period.
 
@@ -39,7 +43,7 @@ stuck; the alert names the event loop thread's innermost frame and its innermost
 (file:line function) and the full dump is kept in state/starve-stacks/stack-<time>.txt.
 
 Test hook (real alert path on the live service without starving the Mac): TENTHLEGION_STARVE_INJECT, or the file
-state/starve.inject read every loop, holding e.g. `lag=5`, `web=timeout`, `web=7`, `discord=30`, `discord=down`
+state/starve.inject read every loop, holding e.g. `lag=5`, `web=timeout`, `web=7`, `discord=30`, `discord=down`, `disk=12`
 (several separated by spaces / commas), optional `nofreeze` (skip the freeze call) and `ttl=90` (seconds; the file
 is deleted once older than its ttl, default 120). Injected values replace the measured ones; the episode is
 marked test and its lines start with "[test]".
@@ -68,7 +72,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core.config import CONFIG_FILE, STATE_DIR  # noqa: E402
-from core import i18n  # noqa: E402
+from core import disk, i18n  # noqa: E402
 
 log = logging.getLogger("tenthlegion")
 
@@ -80,6 +84,7 @@ DEFAULTS = {
     "discord_down_s": 60.0, "discord_load_per_core": 2.0, "min_uptime_s": 120.0,
     "sleep_jump_s": 5.0, "max_oversleep_s": 120.0, "wake_grace_s": 120.0,
     "cpu_load_per_core": 2.0, "pool_alert_s": 15.0, "cooldown_s": 600.0, "recover_s": 120.0, "save_every_s": 15.0, "inject_ttl_s": 120.0,
+    "disk_gb": 0.0, "disk_every_s": 60.0, "disk_retry_s": 1800.0, "disk_daily_s": 86400.0, "disk_again_s": 21600.0,
 }
 KINDS = ("pool", "stuck", "cpu")          # mildest first, see kind
 NAMES = {k: i18n.t("server.starve.name." + k) for k in ("lag", "web", "discord")}
@@ -110,7 +115,7 @@ def parse_inject(text: str) -> dict:
         k = k.strip().lower()
         if k == "nofreeze":
             out["nofreeze"] = True
-        elif k in ("lag", "web", "discord", "ttl"):
+        elif k in ("lag", "web", "discord", "disk", "ttl"):
             v = v.strip().lower()
             if k == "web" and v in ("timeout", "fail", ""):
                 out[k] = None
@@ -237,7 +242,7 @@ def write_state(path: Path, data: dict):
 
 class Starve(threading.Thread):
     def __init__(self, cfg, channels, freeze=None, *, state_path=None, inject_path=None, broadcast=None, imessage=None,
-                 clock=time.monotonic, wall=time.time, sleep=time.sleep, load=load_now, probe=http_probe, started=None):
+                 clock=time.monotonic, wall=time.time, sleep=time.sleep, load=load_now, probe=http_probe, started=None, watch_disk=False):
         super().__init__(name="starve", daemon=True)
         self.cfg, self.channels, self.freeze = cfg or {}, list(channels or []), freeze
         self.s = settings(self.cfg)
@@ -265,6 +270,7 @@ class Starve(threading.Thread):
         self.inject = {}
         self.stack = None                          # {"where", "text"} taken while the latest breach was happening
         self.threads = []                          # alert threads, kept for tests
+        self.disk = disk.Watch(self.s, self.say, self.state_path.parent) if watch_disk else None
         old = read_state(self.state_path)
         self.episodes = list(old.get("episodes") or [])[-KEEP:]
 
@@ -302,6 +308,9 @@ class Starve(threading.Thread):
         self.read_inject(t1)
         if t1 < self.grace_until:
             return
+        if self.disk:
+            self.disk.tick(t1, self.inject.get("disk"))
+            self.values["disk"] = {"free_gb": self.disk.value}
         if over > self.s["lag_s"]:
             self.capture(self.web_loop())
         self.feed_lag(t1, self.inject.get("lag", max(0.0, over)), "thread")
@@ -619,6 +628,13 @@ class Starve(threading.Thread):
             t = threading.Thread(target=self.safe_broadcast, args=(text,), name="starve-recover", daemon=True)
             self.threads.append(t)
             t.start()
+
+    def say(self, text, loud):
+        """A line of the disk watch: to the chat channels, LOUD also as an iMessage."""
+        to = imessage_to(self.cfg) if loud else ""
+        if to:
+            self.send_imessage(to, text)
+        self.safe_broadcast(text)
 
     def safe_broadcast(self, text):
         try:

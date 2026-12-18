@@ -56,6 +56,23 @@ const Phone = (() => {
     document.body.append(scrim, drawer);
     drawer.addEventListener("click", onPick);
     scrim.addEventListener("click", () => close());
+    // A short screen shows fewer recent chats (the rest stay under "View all"), so "View all" is always fully visible above the list's edge.
+    const list = drawer.querySelector(".md-scroll");
+    const fit = () => {
+      const all = list.querySelector("#md-recent .cv-all"), rows = [...list.querySelectorAll("#md-recent .cv-row")];
+      rows.forEach((r) => { if (r.dataset.fit) { r.hidden = false; delete r.dataset.fit; } });
+      if (!all || !list.clientHeight) return;
+      const edge = list.getBoundingClientRect().bottom - 18 + list.scrollTop;
+      for (let shown = rows.filter((r) => !r.hidden); all.getBoundingClientRect().bottom > edge && shown.length > 3; shown = rows.filter((r) => !r.hidden)) {
+        const r = shown.pop(); r.hidden = true; r.dataset.fit = "1";
+      }
+    };
+    const more = () => list.toggleAttribute("data-more", list.scrollHeight - list.scrollTop - list.clientHeight > 34);
+    const lay = () => { fit(); more(); };
+    layDrawer = lay;
+    list.addEventListener("scroll", more, { passive: true });
+    new ResizeObserver(lay).observe(list);
+    new MutationObserver((m) => { if (m.some((x) => x.type === "childList")) requestAnimationFrame(lay); }).observe(list, { childList: true, subtree: true });
     // Recent (convs.js): picking a conversation shows the chat and puts the drawer away; View all opens over it.
     Convs.mount(drawer.querySelector("#md-recent"), { form: "phone", limit: 8 });
     drawer.querySelector("#md-recent").addEventListener("click", (e) => {
@@ -72,10 +89,14 @@ const Phone = (() => {
     drawer.querySelectorAll("[data-entry]").forEach((b) => b.classList.toggle("on", b.dataset.entry === Pages.of(page)?.id));
     drawer.querySelector(".md-dot").hidden = $("#chat-badge")?.hidden !== false;
     paintAgents();
+    paintState();
+    fit();
+  }
+
+  function paintState() {
     const live = $("#live")?.classList.contains("on");
     $("#md-state").textContent = live ? t("ui.phone.connected") : t("ui.phone.connecting");
     $("#md-state").classList.toggle("off", !live);
-    fit();
   }
 
   // As wide as its rows need, not a share of the screen: the widest row decides, between 216 px and the computer's 248 px (and
@@ -88,18 +109,53 @@ const Phone = (() => {
     width = Math.min(Math.max(MIN_W, need), MAX_W, Math.round(innerWidth * 2 / 3));
   }
 
-  // No list yet reads "loading", never "none running"; an agent the resource governor froze is marked paused.
-  let agentsHtml = "";
+  // No list yet reads "loading", never "none running"; an agent the resource governor froze is marked paused. A list that can
+  // no longer be had: its rows stay under the time they are from, an empty one says nothing about now (2026-12-16, seen in the app).
+  const clock = (ms) => new Intl.DateTimeFormat("en-GB", { timeZone: localTz(), hour: "2-digit", minute: "2-digit", hour12: false }).format(ms);
+  let agentsHtml = "", layDrawer = () => {};
   function paintAgents() {
     const rows = (typeof Jobs !== "undefined" ? Jobs.rows || [] : []).filter((r) => r.status === "running" || r.status === "queued");
     const now = Date.now() / 1000, frozen = (r) => Jobs.waits(r), count = rows.length ? Jobs.total() : "";
     $("#md-agents-h").innerHTML = `Agent${count ? `<span class="md-n">${count}</span>` : ""}`;
-    const html = rows.length ? rows.map((r) => {
+    const lost = typeof Jobs !== "undefined" && Jobs.lost, none = typeof Jobs !== "undefined" && Jobs.at ? "noAgents" : "agentsLoading";
+    const note = (key, v) => `<p class="md-none" data-said="${key}">${t("ui.phone." + key, v)}</p>`;
+    const html = rows.length ? (lost ? note("agentsStale", { time: clock(Jobs.goodAt) }) : "") + rows.map((r) => {
       const who = (r.actor || "").replace(/ agent$/, "") || `${r.project} · ${r.seq ? t("ui.phone.seqNo", { n: r.seq }) : ""}`;
-      const t0 = r.paused ? now - (r.secs || 0) : r.started - ((r.now || now) - now);
+      const t0 = r.paused ? now - (r.secs || 0) : Jobs.t0(r);
       return `<button type="button" class="md-job" data-job-open="${esc(r.id)}"><i class="md-live${frozen(r) ? " held" : ""}" aria-hidden="true"></i><span class="md-jt"><b>${who.includes(" \u00b7 ") ? `<span class="an">${esc(who.slice(0, who.indexOf(" \u00b7 ")))}</span><span class="ax">${esc(who.slice(who.indexOf(" \u00b7 ")))}</span>` : esc(who)}</b><small>${esc(r.task || "")}</small></span><span class="md-el">${frozen(r) ? `<b>${t(r.phase === "queued" ? "ui.jobs.stWaiting" : "ui.jobs.stPaused")}</b>${r.ahead ? t("ui.phone.ahead", { n: r.ahead }) : t("ui.phone.next")}` : t("ui.phone.minutes", { n: Math.max(1, Math.round((now - t0) / 60)) })}</span></button>`;
-    }).join("") : `<p class="md-none">${t(typeof Jobs !== "undefined" && Jobs.at ? "ui.phone.noAgents" : "ui.phone.agentsLoading")}</p>`;
+    }).join("") : note(lost ? "agentsLost" : none);
     if (html !== agentsHtml) $("#md-agents").innerHTML = agentsHtml = html;   // unchanged: the row under his finger stays
+    clearTimeout(receiptDue);
+    receiptDue = setTimeout(receipt, 400);   // once the drawer has come to rest
+  }
+
+  // What the Agent group shows, read off its own elements, for web/agentlog.py: his phone's word against the server's (2026-12-15
+  // 11:02 "none running"). Ids, states and the fixed line only; sent when that changed or was not yet seen open. One that cannot
+  // be sent now (the network is what went) waits here and goes with the next list; nothing on the page waits for it.
+  const SAID = { noAgents: "none", agentsLoading: "loading", agentsLost: "lost", agentsStale: "stale" };
+  let receiptDue = null, receiptKey = "", seenOpen = false, receipts = [], receiptOut = false;
+  function receipt() {
+    if (!isPhone() || ($("#app")?.hidden ?? true)) return;
+    const words = { [t("ui.jobs.stWaiting")]: "queued", [t("ui.jobs.stPaused")]: "paused" };
+    const agents = [...drawer.querySelectorAll("#md-agents .md-job")].map((b) => [b.dataset.jobOpen, words[b.querySelector(".md-el b")?.textContent] || "doing"]);
+    const p = drawer.querySelector("#md-agents .md-none"), note = SAID[p?.dataset.said] || "", isOpen = open === 1 && !document.hidden;
+    const head = ($("#md-agents-h").textContent.match(/\d+/g) || []).map(Number), key = JSON.stringify([agents, note, head]);
+    if (key !== receiptKey || (isOpen && !seenOpen)) {
+      receiptKey = key; seenOpen = isOpen;
+      receipts = [...receipts, { at: Date.now(), agents, note, words: p?.textContent || "", head, open: isOpen, front: !document.hidden }].slice(-20);
+    }
+    sendReceipts();
+  }
+  async function sendReceipts() {
+    if (receiptOut || !receipts.length) return;
+    receiptOut = true;
+    const batch = receipts;
+    try {
+      const r = await fetch("/api/client/agents", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(10000),
+        body: JSON.stringify({ items: batch.map(({ at, ...x }) => ({ ...x, ago: Date.now() - at })) }) });
+      if (r.ok || r.status === 400) receipts = receipts.filter((x) => !batch.includes(x));
+    } catch { /* kept for the next list */ }
+    receiptOut = false;
   }
 
   function onPick(e) {
@@ -129,6 +185,7 @@ const Phone = (() => {
   function show() {
     if (!isPhone()) return;
     paint();
+    layDrawer();
     drawer.inert = false;
     set(1, true);
     root.dataset.drawer = "open";
@@ -220,7 +277,8 @@ const Phone = (() => {
     if (seg) new MutationObserver(sync).observe(seg, { attributes: true, attributeFilter: ["hidden"] });
     if ($("#chat-badge")) new MutationObserver(sync).observe($("#chat-badge"), { attributes: true, attributeFilter: ["hidden"] });
     document.addEventListener("convs:change", sync);
-    document.addEventListener("jobs:change", () => { if (open > 0) paintAgents(); });
+    document.addEventListener("jobs:change", () => { if (isPhone()) paintAgents(); });
+    if ($("#live")) new MutationObserver(() => { if (open > 0) paintState(); }).observe($("#live"), { attributes: true, attributeFilter: ["class"] });
     sync();
     // The header gains its hairline only once the page has scrolled under it (iOS large-title behaviour).
     const scrolled = () => root.classList.toggle("m-scrolled", document.body.scrollTop > 4);
@@ -247,7 +305,7 @@ const Phone = (() => {
       if (h0 !== null && isPhone()) { if (atEnd) body.scrollTop = body.scrollHeight; }
       h0 = h;
     };
-    if (typeof ResizeObserver === "function") new ResizeObserver(band).observe($("#dock"));
+    if (typeof ResizeObserver === "function") new ResizeObserver(band).observe($("#dock"), { box: "border-box" });   // the home indicator's inset is padding
     new MutationObserver(band).observe($("#dock"), { attributes: true, attributeFilter: ["hidden"] });
     band();
     $("#dock").addEventListener("submit", () => { if (send?.getAttribute("aria-disabled") !== "true") buzz("light"); }, true);

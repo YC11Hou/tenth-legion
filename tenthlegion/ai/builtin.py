@@ -7,10 +7,12 @@ private file per session; past CONTEXT_CHARS it is summarized by the same model.
 from __future__ import annotations
 
 import base64
+import http.client
 import json
 import mimetypes
 import os
 import signal
+import socket
 import subprocess
 import time
 import urllib.error
@@ -18,15 +20,16 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-from . import gate, responses, store
-from .request import images_in, structured
+from . import faults, gate, responses, store
+from .request import images_in, in_parts, structured
 
 CONTEXT_CHARS = 360_000         # about 100k tokens
 KEEP_MESSAGES = 8
 OUTPUT_CHARS = 30_000
 MAX_ROUNDS = 200
-HTTP_S = 300
+HTTP_S, HTTP_LOCAL_S = 120, 300         # silence allowed; a model on this Mac may take minutes to load
 RETRY_S = (2, 8, 20)
+LATE = (TimeoutError, socket.timeout)       # two classes before Python 3.10
 LOCAL = {"127.0.0.1", "localhost", "::1"}
 _S = lambda d: {"type": "string", "description": d}           # noqa: E731
 _N = lambda d: {"type": "integer", "description": d}          # noqa: E731
@@ -47,14 +50,23 @@ class ApiError(RuntimeError):
     pass
 
 
+def patience(route) -> float:
+    return HTTP_LOCAL_S if urllib.request.urlparse(route.base_url).hostname in LOCAL else HTTP_S
+
+
+def late(route) -> ApiError:
+    return ApiError(f"API Error: no answer within {patience(route):g} s")
+
+
 def opener(url: str):
     """Loopback addresses never go through a proxy."""
     host = urllib.request.urlparse(url).hostname
     return urllib.request.build_opener(urllib.request.ProxyHandler({})) if host in LOCAL else urllib.request.build_opener()
 
 
-def call(route, body: dict, stream=True, timeout=HTTP_S, session=""):
-    """POST one model call; the open response. Connection faults, 429 and 5xx are retried, then raised as ApiError."""
+def call(route, body: dict, stream=True, session=""):
+    """POST one model call; the open response. Dropped connections, 429 and 5xx are retried, then raised as ApiError; a used-up
+ balance, a wrong address and a service that never answers are told at once."""
     own = responses.used(route)
     url = route.base_url + ("/responses" if own else "/chat/completions")
     head = {"Content-Type": "application/json", "Accept": "text/event-stream" if stream else "application/json", "User-Agent": "tenthlegion"}
@@ -69,21 +81,53 @@ def call(route, body: dict, stream=True, timeout=HTTP_S, session=""):
             raise ApiError(f"{cmd[0]} is not signed in on this Mac") from None
     chat = {**body, "stream": stream, **({"stream_options": {"include_usage": True}} if stream else {})}
     data = json.dumps(responses.body(body, stream) if own else chat).encode()
-    for n, wait in enumerate((*RETRY_S, None)):
+    for wait in (*RETRY_S[:int(os.environ.get("CLAUDE_CODE_MAX_RETRIES") or len(RETRY_S))], None):
         try:
-            return opener(url).open(urllib.request.Request(url, data=data, headers=head), timeout=timeout)
+            return opener(url).open(urllib.request.Request(url, data=data, headers=head), timeout=patience(route))
         except urllib.error.HTTPError as e:
             text = store.redact(e.read(2000).decode("utf-8", "replace"))
-            if wait is None or e.code not in (408, 409, 429, 500, 502, 503, 504):
+            if wait is None or e.code not in (408, 409, 429, 500, 502, 503, 504) or faults.kind(f"{e.code} {detail(text)}") in faults.FATAL:
                 raise ApiError(f"API Error: {e.code} {detail(text)}")
         except (OSError, ValueError) as e:
+            why = getattr(e, "reason", e)
+            if isinstance(why, LATE):
+                raise late(route) from None
+            if isinstance(why, (ConnectionRefusedError, socket.gaierror)):
+                raise ApiError(f"API Error: Connection refused ({store.redact(why)})") from None
             if wait is None:
-                raise ApiError(f"API Error: Connection error ({store.redact(getattr(e, 'reason', e))})")
+                raise ApiError(f"API Error: Connection error ({store.redact(why)})")
         time.sleep(wait)
 
 
+def odd(what: str) -> ApiError:
+    return ApiError(f"API Error: not a model service's answer ({' '.join(store.redact(what).split())[:120]})")
+
+
+def whole(route, reply):
+    """One unstreamed answer as a single chunk: some compatible services ignore "stream"."""
+    raw = reply.read(5_000_000).decode("utf-8", "replace")
+    try:
+        got = json.loads(raw)
+        if responses.used(route):
+            yield from responses.chunks(iter([*({"type": "response.output_text.delta", "delta": t} for t in [responses.text(got)] if t),
+                                              *({"type": "response.output_item.done", "item": i, "output_index": n} for n, i in enumerate(got["output"])),
+                                              {"type": "response.completed", "response": got}]))
+        elif got.get("error"):
+            yield {"error": got["error"]}
+        else:
+            yield {"usage": got.get("usage"), "choices": [{"delta": got["choices"][0]["message"], "finish_reason": "stop"}]}
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+        raise odd(raw) from None
+
+
 def chunks(route, lines):
-    """The chat/completions chunks of one streamed answer."""
+    """The chat/completions chunks of one answer, streamed or not."""
+    kind = str(lines.headers.get("Content-Type") or "") if hasattr(lines, "headers") else ""
+    if "html" in kind:
+        raise odd(kind)
+    if "application/json" in kind:
+        return whole(route, lines)
+
     def events():
         for raw in lines:
             line = raw.decode("utf-8", "replace").strip()
@@ -123,7 +167,7 @@ class Builtin:
     def system(self) -> str:
         parts = [self.req.system]
         if os.environ.get("CLAUDE_CODE_DISABLE_CLAUDE_MDS") != "1" and self.tools:
-            parts += [f"# {p.name} of this folder\n{p.read_text(encoding='utf-8', errors='replace')[:60000]}" for p in self.rules()]
+            parts += [f"# {p.name} of this folder\n{p.read_text(encoding='utf-8', errors='replace')[:60000]}" for doc in self.rules() for p in in_parts(doc)]
         if self.tools:
             parts.append(f"Working folder: {self.cwd}. Use the tools to do the work yourself; a tool call that is denied was "
                          "stopped by the user's safety rules: do not try to get around it.")
@@ -215,7 +259,7 @@ class Builtin:
         if self.tools:
             body["tools"] = [{"type": "function", "function": {"name": n, "description": TOOLS[n][0], "parameters": {
                 "type": "object", "properties": TOOLS[n][1], "required": TOOLS[n][2]}}} for n in self.tools]
-        text, think, calls, usage, open_, ended, sealed = "", "", {}, {}, {}, False, []
+        text, think, calls, usage, open_, ended, sealed, got = "", "", {}, {}, {}, False, [], False
         self.emit.message_start()
 
         def show(kind, piece):
@@ -227,7 +271,7 @@ class Builtin:
                 for d in chunks(self.route, r):
                     if d.get("error"):
                         raise ApiError(f"API Error: {store.redact(detail(json.dumps(d)))}")
-                    usage = d.get("usage") or usage
+                    got, usage = got or bool(d.get("choices")), d.get("usage") or usage
                     for ch in d.get("choices") or []:
                         delta = ch.get("delta") or {}
                         ended = ended or bool(ch.get("finish_reason"))
@@ -244,10 +288,12 @@ class Builtin:
                             c["extra"].update({k: v for k, v in tc.items() if k not in ("index", "id", "type", "function")})
                             c["name"] += (tc.get("function") or {}).get("name") or ""
                             c["arguments"] += (tc.get("function") or {}).get("arguments") or ""
-        except (OSError, ValueError) as e:
+        except LATE:
+            raise late(self.route) from None
+        except (OSError, ValueError, http.client.HTTPException) as e:
             raise ApiError(f"API Error: Connection lost mid-response ({type(e).__name__})")
         if not ended:
-            raise ApiError("API Error: Connection lost mid-response")
+            raise ApiError("API Error: Connection lost mid-response") if got else odd("no answer in the stream")
         use = {"input_tokens": usage.get("prompt_tokens") or 0, "output_tokens": usage.get("completion_tokens") or 0}
         if think:
             self.emit.assistant([{"type": "thinking", "thinking": think}], use)

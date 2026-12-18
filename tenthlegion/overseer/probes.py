@@ -88,8 +88,8 @@ def check(p):
 
 OWN_REPO, PUSH_STALE_S = "tenthlegion-workspace", 24 * 3600
 PUSH_TAIL = 400_000             # bytes of the round record read from its end
-PUSHES = re.compile(i18n.pattern("patterns.overseer.pushes"), re.I)
-GUARDS = re.compile(i18n.pattern("patterns.overseer.push_guards"), re.I)
+PUSHES = re.compile(i18n.heard("patterns.overseer.pushes"), re.I)
+GUARDS = re.compile(i18n.heard("patterns.overseer.push_guards"), re.I)
 
 
 def tail(path, size) -> str:

@@ -107,7 +107,7 @@ const Mind = (() => {
     const many = cs.length > 1 ? `<span class="mind-n">${window.t("ui.mind.chains", { n: cs.length })}${cs.filter((x) => x.live).length ? window.t("ui.mind.chainsWriting", { n: cs.filter((x) => x.live).length }) : ""}</span>` : "";
     const tabs = cs.length > 1 ? `<div class="mind-tabs" role="tablist">${cs.map((x) => `<button type="button" role="tab" class="mtab${x === c ? " on" : ""}${x.live ? " live" : ""}" aria-selected="${x === c}" data-chain="${esc(x.key)}"><i class="mdot" aria-hidden="true"></i>${esc(x.label)}</button>`).join("")}</div>` : "";
     const box = c.list.length
-      ? `<ol class="steps tbox${c.live ? " following" : ""}${o.stick ? " capped" : ""}" data-box="${c === cs[0] ? "turn" : "turn:" + esc(c.key)}" data-t0="${c.t0}">${Trace.steps(c.list, { live: true, keep: o.stick ? 40 : Infinity, root: c.root, t0: c.t0 })}</ol>`
+      ? `<ol class="steps tbox${c.live ? " following" : ""}${o.stick ? " capped" : ""}" data-box="${c === cs[0] ? "turn" : "turn:" + esc(c.key)}" data-t0="${c.t0}">${Trace.steps(c.list, { live: true, keep: o.stick ? 40 : Infinity, root: c.root, t0: c.t0, job: c.job })}</ol>`
       : `<div class="mind-empty">${c.live ? window.t("ui.mind.starting") : window.t("ui.mind.noSteps")}</div>`;
     // The header is a plain line, not a control: the box never folds, so nothing for a tap or an audit to hit.
     return `<div class="mind${open ? " open" : ""}${cs.length > 1 ? " multi" : ""}" role="group" aria-label="${window.t("ui.mind.process")}"><div class="mind-hd${open ? " open" : ""}${live && !ans.length ? " thinking" : ""}"><span class="mind-lb">${label}</span>${live && !ans.length ? clock(t) : ""}${many}</div><div class="mind-body">${tabs}${box}</div></div>`;

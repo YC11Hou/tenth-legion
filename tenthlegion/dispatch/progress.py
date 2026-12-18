@@ -82,7 +82,7 @@ def chain(jid) -> dict:
                 data = f.read(size - c["off"])
             end = data.rfind(b"\n") + 1
             c["off"] += end
-            for line in data[:end].splitlines():
+            for line in data[:end].split(b"\n"):
                 _fold(c, line)
             del c["items"][:-CHAIN_KEEP]
         return {"items": list(c["items"]), "calls": c["calls"], "since": c["since"], "last": c["last"], "n": c["n"],
@@ -90,6 +90,8 @@ def chain(jid) -> dict:
 
 
 def _fold(c, line):
+    if b'"assistant"' not in line:
+        return                     # a tool's answer, up to 1 MB with a picture in it, is not parsed only to be dropped
     try:
         d = json.loads(line)
     except ValueError:

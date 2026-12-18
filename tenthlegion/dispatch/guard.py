@@ -14,7 +14,8 @@ It denies:
  invocation, and Bash commands that write this workspace's code (redirects, sed -i,
  cp / mv / rm …, python writing a file, git commits). Tenth Legion's own Notes tools, dispatch.py and the window screenshot
  tool wincap.py (TENTHLEGION_TOOLS) pass:
- their words (a dispatch prompt included) are arguments, not writes.
+ their words (a dispatch prompt included) are arguments, not writes. So does the one-day wake-up alarm (wake_alarm):
+ setting, reading and stopping it is Tenth Legion's own duty; a dispatch to stop a ringing one took 3 min.
 It also denies broad kills (procguard.py: pkill / killall / kill that would hit processes the session does not own).
 The denial reason tells the model to dispatch instead. Any internal error allows the call (never wedge the chat).
 Python 3.9 compatible.
@@ -51,6 +52,8 @@ OPEN_VALUE_FLAGS = {"-a", "-b"}
 OPEN_SWITCHES = {"-g", "-F", "-n", "-R", "-e", "-t", "-j", "-h", "--fresh", "--hide", "--background", "--new", "--reveal"}
 OPEN_RUNNABLE = re.compile(r"\.(?:command|tool|sh|zsh|bash|terminal|app|workflow|scpt|applescript|pkg|mpkg|dmg|"
                            r"webloc|inetloc|fileloc|py|rb|pl)/?$", re.I)
+WAKE_PROJECT = "my-project"
+WAKE_ARGS = r"bin/morningwaker once (?:status|off|[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2})"
 CODE_REF = re.compile(r"(?<![\w.-])(?:\./)?((?:tenthlegion|skills|tests|dev)/[\w./-]*|AGENTS\.md|CLAUDE\.md|README\.md)")
 
 
@@ -161,6 +164,12 @@ def own_tools(command):
     return bool(parts) and all(tenthlegion_tool(w) and not any(t in (">", ">>", "&>", ">|") for t in w) for w in parts)
 
 
+def wake_alarm(command, dirs):
+    """The whole line is one call of the one-day alarm: once YYYY-MM-DD HH:MM | once status | once off, nothing else."""
+    return any(name == WAKE_PROJECT and re.fullmatch(re.escape(given + os.sep) + WAKE_ARGS, command.strip())
+               for name, _, given in dirs)
+
+
 def writes_own_code(command):
     return any(own_code(t) for t in write_targets(command))
 
@@ -244,7 +253,8 @@ def verdict(event, dirs):
             procguard.log_denial(command, broad)
             return broad
         name = mentioned(command, dirs)
-        if name and ("dispatch/dispatch.py" in command or read_only(command) or own_tools(command)):
+        if name and ("dispatch/dispatch.py" in command or read_only(command) or own_tools(command)
+                     or wake_alarm(command, dirs)):
             name = None
         if not name and writes_own_code(command):
             name = self_name()
@@ -263,7 +273,12 @@ def verdict(event, dirs):
 def main():
     try:
         event = json.load(sys.stdin)
-        reason = verdict(event, project_dirs())
+        try:
+            dirs = project_dirs()
+        except Exception as e:      # an unreadable project list takes away the project rules only, not kills and posts
+            print(f"tenthlegion guard error (project rules off): {e!r}", file=sys.stderr)
+            dirs = []
+        reason = verdict(event, dirs)
     except Exception as e:
         print(f"tenthlegion guard error (allowing): {e!r}", file=sys.stderr)
         return 0

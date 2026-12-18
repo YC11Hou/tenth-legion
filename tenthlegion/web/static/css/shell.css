@@ -139,7 +139,7 @@
   @media (hover: hover) and (pointer: fine) {
     :root:not([data-native="ios"]) body .chat > .msg.user > .ts { transition: opacity var(--t-fast); }
     :root:not([data-native="ios"]) body .chat > .msg.user:not(:hover):not(.ob-err) > .ts { opacity: 0; }
-    :root:not([data-native="ios"]) body .chat > .msg.tenthlegion:not(:hover):not(:focus-within) > .ts { opacity: 0; }
+    :root:not([data-native="ios"]) body .chat > .msg.tenthlegion:not(:last-child):not(:hover):not(:focus-within) > .ts { opacity: 0; }
     :root:not([data-native="ios"]) body .chat > .msg.tenthlegion:hover .act-copy { opacity: 1; }
     :root:not([data-native="ios"]) body .chat > .msg.tenthlegion > .ts { transition: opacity var(--t-fast), color var(--t-fast); }
     :root:not([data-native="ios"]) body .chat > .msg.tenthlegion:last-child > .ts { opacity: 1; }
@@ -282,8 +282,8 @@
 .dk-scrim { position: fixed; inset: 0; z-index: 90; display: flex; justify-content: center; align-items: flex-start; padding-top: 14vh;
   background: var(--scrim); animation: dk-in var(--t-fast) var(--ease); }
 .dk-scrim[hidden] { display: none; }
-/* ⌘K like ChatGPT's search: about centred, no page dimming, 720 wide, 48 px rows */
-#dk-search.dk-scrim { padding-top: max(8vh, calc(50vh - 230px)); background: transparent; }
+/* ⌘K like ChatGPT's search: about centred, 720 wide, 48 px rows; the page behind is dimmed like every dialog, a full chat behind otherwise reads into the results (M0003, 12/18) */
+#dk-search.dk-scrim { padding-top: max(8vh, calc(50vh - 230px)); }
 #dk-search .dk-dialog { width: min(720px, calc(100vw - 48px)); height: min(460px, 64vh); }
 #dk-search .dk-found { flex: 1; min-height: 0; }
 .dk-hit.dk-conv { min-height: 48px; flex-direction: row; align-items: center; gap: 10px; }

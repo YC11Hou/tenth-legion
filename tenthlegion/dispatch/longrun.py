@@ -48,7 +48,7 @@ DEFAULT_KINDS = (           # first match wins; the task's own --on mapping is c
     ("billing", i18n.pattern("patterns.longrun.billing")),
     ("resource", i18n.pattern("patterns.longrun.resource")),
 )
-WORD = {"resource": i18n.t("server.longrun.resource"), "billing": i18n.t("server.longrun.billing"), "done": i18n.t("server.longrun.done"), "failed": i18n.t("server.longrun.failed"), "lost": i18n.t("server.longrun.lost")}
+WORD = i18n.Words({"resource": "server.longrun.resource", "billing": "server.longrun.billing", "done": "server.longrun.done", "failed": "server.longrun.failed", "lost": "server.longrun.lost"})
 ICON = {"done": "✅", "failed": "❌", "lost": "⚠️"}
 COST_KEYS = ("cost", "cost_usd", "cost_cny", "spent", "billed")
 

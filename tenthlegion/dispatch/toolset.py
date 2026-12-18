@@ -16,6 +16,9 @@ A job's set (`servers`) is the union of
  5. project-scoped servers not in RULES (unknown to this table, so never dropped).
 Follow-ups count as task text (dispatch.mcp_scope). A live session cannot gain a server, so a follow-up to it that
 needs a missing one is given that server's own command line (CLI, follow_hint) instead.
+One built-in tool is chosen the same way, under the name "artifact" (rules 1-4): Claude Code's Artifact publishes a page
+to claude.ai, its description is the longest of all tools (13,798 tokens of every call, measured 2026-12-17), and no job
+had ever called it. env leaves it out otherwise.
 The chosen set goes to claude as `--strict-mcp-config --mcp-config JSON` with each server's own definition
 read from ~/.claude.json (user + project scope) and the project's.mcp.json; nothing is copied or rewritten.
 
@@ -33,7 +36,7 @@ import sys
 from pathlib import Path
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
-from core import i18n  # noqa: E402 interface language (core/i18n.py)
+from core import i18n, tokens  # noqa: E402 interface language (core/i18n.py)
 
 CLAUDE_CONFIG = Path(os.environ.get("DISPATCH_CLAUDE_CONFIG") or Path.home() / ".claude.json")
 OFF = os.environ.get("DISPATCH_MCP_SCOPE", "").lower() in ("off", "0", "false")   # kill switch: old behaviour
@@ -65,6 +68,10 @@ RULES = {
     "sec-edgar": i18n.pattern("patterns.toolset.sec_edgar"),
     "yahoo-finance": i18n.pattern("patterns.toolset.yahoo"),
 }
+
+ARTIFACT = "artifact"
+ARTIFACT_RX = r"(?<![a-z0-9_./-])artifacts?(?![a-z0-9_/])|claude\.ai/(?:code/)?artifact"     # not a folder such as.artifacts/
+ARTIFACT_TOKENS = 13_800      # what one call carries less without it: the job compacts that much earlier, its room to work unchanged
 
 # server -> (its command line, relative to the server's script dir; usage). A live job that lacks the server is told
 # to use it (follow_hint), since a session cannot gain an MCP server without a restart that drops its work in flight.
@@ -119,6 +126,9 @@ def servers(cwd, text, project_row=None, extra=(), inherited=()) -> dict:
     for name in inherited:
         if name in have:
             why.setdefault(name, i18n.t("server.toolset.session_had"))
+    m = re.search(ARTIFACT_RX, hay)
+    if m or ARTIFACT in {*(project_row or {}).get("mcp", []), *extra, *inherited}:
+        why[ARTIFACT] = i18n.t("server.toolset.task_has", group=m.group(0)) if m else i18n.t("server.toolset.dispatch_mcp")
     for name in own(cwd):
         if name not in RULES and name in have:
             why.setdefault(name, i18n.t("server.toolset.project_own"))
@@ -134,11 +144,19 @@ def flags(cwd, chosen) -> list:
     return ["--strict-mcp-config", "--mcp-config", json.dumps(conf, ensure_ascii=False)]
 
 
+def env(chosen) -> dict:
+    """What a job of this set gets in its environment: the Artifact tool left out, {} when it was asked for or nothing is scoped."""
+    if OFF or not isinstance(chosen, dict) or "*" in chosen or ARTIFACT in chosen or not tokens.on("tools"):
+        return {}
+    return {"CLAUDE_CODE_DISABLE_ARTIFACT": "1"}
+
+
 def system_note(chosen) -> str:
     if not isinstance(chosen, dict) or "*" in chosen:
         return ""
     names = i18n.t("prompts.toolset.join").join(chosen) or i18n.t("prompts.toolset.none")
-    return (f"MCP servers loaded for this job (scoped to the task to save memory): {names}. Others are off. If the "
+    return (f"MCP servers loaded for this job (scoped to the task to save memory): {names}. Others are off"
+            f"{', and so is the built-in Artifact tool (name: artifact)' if env(chosen) else ''}. If the "
             f"task truly needs one that is missing, say so in your final message with its exact name; Tenth Legion "
             f"continues the session with `--mcp NAME` added.")
 
@@ -148,7 +166,8 @@ def missing(cwd, chosen, text) -> list:
     if OFF or not isinstance(chosen, dict) or "*" in chosen:
         return []
     have, hay = available(cwd), (text or "").lower()
-    return [n for n, p in RULES.items() if n not in chosen and n in have and re.search(p, hay, re.I)]
+    return ([n for n, p in RULES.items() if n not in chosen and n in have and re.search(p, hay, re.I)]
+            + ([ARTIFACT] if env(chosen) and re.search(ARTIFACT_RX, hay) else []))
 
 
 def cli(cwd, name):

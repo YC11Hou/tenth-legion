@@ -4,5 +4,6 @@
   "server.looks.moved": "🖼️ {title}: \"{stage}\" now comes at {at} ({min} min later). Reason: {why}",
   "server.looks.silent": "🖼️ {title}: \"{stage}\" was due at {at}; asked twice and still no picture, so it will be later than planned.",
   "server.looks.broken": "🖼️ {title}: looking at the pictures of \"{stage}\" failed {n} times ({why}); it stays held and I keep trying.",
-  "server.looks.cap": "🖼️ Today's {n} looks are used up; the remaining pictures are looked at tomorrow, and those jobs neither render nor go live before that."
+  "server.looks.cap": "🖼️ Today's {n} looks at drafts are used up; {id} of {title} is looked at tomorrow. Finished pieces have looks of their own and are not held up.",
+  "server.looks.cap_final": "🖼️ Today's {n} looks at finished pieces are used up too; I am looking at {title} ({id}) myself now."
 }

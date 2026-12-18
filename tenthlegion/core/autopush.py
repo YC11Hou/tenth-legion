@@ -57,7 +57,8 @@ LOOK_MIN, LOOK_MAX_H = 10, 6          # how often the pictures on show are compa
 PRIVATE_PATHS = ("*config.local.*", "*projects.local.*", ".env", "*/.env", "*.session", "*.session-journal",
                  "*cookies*.json", "*credentials*.json", "*token*.json", "*.pem", "*.p12", "*.p8", "*.key", "id_rsa*",
                  "tenthlegion/state/*", "*/state/*.json", "tests/private/*", "data/private/*", "*secrets-local.txt",
-                 "context/PREFERENCES.md", "context/MAP.md", "context/LESSONS.md", "context/RECENT.md")
+                 "context/PREFERENCES.md", "context/MAP.md", "context/LESSONS.md", "context/RECENT.md",
+                 "context/MAINLINES.md")
 # Names the list above takes for a secret, by exact path (2026-12-16: interface texts about token use held every push).
 # Only the name is let through: their content is scanned line by line like any other file's.
 NOT_PRIVATE = frozenset(f"tenthlegion/web/static/i18n/{c}/server.tokens.json" for c in ("en", "zh-CN"))

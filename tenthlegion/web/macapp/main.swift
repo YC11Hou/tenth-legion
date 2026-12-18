@@ -44,18 +44,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     var retry: Timer?
     let downloads = Downloads()
     var baseMenu: BaseMenu?   // BaseMenu.swift: the Base manager in the menu bar
+    let trim = StoreTrim(root: StoreTrim.appRoot)   // StoreTrim.swift: the page's storage log kept small
 
-    func applicationDidFinishLaunching(_ note: Notification) {
+    func makeWeb() -> DragWebView {
         let cfg = WKWebViewConfiguration()
         cfg.websiteDataStore = .default()
         cfg.userContentController.add(self, name: "tenthlegion")
         let mark = "window.tenthlegionShell='mac';document.documentElement.dataset.native='mac';"
         cfg.userContentController.addUserScript(WKUserScript(source: mark, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        web = DragWebView(frame: .zero, configuration: cfg)
-        _ = PasteboardClock.shared   // Paste.swift: start timing pasteboard changes before the first Cmd+V
+        let web = DragWebView(frame: .zero, configuration: cfg)
         web.navigationDelegate = self
         web.uiDelegate = self
         web.setValue(false, forKey: "drawsBackground")   // the page paints its own HUD background
+        web.autoresizingMask = [.width, .height]
+        return web
+    }
+
+    func applicationDidFinishLaunching(_ note: Notification) {
+        web = makeWeb()
+        _ = PasteboardClock.shared   // Paste.swift: start timing pasteboard changes before the first Cmd+V
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 820),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                           backing: .buffered, defer: false)
@@ -71,16 +78,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         frost.material = .underWindowBackground
         frost.blendingMode = .behindWindow
         frost.state = .active
-        web.autoresizingMask = [.width, .height]
         frost.addSubview(web)
         window.contentView = frost
         window.setFrameAutosaveName("TenthLegionMain")
         if !window.setFrameUsingName("TenthLegionMain") { window.center() }
-        window.makeKeyAndOrderFront(nil)
+        if quiet { window.orderBack(nil) } else { window.makeKeyAndOrderFront(nil) }
         buildMenu()
         baseMenu = BaseMenu { [weak self] in self?.window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
         watchSnapshotSignal()
         connect()
+        Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { [weak self] _ in Task { @MainActor in await self?.trimStore() } }
+    }
+
+    func trimStore() async {
+        var at = base
+        await trim.run(seen: window.isVisible && window.occlusionState.contains(.visible), active: NSApp.isActive,
+                       idle: { (try? await self.web.evaluateJavaScript(StoreTrim.idle)) as? Bool == true },
+                       drop: {
+                           if let u = self.web.url, u.host == base.host { at = u }
+                           let fresh = self.makeWeb(), frost = self.window.contentView!
+                           fresh.frame = frost.bounds
+                           frost.replaceSubview(self.web, with: fresh)
+                           self.web = fresh
+                       },
+                       open: { self.connect(to: at) })
     }
 
     // `kill -USR1 <pid>`: the page as this window shows it, saved to tenthlegion/state/macapp-snapshot.png. The web view draws
@@ -115,14 +136,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         snapSource = s
     }
 
-    func connect() {
+    func connect(to page: URL = base) {
         guard serviceUp() else { return waitForService() }
         retry?.invalidate(); retry = nil
         guard let token = mintSession() else { return showDown(detail: L("native.mac.noSession")) }
         let cookie = HTTPCookie(properties: [.name: "jv_session", .value: token, .domain: "127.0.0.1", .path: "/",
                                              .expires: Date().addingTimeInterval(29 * 86400)])!
         web.configuration.websiteDataStore.httpCookieStore.setCookie(cookie) {
-            self.web.load(URLRequest(url: base))
+            self.web.load(URLRequest(url: page))
         }
     }
 
@@ -156,7 +177,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             return
         }
         if let code = (message.body as? [String: Any])?["lang"] as? String, Strings.langs.contains(code) {
-            UserDefaults.standard.set(code, forKey: Strings.langKey)     // menus built before follow on the next launch
+            let same = code == Strings.lang
+            UserDefaults.standard.set(code, forKey: Strings.langKey)
+            if !same { buildMenu(); baseMenu?.relabel() }
             return
         }
         guard message.body as? String == "start" else { return }
@@ -254,9 +277,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
 }
 
+let quiet = CommandLine.arguments.contains("--quiet")   // restarted by an update: behind his windows, never in front
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
 app.setActivationPolicy(.regular)
-app.activate(ignoringOtherApps: true)
+if !quiet { app.activate(ignoringOtherApps: true) }
 app.run()

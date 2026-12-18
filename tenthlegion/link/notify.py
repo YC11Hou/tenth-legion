@@ -33,6 +33,7 @@ log = logging.getLogger("link")
 
 QUIET_S = 8          # a batch goes out once no new message came for this long...
 MAX_WAIT_S = 30      #... or this long after its first message
+RETRY_S, RETRY_MAX_S, GIVE_UP_S = 30, 600, 12 * 3600      # a batch no channel took (the network was away) goes out later
 PREVIEW = 120        # characters of the first one or two sentences
 NOISE = ("⏸", "▶️", "▶", "🔁", "➡️", "↪️")   # governor / liveness / backlog status lines, ~140 a day
 CHAT_DB = Path.home() / "Library/Messages/chat.db"
@@ -160,6 +161,7 @@ class Notifier:
         self.quiet, self.max_wait = float(self.cfg.get("quiet_s", QUIET_S)), float(self.cfg.get("max_wait_s", MAX_WAIT_S))
         self.log_path = Path(state_dir) / "notify.jsonl"
         self.batch, self.first_at, self.last_at = [], 0.0, 0.0
+        self.tries, self.hold = 0, 0.0   # sends of this batch that failed, and when the next may start
         self.seen = []
         self.clock = clock
         self.wake = None             # asyncio.Event made in run: Python 3.9 binds it to the loop at creation
@@ -213,7 +215,7 @@ class Notifier:
 
     def due(self) -> bool:
         now = self.clock()
-        return bool(self.batch) and (now - self.last_at >= self.quiet or now - self.first_at >= self.max_wait)
+        return bool(self.batch) and now >= self.hold and (now - self.last_at >= self.quiet or now - self.first_at >= self.max_wait)
 
     async def flush(self) -> dict:
         items, self.batch = self.batch, []
@@ -254,6 +256,7 @@ class Notifier:
         rec = {"at": int(time.time()), "way": way, "ok": ok, "ids": [i.get("id") for i in items], **({"push_id": pid} if pid else {}),
                "conv": items[0].get("conv") or "home", "n": len(items), "body": body, "detail": detail[:600]}
         self.sent = (self.sent + [rec])[-10:]
+        self.again(items, ok or way == "none" or detail == "{}")     # "{}": went out but could not be read back, a second one would double it
         log.info("notify %s ok=%s n=%d %s", way, ok, len(items), detail[:200])
         try:
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -262,6 +265,17 @@ class Notifier:
         except OSError:
             pass
         return rec
+
+    def again(self, items, settled):
+        """Put a batch that reached no device back in front, with a growing pause, until it is twelve hours old."""
+        now = self.clock()
+        if settled or now - self.first_at > GIVE_UP_S:
+            self.tries, self.hold = 0, 0.0
+            if self.batch:
+                self.first_at = now
+            return
+        self.batch, self.tries = items + self.batch, self.tries + 1
+        self.hold = now + min(RETRY_MAX_S, RETRY_S * 2 ** (self.tries - 1))
 
     async def run(self):
         self.wake = asyncio.Event()

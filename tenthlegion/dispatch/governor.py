@@ -62,14 +62,16 @@ for a while instead of dispatching less, and when the computer gets bigger the l
  finishes first, at most WRITE_MAX_SEC. An open permission dialog is never parked.
  14. Few and finished instead of many and frozen (the user 22 agents live, 18 of them 101 h old and
  89 h of it frozen): a start needs real room for one more (START_NEED, agents still starting counted: starting) and
- its turn in the line (line_key: whom he waits on at hand, what he said is urgent, what he handed over, the rest;
- work already begun before new work; oldest first), also when the Mac is merely not tight. The long wait of rule 4
+ its turn in the line (in_line, lineup.py: whom he waits on at hand, what he said is urgent, what he handed over, then
+ by how near its matter is to closed, waiting counted), also when the Mac is merely not tight. The long wait of rule 4
  never overcommits: overdue needs the Mac not tight after one more. On CPU load alone agents are lowered first,
  and then only those that really burn CPU are frozen. place = where each waiting job stands, for the panel.
  retell judges the reason shown beside it again once a minute (2026-12-16: "a priority job runs" stood for hours).
  15. A cap on agents open at once, running and frozen together (open_cap / full;; room alone let one more in whenever the Mac had a quiet minute, and everything begun stayed
  open). At the cap a new or closed one waits in the line of 14 and starts by itself when a place is free; one already
  open goes on as before; nothing is ended for the cap. One more place for a job he is waiting on at hand or a relief job.
+ A job marked urgent starts the moment it is dispatched, past the cap and whatever the line (rush), and `prio` lets any
+ held one go at once.
  16. What he is told is what happened: ps timed out at load 462, so "resumed" reached no process, the
  record was cleared and the panel then blamed an outside SIGSTOP. resume keeps the record while the process tree
  cannot be read; a round without a process table does nothing. A pause for a low weekly quota is judged again by a
@@ -144,6 +146,7 @@ from zoneinfo import ZoneInfo
 import frontgate  # noqa: E402 
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
+import lineup  # noqa: E402 (the order of the waiting line)
 from core import home as jvhome  # noqa: E402 (the data root)
 from core import i18n  # noqa: E402 (interface language of the chat lines)
 from core import localtz  # noqa: E402 record clock (config record_timezone)
@@ -171,6 +174,7 @@ SCAN_RE = re.compile(r"(^|/)(grep|egrep|rg|ugrep|ag|ack|find|fd|du|mdfind|locate
 PRIO_DARWIN_PROCESS, PRIO_DARWIN_BG = 4, 0x1000
 IDLE_MIN = float(os.environ.get("DISPATCH_IDLE_MIN") or 10)    # % CPU idle: above this a high load is niced agents queued, not lag
 IDLE_ROOM = float(os.environ.get("DISPATCH_IDLE_ROOM") or 25)  # % CPU idle: over LOAD_OK another agent (hours) starts only above this
+IDLE_FREE = float(os.environ.get("DISPATCH_IDLE_FREE") or 40)   # % CPU idle: from here load1 up to LOAD_MAX is an echo (4.6 threads at work, a page answered in 34 ms)
 IDLE_BATCH = float(os.environ.get("DISPATCH_IDLE_BATCH") or 15)   # % CPU idle: a test unit (seconds, niced) starts only above this
 ACT_GAP_SEC = float(os.environ.get("DISPATCH_GOV_GAP") or 45)
 MIN_PAUSE_SEC = float(os.environ.get("DISPATCH_GOV_MIN_PAUSE") or 120)
@@ -384,7 +388,7 @@ def writing(cmd) -> bool:
 
 
 def lock_holders(pids) -> set:
-    """Those of PIDS with a *.lock file open for writing (git's index.lock, the dispatch store,...). The test lanes'
+    """Those of PIDS with a lock file open for writing (git's index.lock, the dispatch store, the ledger's `lock`,...). The test lanes'
  slot files do not count (a frozen holder's run is ended to free them, yield_lane) but the quick gate's does: it is
  over within a minute, and a frozen one kept every other agent's gate waiting."""
     try:
@@ -398,7 +402,7 @@ def lock_holders(pids) -> set:
             pid = int(line[1:])
         elif line[:1] == "a":
             mode = line[1:].strip()
-        elif line[:1] == "n" and mode in ("w", "u") and line.endswith(".lock") and (
+        elif line[:1] == "n" and mode in ("w", "u") and line.endswith((".lock", "/lock")) and (
                 not os.path.basename(line).startswith("slot-") or "/slot-gate-" in line):
             held.add(pid)
     return held
@@ -606,11 +610,13 @@ def over(snap) -> str:
     if paging_of(snap) >= PAGING_TIGHT:
         return f"paging {paging_of(snap):.0f} pages/s (line {PAGING_TIGHT:.0f})"
     # load1 lags a minute (held 45 s at load 16 with the CPU 55-70% idle): up to LOAD_MAX a calm "now" goes on
-    calm = snap.get("queue") is not None and snap["queue"] <= LOAD_OK * n and (idle or 0) >= IDLE_ROOM
+    calm = (idle or 0) >= IDLE_FREE or snap.get("queue") is not None and snap["queue"] <= LOAD_OK * n and (idle or 0) >= IDLE_ROOM
     line = (LOAD_MAX if calm else LOAD_HIGH) * n
     if snap["load1"] >= line:
         return f"load {snap['load1']:.1f} on {n} cores (line {line:.0f})"
-    if (snap.get("queue") or 0) >= LOAD_MAX * n:
+    # one count every 5 s catches a burst of threads of a moment (peaks of 90-152, 2026-12-18): beside a free CPU the next count decides
+    burst = (idle or 0) >= IDLE_FREE and snap.get("queue_was") is not None and snap["queue_was"] < LOAD_MAX * n
+    if (snap.get("queue") or 0) >= LOAD_MAX * n and not burst:
         return f"{snap['queue']:.0f} processes want the {n} cores (line {LOAD_MAX * n:.0f})"
     if idle is not None and idle < IDLE_BATCH:
         return f"CPU {idle:.0f}% idle (line {IDLE_BATCH:.0f}%)"
@@ -639,16 +645,27 @@ def cpu_ticks():
 
 
 UNIT_CORES = 2        # a page unit is a server, a browser and its helpers: about two cores at its start
+RAMP_SEC = 4.0        # until a started unit shows in the CPU and queue readings, its cores count as taken
 
 
 class Pace:
-    """What a batch runner asks before each start: room -> (how many may start now, why none). Readings are at least
- EVERY s apart and cover the time since the last one, so what was just started is seen before the next start."""
-    EVERY = 1.0
+    """What a batch runner asks before each start: room -> (how many may start now, why none), told of each start by
+ began. Readings are at least EVERY s apart and cover the time since the last one. a display
+ pulled out woke ~370 threads at once, the 1-min load said 39 for a minute beside a CPU 36-82% idle: an echo, not work."""
+    EVERY, ECHO = 1.0, 2          # ECHO: 5-s counts in a row with few waiting and the CPU free before load1 alone stops holding
 
     def __init__(self, read=None):
         self.read, self.at, self.got = read or self.measure, time.time() - self.EVERY / 2, (0, "")
         self.ticks, self.load, self.pages, self.snap = cpu_ticks(), None, None, {}
+        self.starts, self.quiet = [], 0
+
+    def began(self, cores=UNIT_CORES):
+        self.starts.append((time.time(), cores))
+
+    def coming(self, now) -> float:
+        """Cores the units started in the last RAMP_SEC have yet to take."""
+        self.starts = [(t, c) for t, c in self.starts if now - t < RAMP_SEC]
+        return sum(c * (1 - (now - t) / RAMP_SEC) for t, c in self.starts)
 
     def measure(self) -> dict:
         now, ticks, load1 = time.time(), cpu_ticks(), os.getloadavg()[0]
@@ -660,8 +677,12 @@ class Pace:
         self.ticks = self.ticks or ticks
         if self.load is None or load1 != self.load:      # the kernel folds in a new count every 5 s: undo the average
             decay = math.exp(-5 / 60)
+            s["queue_was"] = self.snap.get("queue")
             s["queue"] = load1 if self.load is None else max(0.0, (load1 - self.load * decay) / (1 - decay))
             self.load = load1
+            free = s["queue"] <= LOAD_OK * s["ncpu"] and (s.get("idle") or 0) >= IDLE_ROOM
+            self.quiet = self.quiet + 1 if free else 0
+            s["quiet"] = self.quiet
         if self.pages is None or now - self.pages[0] >= 5:
             pages = swap_pages(_vm_stat())
             s["paging"] = (pages - self.pages[1]) / (now - self.pages[0]) if self.pages else 0.0
@@ -673,10 +694,15 @@ class Pace:
         now = time.time()
         if now - self.at < self.EVERY:
             return (0, self.got[1])
-        s = self.read()
-        why, n = over(s), max(1, s["ncpu"])
+        s, coming = self.read(), self.coming(now)
+        n = max(1, s["ncpu"])
+        if s.get("quiet", 0) >= self.ECHO and (s.get("idle") or 0) >= IDLE_ROOM:
+            s = dict(s, load1=min(s["load1"], LOAD_HIGH * n - UNIT_CORES))      # one at a time while it decays
+        why = over(s)
         cores = ((s["idle"] - IDLE_BATCH) / 100 * n) if s.get("idle") is not None else 1
-        spare = min(cores, LOAD_HIGH * n - max(s["load1"], s.get("queue") or 0)) / UNIT_CORES
+        spare = (min(cores, LOAD_HIGH * n - max(s["load1"], s.get("queue") or 0)) - coming) / UNIT_CORES
+        if not why and coming >= 1 and spare < 1:      # a rest under one core holds nothing
+            why = f"{len(self.starts)} just started, their {coming:.0f} cores not yet in the readings"
         self.at, self.got = now, (0 if why else max(1, int(spare)), why)
         return self.got
 
@@ -732,6 +758,12 @@ def said_urgent(job) -> bool:
 
 RELIEF_HEAD = 160            # chars of the task head RELIEF_RE reads (background further down may only mention load)
 RELIEF_RE = re.compile(i18n.pattern("patterns.governor.relief"), re.I)
+
+
+def rush(job) -> bool:
+    """This job is marked urgent and has not begun: it starts now, never counted against the cap. A continuation
+ only inherits the mark (carried_pin) and one closed after it began has had its start: both keep to the line."""
+    return said_urgent(job) and not job.get("started") and (job.get("decision") or {}).get("kind") != "follow"
 
 
 def relief(job) -> bool:
@@ -1144,7 +1176,7 @@ def is_open(job, table) -> bool:
 def full(job, jobs, table, total=None, more=0) -> bool:
     """Would opening JOB pass the cap, with MORE opened in this same tick? A frozen one is open already: going on adds
  nothing. One place past the cap is kept for a job he is waiting on at hand or one that brings the load down."""
-    if is_open(job, table):
+    if is_open(job, table) or rush(job):
         return False
     n = more + sum(1 for j in jobs if j["id"] != job["id"] and is_open(j, table))
     return n >= open_cap(total) + (at_hand(job) or relief(job))
@@ -1166,10 +1198,11 @@ def fits(d, job_id, measure=snapshot, table=None):
     others = [j for j in jobs if j["id"] != job_id and j["status"] in d.LIVE and j.get("claude_pid")
               and not paused(j) and d.pid_alive(j["claude_pid"])]
     tbl = process_table(envs=False) if table is None else table
-    ahead = sum(1 for j in jobs if j["id"] != job_id and waiting(j) and line_key(j) < line_key(me))
+    keys = in_line(jobs, asking=job_id)
+    ahead = sum(1 for j in jobs if j["id"] != job_id and waiting(j) and keys[j["id"]]["key"] < keys[job_id]["key"])
     if full(dict(me, paused={"kind": "start"}), jobs, tbl):
         return False, i18n.t("server.gov.open_full", cap=open_cap(), n=ahead + 1)
-    if pinned(me) and (at_hand(me) or relief(me) or sum(1 for j in others if pinned(j)) < PIN_FULL):
+    if pinned(me) and (rush(me) or at_hand(me) or relief(me) or sum(1 for j in others if pinned(j)) < PIN_FULL):
         return True, i18n.t("server.gov.fits_pinned", why=pin(me))
     if len(others) < MIN_ACTIVE:
         return True, i18n.t("server.gov.fits_alone")
@@ -1192,9 +1225,12 @@ def at_hand(job) -> bool:
     return bool(job.get("present") or job.get("focus") or "◐" in ((job.get("serves") or {}).get("why") or ""))
 
 
-def line_key(job) -> tuple:
-    """JOB's place in the one line of waiting jobs (module docstring 14)."""
-    return (not at_hand(job), not pinned(job), tier(job), not job.get("started"), job["created"])
+def in_line(jobs, asking="") -> dict:
+    """{id: entry with the sort `key`} of every live job of JOBS (module docstring 14, lineup.order). ASKING has no pause
+ on record yet but is about to wait, so it stands in the line as well."""
+    held = lambda j: "line" if j["id"] == asking or waiting(j) else "other" if paused(j) else ""   # noqa: E731
+    return lineup.order([j for j in jobs if j["id"] == asking or j["status"] in ("queued", "running")],
+                        lambda j: (not at_hand(j), not pinned(j), tier(j)), held)
 
 
 def waiting(job) -> bool:
@@ -1206,7 +1242,8 @@ def place(jobs) -> dict:
     """{job id: how many waiting jobs go before it} for every live paused job: the line first, then the ones that wait
  for another job to end."""
     held = [j for j in jobs if j["status"] in ("queued", "running") and paused(j)]
-    return {j["id"]: n for n, j in enumerate(sorted(held, key=lambda j: (manual(j), line_key(j))))}
+    keys = in_line(jobs) if held else {}
+    return {j["id"]: n for n, j in enumerate(sorted(held, key=lambda j: (manual(j), keys[j["id"]]["key"])))}
 
 
 def starting(jobs, but="", now=None) -> int:
@@ -1514,7 +1551,7 @@ def prioritize(d, job_id, table=None, pressing=False, present=None) -> dict:
     job = _mark(d, job_id, urgent=True, **({"pressing": True} if pressing else {}), **({"present": present} if present else {}))
     if paused(job) and not manual(job):
         tbl = process_table(envs=False) if table is None else table
-        if not full(job, d.all_jobs(), tbl):          # at the cap it stays in the line, now at its head
+        if pressing or not full(job, d.all_jobs(), tbl):   # at the cap a follow-up only moves it to the line's head
             job = resume(d, job, i18n.t("server.governor.prioritized"), table)
     elif (job.get("paused") or {}).get("gate"):
         job = frontgate.lift(d, sys.modules[__name__], job_id, i18n.t("server.governor.urgent"))   # urgent now serves him: gate pause ends
@@ -1770,24 +1807,26 @@ def decide(snap, jobs, table, now, last_action):
     released, slots = set(), PIN_FULL - sum(1 for j in active if pinned(j))
     opened, shut = 0, lambda j: full(j, jobs, table, snap["total"], opened)   # opened: let go in this tick
     for j in sorted(frozen, key=lambda j: (pin_rank(j), j["created"])):   # pinned since frozen: back, up to PIN_FULL
-        if pinned(j) and len(released) < slots and not shut(j):
+        if pinned(j) and (len(released) < slots or rush(j)) and not shut(j):
             released.add(j["id"])
             opened += not is_open(j, table)
             out.append(("release" if j["paused"].get("kind") == "start" else "resume", j, i18n.t("server.gov.pinned_back", why=pin(j))))
     frozen = [j for j in frozen if j["id"] not in released]
-    first = sorted((j for j in frozen if not shut(j)), key=line_key)   # at the cap only those open already go on
+    keys = in_line(jobs) if frozen else {}
+    first = sorted((j for j in frozen if not shut(j)), key=lambda j: keys[j["id"]]["key"])   # at the cap only those open go on
+    turn = lambda j, why: i18n.t("server.line.turn", why=why, line=lineup.why(keys[j["id"]], now))   # noqa: E731
     outside = any(stopped_ext(j, table) for j in live)
     if not active and first and not outside and not severe_why(snap):   # nothing is running: one runs, tight or not;
         # never while agents are stopped from outside or the Mac is past the severe line (with
         # every agent held by an outside stopper, "nobody runs" let a frozen one go each tick into load 152)
         j = first[0]
-        return out + [("release" if j["paused"].get("kind") == "start" else "resume", j, i18n.t("server.gov.all_done"))], verdict, why
+        return out + [("release" if j["paused"].get("kind") == "start" else "resume", j, turn(j, i18n.t("server.gov.all_done")))], verdict, why
     if now - last_action < ACT_GAP_SEC:
         return out, verdict, why
     late = [j for j in first if overdue(j, snap, now) and not cut_in(j, jobs)]
     if late:
         mins = round((now - late[0]["paused"].get("since_ts", now)) / 60)
-        return out + [("overdue", late[0], i18n.t("server.gov.overdue", mins=mins, why=why))], verdict, why
+        return out + [("overdue", late[0], turn(late[0], i18n.t("server.gov.overdue", mins=mins, why=why)))], verdict, why
     severe = severe_why(snap)
     victims = [j for j in active if j["id"] not in keep and (severe or (not let_through(j, now) and not heavy_blocks(j, line)))
                and (j.get("demoted") or severe or mem_tight(snap, need))]   # on CPU load: lowered first, frozen a round later
@@ -1808,7 +1847,7 @@ def decide(snap, jobs, table, now, last_action):
                 continue
             fits_in = with_starts(snap, starting(jobs, now=now) + (p.get("kind") != "run"))
             if judge(fits_in, max(need, (p.get("rss_mb") or 0) << 20) if p.get("kind") == "run" else 0)[0] == "room":
-                return out + [("release" if p.get("kind") == "start" else "resume", j, why)], verdict, why
+                return out + [("release" if p.get("kind") == "start" else "resume", j, turn(j, why))], verdict, why
             break                                    # its turn: nobody smaller slips past it
     return out, verdict, why
 
@@ -1950,6 +1989,10 @@ def status_text(d, measure=snapshot, table=None) -> str:
                if pinned(j) else
                (i18n.t("server.governor.tier_priority"), i18n.t("server.governor.tier_high"), i18n.t("server.governor.tier_normal"), i18n.t("server.governor.tier_low"), i18n.t("server.governor.tier_idle"))[tier(j)])
         rows.append(i18n.t("server.governor.status_row", _label=_label(j), id=j['id'], v3=fp['rss'] / (1 << 20), cpu=fp['cpu'], lvl=lvl, state=state))
+    keys, spot = in_line(live), place(live)
+    for j in sorted((j for j in live if j["id"] in spot), key=lambda j: spot[j["id"]]):
+        rows.append(i18n.t("server.line.row", n=spot[j["id"]] + 1, label=_label(j), id=j["id"], line=lineup.why(keys[j["id"]]))
+                    + (i18n.t("server.line.held", why=j["paused"].get("why")) if manual(j) else ""))
     try:
         import heavylock
         rows.append(heavylock.status_line())

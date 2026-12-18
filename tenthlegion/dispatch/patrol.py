@@ -396,7 +396,8 @@ def live_rows(d, users) -> list:
         j = jobs.get(c["job"]) or {}
         since = _ts(j.get("finished") or j.get("created"))
         if c["kind"] == "job" and since and livecheck.settled(d.STATE, f"{t} {c.get('blocked') or ''}", since,
-                                                              j.get("session") or "", chat=blocked.CHAT_FILE):
+                                                              j.get("session") or "", chat=blocked.CHAT_FILE,
+                                                              others=[o for x, o in users if x is not c]):
             continue
         keep.append((c, t))
     return keep

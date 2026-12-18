@@ -7,7 +7,8 @@ iPhone app, Mac app, backend): `ui` (page), `native` (Swift shells), `server` (c
 `onboard` (first-run setup), `prompts` (model prompts), `patterns` (regex fragments that recognize words typed
 or spoken in that language, pattern). Keys are globally unique and start with their namespace ("server.net.back").
 A key missing in the chosen language falls back to English, then to the key itself; `{name}` placeholders are
-filled from keyword arguments; <NAME> is the owner's name (owner.py), <NAME_RX> its regex in `patterns`. The config is re-read when it changes, so a switch in settings applies at once.
+filled from keyword arguments; <NAME> is the owner's name (owner.py), <NAME_RX> its regex in `patterns`. The config is re-read when it changes, so a switch in settings applies at once; a table made at import uses Words, and what else was made at import follows
+by a restart of the service once it is idle (core/ops.py stale_language).
 
  i18n.py show # language in use and the languages available
  i18n.py check # every language has the same keys as English
@@ -102,6 +103,30 @@ def pattern(key: str, code: str | None = None) -> str:
     return frag or "(?!)"
 
 
+def heard(key: str) -> str:
+    """pattern for what the user or an agent wrote: an English install hears the other languages too, since the text
+ need not be in the interface's language. The other packs carry the English they need themselves."""
+    codes = list(LANGS) if lang() == DEFAULT else [lang()]
+    return "|".join(f"(?:{pattern(key, c)})" for c in codes)
+
+
+class Words(dict):
+    """{name: resource key} kept at import, read as {name: text} in the language of the moment: a constant table that
+ follows a switch in settings. A value that is no key (a product name) is shown as it is."""
+
+    def __getitem__(self, k):
+        return t(super().__getitem__(k))
+
+    def get(self, k, default=None):
+        return self[k] if k in self else default
+
+    def values(self):
+        return [self[k] for k in self]
+
+    def items(self):
+        return [(k, self[k]) for k in self]
+
+
 def is_zh(code: str | None = None) -> bool:
     return (code or lang()).startswith("zh")
 
@@ -123,6 +148,9 @@ def check() -> list[str]:
         out += [f"{code}: missing {k}" for k in sorted(base - keys)]
         out += [f"{code}: extra {k}" for k in sorted(keys - base)]
     return out
+
+
+LOADED = lang()         # what every constant of this process was made in; another language since = core/ops.py restarts it
 
 
 if __name__ == "__main__":

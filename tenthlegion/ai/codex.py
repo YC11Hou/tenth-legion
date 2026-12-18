@@ -25,8 +25,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
-from . import gate, store
-from .appserver import END, AppServer, RpcError
+from . import faults, gate, store
+from .appserver import END, AppServer, Lost, RpcError
 from .request import images_in, structured
 from core import i18n, localtz                          # noqa: E402 (store puts tenthlegion/ on the path)
 
@@ -44,6 +44,7 @@ MARK = {"commandExecution": "Bash", "fileChange": "apply_patch", "mcpToolCall": 
 OPEN = {"read-only": "readOnly", "danger-full-access": "dangerFullAccess"}      # what app-server calls each sandbox back
 KEY_ENV, KEYED = "TENTHLEGION_CODEX_KEY", "tenthlegion-openai"
 BEAT_S = 0.4            # how often a running turn looks for a message sent meanwhile
+SILENT_S, STUCK_S = int(os.environ.get("API_TIMEOUT_MS") or 300000) / 1000, 3600      # no word before the first item; later a gate may hold a call for long
 
 
 class Unfinished(RuntimeError):
@@ -219,7 +220,7 @@ def open_thread(app: AppServer, params: dict, thread: str, keep: bool, own=()) -
     if not params.get("model"):         # the user's config may still name a model the plan no longer has
         params = {**params, "model": next((m.get("model") for m in app.ask("model/list").get("data") or [] if m.get("isDefault")), None)}
     params = {"approvalPolicy": "never", "developerInstructions": "", **params, "config": conf}
-    got = app.ask("thread/resume", {**params, "threadId": thread, "excludeTurns": True}, 120) if thread else \
+    got = app.resume("thread/resume", {**params, "threadId": thread, "excludeTurns": True}, 120) if thread else \
         app.ask("thread/start", {**params, "ephemeral": not keep}, 120)
     if (got.get("sandbox") or {}).get("type") != OPEN[params["sandbox"]] or got.get("approvalPolicy") != "never":
         raise RpcError("Codex did not open the conversation with the rights Tenth Legion asked for")
@@ -240,6 +241,8 @@ def status(e: dict):
     """The HTTP status inside an app-server error (None without one)."""
     info = e.get("codexErrorInfo")
     return next((v.get("httpStatusCode") for v in info.values() if isinstance(v, dict)), None) if isinstance(info, dict) else None
+
+OFFLINE_S = min(30, SILENT_S)        # out of reach this long after its own retries: it would wait for the network for ever
 
 
 class Codex:
@@ -279,8 +282,9 @@ class Codex:
             for name in self.servers():
                 out += ["-c", f"mcp_servers.{name}={toml(server(req.mcp[name]))}"]
         if self.route.key:
-            out += ["-c", f"model_providers.{KEYED}=" + toml({"name": "OpenAI", "base_url": "https://api.openai.com/v1", "env_key": KEY_ENV,
-                                                              "wire_api": "responses"})]
+            out += ["-c", f"model_providers.{KEYED}=" + toml({"name": "OpenAI", "base_url": store.catalog.PROVIDERS["openai"]["openai_url"], "env_key": KEY_ENV,
+                                                              "wire_api": "responses", "request_max_retries": 2, "stream_max_retries": 2,      # its own five of five minutes are half an hour of silence
+                                                              "stream_idle_timeout_ms": int(os.environ.get("API_TIMEOUT_MS") or 120000)})]
         return out + hook_flags(state)
 
     def turn(self, prompt: str):
@@ -304,8 +308,10 @@ class Codex:
             self.app = AppServer(self.route.bin, self.flags(state, sandbox, proven), self.cwd, env)
             try:
                 text, error, usage = self.talk(prompt, sandbox, rec)
+            except Lost:
+                raise
             except RpcError as e:
-                text, error, usage = "", f"Codex: {e}", {}
+                text, error, usage = "", self.why({"message": f"Codex: {e}"}), {}
             finally:
                 self.app.stop()
         self.save()
@@ -339,13 +345,22 @@ class Codex:
 
     def follow(self, turn: str, rec: Path, usage: dict):
         """One turn to its end: (text, error, messages that came too late to join it)."""
-        app, text, ran, live, sent = self.app, "", {}, {}, {}
+        app, text, ran, live, sent, open_, quiet, began = self.app, "", {}, {}, {}, set(), 0, False
+        away = None             # (since when, the error) while it waits for the network
         while True:
+            if away and time.monotonic() - away[0] >= OFFLINE_S:
+                self.stop()
+                return text, self.why(away[1]), []
             for m in self.incoming():
                 sent[app.send("turn/steer", {"threadId": self.thread, "expectedTurnId": turn, "input": [{"type": "text", "text": m}]})] = m
             ev = app.next(BEAT_S)
             if ev is None:
+                quiet += 0 if open_ else BEAT_S         # beats, not the clock: this Mac may pause the whole run
+                if quiet >= (STUCK_S if began else SILENT_S):                   # its own limit begins only once the service has begun to answer
+                    self.stop()
+                    return text, f"API Error: no answer within {STUCK_S if began else SILENT_S:g} s", []
                 continue
+            quiet = 0
             if ev is END:
                 return text, f"Codex ended before it was done. {app.tail()}", []
             kind, p = ev.get("method"), ev.get("params") or {}
@@ -362,6 +377,8 @@ class Codex:
                     usage[k] = usage.get(k, 0) + v
             elif kind == "error":
                 e = p.get("error") or {}
+                if "waiting for network" in (e.get("message") or ""):
+                    away = away or (time.monotonic(), e)
                 if not p.get("willRetry") or status(e) == 401:      # a refused key stays refused: no 40 s of retries
                     return text, self.why(e), []
             elif kind == "turn/completed":
@@ -369,12 +386,15 @@ class Codex:
                     return text, self.why(p["turn"]["error"]), []
                 return text, "", list(sent.values())
             elif kind in ("item/started", "item/completed") and item:
+                away = None
+                (open_.add if kind == "item/started" else open_.discard)(item.get("id"))
+                began = began or item.get("type") != "userMessage"
                 gated = MARK.get(item.get("type"))
                 if gated and item.get("id") not in ran:
                     ran[item.get("id")] = gated
                     if not self.vouched(rec, ran) or gated == "apply_patch" and not self.open_paths(item, rec):
                         self.stop()
-                        return text, f"stopped: Codex ran {gated} without asking Tenth Legion's safety gate", []
+                        return text, i18n.t("ai.error.own_tool", name="Codex"), []
                     self.show(item, rec)
                 if kind == "item/completed":
                     if item.get("type") == "agentMessage" and item.get("text"):
@@ -390,10 +410,12 @@ class Codex:
     def why(self, e: dict) -> str:
         """A failure in words that say what to do; Codex's own words when there is nothing to add."""
         info, own = e.get("codexErrorInfo"), e.get("additionalDetails") or e.get("message") or "unknown error"
+        if status(e) is None and faults.kind(own) in faults.NETWORK:
+            own = f"API Error: Connection error. {own}"         # Claude Code's form: the caller keeps the message when this Mac is offline
         if self.route.key:
             return own
         if info == "usageLimitExceeded":
-            return i18n.t("ai.error.codex_limit", until=self.until()) + " " + (e.get("message") or "")
+            return f"Usage limit reached{self.until()}. {e.get('message') or ''}".strip()
         if info == "unauthorized" or status(e) == 401:
             return i18n.t("ai.error.codex_login")
         return own
@@ -405,7 +427,7 @@ class Codex:
         except RpcError:
             return ""
         ends = [w["resetsAt"] for w in (lim.get("primary"), lim.get("secondary")) if w and w.get("usedPercent", 0) >= 100 and w.get("resetsAt")]
-        return f" ({datetime.fromtimestamp(max(ends), localtz.zone()):%m-%d %H:%M} {localtz.abbr()})" if ends else ""
+        return f", open again ({datetime.fromtimestamp(max(ends), localtz.zone()):%m-%d %H:%M} {localtz.abbr()})" if ends else ""
 
     @staticmethod
     def rows(rec: Path) -> list:

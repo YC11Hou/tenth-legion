@@ -57,6 +57,7 @@ GENERIC = re.compile(i18n.pattern("patterns.donecheck.generic"), re.I)
 CLAIM_ALL = re.compile(i18n.pattern("patterns.donecheck.claim_all"), re.I)
 CLAIM_DONE = re.compile(i18n.pattern("patterns.donecheck.claim_done"))
 HEDGE = re.compile(i18n.pattern("patterns.donecheck.hedge"))
+SAID = re.compile(i18n.pattern("patterns.donecheck.said"))   # his own word, a date or two may sit before the verb
 SENT = re.compile(r"[^\u3002\uff01\uff1f!?\n\uff1b;]+")
 
 
@@ -153,7 +154,7 @@ def claim_sentences(text) -> tuple:
     for s in SENT.findall(body):
         for pat, bucket in ((CLAIM_ALL, alls), (CLAIM_DONE, some), (proofshot.CLAIM, some)):
             m = pat.search(s)
-            if m and not HEDGE.search(s[max(0, m.start() - 5):m.start()]):
+            if m and not HEDGE.search(s[max(0, m.start() - 5):m.start()]) and not SAID.search(s[:m.start()]):
                 bucket.append(s.strip())
                 break
     return some, alls

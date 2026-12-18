@@ -105,6 +105,37 @@ class PromptBuilder:
             return self._worklog().since(since) if since else ""
         return ""
 
+    def _mainlines(self):
+        """skills/mainlines/mainlines_service.py, where his main lines stand; None where that skill is not installed."""
+        here = self.ws / "skills" / "mainlines"
+        if not (here / "mainlines_service.py").is_file():
+            return None
+        if str(here) not in sys.path:
+            sys.path.insert(0, str(here))
+        import mainlines_service
+        return mainlines_service
+
+    def mainlines(self, via="session") -> dict:
+        """{line: its text}, changed ledgers read again (some stats otherwise); {} on any failure, never a lost turn."""
+        with contextlib.suppress(Exception):
+            return self._mainlines().lines(via)
+        return {}
+
+    def _mainlines_block(self, got):
+        return self._mainlines().text(got) + "\n" if got else ""
+
+    def mainlines_news(self, stream) -> str:
+        """What STREAM has to be told before its next message: the lines that changed since it last heard them."""
+        seen = getattr(stream, "mainlines", None)
+        if seen is None:
+            return ""
+        with contextlib.suppress(Exception):
+            now = self.mainlines("message")
+            news = self._mainlines().delta(seen, now) if now else ""
+            stream.mainlines = now or seen
+            return news and news + "\n\n"
+        return ""
+
     @staticmethod
     def _recent_block():
         return (i18n.t("prompts.prompts.recent"))
@@ -177,7 +208,7 @@ class PromptBuilder:
                     fm[k.strip()] = v.strip()
         return fm
 
-    def build(self, main_session, heartbeat, channel="Discord"):
+    def build(self, main_session, heartbeat, channel="Discord", lines=None):
         notes = {"Discord": "Discord renders standard markdown (bold, italic, code, fences, headings, lists) "
                             "but not tables; messages over 2000 chars are split.",
                  "Telegram": "Telegram renders a small markdown subset (bold, italic, code, links).",
@@ -217,7 +248,7 @@ class PromptBuilder:
         )
         body = "".join(self._file_block(n) for n in BOOTSTRAP_FILES)
         if main_session:
-            body += self._file_block(MEMORY_FILE) + self._recent_file_block()
+            body += self._file_block(MEMORY_FILE) + self._recent_file_block() + self._mainlines_block(self.mainlines() if lines is None else lines)
         body += "# Dynamic Project Context\n" + self._file_block(HEARTBEAT_MD)
         body += self._skills_block()
         if main_session:

@@ -566,24 +566,24 @@ class Base:
         self.expire_pending()
         p = self.pending.pop(sid, None)
         if not p:
-            return {"ok": False, "error": "no such request (expired?)"}
+            return {"ok": False, "error": i18n.t("server.link.err.no_request")}
         dev = crypto.key_id(p["spub"])
         session = self.sessions.new(f"link:{dev}")
         cert = self.store.add_device(p["spub"], p["kpub"], p["name"], p["model"], session)
         self.store.retire_token(p["token_id"])
         await self.send_relay({"t": "revoked", "list": self.store.revocation_doc()})
         sent = await self.send_relay({"t": "pair_ok", "sid": sid, "cert": cert})
-        return {"ok": sent, "dev": dev} if sent else {"ok": False, "error": "relay not connected", "dev": dev}
+        return {"ok": sent, "dev": dev} if sent else {"ok": False, "error": i18n.t("server.link.err.relay_down"), "dev": dev}
 
     async def deny(self, sid: str) -> dict:
         if self.pending.pop(sid, None) is None:
-            return {"ok": False, "error": "no such request"}
+            return {"ok": False, "error": i18n.t("server.link.err.no_request")}
         await self.send_relay({"t": "pair_no", "sid": sid, "why": "denied"})
         return {"ok": True}
 
     async def revoke(self, dev: str) -> dict:
         if not self.store.device(dev):
-            return {"ok": False, "error": "no such device"}
+            return {"ok": False, "error": i18n.t("server.link.err.no_device")}
         await self.to_device(dev, {"op": "bye", "why": "removed"})
         gone, doc = self.store.revoke(dev)
         self.sessions.end((gone or {}).get("session"))
@@ -659,7 +659,7 @@ class Base:
             return self.status()
         if cmd == "pair":
             if not self.cfg.get("relay"):
-                return {"ok": False, "error": "no relay configured (config.local.json link.relay)"}
+                return {"ok": False, "error": i18n.t("server.link.err.no_relay")}
             return dict(ok=True, **self.pair_info(self.store.live_token(waiting=self.waiting_tokens())))
         if cmd == "approve":
             return await self.approve(str(req.get("sid")))

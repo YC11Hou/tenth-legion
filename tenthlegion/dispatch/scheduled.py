@@ -183,8 +183,16 @@ def _made(d, rec):
 
 
 def _fire(d, rec, t, submit) -> str:
-    j = submit(rec["project"], rec["prompt"], rec.get("resume"), rec.get("cont"), rec.get("origin"),
-               new=rec.get("new"), mcp=rec.get("mcp") or (), urgent=rec.get("urgent"))
+    call = lambda **k: submit(rec["project"], rec["prompt"], rec.get("resume"), rec.get("cont"), rec.get("origin"),      # noqa: E731
+                              new=rec.get("new"), mcp=rec.get("mcp") or (), urgent=rec.get("urgent"), **k)
+    try:
+        j = call()
+    except Exception as e:          # dispatch.Duplicate: the very same text runs already; other work stands as registered
+        if not getattr(e, "job", None):
+            raise
+        if e.exact:
+            return e.job
+        j = call(also=rec["id"])
     try:
         d.update_job(j["id"], scheduled=rec["id"])
         if rec.get("pressing"):

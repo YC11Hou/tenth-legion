@@ -7,6 +7,7 @@
   "patterns.initiative.reports.conclusion_line": "^\\s*(?:[>*_\\s]|\\d+\\.\\s*)*(?i:(?:one-line |overall )?conclusion|bottom line)\\s*:\\s*\\S",
   "patterns.initiative.reports.raw_dir": "",
   "patterns.media.hallucination": "(?i:thanks for watching|subtitles by)",
+  "patterns.prefs.channels": "web chat|voice chat|Discord reply|Telegram reply|web page|chat",
   "patterns.prefs.hint.chat": "(?i:reply draft|status report|find a time)",
   "patterns.prefs.hint.daily-check": "(?i:message check)",
   "patterns.prefs.hint.dispatch": "(?i:\\bproject)",

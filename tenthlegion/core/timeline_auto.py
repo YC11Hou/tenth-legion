@@ -203,6 +203,8 @@ def model_title(job, claude_bin, known=()):
                            text=True, timeout=TITLE_TIMEOUT_S)
         data = json.loads(r.stdout.strip().splitlines()[-1])
         log.info("timeline auto title cost=%s", data.get("total_cost_usd"))
+        if data.get("is_error"):            # the AI's failure in its own words is no title
+            raise RuntimeError("the call failed")
         lines = [l for l in (data.get("result") or "").splitlines() if l.strip()][:2]
         if not lines:
             return ""
@@ -609,7 +611,7 @@ def note_stems(day):
     if not n:
         return []
     rows = tl_service.day_of(n["id"], tl_service.header(d)).rows
-    return [r.name.partition(i18n.t("server.timeline_auto.paren"))[0].strip() for r in rows if r.status != "todo" and r.name != tl_line.PLACEHOLDER]
+    return [r.name.partition(i18n.t("server.timeline_auto.paren"))[0].strip() for r in rows if r.status != "todo" and r.name not in tl_line.PLACEHOLDERS]
 
 
 def adopt(day, stem, ids, state_file=STATE_FILE):

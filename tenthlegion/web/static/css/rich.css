@@ -57,6 +57,23 @@
   .rich-gallery .rs-item img.wide { width: 248px; }
 }
 .msg .rich-av video { display: block; max-width: 100%; max-height: 420px; border-radius: var(--r-m); background: var(--night); }
+/* over a video (js/clips.js): idle = the whole cover is the play key, wait = a pill that lets taps through, fail = a pill to tap */
+.rv { position: relative; width: fit-content; max-width: 100%; }
+.msg .rv > video[data-cover]:not([poster]) { width: 480px; aspect-ratio: 16 / 9; background: var(--sunken); }      /* a phone's cover is on its way */
+.rv-go { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; margin: auto; padding: 0; border: 0; background: none; color: var(--on-night);
+  font: 500 var(--fs-sub)/1.4 var(--sans); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.rv:is([data-rv="idle"], [data-rv="wait"], [data-rv="fail"]) > .rv-go { display: flex; }
+.rv.veil { background: var(--night) center / cover; border-radius: var(--r-m); }
+.rv.veil > video { opacity: 0; }
+.rv-ic { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--night-2); transition: transform var(--t-fast); }
+.rv-go:active .rv-ic { transform: scale(var(--press)); }
+.rv-ic svg { width: var(--icon-xl); height: var(--icon-xl); fill: none; stroke: currentColor; stroke-width: var(--line-xl); stroke-linecap: round; stroke-linejoin: round; }
+.rv-ic svg:nth-child(2), .rv:not([data-rv="idle"]) .rv-ic svg:nth-child(1) { display: none; }
+.rv:is([data-rv="wait"], [data-rv="fail"]) > .rv-go { width: fit-content; height: fit-content; max-width: calc(100% - 24px); gap: 8px; padding: 8px 16px 8px 12px; border-radius: var(--r-full); background: var(--night-2); }
+.rv:is([data-rv="wait"], [data-rv="fail"]) .rv-ic { flex: none; width: 20px; height: 20px; background: none; }
+.rv[data-rv="fail"] .rv-ic svg:nth-child(2) { display: block; width: var(--icon-s); height: var(--icon-s); stroke-width: var(--line-s); }
+.rv[data-rv="wait"] > .rv-go { pointer-events: none; font-variant-numeric: tabular-nums; }
+.rv[data-rv="wait"] .rv-ic { box-sizing: border-box; width: 16px; height: 16px; border: 2px solid var(--night-wash); border-top-color: var(--on-night); animation: spin var(--t-spin) linear infinite; }
 .msg .rich-av audio { display: block; width: 100%; }
 .msg .rich-file { display: flex; align-items: center; gap: 12px; width: min(100%, 380px); padding: 10px 12px 10px 10px;
   border: 1px solid var(--hair-2); border-radius: var(--r-l); background: var(--surface); color: var(--text); text-decoration: none;

@@ -27,7 +27,7 @@
 
 /* desktop (not the phone form): the composer is a solid card, so the palette above it is one too — same fill, ring and lift */
 @media (min-width: 768px) {
-  :root:not([data-form="phone"]) .cmd-pal { padding: 6px; border-radius: var(--r-xl); background: light-dark(var(--surface), var(--surface-2));
+  :root:not([data-form="phone"]) .cmd-pal { padding: 8px; border-radius: var(--r-xl); background: light-dark(var(--surface), var(--surface-2));
     -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: var(--sh-2); }
   :root:not([data-form="phone"]) .cmd-opt { border-radius: var(--r-m); }
   :root:not([data-form="phone"]) .cmd-opt.on { background: var(--track); box-shadow: none; }

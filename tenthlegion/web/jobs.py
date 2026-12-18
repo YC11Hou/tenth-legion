@@ -31,7 +31,7 @@ import progress                          # noqa: E402 (what each agent is doing 
 import eta                               # noqa: E402 (estimated remaining: remaining-time estimate from history + checklist)
 import replay                            # noqa: E402 (a round without a recording, drawn as terminal output from its log)
 import approval                          # noqa: E402 (an agent's permission dialog, answered from the page)
-from core.stream import StreamMapper     # noqa: E402
+from core.stream import StreamMapper, without_pictures     # noqa: E402
 from core import i18n, localtz  # noqa: E402 record clock (config record_timezone)
 
 log = logging.getLogger("tenthlegion.web.jobs")
@@ -41,6 +41,7 @@ BURST = 30                              # more changed steps than this in one ti
 SCAN_HOURS = 6                          # only records touched this recently are considered by scan
 LIVE_STEPS = 200
 TTY_MAX = 4 * 1024 * 1024                # bytes of a job's terminal output per /api/jobs/<id>/tty call
+SMALL_RAW = 256 * 1024                   # a recording gone through whole even for a page that only might open it
 LATEST_RAW = (2, 8)                     # recording bytes read per digest byte asked for, tried in turn, see tty_latest
 DIGESTS_KEPT = 8                        # recordings kept compacted in memory, see tty_digest
 PANEL_HOURS = 2                         # jobs that ended this recently stay in the panel data (page links, not shown as rows)
@@ -147,7 +148,7 @@ class JobTraces:
                 return None
             rec["seq"] = dispatch.job_seq(rec)
             h = self.header(rec)
-            j = {"rec": rec, "trace": trace.new(h["actor"], h["started"]), "mapper": StreamMapper(), "off": 0,
+            j = {"rec": rec, "trace": trace.new(h["actor"], h["started"]), "mapper": StreamMapper(role="dispatch"), "off": 0,
                  "ended": False, "seen": False}
             self.jobs[job_id] = j
             self._read(job_id, j)
@@ -217,9 +218,9 @@ class JobTraces:
         now = None if j["seen"] else 0.0       # the backlog read at first sight carries no timing
         j["seen"] = True
         changed = {}
-        for line in chunk[:end].splitlines():
+        for line in chunk[:end].split(b"\n"):
             try:
-                data = json.loads(line)
+                data = json.loads(without_pictures(line))
             except ValueError:
                 continue
             if not isinstance(data, dict):
@@ -228,6 +229,8 @@ class JobTraces:
                 trace.trim(j["trace"])
                 st = trace.fold(j["trace"], ev, now)
                 if st:
+                    if jid in (st.get("jobs") or []):      # a job never dispatches itself: it only read its own dispatch
+                        st["jobs"] = [x for x in st["jobs"] if x != jid]
                     changed[st["id"]] = st
         return list(changed.values()), j["off"] < size
 
@@ -407,6 +410,7 @@ class JobTraces:
                     raw = f.read(size - start)
                     lead = raw.find(term.FRAME)
                     body, used = term.compact(raw[lead:]) if lead >= 0 else (b"", 0)
+                    body += raw[lead + used:] if body else b""
                     if len(body) > tail // 2:
                         break
                 else:
@@ -418,23 +422,38 @@ class JobTraces:
             return None
         marks = list(term.MARK_RE.finditer(body, 0, at))
         grid = (int(marks[-1].group(2)), int(marks[-1].group(1))) if marks else term.size_at(path, start + lead)
-        return body[at:], start + lead + used, size, at, grid
+        return body[at:], size, size, at, grid
 
-    def tty_digest(self, jid, tail=0):
+    @staticmethod
+    def small(jid, ext) -> bool:
+        """Whether job JID's log / recording is short enough to be gone through for a page that only might open it."""
+        try:
+            return (dispatch.STATE / f"{jid}.{ext}").stat().st_size <= SMALL_RAW
+        except OSError:
+            return False
+
+    def tty_digest(self, jid, tail=0, cheap=False):
         """(recording without its spinner redraws, raw offset to go on from, whole file size, start of the bytes in the
- digest, grid) for a page opening a job; TAIL > 0 keeps only the last TAIL digest bytes, from a line start. A
- running job's digest grows by what was added since the last open."""
+ digest, grid) for a page opening a job; TAIL > 0 keeps only the last TAIL digest bytes, from a line start. The
+ last redraw, maybe unfinished, comes as it is, so one answer fills the page. A running job's digest grows by what
+ was added since the last open. CHEAP (a page filling its memory ahead, term.js warm): None unless the answer can be
+ read off the recording's end, so no row on screen makes the server go through a whole recording."""
         if not re.fullmatch(r"J[0-9A-Za-z-]{1,40}", jid or ""):
+            return None
+        if cheap and not self.small(jid, "log") and self.screen_of(self.record(jid) or {}).get("replay"):
             return None
         drawn = self.replayed(jid)
         if drawn is not None:
             at = drawn.find(b"\n", len(drawn) - tail) + 1 if tail and len(drawn) > tail else 0
             return drawn[at:], len(drawn), len(drawn), at, None
         path = dispatch.STATE / f"{jid}.tty"
-        quick = self.tty_latest(path, tail) if tail and jid not in DIGESTS else None
+        quick = self.tty_latest(path, tail) if tail and (cheap or jid not in DIGESTS) else None
         if quick:
             return quick
+        if cheap and not self.small(jid, "tty"):
+            return None
         with DIGEST_LOCK:
+            had = jid in DIGESTS
             body, done = DIGESTS.pop(jid, (b"", 0))
             try:
                 with open(path, "rb") as f:
@@ -445,7 +464,9 @@ class JobTraces:
                 return None
             more, used = dispatch.terminal.compact(fresh)
             body, done = body + more, done + used
-            DIGESTS[jid] = (body, done)
+            if had or not cheap:        # a page only looking ahead pushes nobody's recording out
+                DIGESTS[jid] = (body, done)
+            body, done = body + fresh[used:], size
             while len(DIGESTS) > DIGESTS_KEPT:
                 del DIGESTS[next(iter(DIGESTS))]
         at, grid = 0, None

@@ -24,8 +24,8 @@ EMOJI = "\U0001F000-\U0001FAFF⏩-⏺☀-➿⬀-⯿️‍"
 HEAD = re.compile(rf"^\s*(?:\*\*)?\s*([{EMOJI}]+)\s*(.*)$")
 BOLD_HEAD = re.compile(r"^\*\*[^*]+\*\*")
 BULLET = re.compile(r"^\s*(?:[-•*]|\d+[." + _chars("patterns.hb_report.enum_mark") + r"])\s+(.*)$")
-LABELS = {k: i18n.t("server.hb_report.label." + k)
-          for k in ("heartbeat-md", "job-radar", "timeline-ops", "timeline-plan", "hb-audit")}
+LABELS = i18n.Words({k: "server.hb_report.label." + k
+                     for k in ("heartbeat-md", "job-radar", "timeline-ops", "timeline-plan", "hb-audit", "lessons-merge")})
 KINDS = [(k, r"whatsapp" if k == "whatsapp" else _rx("kind_" + k))
          for k in ("alert", "arrived", "urgent", "mail", "whatsapp", "imessage", "wechat", "waiting", "calendar", "reminders",
                    "cost", "next")]
@@ -71,7 +71,7 @@ def split_head(rest):
     m = re.match(rf"^([^{_C}:{_O}(]+?)\s*[{_O}(](.+?)[{_E})]\s*[{_C}:]?\s*(.*)$", t)
     if m:
         return m.group(1).strip(), m.group(2).strip(), m.group(3).strip()
-    m = re.match(rf"^([^{_C}:]+?)\s*[{_C}:]\s*(.*)$", t)
+    m = re.match(rf"^((?:[^{_C}:]|(?<=\d):(?=\d))+?)\s*(?!(?<=\d):\d)[{_C}:]\s*(.*)$", t)   # the colon inside 22:00 is no label
     if m:
         return m.group(1).strip(), None, m.group(2).strip()
     return t.rstrip(_C + ":"), None, ""
@@ -103,7 +103,10 @@ def parse(text):
                 rest = i18n.t("server.hb_report.next_prefix") + re.sub(
                     r"^\s*\d{1,2}:\d{2}\s*[" + _chars("patterns.hb_report.bar") + r"|]\s*(" + _rx("next_lead") + r")?", "", rest)
             name, note, inline = split_head(rest)
-            cur = {"kind": kind_of(emoji, name), "title": name, "note": note, "body": [inline] if inline else [], "items": []}
+            kind = kind_of(emoji, name)
+            if kind == "other" and name.endswith(tuple(_chars("patterns.hb_report.fullstop"))):     # a bold sentence is text, not a heading
+                name, inline = i18n.t("server.hb_report.summary"), name
+            cur = {"kind": kind, "title": name, "note": note, "body": [inline] if inline else [], "items": []}
             sections.append(cur)
         else:
             if cur is None:

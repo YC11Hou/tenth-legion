@@ -170,7 +170,7 @@ class ClaudeRunner:
                 t.join(10)
                 log.error("claude timed out after %s min", timeout_min)
                 return {"ok": False, "text": i18n.t("server.claude.timeout", timeout_min=timeout_min), "session_id": session_id}
-        out, err = out_holder.get("out", ""), out_holder.get("err", "")
+        out, err = ai.store.hide(out_holder.get("out", "")), ai.store.hide(out_holder.get("err", ""))
         return self._parse(out, err, proc.returncode, session_id)
 
     @staticmethod
@@ -192,6 +192,10 @@ class ClaudeRunner:
         is_err = bool(data.get("is_error")) and not text
         if is_err:
             text = i18n.t("server.claude.error_head") + "; ".join(data.get("errors") or [data.get("subtype", "unknown")])
+        elif data.get("is_error"):
+            text, said = ai.explain("chat", text), text
+            if text != said:
+                log.warning("another AI failed: %s", ai.store.redact(said)[:600])
         log.info("claude done rc=%s turns=%s cost=%s dur=%sms", rc, data.get("num_turns"),
                  data.get("total_cost_usd"), data.get("duration_ms"))
         return {"ok": not is_err, "text": text, "session_id": data.get("session_id") or session_id,
@@ -215,7 +219,7 @@ class ClaudeStream:
         self.ai = ai.signature("chat")
         self.persist = persist      # False (web/incognito.py): no transcript on disk, no prompt text in the log
         self.subagent_model = runner.cfg.get("chat_subagent_model", "opus")
-        self.mapper = StreamMapper(self.subagent_model)
+        self.mapper = StreamMapper(self.subagent_model, role="chat")
         cmd = runner.base_cmd(system_prompt, session_id, resume) + [
             "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
             "--include-partial-messages", "--thinking-display", "summarized", "--forward-subagent-text",
@@ -298,7 +302,7 @@ class ClaudeStream:
 
     def _read_stderr(self):
         for line in self.proc.stderr:
-            self.stderr_tail = (self.stderr_tail + line)[-2000:]
+            self.stderr_tail = (self.stderr_tail + ai.store.hide(line))[-2000:]
 
     def fallback(self, data):
         """the Opus safeguards flagged a chat session ([cyber]) and the CLI answered on claude-opus-4-8 for
@@ -338,9 +342,11 @@ class ClaudeStream:
     def _read_stdout(self):
         for line in self.proc.stdout:
             try:
-                data = json.loads(line)
+                data = json.loads(ai.store.hide(line))     # a service may repeat the key it refuses
             except ValueError:
                 continue
+            if isinstance(data.get("message"), str):
+                data = {**data, "message": None}     # a notice of the CLI, no turn's message; it ended this thread and the lane went deaf
             self.track(data)
             if data.get("type") != "result":
                 self.fallback(data)
@@ -377,9 +383,18 @@ class ClaudeStream:
                 # result; it answers no prompt of ours, so ending the turn here would cut the live trace in two.
                 log.info("claude stream: zero-turn result ignored, turn keeps running (text=%r)", text[:80])
                 continue
-            is_err = bool(data.get("is_error")) and not text
+            lost = "; ".join(data.get("errors") or []) if data.get("is_error") and not data.get("num_turns") else ""
+            if "No conversation found" in lost:
+                self.stderr_tail = (self.stderr_tail + lost + "\n")[-2000:]     # no answer: the exit that follows starts a fresh session (2026-12-17: every message failed for good)
+                continue
+            is_err, fault = bool(data.get("is_error")) and not text, False
             if is_err:
                 text = i18n.t("server.claude.error_head") + "; ".join(data.get("errors") or [data.get("subtype", "unknown")])
+            elif data.get("is_error"):
+                text, said = ai.explain("chat", text), text
+                is_err = fault = text != said
+                if fault:
+                    log.warning("another AI failed: %s", ai.store.redact(said)[:600])
             log.info("claude stream result turns=%s cost=%s dur=%sms", data.get("num_turns"),
                      data.get("total_cost_usd"), data.get("duration_ms"))
             started, self.turn_started = self.turn_started, None
@@ -388,7 +403,7 @@ class ClaudeStream:
             self.got_result = True
             texts, self.turn_texts = self.turn_texts, []
             tools, self.turn_tools = getattr(self, "turn_tools", []), []
-            self.on_result(self, {"ok": not is_err, "text": text, "texts": texts, "tools": tools, "started": started,
+            self.on_result(self, {"ok": not is_err, "fault": fault, "text": text, "texts": texts, "tools": tools, "started": started,
                                   "fell_back": getattr(self, "fell_back", None)})
         rc = self.proc.wait()
         self.turn_started = None

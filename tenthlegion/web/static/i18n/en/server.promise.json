@@ -1,0 +1,23 @@
+{
+  "server.promise.mark": "⏱️ 📦",
+  "server.promise.here": "📦 {what} is ready{when}; tap to open. {note}",
+  "server.promise.later": " (promised for {at}, {min} min late)",
+  "server.promise.look_runs": "I am still checking this version and will tell you at once if something is wrong.",
+  "server.promise.look_back": "Here it is for now; I found a problem and am fixing it: {why}",
+  "server.promise.too_big": "Too large for the chat; it is here: {path}",
+  "server.promise.late": "⏱️ {what} will not make {was}; it'll be here around {at}. Reason: {why}.",
+  "server.promise.late_nobody": "⏱️ {what} will not make {was}. I am picking it up now; expect it here around {at}, and I will tell you if that changes. Reason: {why}.",
+  "server.promise.fixed": "{what} (corrected)",
+  "server.promise.fix_at": "⏱️ I found a problem in {what} and am fixing it: {why}. The corrected version will be here around {at}.",
+  "server.promise.already": "\"{what}\" was sent here at {at}",
+  "server.promise.why_net": "the network is down and the agent on it has stopped; it goes on once the network is back",
+  "server.promise.why_nobody": "no agent is working on it right now",
+  "server.promise.why_ended": "the {project} agent ended at {at} without putting it in the agreed place",
+  "server.promise.why_paused": "this computer is busy; the {project} agent is queued or paused and goes on when its turn comes",
+  "server.promise.why_live": "the {project} agent is still working on it",
+  "server.promise.why_look": "it did not pass my check and is being fixed",
+  "server.promise.only_time": "only a time was given, not the thing itself",
+  "server.promise.proof_how": "the promised piece is in the chat",
+  "server.promise.proof": "{what}, sent at {at}",
+  "server.promise.sep": ", "
+}

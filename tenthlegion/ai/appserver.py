@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import re
 import signal
 import subprocess
 import threading
@@ -17,6 +18,10 @@ END = object()
 
 class RpcError(RuntimeError):
     """The server refused a request, ended, or did not answer in time."""
+
+
+class Lost(RpcError):
+    """The program no longer has the conversation it was asked to go on with."""
 
 
 class AppServer:
@@ -68,6 +73,15 @@ class AppServer:
                     raise RpcError(self.words(d["error"]))
                 return d.get("result") or {}
             self.early.append(d)
+
+    def resume(self, method: str, params: dict, timeout: float) -> dict:
+        """Goes on with a kept conversation; Lost when the program does not know it any more."""
+        try:
+            return self.ask(method, params, timeout)
+        except RpcError as e:
+            if re.search(r"not found|no rollout|unknown (session|thread)|no such (session|thread)|does not exist", str(e), re.I):
+                raise Lost(str(e))
+            raise
 
     def next(self, timeout: float):
         """The next message: a notification, a late answer, END, or None when nothing came."""

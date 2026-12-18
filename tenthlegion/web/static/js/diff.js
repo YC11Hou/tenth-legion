@@ -60,7 +60,9 @@ const Diff = (() => {
     const ed = (steps || []).filter((s) => s.diff);
     if (!ed.length) return "";
     const files = new Set(ed.map((s) => s.arg || s.id)).size;
-    const add = ed.reduce((a, s) => a + s.diff.add, 0), del = ed.reduce((a, s) => a + s.diff.del, 0);
+    return sum(files, ed.reduce((a, s) => a + s.diff.add, 0), ed.reduce((a, s) => a + s.diff.del, 0));
+  }
+  function sum(files, add, del) {
     return `<span class="d-sum">${t(files === 1 ? "ui.diff.filesChangedOne" : "ui.diff.filesChanged", { n: files })} <span class="d-add">+${add}</span> <span class="d-del">−${del}</span></span>`;
   }
 
@@ -79,5 +81,5 @@ const Diff = (() => {
     if (d.matches && d.matches("details.diff")) d.open ? shut.delete(d.dataset.k) : shut.add(d.dataset.k);
   }, true);
 
-  return { html, total, fence };
+  return { html, total, sum, fence };
 })();

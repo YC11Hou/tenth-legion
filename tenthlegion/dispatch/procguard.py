@@ -324,23 +324,11 @@ def log_denial(command, reason):
         pass
 
 
-def release_verdict(command):
-    """A dispatched agent never mints the release of a public post or touches its key."""
-    if "elease" not in command:
-        return None
-    try:
-        sys.path.insert(0, str(HERE))
-        import release
-        return release.verdict(command)
-    except Exception:                           # noqa: BLE001 (fail open: release.py itself still refuses)
-        return None
-
-
 def main():
     try:
         event = json.load(sys.stdin)
         command = str((event.get("tool_input") or {}).get("command") or "") if event.get("tool_name") == "Bash" else ""
-        reason = (release_verdict(command) or verdict(command)) if command else None
+        reason = verdict(command) if command else None
     except Exception as e:                      # noqa: BLE001 (fail open: never wedge an agent)
         print(f"tenthlegion procguard error (allowing): {e!r}", file=sys.stderr)
         return 0

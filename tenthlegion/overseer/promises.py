@@ -1,0 +1,925 @@
+# SPDX-License-Identifier: MIT
+"""What Tenth Legion told him he would get and when: kept on record, handed over when it lands, its lateness said in time.
+
+A chat session only moves when he writes. At he was told a film would come at 15:10; it landed at 15:21
+and lay there until he asked at 15:47. Here the program holds the word, not the session:
+
+1. listen: every new Tenth Legion line of the chat log (plus heard: channels without one) that names a time and a handing
+ over goes to one small model call; code checks that the quote stands in the line and the clock in the quote. A line
+ that moves the time of an open promise updates it. No answer from the model three times: by_rule.
+2. The place: files the job was told to make, found in its task and supplements; none there, the job is told once to
+ put the piece into the promise's own folder. The checkpoint `final` falls due at the promised time (one clock).
+3. land: a file counts once it is new, whole (whole) and held open by nobody. It is sent to the conversation he was
+ told in. Work under a checkpoint is registered for its look at that moment; the look may hold the piece back only
+ while it is still early. One that is late already goes out at once, the look running beside it.
+4. look_ahead: LEAD_S before the time the real state is read; what cannot make it is said then, with the new time and
+ the reason. At the time itself something is always said: rule needs neither the model nor the network.
+5. One piece once: its SHA-1 is compared with every file the chat already shows, and unsent takes a piece sent from
+ here out of a report that attaches it again.
+6. An answer that only names a time settles nothing in the ledger: bind keeps the requirement open, paid meets it
+ when the piece is in the chat.
+
+tick is called on the standing keeper's beat (core/ops.promise_tick), never on the event loop; whatever takes longer
+than a moment runs in SPAWN. State: <overseer>/promises.json under its own lock, changed only by edit. Python 3.9.
+"""
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import zipfile
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from core import i18n, localtz
+
+from . import ledger, view
+
+LEAD_S = 300                    # the real state is read this long before the promised time
+STEADY_S, PLAIN_S = 4, 15       # unchanged this long; a kind whose end cannot be checked needs longer
+BUSY_S = 40                     # a turn going on in the conversation may be sending the piece itself: waited for at most this
+TRIES, RETRY_S = 3, 20
+STEP_MIN = 10                   # a new time is at least this far away, more with every slip
+AHEAD_S, KEEP_S = 14 * 86400, 14 * 86400
+NIGHT = (23, 8)                 # from the second slip on, nobody is told new times through the night
+JOBS_MAX, FILES_MAX = 8, 14
+BIG = 20 * 1024 * 1024          # core/rich.py and the channels take no larger file
+OPEN = ("open", "landed", "sending")
+FILM, EXTS = ("mp4", "mov", "m4v", "webm"), "mp4|mov|m4v|webm|pdf|png|jpe?g|webp|gif|mp3|m4a|wav|pptx|docx|xlsx|zip|md|txt|srt|vtt"
+TEXT = (".md", ".txt", ".srt", ".vtt")      # a transcript, notes, subtitles: whole once steady, no end marker to read
+FIT = 0.3                                   # share of the promise's words a job's task must have to be the work behind it
+NAME = re.compile(r"[^\s`'\"()<>\[\]|\u3000-\u303f\uff0c\uff1b\uff1a\uff08\uff09\u300c\u300d]+?\.(?:" + EXTS + r")(?![A-Za-z0-9])", re.I)
+_p = lambda name: re.compile(i18n.pattern("patterns.promise." + name), re.I)        # noqa: E731
+HM = re.compile(r"(?<!\d)(\d{1,2})\s*[:\uff1a]\s*(\d{2})(?!\d)")
+STR = {"type": "string"}
+HEARD = {"type": "object", "properties": {
+    "promises": {"type": "array", "items": {"type": "object", "properties": {
+        "what": STR, "quote": STR, "at": STR, "same": STR, "job": STR, "kind": {"type": "string", "enum": ["file", "words"]},
+        "files": {"type": "array", "items": STR}}, "required": ["what", "quote", "at", "same", "job", "kind", "files"]}},
+    "delivered": {"type": "array", "items": STR}, "dropped": {"type": "array", "items": STR}}, "required": ["promises", "delivered", "dropped"]}
+AHEAD = {"type": "object", "properties": {"on_time": {"type": "boolean"}, "ready_at": STR, "why": STR}, "required": ["on_time", "ready_at", "why"]}
+
+_busy, _steady, _shas, _tail = set(), {}, {}, {"at": 0, "ino": 0}
+_guard, _line = threading.Lock(), threading.Semaphore(2)
+
+
+def _thread(fn):
+    threading.Thread(target=fn, name="promise", daemon=True).start()
+
+
+SPAWN = _thread
+
+
+# ---------------------------------------------------------------- the record
+
+def path() -> Path:
+    return ledger.home() / "promises.json"
+
+
+def load() -> dict:
+    d = ledger.read_json(path()) or {}
+    return {"n": d.get("n") or 0, "seen": d.get("seen") or "", "rows": d.get("rows") or [], "todo": d.get("todo") or [], "links": d.get("links") or []}
+
+
+def edit(fn):
+    """Read-modify-write under the one lock; returns what FN returns."""
+    ledger.home().mkdir(parents=True, exist_ok=True)
+    with open(ledger.home() / "promises.lock", "a") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        d = load()
+        before = json.dumps(d, sort_keys=True)
+        out = fn(d)
+        if json.dumps(d, sort_keys=True) != before:
+            ledger.write_json(path(), d, backup=True)
+        return out
+
+
+def put(pid, **kw):
+    """Change promise PID; its row afterwards, None when it is gone."""
+    def go(d):
+        r = next((r for r in d["rows"] if r["id"] == pid), None)
+        if r:
+            r.update(kw)
+        return dict(r) if r else None
+    return edit(go)
+
+
+def open_rows(d=None) -> list:
+    return [r for r in (d or load())["rows"] if r["state"] in OPEN]
+
+
+def once(key, fn):
+    """Run FN beside the beat unless the same thing is running already; one that fails is taken up by a later beat."""
+    with _guard:
+        if key in _busy:
+            return False
+        _busy.add(key)
+
+    def go():
+        try:
+            with _line:
+                fn()
+        except Exception as e:                      # noqa: BLE001
+            print(f"promises: {key} {type(e).__name__}: {e}", file=sys.stderr)
+        finally:
+            with _guard:
+                _busy.discard(key)
+    SPAWN(go)
+    return True
+
+
+def clock(ts) -> str:
+    at, now = datetime.fromtimestamp(ts, localtz.zone()), datetime.now(localtz.zone())
+    return (f"{at:%H:%M}" if at.date() == now.date() else f"{at.month}/{at.day} {at:%H:%M}") + f" {localtz.abbr(at)}"
+
+
+# ---------------------------------------------------------------- 1. hear it
+
+def heard(channel, chat_id, text, now=None):
+    """A reply on a channel that keeps no chat log of its own (Discord, Telegram); a file append, nothing more."""
+    try:
+        if channel not in ("web", "voice") and cue(text):
+            at = ledger.now_iso(now)
+            row = {"id": "x" + hashlib.sha1(f"{at}{text}".encode()).hexdigest()[:11], "role": "tenthlegion", "text": text, "ts": at, "chan": channel, "chat": str(chat_id)}
+            edit(lambda d: d["todo"].append({"row": row, "n": 0, "next": 0}))
+    except Exception as e:                          # noqa: BLE001 (never in the way of a reply)
+        print(f"promises: heard {type(e).__name__}: {e}", file=sys.stderr)
+
+
+def cue(text) -> bool:
+    """Some sentence names a clock and a handing over; only then is the model asked."""
+    give, when = _p("give"), _p("clock")
+    return any(when.search(s) and give.search(s) for s in re.split(r"[\u3002\uff01!\n]|\.\s", text or ""))
+
+
+def mine(text) -> bool:
+    return str(text or "").startswith(tuple(i18n.t("server.promise.mark").split()))
+
+
+def intake_noise() -> tuple:
+    from . import intake
+    return intake.NOISE
+
+
+def fresh_lines() -> list:
+    """Rows added to the chat log since the last beat: only the new bytes, the whole file after a rewrite or a start."""
+    f = ledger.state_dir() / "web" / "chat.jsonl"
+    try:
+        st = f.stat()
+        if st.st_ino == _tail["ino"] and st.st_size == _tail["at"]:
+            return []
+        with open(f, "rb") as fh:
+            fh.seek(_tail["at"] if st.st_ino == _tail["ino"] and st.st_size > _tail["at"] else 0)
+            data = fh.read()
+    except OSError:
+        return []
+    cut = data.rfind(b"\n") + 1
+    _tail.update(ino=st.st_ino, at=(_tail["at"] if st.st_ino == _tail["ino"] and st.st_size > _tail["at"] else 0) + cut)
+    out = []
+    for line in data[:cut].splitlines():
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            continue
+    return [r for r in out if isinstance(r, dict) and r.get("id")]
+
+
+def names(row) -> list:
+    return [str(m.get("name") or "") for m in row.get("rich") or [] if isinstance(m, dict)]
+
+
+def listen(now):
+    """New lines of the chat: pieces that arrived another way are ticked off, lines that name a time are put on the list."""
+    got = fresh_lines()
+    if not got:
+        return
+    seen = load()["seen"]
+    if not seen:                                    # first start: nothing said before this moment is dug up
+        return edit(lambda d: d.update(seen=max([r["ts"] for r in got])))
+    late = ledger.now_iso(ledger.ts_of(seen) - 2)   # two lines of one second: the second may come a beat later
+    done = {t["row"]["id"] for t in load()["todo"]} | {r.get("msg") for r in load()["rows"]} | set(_tail.get("ids") or ())
+    rows = [r for r in got if r["ts"] >= late and r["id"] not in done]
+    if not rows:
+        return
+    _tail["ids"] = ([*(_tail.get("ids") or []), *[r["id"] for r in rows]])[-200:]
+    waiting = open_rows()
+    for r in rows:
+        if r["role"] == "tenthlegion" and r.get("rich"):
+            arrived(r, waiting)
+
+    def go(d):
+        for r in rows:
+            conv = [w for w in d["rows"] if w["state"] in OPEN and w["chat"] == (r.get("conv") or "home")]
+            more = conv and (r.get("rich") or _p("off").search(r["text"]) or not r.get("job") and len(r["text"]) > 60 and any(w["kind"] == "words" for w in conv))
+            if r["role"] != "tenthlegion" or mine(r["text"]) or str(r["text"]).startswith(intake_noise()) or not (cue(r["text"]) or more):
+                continue
+            slim = {k: r[k] for k in ("id", "role", "text", "ts", "conv") if k in r}
+            d["todo"].append({"row": dict(slim, rich=[m.get("caption") or m.get("name") for m in r.get("rich") or []], job=(r.get("job") or {}).get("id")), "n": 0, "next": 0})
+        d["seen"] = max([d["seen"]] + [r["ts"] for r in rows])
+    edit(go)
+
+
+def arrived(line, rows):
+    """LINE shows files: a promise whose piece is among them is kept, whoever sent it."""
+    got = " ".join(names(line))
+    for r in rows:
+        hit = next((p for p in places(r) if sha(p) and sha(p) in got), None)
+        sent = next((x for x in r.get("shas") or [r.get("sha")] if x and x in got), "")
+        if hit or sent:
+            close(r["id"], line["id"], sha(hit) if hit else sent, line["ts"])
+    if mine(line["text"]):
+        def go(d):
+            for r in d["rows"]:
+                if any(x in got for x in (r.get("sent") or {}).get("shas") or ()):
+                    r["sent"]["msg"] = line["id"]
+        edit(go)
+
+
+def close(pid, msg="", sha_="", at=None, via="chat"):
+    now = ledger.now_iso()
+
+    def go(d):
+        r = next((r for r in d["rows"] if r["id"] == pid and r["state"] in OPEN), None)
+        if r:
+            r.update(state="sent", sent={"at": at or now, "msg": msg, "sha": sha_, "via": via})
+    edit(go)
+
+
+def words_of(d, row) -> dict:
+    """What the model is given for ROW: his last words before it, what is still promised, the live jobs and their files."""
+    data, conv = load(), row.get("conv") or row.get("chat") or "home"
+    him = next((r["text"] for r in reversed(rows_before(row)) if r["role"] == "user" and (r.get("conv") or "home") == conv), "")
+    jobs = sorted(d.live_jobs(), key=lambda j: ((j.get("origin") or {}).get("chat_id") != ("web" if conv == "home" else conv), j["created"]))[:JOBS_MAX]
+    return {"him": him, "jobs": jobs, "open": [r for r in open_rows(data) if r["chat"] == conv] or open_rows(data)}
+
+
+def rows_before(row) -> list:
+    return [r for r in ledger._lines(ledger.state_dir() / "web" / "chat.jsonl") if r.get("role") == "user" and str(r.get("ts") or "") <= row["ts"]][-40:]
+
+
+def job_line(job) -> str:
+    last = " ".join(((job.get("followups") or [{}])[-1].get("text") or "").split())
+    return (f"{job['id']} [{job['project']}] " + " ".join((job.get("prompt") or "").split())[:160] + (f" | last told: {last[:500]}" if last else "")
+            + "".join(f"\n    file: {p}" for p in told_files(job)))
+
+
+def understand(d, t, ask, now):
+    """One line of Tenth Legion's: the promises in it, recorded or moved."""
+    row = t["row"]
+    ctx = words_of(d, row)
+    try:
+        ans = ask(i18n.t("prompts.promise.hear_system"), i18n.t(
+            "prompts.promise.hear", now=f"{datetime.fromtimestamp(ledger.ts_of(row['ts']), localtz.zone()):%Y-%m-%d %H:%M}", zone=localtz.name(), him=ctx["him"][:600] or "-", text=row["text"][:3500],
+            files=", ".join(map(str, row.get("rich") or [])) or "-", open="\n".join(f"{r['id']} {r['what']} | {stamp(r['at'])}" for r in ctx["open"]) or "-",
+            jobs="\n".join(map(job_line, ctx["jobs"])) or "-"), HEARD)
+        got = checked(ans, row, ctx, now)
+    except Exception as e:                          # noqa: BLE001 (model or network away: again later, by rule in the end)
+        if t["n"] + 1 < TRIES:
+            return edit(lambda x: [y.update(n=y["n"] + 1, next=now + RETRY_S) for y in x["todo"] if y["row"]["id"] == row["id"]] and None)
+        print(f"promises: by rule, {type(e).__name__}", file=sys.stderr)
+        ans, got = {}, by_rule(row, ctx)
+    for p in got:
+        record(d, row, p, now)
+    for pid in ans.get("delivered") or []:
+        r = next((r for r in ctx["open"] if r["id"] == pid), None)
+        if r and (row.get("rich") or r["kind"] == "words"):
+            close(pid, row["id"], at=row["ts"])
+    for pid in ans.get("dropped") or []:
+        if any(r["id"] == pid for r in ctx["open"]):
+            put(pid, state="void", why=f"msg:{row['id']}")
+    edit(lambda x: x.update(todo=[y for y in x["todo"] if y["row"]["id"] != row["id"]]))
+
+
+def stamp(ts) -> str:
+    return f"{datetime.fromtimestamp(ts, localtz.zone()):%Y-%m-%d %H:%M}"
+
+
+def ts_at(text) -> float:
+    return datetime.strptime(str(text).strip()[:16], "%Y-%m-%d %H:%M").replace(tzinfo=localtz.zone()).timestamp()
+
+
+def checked(ans, row, ctx, now) -> list:
+    """The model proposes, code keeps what stands in the line: the quote, a clock in it, the same minutes."""
+    text, out, said = ledger.norm(row["text"]), [], ledger.ts_of(row["ts"])
+    for p in ans.get("promises") or []:
+        q = str(p.get("quote") or "")
+        if len(ledger.norm(q)) < 4 or ledger.norm(q) not in text or not _p("clock").search(q):
+            continue
+        try:
+            at = ts_at(p["at"])
+        except ValueError:
+            continue
+        hm = [(int(h) % 12, int(m)) for h, m in HM.findall(q)]
+        t = datetime.fromtimestamp(at, localtz.zone())
+        if hm and (t.hour % 12, t.minute) not in hm or not said - 60 <= at <= said + AHEAD_S:
+            continue
+        out.append({"what": ledger._clip(p.get("what") or q, 60), "quote": q, "at": at, "kind": p.get("kind") or "file", "files": [str(f) for f in p.get("files") or []][:6],
+                    "same": p["same"] if any(r["id"] == p.get("same") for r in ctx["open"]) else "", "job": p["job"] if any(j["id"] == p.get("job") for j in ctx["jobs"]) else ""})
+    return out
+
+
+def by_rule(row, ctx) -> list:
+    """The same without a model: each part of a sentence with a clock, in a sentence that promises a handing over."""
+    out, when = [], _p("clock")
+    for s in re.split(r"[\u3002\uff01!\n\uff1b;]", row["text"]):
+        if not cue(s):
+            continue
+        for part in re.split(r"[\uff0c,]", s):
+            m = when.search(part)
+            at = rule_time(m.group(0), ledger.ts_of(row["ts"])) if m else 0
+            if not at:
+                continue
+            what = re.sub(r"[*\s]+", " ", part[:m.start()]).strip(" :\uff1a") or ledger._clip(s, 30)
+            same = max(ctx["open"], key=lambda r: like(what, r["what"]), default=None)
+            on = [j for j in ctx["jobs"] if told_files(j)]
+            job = max(on, key=lambda j: max(like(what, Path(f).name) for f in told_files(j)), default=None)
+            file = max(told_files(job), key=lambda f: like(what, Path(f).name)) if job else ""
+            fits = bool(file) and like(what, Path(file).name) > 0
+            out.append({"what": ledger._clip(what, 60), "quote": part, "at": at, "kind": "file", "files": [file] if fits else [],
+                        "same": same["id"] if same and like(what, same["what"]) >= 0.5 else "", "job": job["id"] if fits else ""})
+    return out
+
+
+def like(a, b) -> float:
+    """Share of A's letter pairs that B has."""
+    a, b = ledger.norm(a), ledger.norm(b)
+    pairs = {a[i:i + 2] for i in range(len(a) - 1)}
+    return sum(x in b for x in pairs) / len(pairs) if pairs else 0.0
+
+
+def rule_time(words, said) -> float:
+    """The moment a clock or a span in WORDS means when said at SAID; 0 when only the model could tell."""
+    m = HM.search(words)
+    if m and int(m[1]) < 24 and int(m[2]) < 60:
+        base = datetime.fromtimestamp(said, localtz.zone())
+        at = base.replace(hour=int(m[1]), minute=int(m[2]), second=0, microsecond=0)
+        for t in (at, at + timedelta(hours=12) if at.hour < 12 else at, at + timedelta(days=1)):
+            if t.timestamp() > said - 600:
+                return t.timestamp()
+    n = re.search(r"\d+", words)
+    if n and not m and _p("span").search(words):
+        return said + int(n[0]) * (3600 if _p("hours").search(words) else 60)
+    return 0
+
+
+def record(d, row, p, now):
+    """A new promise, or the new time of an open one: a promise moved is the same record."""
+    conv = row.get("conv") or row.get("chat") or "home"
+    chan = {"channel": row["chan"], "chat_id": row["chat"]} if row.get("chan") else {"channel": "web", "chat_id": "web" if conv == "home" else conv}
+
+    def go(x):
+        old = next((r for r in x["rows"] if r["state"] in OPEN and (r["id"] == p["same"] or r["msg"] == row["id"] and r["what"] == p["what"])), None)
+        if old:
+            if abs(old["at"] - p["at"]) >= 60:
+                old["moves"] = old["moves"] + [{"from": old["at"], "to": p["at"], "why": "said", "msg": row["id"], "at": row["ts"]}]
+                old.update(at=p["at"], looked=0, slips=0)
+            old.update(msg=row["id"], said=ledger.ts_of(row["ts"]), job=p["job"] or old["job"], files=p["files"] or old["files"])
+            old["msgs"] = [*(old.get("msgs") or []), row["id"]][-20:]
+            return dict(old)
+        x["n"] += 1
+        new = {"id": f"P{x['n']}", "what": p["what"], "quote": ledger._clip(p["quote"], 160), "at": p["at"], "first": p["at"], "said": ledger.ts_of(row["ts"]), "msg": row["id"], "msgs": [row["id"]],
+               "chat": conv, "chan": chan, "job": p["job"], "kind": p["kind"], "files": p["files"], "state": "open", "moves": [], "slips": 0, "looked": 0, "asked": False, "sent": None}
+        x["rows"] = [r for r in x["rows"] if r["state"] in OPEN or now - r["said"] < KEEP_S] + [new]
+        return dict(new)
+    r = edit(go)
+    one_clock(d, r)
+
+
+# ---------------------------------------------------------------- 2. where the piece will be, and one clock
+
+def leaf(d, r):
+    return view.leaf(d, r["job"]) if r.get("job") else None
+
+
+def told_files(job) -> list:
+    """Files the job was told to make, newest words first. A bare name is looked for in every folder those words name."""
+    out = []
+    for text in [f.get("text") or "" for f in reversed(job.get("followups") or [])] + [job.get("prompt") or ""]:
+        found = NAME.findall(text)
+        full = [x for x in found if "/" in x]
+        for x in full + [x for x in found if "/" not in x]:
+            out += [str(p) for p in expand(x, job, full)]
+    return list(dict.fromkeys(out))[:FILES_MAX]
+
+
+def expand(name, job, beside=()) -> list:
+    """The places a file NAME may stand for."""
+    p = Path(os.path.expanduser(name))
+    if p.is_absolute():
+        return [p]
+    if len(p.parts) > 1:
+        return [ledger.ROOT / p if p.parts[0] == "tenthlegion" else Path(job.get("cwd") or ".") / p]
+    folders = [expand(b, job)[0].parent for b in beside] or [media()]
+    return list(dict.fromkeys(f / p for f in folders))
+
+
+def media() -> Path:
+    return ledger.state_dir() / "media" / ledger.now_iso()[:10]
+
+
+def folder(r) -> Path:
+    return ledger.state_dir() / "media" / "promised" / r["id"]
+
+
+def places(r, job=None) -> list:
+    """Files that would be this piece, existing ones only: the ones agreed, else what stands in the promise's folder."""
+    out = []
+    for f in r["files"]:
+        out += [p for p in expand(f, job or {}, told_files(job) if job else ()) if p.is_file()]
+    if not r["files"] and folder(r).is_dir():
+        out += [p for p in sorted(folder(r).iterdir()) if p.is_file() and not p.name.startswith(".")]
+    return list(dict.fromkeys(out))
+
+
+def agree(d, r, job):
+    """No place known for a live job: files of its task that fit, else its newest finished piece, else it is told once."""
+    if r["files"] or r["kind"] != "file" or not job:
+        return r
+    rivals = [x for x in open_rows() if x["id"] != r["id"] and x.get("job") == r["job"]]
+    fits = lambda name: like(r["what"], name) > max([like(x["what"], name) for x in rivals] or [0])     # noqa: E731
+    files = [f for f in told_files(job) if fits(Path(f).name)]
+    cp = d.checkpoint
+    key = cp.key_of(job["id"])
+    for c in reversed(cp.rows_of(key) if key else []):
+        if c["stage"] == "final" and ledger.ts_of(c["at"]) >= r["said"] and (not rivals or fits(c["note"][:40])):
+            files = c["src"][:1]
+            break
+    if files:
+        return put(r["id"], files=files[:1]) or r
+    if not r["asked"] and job["status"] in d.LIVE:
+        r = put(r["id"], asked=True) or r
+        folder(r).mkdir(parents=True, exist_ok=True)
+        d.follow(job["id"], i18n.t("prompts.promise.place", what=r["what"], at=clock(r["at"]), folder=folder(r)))
+    return r
+
+
+def found(d, r, now):
+    """Before a promise is said to be late for want of an agent (a transcript written at 21:42 was
+ three times "no agent is doing it"): the work behind it may have ended with the piece in hand. An unbound promise
+ takes the job of its conversation whose task fits best; a bound one without files takes what that job's report
+ names. Read once per promised time."""
+    if r["kind"] != "file" or r.get("sought") == r["at"]:
+        return r
+    r = put(r["id"], sought=r["at"]) or r
+    job = leaf(d, r)
+    if not job:
+        chat = r["chan"].get("chat_id")
+        cands = [j for j in d.all_jobs() if (j.get("origin") or {}).get("chat_id", chat) == chat and ledger.ts_of(j.get("created") or "") <= r["said"] + 60
+                 and r["said"] - 2 * 86400 <= ledger.ts_of(j.get("created") or "") and (j["status"] in d.LIVE or ledger.ts_of(j.get("finished") or "") >= r["said"] - 1800)]
+        words = lambda j: " ".join([j.get("prompt") or ""] + [x.get("text") or "" for x in j.get("followups") or []])     # noqa: E731
+        best = max(cands, key=lambda j: like(r["what"], words(j)), default=None)
+        if not best or like(r["what"], words(best)) < FIT:
+            return r
+        job = leaf(d, {"job": best["id"]}) or best
+        r = put(r["id"], job=best["id"]) or r
+    if r["files"] or job["status"] in d.LIVE:
+        return r
+    made = ledger.ts_of(job.get("created") or "")
+    out = []
+    for name in NAME.findall(job.get("result") or ""):
+        out += [p for p in expand(name, job) if "/" in name and p.is_file() and p.stat().st_mtime >= made]
+    out = list(dict.fromkeys(out))
+    pick = [p for p in out if like(r["what"], p.stem) > 0] or [p for p in out if p.suffix.lower() in TEXT and _p("text").search(r["what"])]
+    return put(r["id"], files=[str(pick[0])]) or r if pick else r
+
+
+def settling(r, job, now) -> bool:
+    """The work has ended and a piece of this promise is there, newer than the word, waiting out its steady time."""
+    for p in places(r, job):
+        st, seen = p.stat(), _steady.get(str(p))
+        if max(st.st_mtime, st.st_ctime) >= r["said"] and (not seen or now - seen[1] < PLAIN_S + 30):
+            return True
+    return False
+
+
+def one_clock(d, r):
+    """The checkpoint's finished piece falls due when he was told it comes: the earliest open promise of that work."""
+    job = leaf(d, r) if r else None
+    if job and d.checkpoint.card(job["id"]):
+        key = d.checkpoint.key_of(job["id"])
+        ats = [x["at"] for x in open_rows() if x.get("job") and d.checkpoint.key_of((leaf(d, x) or {"id": ""})["id"]) == key]
+        if ats:
+            d.checkpoint.promised(key, min(ats))
+
+
+def covers(d, job) -> bool:
+    """He was given a time for what JOB makes: its lateness is said from here, not by the checkpoint too."""
+    return any((leaf(d, r) or {}).get("id") == job["id"] for r in open_rows())
+
+
+# ---------------------------------------------------------------- 3. it is there
+
+def sha(p) -> str:
+    """The name core/rich.py stores this content under; '' when unreadable."""
+    try:
+        st = os.stat(p)
+        key = (str(p), st.st_size, st.st_mtime_ns)
+        if key not in _shas:
+            h = hashlib.sha1()
+            with open(p, "rb") as fh:
+                for part in iter(lambda: fh.read(1 << 20), b""):
+                    h.update(part)
+            _shas[key] = h.hexdigest()[:12]
+        return _shas[key]
+    except OSError:
+        return ""
+
+
+def ended(p) -> bool:
+    """The file's own end is there: a copy or a render cut half way is not a piece."""
+    ext, size = p.suffix.lower().lstrip("."), p.stat().st_size
+    with open(p, "rb") as fh:
+        if ext in ("mp4", "mov", "m4v"):
+            at, seen = 0, set()
+            while at + 8 <= size:
+                fh.seek(at)
+                head = fh.read(16)
+                n = int.from_bytes(head[:4], "big")
+                n = int.from_bytes(head[8:16], "big") if n == 1 else size - at if n == 0 else n
+                if n < 8:
+                    return False
+                seen.add(head[4:8])
+                at += n
+            return at == size and {b"moov", b"mdat"} <= seen
+        fh.seek(max(0, size - 2048))
+        tail = fh.read()
+    if ext in ("pptx", "docx", "xlsx", "zip"):
+        return zipfile.is_zipfile(p)
+    return {"pdf": b"%%EOF" in tail, "png": b"IEND" in tail, "jpg": b"\xff\xd9" in tail, "jpeg": b"\xff\xd9" in tail}.get(ext, True)
+
+
+def written(p) -> bool:
+    """Some process holds the file open for writing."""
+    try:
+        r = subprocess.run(["/usr/sbin/lsof", "-w", "-Fa", "--", str(p)], capture_output=True, text=True, timeout=15)
+        return any(x in ("aw", "au") for x in r.stdout.split())
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def whole(p, now) -> bool:
+    st = p.stat()
+    key, mark = str(p), (st.st_size, st.st_mtime_ns)
+    if _steady.get(key, (None, 0))[0] != mark:
+        _steady[key] = (mark, now)
+        return False
+    checkable = p.suffix.lower().lstrip(".") in ("mp4", "mov", "m4v", "pdf", "png", "jpg", "jpeg", "pptx", "docx", "xlsx", "zip")
+    return st.st_size > 0 and now - _steady[key][1] >= (STEADY_S if checkable else PLAIN_S) and ended(p) and not written(p)
+
+
+def shown() -> dict:
+    """{file name in the chat: (message, time)} of everything Tenth Legion has sent."""
+    return {n: (r["id"], r["ts"]) for r in ledger._lines(ledger.state_dir() / "web" / "chat.jsonl") if r.get("rich") and r.get("role") == "tenthlegion" for n in names(r)}
+
+
+def ready(r, job, now) -> list:
+    """The pieces that can go out: whole, and newer than the promise (an older one only once its time has come)."""
+    out = {}
+    for p in places(r, job):
+        st = p.stat()
+        if max(st.st_mtime, st.st_ctime) < r["said"] and now < r["at"] - LEAD_S or not whole(p, now):
+            continue
+        name = p.name if r["files"] else str(p)      # one agreed name found in two folders is one piece: the newest
+        if name not in out or st.st_mtime > out[name].stat().st_mtime:
+            out[name] = p
+    return list(out.values())
+
+
+def land(d, r, job, files, tell, busy, now):
+    """FILES of promise R are there: looked at, sent, or held for the look while it is early."""
+    old = shown()
+    for p in files:
+        hit = next((v for n, v in old.items() if any(x and x in n for x in (sha(p), *(r.get("shas") or ())))), None)
+        if hit and ledger.ts_of(hit[1]) >= r["said"]:
+            return close(r["id"], hit[0], sha(p), hit[1])
+        if hit:                                     # he has had this very file before the promise: not the new one
+            files = [x for x in files if x != p]
+    if not files:
+        return None
+    first = r["state"] == "open"
+    look = r.get("look") if not first else register(d, job, files)
+    if first:
+        r = put(r["id"], state="landed", landed=now, look=look, sha=sha(files[0])) or r
+    c = verdict(d, look)
+    late = r["slips"] > 0 or now >= r["at"] - LEAD_S
+    if c and c["state"] == d.checkpoint.PENDING and not late:
+        return None
+    if c and c["state"] == d.checkpoint.BACK and not late:
+        return put(r["id"], state="open", held=r["sha"], look=None)
+    if busy(r["chan"]) and now - r["landed"] < BUSY_S:
+        return None
+    return send(d, r, files, c, tell, now)
+
+
+def register(d, job, files):
+    """Start the look at once, as the finished piece or, when an earlier stage never passed, as the first one still open;
+ None when this work has no checkpoint. The row is marked: it is looked at like a finished piece (looks.piece)."""
+    cp = d.checkpoint
+    if not job or not cp.card(job["id"]):
+        return None
+    pics = [p for p in files if cp.filmsheet.is_film(p) or p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")][:cp.MAX_IMAGES]
+    for stage in dict.fromkeys((cp.STAGES[-1], cp.stage_now(cp.key_of(job["id"])))) if pics else ():
+        try:
+            row = cp.add(job["id"], stage, pics, i18n.t("prompts.promise.look_note")) if stage else None
+        except (cp.Refused, OSError, ValueError) as e:
+            print(f"promises: {job['id']} not registered as {stage}: {e}", file=sys.stderr)
+            continue
+        if row:
+            cp.edit(lambda x: [r.update(promised=True) for r in x["rows"] if r["id"] == row["id"]] and None)
+            return row["id"]
+    return None
+
+
+def verdict(d, look):
+    return next((c for c in d.checkpoint.index()["rows"] if c["id"] == look), None) if look else None
+
+
+def fit(p, tmp) -> Path:
+    """P itself, or a film too large for the chat made smaller by the hardware encoder."""
+    if p.stat().st_size <= BIG or p.suffix.lower().lstrip(".") not in FILM:
+        return p
+    tool = lambda n: shutil.which(n) or f"/opt/homebrew/bin/{n}"         # noqa: E731
+    secs = float(subprocess.run([tool("ffprobe"), "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(p)], capture_output=True, text=True, timeout=30).stdout.strip() or 0)
+    rate = int(BIG * 0.82 * 8 / max(secs, 1)) - 128000
+    out = Path(tmp) / f"{p.stem}.mp4"
+    subprocess.run([tool("ffmpeg"), "-loglevel", "error", "-y", "-i", str(p), "-vf", "scale='min(1280,iw)':-2", "-c:v", "h264_videotoolbox", "-b:v", str(max(rate, 200000)), "-c:a", "aac", "-b:a",
+                    "128k", "-movflags", "+faststart", str(out)], stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=900)
+    return out if out.stat().st_size <= BIG else p
+
+
+def send(d, r, files, c, tell, now):
+    r = put(r["id"], state="sending", sha=sha(files[0])) or r
+    note = ""
+    if c and c["state"] == d.checkpoint.PENDING:
+        note = i18n.t("server.promise.look_runs")
+    elif c and c["state"] == d.checkpoint.BACK:
+        note = i18n.t("server.promise.look_back", why=(c.get("verdict") or {}).get("summary") or "")
+    late = now - r["first"]
+    when = i18n.t("server.promise.later", at=clock(r["first"]), min=round(late / 60)) if late >= 60 else ""
+    with tempfile.TemporaryDirectory(prefix="tenthlegion-promise-") as tmp:
+        show, left = [], []
+        for p in files[:4]:
+            try:
+                q = fit(p, tmp)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                q = p
+            (show if q.stat().st_size <= BIG else left).append(q)
+        text = i18n.t("server.promise.here", what=r["what"], when=when, note=note) + "".join(f"\n\n![{r['what']}](<{q}>)" for q in show) + "".join(
+            "\n\n" + i18n.t("server.promise.too_big", path=q) for q in left)
+        shas = [x for x in dict.fromkeys(map(sha, files + show)) if x]      # a film made smaller is another file to the chat
+        put(r["id"], shas=shas)
+        tell(r["chan"], text)
+    put(r["id"], state="sent", sent={"at": ledger.now_iso(now), "msg": "", "sha": r["sha"], "shas": shas, "via": "promise"})
+    if c and c["state"] == d.checkpoint.BACK:
+        again(d, r, c, tell, now)
+
+
+def again(d, r, c, tell, now):
+    """The look found faults in a piece he already has: the corrected one is promised too, and he is told when."""
+    at = round_up(now + 45 * 60)
+
+    def go(x):
+        for old in x["rows"]:
+            if old["id"] == r["id"]:
+                old["look"] = None
+        if any(y["state"] in OPEN and y.get("fixes") == r["id"] for y in x["rows"]):
+            return None
+        x["n"] += 1
+        new = dict(r, shas=[], id=f"P{x['n']}", what=i18n.t("server.promise.fixed", what=r["what"]), at=at, first=at, said=now, state="open", moves=[], slips=0, looked=0, sent=None, look=None, fixes=r["id"], sha="")
+        x["rows"].append(new)
+        return dict(new)
+    if edit(go):
+        tell(r["chan"], i18n.t("server.promise.fix_at", what=r["what"], why=(c.get("verdict") or {}).get("summary") or "", at=clock(at)))
+
+
+def unsent(text, chat=None) -> str:
+    """TEXT without the pieces that went out from here: a job's report (CHAT None) attaches them again, a reply in
+ CHAT may too, but only those sent since his last message there, for he may well ask for one once more."""
+    if "![" not in text or not path().exists():
+        return text
+    sent = [r for r in load()["rows"] if r["state"] == "sent" and r["sent"]["via"] == "promise" and r["sent"].get("sha")]
+    if sent and chat is not None:
+        conv = "home" if str(chat) == "web" else str(chat)
+        him = max([r["ts"] for r in ledger._lines(ledger.state_dir() / "web" / "chat.jsonl") if r.get("role") == "user" and (r.get("conv") or "home") == conv] or [""])
+        sent = [r for r in sent if r["chat"] == conv and r["sent"]["at"] >= him]
+    gone = {x: r["sent"]["at"] for r in sent for x in r["sent"].get("shas") or [r["sent"]["sha"]]}
+
+    def sub(m):
+        f = Path((m.group(2) or m.group(3) or "").replace("file://", ""))
+        at = gone.get(sha(f)) if gone and f.is_absolute() else None
+        return i18n.t("server.promise.already", what=m.group(1), at=at[11:16]) if at else m.group(0)
+    return re.sub(r"!\[([^\]\n]*)\]\(\s*(?:<([^>\n]+)>|([^)\s]+))\s*\)", sub, text) if gone else text
+
+
+# ---------------------------------------------------------------- 4. it will not be there
+
+def round_up(ts) -> float:
+    return -(-ts // 300) * 300
+
+
+def facts(d, r, job) -> dict:
+    """{state, why, ends}: how the work really stands, from records alone."""
+    from core import backlog
+    if not backlog.is_up():
+        return {"state": "net", "why": i18n.t("server.promise.why_net"), "ends": 0}
+    if not job:
+        return {"state": "nobody", "why": i18n.t("server.promise.why_nobody"), "ends": 0}
+    if job["status"] not in d.LIVE:
+        return {"state": "ended", "why": i18n.t("server.promise.why_ended", project=job["project"], at=(job.get("finished") or "")[11:16]), "ends": 0}
+    if job.get("paused") or job["status"] == "queued":
+        return {"state": "paused", "why": i18n.t("server.promise.why_paused", project=job["project"]), "ends": 0}
+    import eta
+    est = eta.estimate(job)
+    return {"state": "live", "why": i18n.t("server.promise.why_live", project=job["project"]), "ends": est.get("end") or 0}
+
+
+def rule(r, f, now) -> tuple:
+    """(new time, why) without a model: the estimate when it is near, else a step that grows with every slip."""
+    n = r["slips"]
+    step = max(STEP_MIN, 15 if not n else 30 * n) * 60
+    at = f["ends"] if now + STEP_MIN * 60 <= f["ends"] <= now + 3 * 3600 else max(now, r["at"]) + step
+    return at, f["why"]
+
+
+def look_ahead(d, r, job, ask, now):
+    """Before the time: can it still be kept? The answer is kept on the row; said by late."""
+    f = facts(d, r, job)
+    at, why = rule(r, f, now)
+    keeps = False
+    held = r.get("held") and i18n.t("server.promise.why_look")
+    if f["state"] == "live":
+        try:
+            import progress
+            line = progress.row(job)
+            chain = [x["text"][:300] for x in progress.chain(job["id"])["items"][-8:]]
+            ans = ask(i18n.t("prompts.promise.ahead_system"), i18n.t(
+                "prompts.promise.ahead", now=stamp(now), at=stamp(r["at"]), what=r["what"], doing=job.get("progress") or line.get("doing") or line.get("said") or "-", chain="\n".join(chain) or "-",
+                files="\n".join(f"{p} {p.stat().st_size} bytes" for p in places(r, job)) or "none yet", told=job_line(job)), AHEAD)
+            t = ts_at(ans["ready_at"])
+            keeps = t <= r["at"] + 60
+            if now + 60 <= t <= now + 24 * 3600:
+                at = max(t, now + STEP_MIN * 60 * (1 + r["slips"]))
+            why = ledger._clip(ans["why"], 80) or why
+        except Exception as e:                      # noqa: BLE001 (by rule then: never silent)
+            print(f"promises: {r['id']} read by rule, {type(e).__name__}", file=sys.stderr)
+    put(r["id"], ahead={"for": r["at"], "keeps": keeps, "at": at, "why": held or why, "state": f["state"]})
+
+
+def late(d, r, job, tell, now):
+    """Say the new time and the reason, once per time; the record moves with it."""
+    a = r.get("ahead") or {}
+    if a.get("for") != r["at"] or a.get("keeps"):   # nothing read in time, or it was thought to be on time
+        f = facts(d, r, job)
+        at, why = rule(r, f, now)
+        a = {"at": at, "why": why, "state": f["state"]}
+    at = round_up(max(a["at"], now + STEP_MIN * 60))
+    local = datetime.fromtimestamp(at, localtz.zone())
+    if r["slips"] and (local.hour >= NIGHT[0] or local.hour < NIGHT[1]):
+        at = (local + timedelta(days=local.hour >= NIGHT[0])).replace(hour=NIGHT[1], minute=30).timestamp()
+    tell(r["chan"], i18n.t("server.promise.late_nobody" if a["state"] in ("ended", "nobody") else "server.promise.late", what=r["what"], was=clock(r["at"]), at=clock(at), why=a["why"]))
+
+    def go(x):
+        y = next(y for y in x["rows"] if y["id"] == r["id"])
+        y["moves"] = (y["moves"] + [{"from": y["at"], "to": at, "why": a["why"], "msg": "", "at": ledger.now_iso(now)}])[-30:]
+        y.update(at=at, slips=y["slips"] + 1, looked=0)
+        return dict(y)
+    one_clock(d, edit(go))
+    if a["state"] in ("ended", "nobody"):
+        from . import keeper
+        keeper.poke()
+
+
+# ---------------------------------------------------------------- 6. the ledger
+
+def only_time(msg, shown_) -> list:
+    """The promises made in message MSG when SHOWN_, the part that is to settle a question, is such a time; else []."""
+    ids = [r["id"] for r in load()["rows"] if msg in (r.get("msgs") or [r["msg"]])]
+    return ids if ids and _p("clock").search(shown_ or "") else []
+
+
+def asks_when(text) -> bool:
+    return bool(_p("when").search(text or ""))
+
+
+def bind(mid, n, ids, asked):
+    edit(lambda d: d.update(links=[x for x in d["links"] if (x["mid"], x["n"]) != (mid, n)] + [{"mid": mid, "n": n, "ids": ids, "asked": asked}]))
+
+
+def paid():
+    """Requirements that waited for a promised piece: met once every piece of that answer is in the chat."""
+    d = load()
+    rows = {r["id"]: r for r in d["rows"]}
+    for x in d["links"]:
+        got = [rows[i] for i in x["ids"] if i in rows]
+        if any(r["state"] in OPEN or r["state"] == "sent" and not r["sent"]["msg"] and r["chan"]["channel"] == "web" for r in got):
+            continue
+        sent = [r for r in got if r["state"] == "sent"]
+        try:
+            if sent:
+                last = max(sent, key=lambda r: r["sent"]["at"])
+                said = i18n.t("server.promise.proof", what=i18n.t("server.promise.sep").join(r["what"] for r in sent), at=last["sent"]["at"][11:16])
+                ledger.set_req(x["mid"], x["n"], "met", i18n.t("server.promise.proof_how"), said, f"msg:{last['sent']['msg']}" if last["sent"]["msg"] else f"file:{path()}",
+                               asked=x["asked"], shown=said, by="promise")
+        except ledger.LedgerError as e:
+            print(f"promises: {x['mid']} {e}", file=sys.stderr)
+        edit(lambda y, x=x: y.update(links=[z for z in y["links"] if z != x]))
+
+
+# ---------------------------------------------------------------- the beat
+
+def ask_default(d):
+    return lambda system, text, schema: d.supervise._ask(d.supervise.judge_bin(d.claude_bin()), system, text, schema, timeout=90, source="promises")
+
+
+def step(d, r, tell, busy, ask, now):
+    """One promise on one beat; what could not go out is tried again after RETRY_S."""
+    try:
+        one_step(d, r, tell, busy, ask, now)
+    except Exception:
+        put(r["id"], next=now + RETRY_S)
+        raise
+
+
+def one_step(d, r, tell, busy, ask, now):
+    job = leaf(d, r)
+    if r["state"] == "sending":                     # the service went down in the middle: what the chat shows decides
+        r = put(r["id"], state="landed", landed=r.get("landed") or now) or r
+    r = agree(d, r, job) if not r["files"] else r
+    lead = min(LEAD_S, max(60, (r["at"] - r["said"]) / 2))
+    if now >= r["at"] - lead and (not job or job["status"] not in d.LIVE) and not r["files"]:
+        r = found(d, r, now)
+        job = leaf(d, r)
+    files = [p for p in ready(r, job, now) if sha(p) != r.get("held")]
+    if files:
+        land(d, r, job, files, tell, busy, now)
+        r = next((x for x in load()["rows"] if x["id"] == r["id"]), r)
+        if r["state"] not in ("open",):
+            return
+    done = job and job["status"] == "done" and job.get("notified")
+    if r["kind"] == "words" and done:               # its report is the answer, and it is in the chat
+        return close(r["id"], via="report")
+    gone = r.get("job") and not r["slips"] and (not job or job["status"] not in d.LIVE) and now - ledger.ts_of((job or {}).get("finished") or "") > 90 and not places(r, job)
+    if (not job or job["status"] not in d.LIVE) and settling(r, job, now):
+        return None
+    if now >= r["at"] or gone:
+        return late(d, r, job, tell, now)
+    a = r.get("ahead") or {}
+    if now >= r["at"] - lead and a.get("for") != r["at"]:
+        look_ahead(d, r, job, ask, now)
+        r = next((x for x in load()["rows"] if x["id"] == r["id"]), r)
+        if not (r.get("ahead") or {}).get("keeps") and r["state"] == "open":
+            late(d, r, job, tell, now)
+
+
+def followup(d, r, tell, now):
+    """A piece sent while its look was running: the verdict is read once it is there."""
+    c = verdict(d, r["look"])
+    if not c or c["state"] == d.checkpoint.PASS or c["state"] == d.checkpoint.OLD:
+        put(r["id"], look=None)
+    elif c["state"] == d.checkpoint.BACK:
+        again(d, r, c, tell, now)
+
+
+def urgent(r, now) -> bool:
+    """Its time has come while the slow part of an earlier beat still runs: said from the beat itself."""
+    return r["state"] == "open" and now >= r["at"]
+
+
+def tick(d, tell, busy=lambda chan: False, ask=None, now=None):
+    """One beat. TELL(chan, text) sends a line, files in it as media, to the conversation it belongs to and raises when
+ it could not; BUSY(chan) says a turn is going on there."""
+    now, ask = now or time.time(), ask or ask_default(d)
+    listen(now)
+    data = load()
+    for t in data["todo"]:
+        if t["next"] <= now:
+            once("hear", lambda t=t: understand(d, t, ask, now))
+            break
+    for r in [r for r in open_rows(data) if now >= r.get("next", 0)]:
+        if not once(r["id"], lambda r=r: step(d, r, tell, busy, ask, now)) and urgent(r, now) and once(r["id"] + "!", lambda r=r: overtime(d, r, tell, now)):
+            continue
+    for r in [r for r in data["rows"] if r["state"] == "sent" and r.get("look")]:
+        once(r["id"], lambda r=r: followup(d, r, tell, now))
+    if data["links"]:
+        paid()
+
+
+def overtime(d, r, tell, now):
+    r = next((x for x in load()["rows"] if x["id"] == r["id"]), None)
+    if r and urgent(r, now) and now - r["at"] >= 20:
+        late(d, r, leaf(d, r), tell, now)
+
+
+def text(all_=False) -> str:
+    """Every promise, newest last, for cli.py promises."""
+    rows = [r for r in load()["rows"] if all_ or r["state"] in OPEN or time.time() - r["said"] < 86400]
+    return "\n".join(f"{r['id']} {r['state']} {stamp(r['at'])} {r['what']} ({r['chat']}, {r.get('job') or '-'})" + (f" first {stamp(r['first'])}, moved {len(r['moves'])}x" if r["moves"] else "")
+                     + "".join(f"\n    {f}" for f in r["files"]) + (f"\n    sent {r['sent']['at'][11:16]} via {r['sent']['via']} {r['sent']['msg']}" if r.get("sent") else "") for r in rows) or "nothing promised"

@@ -1,8 +1,13 @@
 # SPDX-License-Identifier: MIT
 """Shared bits for the benchmarks: paths, interpreters, PASS/FAIL bookkeeping, free ports. Never touches live state."""
+import ast
+import atexit
+import functools
 import importlib.util
 import os
+import shutil
 import socket
+import subprocess
 import sys
 from pathlib import Path
 
@@ -21,6 +26,22 @@ _spec = importlib.util.spec_from_file_location("tenthlegion_screen", TENTHLEGION
 screen = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(screen)
 os.environ.update(screen.offscreen(os.environ))
+
+
+# Waits for the end of its stdin, which only the owner holds open, so it runs however the owner ended; again after a
+# second and three, as a server it left behind writes on until it sees that its owner is gone.
+REAPER = 'cat >/dev/null; for s in 0 1 3; do sleep $s; rm -rf -- "$1"; done'
+
+
+def gone_at_exit(folder):
+    """FOLDER, deleted when this process ends, so results in it can still be read after its server stopped (2026-12-17:
+ 12,000 server folders nobody deleted held 26 GB and filled the disk). Python runs no atexit on a signal, and the gate
+ ends a unit at its budget by one (428 folders, 4.7 GB, left the same day), so a small process of its own watches too."""
+    me = os.getpid()
+    reaper = subprocess.Popen(["/bin/sh", "-c", REAPER, "reaper", str(Path(folder).resolve())], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, start_new_session=True, cwd="/", env={"PATH": "/usr/bin:/bin"})
+    atexit.register(lambda: reaper.pid and os.getpid() == me and shutil.rmtree(folder, ignore_errors=True))
+    return folder
 
 
 class Report:
@@ -115,6 +136,62 @@ def need_py39(script):
     if Path(sys.executable).resolve() != Path(PY39).resolve() and not os.environ.get("TENTHLEGION_TEST_REEXEC"):
         os.environ["TENTHLEGION_TEST_REEXEC"] = "1"
         os.execv(PY39, [PY39, str(script)] + sys.argv[1:])
+
+
+@functools.lru_cache(None)
+def trace_env(folder):
+    """What makes the traced interpreters of a run cheap: the call hook tests/deptrace/calls.c built for PY39, the
+ compiled patterns of tenthlegion/core/recache.py and Node's compiled scripts (Playwright's driver), all kept in FOLDER. Without a compiler the trace uses settrace."""
+    import hashlib
+    folder, src = Path(folder), ROOT / "tests" / "deptrace" / "calls.c"
+    out = {k: os.environ.get(k) or str(folder / d) for k, d in (("TENTHLEGION_RECACHE", "recache"), ("NODE_COMPILE_CACHE", "node"))}
+    headers = Path(PY39).resolve().parents[1] / "include" / "python3.9"
+    if os.environ.get("TENTHLEGION_DEP_CALLS") or not src.exists() or not (headers / "Python.h").exists():
+        return out
+    lib = folder / f"calls-{hashlib.sha1(src.read_bytes() + str(headers).encode()).hexdigest()[:12]}.so"
+    if not lib.exists():
+        folder.mkdir(parents=True, exist_ok=True)
+        tmp = lib.with_suffix(f".{os.getpid()}")
+        r = subprocess.run(["clang", "-O2", "-bundle", "-undefined", "dynamic_lookup", f"-I{headers}", str(src), "-o", str(tmp)], capture_output=True, text=True)
+        if r.returncode:
+            return out
+        os.replace(tmp, lib)
+    return {**out, "TENTHLEGION_DEP_CALLS": str(lib)}
+
+
+@functools.lru_cache(None)
+def direct_path(folder, path):
+    """PATH with a FOLDER holding the real git put before /usr/bin, whose git is a launcher that looks the developer folder up on every call (26 ms of CPU against 9)."""
+    parts, real = path.split(os.pathsep), None
+    if sys.platform == "darwin" and "/usr/bin" in parts and shutil.which("git", path=path) == "/usr/bin/git":
+        real = subprocess.run(["/usr/bin/xcrun", "-f", "git"], capture_output=True, text=True).stdout.strip()
+    if not real or not os.access(real, os.X_OK):
+        return path
+    link = Path(folder) / "direct" / "git"                  # not "bin": git looks for its helpers beside a folder of that name
+    if not link.is_symlink() or os.readlink(link) != real:
+        link.parent.mkdir(parents=True, exist_ok=True)
+        tmp = link.with_name(f"git.{os.getpid()}")
+        os.symlink(real, tmp)
+        os.replace(tmp, link)
+    helpers = subprocess.run([str(link), "--exec-path"], capture_output=True, text=True).stdout.strip()
+    if not helpers or not os.path.isdir(helpers):
+        return path
+    parts.insert(parts.index("/usr/bin"), str(link.parent))
+    return os.pathsep.join(parts)
+
+
+@functools.lru_cache(None)
+def nodes(src):
+    """Every node of SRC's syntax tree, module first: ast.walk's list in one call (its generators took 20 s here under the trace)."""
+    out = [ast.parse(src)]
+    for n in out:
+        for f in n._fields:
+            v = getattr(n, f, None)
+            if isinstance(v, list):
+                out += [x for x in v if isinstance(x, ast.AST)]
+            elif isinstance(v, ast.AST):
+                out.append(v)
+    return out
 
 
 SWIFT_CACHE = ROOT / "tests" / "private" / "swiftcache"

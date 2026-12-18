@@ -78,7 +78,7 @@ STORE = ZoneInfo(STORE_NAME)
 ENV = "TENTHLEGION_LOCAL_TZ"          # tests (and a one-off run) override the config with this
 ZONES = ("Asia/Singapore", "Asia/Shanghai", "Asia/Hong_Kong", "Asia/Taipei", "Pacific/Auckland", "America/New_York",
          "America/Los_Angeles", "Europe/London", "Asia/Tokyo", "Australia/Sydney")
-CN = {**{z: i18n.t("server.localtz.zone." + z) for z in ZONES}, "UTC": "UTC"}   # zone -> its name in the interface language
+CN = i18n.Words({**{z: "server.localtz.zone." + z for z in ZONES}, "UTC": "UTC"})   # zone -> its name in the interface language
 ABBR = {"Asia/Singapore": "SGT", "Asia/Shanghai": "CST", "Asia/Hong_Kong": "HKT", "Asia/Taipei": "CST"}
 STORE_ABBR = ABBR.get(STORE_NAME) or datetime.now(STORE).tzname() or STORE_NAME   # the record clock's label
 # Labels seen in titles and mails -> zone.
@@ -87,9 +87,13 @@ LABEL_ZONE = {"SGT": "Asia/Singapore", "CST": "Asia/Shanghai", "UTC+8": "Asia/Sh
 for _code in i18n.LANGS:      # zone names of every language pack are understood, whatever the interface language
     LABEL_ZONE.update({i18n.t("server.localtz.zone." + _z, _code): _z for _z in ("Asia/Singapore", "Asia/Shanghai", "Europe/London")})
     LABEL_ZONE[i18n.t("server.localtz.utc8", _code)] = "Asia/Shanghai"
-_WEEK = i18n.t("server.localtz.weekdays")
-WEEK = _WEEK.split(",") if "," in _WEEK else _WEEK      # WEEK[weekday] -> the day's short name
 _cache = {"mtime": None, "name": None}
+
+
+def weekday(d) -> str:
+    """The day's short name in the interface language."""
+    names = i18n.t("server.localtz.weekdays")
+    return (names.split(",") if "," in names else names)[d.weekday()]
 
 
 def _from_config() -> str:
@@ -185,7 +189,7 @@ def parse(when, src=None) -> datetime:
 
 
 def md(d: datetime) -> str:
-    return f"{d.month}/{d.day}({WEEK[d.weekday()]}) {d:%H:%M}"
+    return f"{d.month}/{d.day}({weekday(d)}) {d:%H:%M}"
 
 
 def both(when, src) -> str:

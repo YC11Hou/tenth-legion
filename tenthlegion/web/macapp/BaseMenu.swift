@@ -161,6 +161,16 @@ final class BaseMenu: NSObject, NSMenuDelegate {
         refresh()
     }
 
+    /// The interface language changed while running: what was built with the old words is built again.
+    func relabel() {
+        let open = pair.window.isVisible
+        pair.window.close()
+        pair = PairWindow(owner: self)
+        rebuild()
+        checkErase()
+        if open { showPair() } else { refresh() }
+    }
+
     @objc func openChat() { openMain() }
 
     @objc func revoke(_ sender: NSMenuItem) {

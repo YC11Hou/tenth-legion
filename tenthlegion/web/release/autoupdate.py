@@ -150,6 +150,28 @@ def phone_in_use() -> bool:
         return False
 
 
+def mac_app_front() -> bool:
+    """TenthLegion.app is the app he is using on the Mac right now."""
+    try:
+        front = subprocess.run(["lsappinfo", "front"], capture_output=True, text=True, timeout=10).stdout.strip()
+        said = subprocess.run(["lsappinfo", "info", "-only", "bundleid", front], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return '"local.tenthlegion.app"' in said
+
+
+def left_mac_app(away=300, limit=12 * 3600, step=15, sleep=time.sleep) -> bool:
+    """Waits until he has not been in TenthLegion.app for AWAY s: a restart takes the window and an unsent draft from him.
+ False after LIMIT s; the new build is in place by then and runs from the app's next start."""
+    out = 0
+    for _ in range(int(limit / step)):
+        out = 0 if mac_app_front() else out + step
+        if out >= away:
+            return True
+        sleep(step)
+    return False
+
+
 def note_install():
     """An install kills the running app: noted so the app's next exit report names it (web/crashlog.py)."""
     sys.path.insert(0, str(TENTHLEGION / "dispatch"))
@@ -255,10 +277,10 @@ def apply(end: str) -> int:
     if end == "mac":
         r = subprocess.run(HEAVY + ["bash", str(TENTHLEGION / "web" / "macapp" / "build.sh")], cwd=str(WS))
         ok = r.returncode == 0
-        if ok and subprocess.run(["pgrep", "-x", "Tenth Legion"], capture_output=True).returncode == 0:
+        if ok and subprocess.run(["pgrep", "-x", "Tenth Legion"], capture_output=True).returncode == 0 and left_mac_app():
             subprocess.run(["osascript", "-e", 'tell application id "local.tenthlegion.app" to quit'], capture_output=True)
             time.sleep(2)
-            subprocess.run(["open", "-g", str(MAC_APP)])
+            subprocess.run(["open", "-g", str(MAC_APP), "--args", "--quiet"])
         msg = i18n.t("server.autoupdate.mac_updated") if ok else i18n.t("server.autoupdate.mac_failed")
     else:
         if ios_mode() == "testflight":

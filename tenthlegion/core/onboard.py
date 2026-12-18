@@ -121,12 +121,6 @@ def system_zone() -> str:
         return "UTC"
 
 
-def system_language() -> str:
-    langs = sh("defaults", "read", "-g", "AppleLanguages")
-    first = re.search(r'"?([a-zA-Z-]+)"?', langs.split("(", 1)[-1]) if langs else None
-    return "zh-CN" if first and first.group(1).lower().startswith("zh") else "en"
-
-
 def region_of(zone: str) -> str:
     return "cn" if zone in CN_ZONES else "global"
 
@@ -242,7 +236,7 @@ def maps_default(cfg):
 GROUPS = ["language", "ai", "you", "connect", "channels", "folders", "system", "mcp", "summary"]
 
 QUESTIONS = [
-    Q("language", "language", "choice", "en", detect=system_language, options=list(i18n.LANGS),
+    Q("language", "language", "choice", i18n.DEFAULT, options=list(i18n.LANGS),
       used_by=["core/i18n.py lang(): every interface string (web, iPhone, Mac, notices, pushes)",
                "core/prompts.py + dispatch/dispatch.py: the language replies and reports are written in"]),
     Q("ai.roles", "ai", "ai",
@@ -336,7 +330,7 @@ RECOMMENDED_MCP = [
     ("github", "claude mcp add --transport http github https://api.githubcopilot.com/mcp/"),
     ("playwright", "claude mcp add playwright -- npx @playwright/mcp@latest"),
 ]
-NOT_ASKED = ("Features built around one person's own affairs (job-hunting batch lines, private ledgers, course "
+NOT_ASKED = ("Features built around one person's own affairs (job-hunting pipelines, private ledgers, course "
              "folders, chat-app readers) are not set up here.")
 
 
@@ -429,6 +423,13 @@ def channel_ready(cfg, name) -> bool:
     return name == "web" or bool(need) and all((cfg.get(name) or {}).get(k) for k in need)
 
 
+def option(key, value, lang) -> str:
+    """One choice in the words the conversation uses for it."""
+    word = str(value).lower() if isinstance(value, bool) else value
+    own = f"onboard.chat.opt.{key}.{word}"
+    return i18n.t(own if own in i18n.table(lang) else f"onboard.opt.{word}", lang)
+
+
 def state(lang=None) -> dict:
     """Everything a front end shows: groups of questions with text, current value, default, detected value."""
     cfg = load()
@@ -440,7 +441,7 @@ def state(lang=None) -> dict:
         for q in (x for x in QUESTIONS if x["group"] == g and applies(x, cfg)):
             item = {"key": q["key"], "kind": q["kind"], "options": q["options"],
                     "labels": dict(i18n.LANGS) if q["key"] == "language" else
-                    {o: i18n.t(f"onboard.chat.opt.{q['key']}.{o}", lang) for o in q["options"]} if q["key"] == "timeline.store" else {},
+                    {str(o).lower() if isinstance(o, bool) else o: option(q["key"], o, lang) for o in q["options"]},
                     "ask": text(f"onboard.q.{q['key']}.ask", lang),
                     "why": text(f"onboard.q.{q['key']}.why", lang),
                     "skipped": q["key"] in (ob.get("skipped") or []), "answered": q["key"] in (ob.get("answered") or [])}
@@ -568,7 +569,7 @@ def bootstrap() -> bool:
     seed_context()
     if CONFIG.exists():
         return False
-    save({"workspace": tilde(WORKSPACE), "channels": ["web"], "language": system_language(),
+    save({"workspace": tilde(WORKSPACE), "channels": ["web"], "language": i18n.DEFAULT,
           "timezone": system_zone(), "web": {"port": 8787}, "evidence_home": BY_KEY["evidence_home"]["default"],
           "timeline": {"store": "local"}, "onboarding": {"done": False, "version": VERSION}})
     if not REGISTRY.exists():

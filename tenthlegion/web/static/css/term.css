@@ -18,13 +18,13 @@
 .jt-chain .jb-chainbox { padding-bottom: 12px; }
 
 /* close button centred on the info row, same scale as its pills */
-.sheet-card:has(.jsheet.tty) .ov-x { top: 17px; right: 18px; width: 30px; height: 30px; }
-.sheet-card:has(.jsheet.tty) .ov-x svg { width: var(--icon-s); height: var(--icon-s); stroke-width: var(--line-s); }
+.sheet-card:has(.jsheet.tty) .ov-x { top: 14px; right: 16px; }   /* the one close key (design.css 14), centred on the info row */
 
 /* the terminal: fixed font, so its width never changes as output arrives; scrolls both ways inside its own box */
 .jterm-slot { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; border-radius: var(--r-m); background: var(--term);
   box-shadow: 0 0 0 1px var(--night-wash); }
 .jterm { padding: 12px 16px; width: max-content; }   /* left-aligned like a terminal window */
+.jterm-spare { position: fixed; left: 0; top: 0; z-index: -1; visibility: hidden; pointer-events: none; contain: strict; width: 100vw; height: 100vh; }   /* set up ahead (term.js ahead); inside the window, or xterm.js pauses drawing until told it is in view */
 .jterm.fill { margin: 0 auto; }
 .jterm.loading { visibility: hidden; }   /* until the latest output is in at this window's size (term.js reveal) */
 .jterm-slot:has(.jterm.loading)::before { content: var(--ui-css-termLoading); position: absolute; margin: 16px; font-size: var(--fs-sub); color: var(--term-note); }   /* a grid sized to the box: what is left over splits evenly, so both sides match */

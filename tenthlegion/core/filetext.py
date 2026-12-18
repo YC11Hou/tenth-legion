@@ -174,10 +174,12 @@ def picture(path: Path, part, out):
 
 
 def frames(path: Path, work: Path, part, out, fps):
-    run("ffmpeg", "-loglevel", "error", "-y", "-i", path, "-vf", f"fps={fps}", "-frames:v", str(FRAMES), work / "f-%04d.png", timeout=600)
+    # unbounded it runs ~20 threads at once and took the load from 10 to 39
+    run("ffmpeg", "-loglevel", "error", "-y", "-threads", "4", "-i", path, "-vf", f"fps={fps}", "-frames:v", str(FRAMES), "-threads", "2",
+        work / "f-%04d.png", timeout=900)
     shots = sorted(work.glob("f-*.png"))
     if not shots:                                # shorter than one interval
-        run("ffmpeg", "-loglevel", "error", "-y", "-i", path, "-frames:v", "1", work / "f-0001.png")
+        run("ffmpeg", "-loglevel", "error", "-y", "-threads", "4", "-i", path, "-frames:v", "1", work / "f-0001.png")
         shots = sorted(work.glob("f-*.png"))
     if len(shots) >= FRAMES:
         raise Gap("too long to read every frame")

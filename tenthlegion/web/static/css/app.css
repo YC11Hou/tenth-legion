@@ -265,13 +265,14 @@ a.btn { text-decoration: none; }
 /* A reply's own blocks (md output.md-h /.md-l, never trace or job lists): a heading sits closer to its content than
  to the section above; bullets / numbers are drawn by::before, which a selection never paints, so a selection reads as one. */
 .msg > .md-h, .msg > .answer > .md-h { margin: 16px 0 4px; } .msg > .md-h:first-child, .msg > .answer > .md-h:first-child { margin-top: 0; }
-.msg > .md-l, .msg > .answer > .md-l { margin: 4px 0 10px; padding-left: 24px; list-style: none; }
+.msg :is(ul, ol).md-l { margin: 4px 0 10px; padding-left: 24px; list-style: none; }
 .msg > .md-l:last-child, .msg > .answer > .md-l:last-child { margin-bottom: 0; }
-.msg > ol.md-l, .msg > .answer > ol.md-l { counter-reset: md-n var(--md-s, 0); }
-.msg > .md-l > li::before, .msg > .answer > .md-l > li::before { display: inline-block; box-sizing: border-box; width: 24px; margin-left: -24px; }
-.msg > ul.md-l > li::before, .msg > .answer > ul.md-l > li::before { content: ""; height: 5px; border-left: 8px solid transparent; border-right: 9px solid transparent; border-radius: 50%; background: currentColor content-box; opacity: .65; vertical-align: .25em; }
-.msg > ol.md-l > li, .msg > .answer > ol.md-l > li { counter-increment: md-n; }
-.msg > ol.md-l > li::before, .msg > .answer > ol.md-l > li::before { content: counter(md-n) "."; padding-right: 6px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.msg ol.md-l { counter-reset: md-n var(--md-s, 0); }
+.msg .md-l > li::before { display: inline-block; box-sizing: border-box; width: 24px; margin-left: -24px; }
+.msg ul.md-l > li::before { content: ""; height: 1lh; vertical-align: top; background: radial-gradient(circle at 10px 50%, var(--text-2) 2.5px, transparent 3px); }
+.msg ul.md-l ul.md-l > li::before { background: radial-gradient(circle at 10px 50%, transparent 1.5px, var(--text-2) 2px 2.5px, transparent 3px); }
+.msg ol.md-l > li { counter-increment: md-n; }
+.msg ol.md-l > li::before { content: counter(md-n) "."; padding-right: 6px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-2); }
 .msg a { color: var(--accent); text-decoration: underline; text-decoration-color: var(--accent-line); text-decoration-thickness: 1px;
   text-underline-offset: 2.5px; overflow-wrap: anywhere; transition: text-decoration-color var(--t-fast); }
 .msg a:hover { text-decoration-color: currentColor; }
@@ -533,7 +534,7 @@ details.trace .steps { margin-top: 6px; }
   :root:not([data-form="phone"]) :is(#page-today, #page-week, #page-heartbeat, #page-initiative, #page-memory) .btn.primary { background: var(--text); color: var(--bg); }
   :root:not([data-form="phone"]) :is(#page-today, #page-week, #page-heartbeat, #page-initiative, #page-memory) .btn.primary:hover { background: color-mix(in srgb, var(--text) 84%, var(--bg)); }
   :root:not([data-form="phone"]) :is(#page-today, #page-week, #page-heartbeat, #page-initiative, #page-memory) .btn.danger { color: var(--bad); }
-  :root:not([data-form="phone"]) :is(#page-today, #page-week, #page-heartbeat, #page-initiative, #page-memory) .btn.icon { width: 34px; padding: 0; border-radius: var(--r-m); }
+  :root:not([data-form="phone"]) :is(#page-today, #page-week, #page-heartbeat, #page-initiative, #page-memory) .btn.icon { width: 34px; padding: 0; border-radius: 50%; }
   :root:not([data-form="phone"]) :is(#page-today, #page-week, #page-heartbeat, #page-initiative, #page-memory) .btn svg { width: var(--icon-s); height: var(--icon-s); stroke-width: var(--line-s); }
   :root:not([data-form="phone"]) #page-today .card .acts { margin-top: 12px; }
   /* badges and flags: 22 px pills, neutral unless "now" (warm) or brand (accent wash) */

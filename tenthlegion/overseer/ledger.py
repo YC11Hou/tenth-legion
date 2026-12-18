@@ -3,7 +3,8 @@
 
 Design: dev/plan/2026-12-15-tenthlegion-overseer-design.md. Dispatch status, resume chains, freezes and held steps are never
 copied here: view.py reads them live. Every write is a read-modify-write under one file lock, lands by an atomic
-replace and keeps the previous version in bak/; an unreadable file is restored from there and kept in corrupt/.
+replace and is then copied to bak/; a file that is unreadable or gone is restored from there with its last words, the
+damaged one kept in corrupt/ (12/17: a copy of the version before, and none of a matter just opened, lost his last one).
 A requirement is `met` only with a proof {at, how, result, ref} whose reference code can find. That something exists
 (a file, a commit, a page) makes it `claimed`, "produced, to be checked": `met` also needs `asked`, his own words on it,
 and `shown`, what the opened result shows, so a README or a setup made another way than he said is never reported as
@@ -29,7 +30,7 @@ TENTHLEGION = Path(__file__).resolve().parents[1]
 if str(TENTHLEGION) not in sys.path:
     sys.path.append(str(TENTHLEGION))
 from core import home as jvhome  # noqa: E402 (the data root)
-from core import localtz  # noqa: E402 record clock
+from core import i18n, localtz  # noqa: E402 record clock
 
 ROOT = TENTHLEGION.parent
 VERSION = 1
@@ -38,6 +39,7 @@ SETTLED = ("met", "void")
 REF = re.compile(r"^(commit|msg|job|file|url|cmd):\S")
 WORDS_MAX, LOG_MAX, TITLE_MAX, REQ_MAX = 400, 40, 48, 160
 ARCHIVE_DAYS = 3
+LOCK_WAIT_S, LITTER_S = 30, 3600        # a writer gives up after this and says so; a half-written file older than this is cleared
 MIGRATE = {}                    # {from_version: fn(item) -> item of the next version}
 _mutex, _held = threading.RLock(), threading.local()
 
@@ -65,6 +67,18 @@ def ts_of(iso) -> float:
         return 0.0
 
 
+def _take(fh):
+    """The file lock, waited for at most LOCK_WAIT_S: a holder stopped in the middle of a write never hangs the service."""
+    end = time.monotonic() + LOCK_WAIT_S
+    while True:
+        try:
+            return fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if time.monotonic() > end:
+                raise LedgerError(f"the ledger has been locked by another process for {LOCK_WAIT_S} s") from None
+            time.sleep(0.01)
+
+
 @contextmanager
 def locked():
     """One lock for every writer in every process; re-entrant within a thread."""
@@ -78,7 +92,7 @@ def locked():
             return
         home().mkdir(parents=True, exist_ok=True)
         with open(home() / "lock", "a") as fh:
-            fcntl.flock(fh, fcntl.LOCK_EX)
+            _take(fh)
             _held.n = 1
             try:
                 yield
@@ -87,19 +101,52 @@ def locked():
                 fcntl.flock(fh, fcntl.LOCK_UN)
 
 
-def write_json(path: Path, data, backup=False):
+def write_json(path: Path, data, backup=False, indent=1):
     path.parent.mkdir(parents=True, exist_ok=True)
-    if backup and path.exists():
-        bak = home() / "bak" / path.name
-        bak.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(path, str(bak) + ".tmp")
-        os.replace(str(bak) + ".tmp", bak)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(data, fh, ensure_ascii=False, indent=1)
-        fh.flush()
-        os.fsync(fh.fileno())
-    os.replace(tmp, path)
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(data, ensure_ascii=False, indent=indent))
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except OSError:                                     # a full disk: the file stays as it was, nothing is left behind
+        tmp.unlink(missing_ok=True)
+        raise
+    if backup:
+        _copy(path)
+
+
+def _copy(path: Path):
+    """The second copy of PATH, in bak/."""
+    bak = home() / "bak" / path.name
+    bak.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(path, str(bak) + ".tmp")
+    os.replace(str(bak) + ".tmp", bak)
+
+
+def tidy(now=None):
+    """Once a round: files a killed writer left half written are cleared, a matter whose copy is missing or older gets one."""
+    with locked():
+        for p in [*home().glob("*.tmp"), *home().glob("*/*.tmp")]:
+            if (now or time.time()) - p.stat().st_mtime > LITTER_S:
+                p.unlink()
+        for p in (home() / "items").glob("M*.json"):
+            bak = home() / "bak" / p.name
+            if (not bak.exists() or bak.stat().st_mtime_ns < p.stat().st_mtime_ns) and _shape(_stored(p)):
+                _copy(p)
+        for p in (home() / "archive").glob("*/M*.json"):
+            if not (home() / "items" / p.name).exists():
+                (home() / "bak" / p.name).unlink(missing_ok=True)
+
+
+def _stored(path: Path):
+    """What PATH holds, None when it is gone or broken. One that cannot be opened for a moment (too many open files, no
+ permission) raises: taken for a broken one, the next write would put nothing in its place."""
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return None
 
 
 def read_json(path: Path, default=None):
@@ -121,19 +168,22 @@ def _upgrade(it):
 
 
 def _restore(path: Path):
-    """PATH cannot be read: keep it in corrupt/, bring back its previous version, note it in meta for one chat line."""
+    """PATH is broken or gone: keep it in corrupt/, bring back its copy, note it in meta for one chat line."""
     with locked():
-        it = read_json(path)
+        path = _path(path.stem)                         # archived meanwhile: read there
+        it = _stored(path)
         if _shape(it):                                  # another thread restored it meanwhile
             return _upgrade(it)
         keep = home() / "corrupt" / f"{path.stem}-{int(time.time())}.json"
         keep.parent.mkdir(parents=True, exist_ok=True)
         if path.exists():
             os.replace(path, keep)
-        old = read_json(home() / "bak" / path.name)
+        old = _stored(home() / "bak" / path.name)
         ok = _shape(old)
         if ok:
             write_json(path, old)
+        elif (home() / "bak" / path.name).exists():         # both are broken: out of the way, told once, built again (intake.recall)
+            os.replace(home() / "bak" / path.name, keep.with_name(f"{keep.stem}-bak.json"))
         edit_meta(lambda m: m.setdefault("damaged", []).append({"id": path.stem, "at": now_iso(), "restored": ok}))
         return _upgrade(old) if ok else None
 
@@ -154,7 +204,7 @@ def _path(mid) -> Path:
 
 def load(mid) -> dict:
     p = _path(mid)
-    it = read_json(p)
+    it = _stored(p)
     it = _upgrade(it) if _shape(it) else _restore(p)
     if it is None:
         raise LedgerError(f"{mid} is damaged and has no earlier version (kept in {home() / 'corrupt'})")
@@ -162,8 +212,12 @@ def load(mid) -> dict:
 
 
 def live_ids() -> list:
-    d = home() / "items"
-    return sorted((p.stem for p in d.glob("M*.json")), key=lambda s: int(s[1:])) if d.is_dir() else []
+    """Every matter not archived, also one of which only the copy is left: load brings it back."""
+    ids = {p.stem for p in (home() / "items").glob("M*.json")}
+    lone = {p.stem for p in (home() / "bak").glob("M*.json")} - ids
+    if lone:                                            # an archived one loses its copy right after it was moved
+        lone -= {p.stem for p in (home() / "archive").glob("*/M*.json")}
+    return sorted((i for i in ids | lone if re.fullmatch(r"M\d+", i)), key=lambda s: int(s[1:]))
 
 
 def items() -> list:
@@ -178,15 +232,41 @@ def items() -> list:
 
 
 def meta() -> dict:
-    m = read_json(home() / "meta.json", {})
-    return m if isinstance(m, dict) else {}
+    """The marks and the keeper's notes; broken or gone, from its copy, and without one the mark of what was read is set
+ from the matters themselves: started at "now" instead, everything he had said meanwhile was never placed."""
+    m = _stored(home() / "meta.json")
+    m = m if isinstance(m, dict) and m else _stored(home() / "bak" / "meta.json")
+    if isinstance(m, dict) and m:
+        return m
+    said = [s["at"] for p in (home() / "items").glob("M*.json") for s in (_stored(p) or {}).get("said") or []]
+    return {"seen": max(said), "jobs_seen": max(said)} if said else {}
+
+
+_PEEK: dict = {}
+
+
+def peek() -> dict:
+    """meta to read only: parsed again when the file changed, since one round looks at it several times a matter."""
+    try:
+        st = (home() / "meta.json").stat()
+    except OSError:
+        return meta()
+    sig = (str(home()), st.st_ino, st.st_mtime_ns, st.st_size)
+    if _PEEK.get("sig") != sig:
+        _PEEK.update(m=meta(), sig=sig)
+    return _PEEK["m"]
 
 
 def edit_meta(fn):
     with locked():
-        m = meta()
+        path, m = home() / "meta.json", meta()
+        before = json.dumps(m, sort_keys=True)
         out = fn(m)
-        write_json(home() / "meta.json", m)
+        if json.dumps(m, sort_keys=True) != before or not path.exists():
+            if path.exists() and _stored(path) is None:
+                (home() / "corrupt").mkdir(parents=True, exist_ok=True)
+                os.replace(path, home() / "corrupt" / f"meta-{int(time.time())}.json")
+            write_json(path, m, backup=True, indent=None)      # every note of a round is written: one line takes a tenth of the time
         return out
 
 
@@ -258,6 +338,18 @@ def norm(text) -> str:
     return re.sub(r"[\W_]+", "", str(text or "")).lower()
 
 
+def trusted(it) -> str:
+    """His words in matter IT that leave its choices to Tenth Legion, "" when he never said so or
+ took it back later. Read here by everything that would put a question to him or show one as waiting for him."""
+    for s in sorted(it.get("said") or [], key=lambda s: s["at"], reverse=True):
+        rest = re.sub(i18n.pattern("patterns.overseer.trusts"), "\0", s["words"])
+        if re.search(i18n.pattern("patterns.overseer.trusts_not"), rest):
+            return ""
+        if "\0" in rest:
+            return s["words"]
+    return ""
+
+
 def _clip(text, n) -> str:
     text = " ".join(str(text or "").split())
     return text if len(text) <= n else text[:n - 1] + "…"
@@ -298,7 +390,7 @@ def new(title, said, reqs, jobs=(), created=None, nxt=None, due=None, closed=Non
         check(it)
         it["id"] = _next_id()
         note(it, why or "opened")
-        write_json(home() / "items" / f"{it['id']}.json", it)
+        write_json(home() / "items" / f"{it['id']}.json", it, backup=True)
         return it
 
 
@@ -329,7 +421,8 @@ def set_req(mid, n, state, how="", result="", ref="", cwd=None, asked="", shown=
         r = next((r for r in it["reqs"] if r["n"] == int(n)), None)
         if r is None:
             raise LedgerError(f"{mid} has no requirement {n}")
-        if state == "met" and asked and norm(asked) not in norm(" ".join(s["words"] for s in it["said"])):
+        his = norm(" ".join(s["words"] for s in it["said"]))        # several quotes are joined by " / " (keeper.review)
+        if state == "met" and asked and norm(asked) not in his and not all(norm(q) and norm(q) in his for q in asked.split(" / ")):
             raise LedgerError(f"not his words: {asked}")
         r["state"] = state
         if how or result or ref:
@@ -359,8 +452,61 @@ def add_said(mid, rows, reqs=(), void=()) -> dict:
     return update(_revive(mid), go, f"he added {len(rows)} message(s), {len(reqs)} requirement(s)")
 
 
-def add_job(mid, job_id) -> dict:
-    return update(_revive(mid), lambda it: job_id in it["jobs"] or it["jobs"].append(job_id), f"job {job_id}")
+def barred(it) -> set:
+    """Every job taken off matter IT by unlink, with the jobs that continued it."""
+    return {i for root, x in (it.get("unlinked") or {}).items() for i in [root, *(x.get("ids") or [])]}
+
+
+def add_job(mid, job_id, by_hand=False) -> dict:
+    """Put a chain on the matter. One that was taken off comes back only BY_HAND."""
+    def go(it):
+        if job_id in barred(it):
+            if not by_hand:
+                raise LedgerError(f"{job_id} was taken off {mid}")
+            it["unlinked"] = {k: v for k, v in it["unlinked"].items() if job_id not in [k, *(v.get("ids") or [])]}
+        if job_id not in it["jobs"]:
+            it["jobs"].append(job_id)
+    return update(_revive(mid), go, f"job {job_id}")
+
+
+def unlink(mid, job_id, why, chain=()) -> tuple:
+    """Take the chain that began with JOB_ID off matter MID (CHAIN = the jobs that continued it): (record, requirements
+ whose proof was only that chain). Those are open again, a void one keeps its state, since his words decided it; the
+ other jobs' reports are then compared anew, and a closed matter is open again only when it lost such a proof."""
+    if not str(why or "").strip():
+        raise LedgerError("say why the job does not belong to the matter")
+    with locked():
+        was = load(mid)
+        if job_id not in was["jobs"]:
+            raise LedgerError(f"{job_id} was taken off {mid} already" if job_id in barred(was) else f"{job_id} is not on {mid}")
+        ids = list(dict.fromkeys([job_id, *chain]))
+        lost = [r["n"] for r in was["reqs"] if (r.get("proof") or {}).get("ref") in {f"job:{i}" for i in ids}]
+        back = [r["n"] for r in was["reqs"] if r["n"] in lost and r["state"] != "void"]
+
+        def go(it):
+            it["jobs"].remove(job_id)
+            it["unlinked"] = dict(it.get("unlinked") or {}, **{job_id: {"at": now_iso(), "why": _clip(why, 160), "ids": ids[1:]}})
+            for r in it["reqs"]:
+                if r["n"] in lost:
+                    r.update(proof=None, state="open" if r["n"] in back else r["state"])
+            for p in it.get("plans") or []:
+                if p.get("job") in ids:
+                    del p["job"]
+            if back:
+                it["closed"] = None
+        it = update(_revive(mid) if back else mid, go, f"job {job_id} taken off: {why}")
+
+        def forget(m):
+            a = (m.get("acts") or {}).get(mid) or {}
+            for k, v in a.items():
+                if k in ("judged", "compared") and back:
+                    a[k] = []
+                elif k in ("judged", "compared", "unjudged", "nudged"):
+                    a[k] = [i for i in v if i not in ids]
+                elif k in ("wait", "ext", "thaw", "told"):
+                    a[k] = {i: x for i, x in v.items() if i.split(":")[-1] not in ids}
+        edit_meta(forget)
+        return it, lost
 
 
 def close(mid, why) -> dict:
@@ -377,9 +523,12 @@ def merge(mid, into) -> dict:
     """Two records of one matter become one: MID's words, requirements and jobs go to INTO, MID is closed as void."""
     with locked():
         src = load(mid)
-        add_said(into, src["said"], src["reqs"])
+        off = barred(add_said(into, src["said"], src["reqs"]))
         for j in src["jobs"]:
-            add_job(into, j)
+            if j not in off:
+                add_job(into, j)
+        if src.get("unlinked"):                         # his words went along, and with them the reason it would come back
+            update(into, lambda it: it.update(unlinked={**{k: v for k, v in src["unlinked"].items() if k not in it["jobs"]}, **(it.get("unlinked") or {})}))
 
         def go(it):
             it["jobs"] = []

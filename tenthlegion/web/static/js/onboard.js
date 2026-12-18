@@ -7,7 +7,7 @@
     const r = await fetch("/api/onboard", body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
     if (r.status === 401) {   // signed out: one link to the page that can sign in, no buttons
       $("ob-back").hidden = $("ob-next").hidden = true;
-      $("ob-group").replaceChildren(el("a", { href: "/" }, (st && st.ui.login) || "Sign in on the home page first."));
+      $("ob-group").replaceChildren(el("a", { href: "/" }, $("ob-group").dataset.login));
       throw new Error("login");
     }
     const j = await r.json();
@@ -15,6 +15,7 @@
     return j;
   };
   const shown = (v) => Array.isArray(v) ? v.join(", ") : (v === null || v === undefined || v === "" ? "-" : String(v));
+  const word = (q, v) => (q.labels || {})[String(v)] || shown(v);
   const el = (tag, attrs = {}, ...kids) => {
     const e = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs)) if (k === "class") e.className = v; else if (k.startsWith("on")) e[k] = v; else e.setAttribute(k, v);
@@ -35,13 +36,13 @@
     let input;
     if (q.options.length) {
       input = el("select", { id });
-      for (const o of q.options) { const opt = el("option", { value: String(o) }, (q.labels || {})[o] || String(o)); if (String(o) === String(cur)) opt.selected = true; input.append(opt); }
+      for (const o of q.options) { const opt = el("option", { value: String(o) }, word(q, o)); if (String(o) === String(cur)) opt.selected = true; input.append(opt); }
     } else {
       input = el("input", { id, type: q.kind === "secret" ? "password" : q.kind === "number" ? "number" : "text", value: q.kind === "secret" ? "" : shown(cur) === "-" ? "" : shown(cur), autocomplete: "off" });
     }
     input.dataset.key = q.key;
     const mark = el("span", { class: "saved" });
-    const hint = [], named = (v) => (q.labels || {})[v] || shown(v);
+    const hint = [], named = (v) => word(q, v);
     if (q.detected !== undefined && q.detected !== "" && q.detected !== null) hint.push(`${st.ui.detected}: ${named(q.detected)}`);
     hint.push(`${st.ui.default}: ${named(q.default)}`);
     box.append(input, el("div", { class: "row" }, el("span", { class: "grow" }, hint.join(" · ")), mark,
@@ -62,7 +63,7 @@
   function render() {
     const g = st.groups[at], last = at === st.groups.length - 1;
     document.documentElement.lang = st.language;
-    $("ob-title").textContent = st.ui.title;
+    document.title = $("ob-title").textContent = st.ui.title;
     $("ob-chat").textContent = st.ui.chat;
     $("ob-chat").hidden = st.done;   // the conversation exists only until setup is finished
     $("ob-step").textContent = st.ui.step.replace("{n}", at + 1).replace("{total}", st.groups.length);
@@ -72,7 +73,7 @@
       const t = el("table", { class: "sum" });
       st.groups.forEach((grp, gi) => grp.questions.forEach((q) => {
         if (grp.id === "summary") return;
-        t.append(el("tr", {}, el("td", {}, q.ask), el("td", {}, q.status ? (st.ui["status." + q.status] || q.status) : shown(q.value)),
+        t.append(el("tr", {}, el("td", {}, q.ask), el("td", {}, q.status ? (st.ui["status." + q.status] || q.status) : word(q, q.value)),
           el("td", {}, el("button", { type: "button", onclick: () => { at = gi; render(); } }, st.ui.edit))));
       }));
       sec.append(t, el("p", { class: "note" }, st.not_asked));

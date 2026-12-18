@@ -83,6 +83,20 @@ def _install():
             pass
         return None
 
+    def native():
+        """calls.c built for this interpreter (tests/common.py trace_env), or None: settrace slows every opcode, nine times in all."""
+        at = os.environ.get("TENTHLEGION_DEP_CALLS")
+        if not at or sys.version_info[:2] != (3, 9) or not os.path.exists(at):
+            return None
+        from importlib import machinery, util
+        try:
+            spec = util.spec_from_loader("calls", machinery.ExtensionFileLoader("calls", at))
+            mod = util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            return mod
+        except ImportError:
+            return None
+
     def move(to):
         """Go on in folder TO, starting with all seen so far (a server forked from a warm one, tests/warmserver.py)."""
         nonlocal out_dir
@@ -100,6 +114,11 @@ def _install():
         mon.use_tool_id(mon.PROFILER_ID, "tenthlegion-deptrace")
         mon.register_callback(mon.PROFILER_ID, mon.events.PY_START, once)
         mon.set_events(mon.PROFILER_ID, mon.events.PY_START)
+        return
+    calls = native()
+    if calls:
+        calls.start(lambda frame: tracer(frame, "call", None))
+        threading.setprofile(calls.attach)
         return
     sys.settrace(tracer)
     threading.settrace(tracer)

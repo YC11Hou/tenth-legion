@@ -17,9 +17,9 @@ from core import i18n  # noqa: E402 labels in the interface language (tenthlegio
 TASKS_SHOWN = 60
 DECISIONS_SHOWN = 40
 SERIES_HOURS = 48
-MODE = {"night": i18n.t("server.initiative.dashboard.mode_night"), "idle": i18n.t("server.initiative.dashboard.mode_idle"), "active": i18n.t("server.initiative.dashboard.mode_active")}
-STATE_LABEL = {"pending": i18n.t("server.initiative.dashboard.pending"), "running": i18n.t("server.initiative.dashboard.running"), "done": i18n.t("server.initiative.dashboard.done"), "failed": i18n.t("server.initiative.dashboard.failed"), "aborted": i18n.t("server.initiative.dashboard.aborted"), "expired": i18n.t("server.initiative.dashboard.expired"),
-               "covered": i18n.t("server.initiative.dashboard.covered")}
+MODE = i18n.Words({"night": "server.initiative.dashboard.mode_night", "idle": "server.initiative.dashboard.mode_idle", "active": "server.initiative.dashboard.mode_active"})
+STATE_LABEL = i18n.Words({"pending": "server.initiative.dashboard.pending", "running": "server.initiative.dashboard.running", "done": "server.initiative.dashboard.done", "failed": "server.initiative.dashboard.failed", "aborted": "server.initiative.dashboard.aborted", "expired": "server.initiative.dashboard.expired",
+               "covered": "server.initiative.dashboard.covered"})
 
 
 def _readings(now, hours):

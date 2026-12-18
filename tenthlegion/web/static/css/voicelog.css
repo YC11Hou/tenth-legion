@@ -88,7 +88,7 @@
   :root:not([data-form="phone"]) .vl { background: var(--bg); }
   :root:not([data-form="phone"]) .vl-top { background: var(--bg); border-bottom: 0; }
   :root:not([data-form="phone"]) .vl-bar { min-height: 52px; }
-  :root:not([data-form="phone"]) :is(.vl-call, .vl-x) { width: 36px; height: 36px; border: 0; border-radius: var(--r-m); background: transparent; color: var(--text-2); }
+  :root:not([data-form="phone"]) :is(.vl-call, .vl-x) { width: 36px; height: 36px; border: 0; border-radius: 50%; background: transparent; color: var(--text-2); }
   :root:not([data-form="phone"]) :is(.vl-call, .vl-x):hover { background: var(--track); color: var(--text); }
   :root:not([data-form="phone"]) :is(.vl-call, .vl-x) svg { width: var(--icon-m); height: var(--icon-m); stroke-width: var(--line-m); }
   :root:not([data-form="phone"]) .vl-merge { height: 32px; border: 0; border-radius: var(--r-full); background: var(--track); }

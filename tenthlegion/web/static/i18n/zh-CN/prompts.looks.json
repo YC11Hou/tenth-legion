@@ -34,5 +34,6 @@
   "prompts.looks.state_unclear": "没看清",
   "prompts.looks.state_na": "不涉及",
   "prompts.looks.row": "【{name}】{state} {where}：{seen}",
-  "prompts.looks.check_sound": "字幕配音配乐"
+  "prompts.looks.check_sound": "字幕配音配乐",
+  "prompts.looks.own": "Today's automatic looks are used up, and {id}, a finished piece of \"{title}\" ({note}), waits for a verdict. Look at it yourself now: open every file below (for a film take frames of every shot and listen to its sound track), hold it against his words, and decide whether he may be shown it.\n\nFiles:\n{images}\n\nHis words, oldest first:\n{said}\n\nThen record the verdict: `{tool} pass --why \"what you saw\"`, or `{tool} back --why \"what is wrong, where, and how to fix it\"`. Change nothing else and send nothing to anyone."
 }

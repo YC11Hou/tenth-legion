@@ -38,10 +38,10 @@ _info = {}
 _pack_lock = threading.Lock()
 PACK_GAIN = 0.9                     # keep a gzip copy only when it is at most this fraction of the file
 
-LABELS = {".pdf": "PDF", ".doc": "Word", ".docx": "Word", ".xls": "Excel", ".xlsx": "Excel", ".csv": "CSV",
+LABELS = i18n.Words({".pdf": "PDF", ".doc": "Word", ".docx": "Word", ".xls": "Excel", ".xlsx": "Excel", ".csv": "CSV",
           ".ppt": "PowerPoint", ".pptx": "PowerPoint", ".key": "Keynote", ".pages": "Pages", ".numbers": "Numbers",
-          ".zip": "ZIP", ".tar": "TAR", ".gz": "GZ", ".md": "Markdown", ".txt": i18n.t("server.preview.label_text"), ".json": "JSON",
-          ".py": "Python", ".js": "JavaScript", ".log": i18n.t("server.preview.label_log"), ".tex": "LaTeX", ".ipynb": "Notebook"}
+          ".zip": "ZIP", ".tar": "TAR", ".gz": "GZ", ".md": "Markdown", ".txt": "server.preview.label_text", ".json": "JSON",
+          ".py": "Python", ".js": "JavaScript", ".log": "server.preview.label_log", ".tex": "LaTeX", ".ipynb": "Notebook"})
 TEXT_EXT = {".txt", ".md", ".csv", ".json", ".py", ".js", ".log", ".tex", ".yaml", ".yml", ".toml", ".sh", ".xml"}
 
 
@@ -137,7 +137,7 @@ def loader_html(title: str, inf: dict, file_url: str) -> str:
     """The page a signed PDF link opens first: download FILE_URL with progress, then show the bytes in the system viewer."""
     meta = " · ".join(x for x in ("PDF", i18n.t("server.preview.pages", pages=inf['pages']) if inf.get("pages") else "", size_label(inf["size"])) if x)
     data = json.dumps({"size": inf["size"], "file": file_url}).replace("<", "\\u003c")
-    return LOADER.replace("{title}", html.escape(title)).replace("{meta}", html.escape(meta)).replace("{data}", data)
+    return i18n.t("server.preview.loader").replace("{title}", html.escape(title)).replace("{meta}", html.escape(meta)).replace("{data}", data)
 
 
 def sign(ref: str, now=None) -> str:
@@ -157,4 +157,3 @@ def signed_ok(ref: str, sig, now=None) -> bool:
     return hmac.compare_digest(mac, hmac.new(_KEY, f"{ref}|{exp}".encode(), hashlib.sha256).hexdigest()[:32])
 
 
-LOADER = i18n.t("server.preview.loader")

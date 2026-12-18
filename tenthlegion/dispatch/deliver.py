@@ -34,7 +34,7 @@ TZ = localtz.STORE
 REPORT_EXT = {".pdf", ".md"}
 DOC_NAMES = {"claude.md", "readme.md", "agents.md", "memory.md", "skill.md", "lessons.md", "changelog.md", "todo.md",
              # Tenth Legion context files regenerated while a job runs (PREFERENCES.md taken for a report)
-             "preferences.md", "recent.md", "map.md", "user.md", "soul.md", "identity.md", "tools.md", "heartbeat.md"}
+             "preferences.md", "recent.md", "mainlines.md", "map.md", "user.md", "soul.md", "identity.md", "tools.md", "heartbeat.md"}
 SKIP_DIRS = {"node_modules", "__pycache__", "venv", "site-packages", "state", "var", "logs", "tests", "archive"}
 MAX_FILES = 3
 MAX_BYTES = 20 * 1024 * 1024        # core/rich.py's cap on one attachment

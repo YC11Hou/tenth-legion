@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 
 from aiohttp import web
 
+from core import i18n
+
 REASONS = ("harmful", "wrong", "privacy", "other")
 NOTE_MAX, BODY_MAX, KEEP = 1000, 16 * 1024, 500
 MID = re.compile(r"[\w.:-]{1,80}")
@@ -27,7 +29,7 @@ def support_email(cfg: dict) -> str:
 def save(root, mid, reason, note=""):
     """Append one report; ValueError when it is not one."""
     if not (isinstance(mid, str) and MID.fullmatch(mid)) or reason not in REASONS or not isinstance(note, str) or len(note) > NOTE_MAX:
-        raise ValueError("bad report")
+        raise ValueError(i18n.t("server.web.bad_request"))
     row = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "id": mid, "reason": reason, "note": note.strip()}
     path = root / "reply_reports.jsonl"
     with _lock:
@@ -44,10 +46,10 @@ def wire(r, blocking, root, cfg):
     """Add the route to the app's router; the login and origin checks are server.guard's."""
     async def post(request):
         if (request.content_length or 0) > BODY_MAX:
-            return web.json_response({"error": "too long"}, status=413)
+            return web.json_response({"error": i18n.t("server.web.too_long")}, status=413)
         body = await request.json()
         if not isinstance(body, dict):
-            raise ValueError("bad report")
+            raise ValueError(i18n.t("server.web.bad_request"))
         await blocking(save, root, body.get("id"), body.get("reason"), body.get("note") or "")
         return web.json_response({"ok": True, "support_email": support_email(cfg)})
 

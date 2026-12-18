@@ -79,6 +79,7 @@ SEG_RE = re.compile(r"^(\d{2}:\d{2})-(\d{2}:\d{2})?$")
 DONE_AT_RE = re.compile(r"^-(\d{2}:\d{2})$")   # finished without a start: only the moment it was marked done
 PAREN_RE = re.compile('[\uff08(][^\uff08\uff09()]*[\uff09)]')
 PLACEHOLDER = i18n.t("server.timeline.line.placeholder")
+PLACEHOLDERS = {i18n.t("server.timeline.line.placeholder", code=c) for c in i18n.LANGS}
 # Rows Tenth Legion writes by itself for matters that popped up (tenthlegion/core/timeline_auto.py): "<matter> (<details>; auto-recorded)"
 # since the marker change (the marker closes the details bracket), "<title> (auto-recorded · <source>)" before.
 # They are background work beside the user's own: never an obstacle in reflow, never filling an idle hole in the review line.
@@ -298,6 +299,11 @@ def day_part(header):
     return header[i:] if i >= 0 else header
 
 
+def day_in(doc, header):
+    """The day of DOC that HEADER names, also when the note was written in another interface language; None without one."""
+    return next((d for d in doc.days if day_part(d.header) == day_part(header)), None)
+
+
 def find_day(doc, day):
     hit = [d for d in doc.days if d.header == day] or [d for d in doc.days if day_part(d.header) == day_part(day)]
     if len(hit) != 1:
@@ -307,7 +313,7 @@ def find_day(doc, day):
 
 def insert_row(day, row):
     """Insert chronologically; None-key rows go to the bottom; the seeded placeholder is dropped."""
-    day.rows = [r for r in day.rows if r.name != PLACEHOLDER]
+    day.rows = [r for r in day.rows if r.name not in PLACEHOLDERS]
     pos = 0
     for i, r in enumerate(day.rows):
         if row.key is None or (r.key is not None and r.key <= row.key):

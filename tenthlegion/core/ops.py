@@ -6,16 +6,19 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import ai        # which AI each role runs on (ai/README.md)
+import strays  # programs left running by ended jobs and dead test runs
 import dispatch  # project dispatch: finished jobs are reported back to the chat they came from
 import blocked  # dispatch/blocked.py: a channel only the user can unblock, told once, kept as a reminder
 import remindcheck  # dispatch/remindcheck.py: reminders Tenth Legion built, deleted once the matter no longer needs them
 from overseer import looks  # pictures of visual work, opened and judged at its checkpoints
+from overseer import promises  # what he was told he would get and when: handed over as it lands, lateness said in time
 from overseer import keeper as overseer  # what he handed over, kept until it is really done
 import draftcheck  # dispatch/draftcheck.py: drafts Tenth Legion wrote (Outlook) and their Gmail copies, deleted once stale
 
@@ -23,7 +26,7 @@ from . import home as jvhome
 from . import backlog
 from . import backlog_audit
 from . import deploy
-from . import i18n, localtz, timeline_conf, tokens
+from . import i18n, localtz, memsync, timeline_conf, tokens
 from .claude import ClaudeRunner, claude_env
 from .config import TENTHLEGION, RESTART_FILE, STATE_DIR, WORKSPACE, log, read_json, write_json
 from .heartbeat import HEARTBEAT_LOCK, broadcast
@@ -78,13 +81,15 @@ def dispatch_watcher(channels, stop_after=None):
                     remindcheck.poke()     # a job ended: the reminder keeper reads it at once
                     overseer.poke()
                     try:
-                        text += "".join("\n" + l for l in dispatch.pending_capture(job))
+                        first, rest = dispatch.pending.lead(dispatch.pending_capture(job))
+                        text = "".join(l + "\n" for l in first) + text + "".join("\n" + l for l in rest)
                         ended.append(job)
                     except Exception:
                         log.exception("pending capture of %s failed", job["id"])
                 origin = job.get("origin") or {}
                 ch = by_name.get(origin.get("channel"))
                 try:
+                    text = promises.unsent(text)            # a piece already sent the moment it landed is not sent again
                     reply = report_media(text)
                     if ch:
                         cid = origin.get("chat_id") or ch.chat_id
@@ -118,9 +123,21 @@ def dispatch_watcher(channels, stop_after=None):
                 governor_tick(channels, by_name)
         except Exception:
             log.exception("dispatch governor failed")
+        try:
+            if stop_after is None and strays.due():          # a test's single round ends nothing on this Mac
+                threading.Thread(target=end_strays, daemon=True).start()
+        except Exception:
+            log.exception("strays round failed")
         if stop_after is not None:
             return
         time.sleep(15)
+
+
+def end_strays():
+    try:
+        strays.sweep(dispatch, log=log.info)
+    except Exception:
+        log.exception("strays sweep failed")
 
 
 def _tell(channels, by_name, origin, text):
@@ -278,7 +295,8 @@ def standing_keeper(channels, stop_after=None):
     """Standing lines on their own thread (a patrol judge call in the dispatch watcher can take a minute): every few
  seconds, so a line whose round ended is running again within seconds (dispatch/standing.py); timed dispatches
  whose time has come go out on the same beat (scheduled_tick, dispatch/scheduled.py), and queued project renames
-whose folder is free now are carried out (rename_tick)."""
+whose folder is free now are carried out (rename_tick); what he was promised by a time is watched here too
+(overseer/promises.py: the beat only looks, whatever takes longer runs beside it)."""
     by_name = {c.name: c for c in channels}
     while True:
         try:
@@ -293,9 +311,32 @@ whose folder is free now are carried out (rename_tick)."""
             rename_tick(channels)
         except Exception:
             log.exception("queued project rename failed")
+        try:
+            promises.tick(dispatch, lambda chan, text: hand_over(channels, by_name, chan, text), lambda chan: turn_on(by_name, chan))
+        except Exception:
+            log.exception("promises failed")
         if stop_after is not None:
             return
         time.sleep(STANDING_EVERY_S)
+
+
+def hand_over(channels, by_name, chan, text):
+    """A line of overseer/promises.py into the conversation the promise was made in, its files as media that open there;
+ raises when it did not go out, so it is sent again. The main session is told, for his next question."""
+    ch = by_name.get(chan["channel"])
+    if ch:
+        deliver(ch, chan["chat_id"] or ch.chat_id, text, WORKSPACE)
+    else:
+        for c in [c for c in channels if c.name != "web"]:
+            deliver(c, c.chat_id, text, WORKSPACE)
+    memsync.add_note(i18n.t("prompts.promise.note", text=text))
+
+
+def turn_on(by_name, chan) -> bool:
+    """Tenth Legion is answering in that conversation right now, and may be attaching the same piece itself."""
+    ch = by_name.get(chan["channel"])
+    room = ch.room(chan["chat_id"]) if hasattr(ch, "room") else None
+    return bool(room and room.turn is not None)
 
 
 def standing_tick(channels, by_name):
@@ -403,6 +444,16 @@ def overseer_keeper(channels, stop_after=None):
         if stop_after is not None:
             return
         overseer.POKE.wait(min(overseer.EVERY_S, overseer.intake.QUIET_S + 10) if poked else overseer.EVERY_S)
+
+
+def mainlines_keeper(prompts, stop_after=None, every=60):
+    """Where his main lines stand (skills/mainlines) kept current while nobody asks: once a minute a look that costs some
+ stats, a line read again only when its ledger changed; each change is recorded with "timer" as what set it off."""
+    while True:
+        prompts.mainlines("timer")
+        if stop_after is not None:
+            return
+        time.sleep(every)
 
 
 def token_keeper(channels, stop_after=None, tick=None):
@@ -594,6 +645,7 @@ def announce_restart(channels, sessions):
 
 
 IMPORT_CHECK = deploy.IMPORT_CHECK
+SETUP_QUIET_S = 60       # an answer of first-run setup this recent: he is in the middle of it
 
 
 def stale_sources(since):
@@ -611,9 +663,21 @@ def stale_sources(since):
     return out
 
 
+def stale_language():
+    """{config path: mtime} once the interface language is another than the one this process was loaded in: words made
+ at import (recognizers, prompts, channel menus) follow by a restart. First-run setup is left alone while in use."""
+    if i18n.lang() == i18n.LOADED:
+        return {}
+    cfg = read_json(i18n.CONFIG, {})
+    at = i18n.CONFIG.stat().st_mtime
+    asking = (cfg.get("onboarding") or {}).get("done") is False and time.time() - at < SETUP_QUIET_S
+    return {} if asking else {str(i18n.CONFIG): at}
+
+
 def code_reloader(workers, channels, every=5, started=None):
     """Self-deploy (core/deploy.py): every few seconds stamp the service record, and restart (launchd KeepAlive
- relaunches, the chat session resumes) once deploy.Service.take says so: loaded code changed and committed, or a
+ relaunches, the chat session resumes) once deploy.Service.take says so: loaded code changed and committed, the interface
+ language switched (stale_language), or a
  redeploy request from an agent (only its own files must be committed), or committed code that waited too long on
  files another agent left uncommitted. It waits until the chat, the web page and the heartbeat are idle (a request
  past its idle_by only for the heartbeat), and switches only in a gap between spoken sentences (take and the
@@ -630,7 +694,7 @@ def code_reloader(workers, channels, every=5, started=None):
         except Exception:
             log.exception("listener catch-up check failed")
         try:
-            stale = {os.path.relpath(f, WORKSPACE): mt for f, mt in stale_sources(started)}
+            stale = {os.path.relpath(f, WORKSPACE): mt for f, mt in stale_sources(started) + list(stale_language().items())}
             svc.beat(idle(), stale)
             req = svc.request()
             if not stale and not req:

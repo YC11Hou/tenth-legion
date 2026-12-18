@@ -7,6 +7,7 @@
   "patterns.initiative.reports.conclusion_line": "^\\s*(?:[>*_\\s]|\\d+[.、]\\s*)*(?:一句话)?(?:整体)?结论\\s*[:：]\\s*\\S",
   "patterns.initiative.reports.raw_dir": "^(?:evidence|raw|官方页原文)|证据",
   "patterns.media.hallucination": "中文字幕|字幕由|字幕提供|字幕志愿者|李宗盛|请不吝点赞|点赞订阅|订阅转发|明镜与点点|优优独播|Amara\\.org|谢谢观看|感谢观看|多谢收看|本字幕",
+  "patterns.prefs.channels": "网页对话|语音对话|Discord 回复|Telegram 回复|Claude Code 对话|对话",
   "patterns.prefs.hint.chat": "回复草稿|汇报|约时间",
   "patterns.prefs.hint.daily-check": "daily-check|消息检查",
   "patterns.prefs.hint.dispatch": "agent|派|项目",

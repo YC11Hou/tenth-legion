@@ -37,6 +37,8 @@ exit), when:
  with no work in between, in a job running in the terminal: one background command waits for the condition, the
  turn ends on it and the session goes on when it exits. Each look reads the whole conversation again
  (2026-12-15: 1,651 looks at ~311K tokens each, 13% of the day).
+ 11. it sleeps in the foreground to look at the merge queue, or runs `mergeq.py wait` there, in such a job: one background
+ `mergeq.py wait ID` ends when the branch is live or came back (12/15-12/18: 700 looks at the queue for 258 hand-ins).
 Quoted strings and heredoc bodies are ignored (a commit message saying "until" is not a loop). Calls already in the
 background pass. Any internal error allows the call (never wedge an agent). Every denial is appended to
 tenthlegion/state/waitguard.log. Python 3.9 compatible.
@@ -77,6 +79,8 @@ FOR = re.compile(SEP + r"for\s+\w+\s+in\s+(.*?)\s*;?\s*do\b(.*?)\bdone\b", re.S)
 SLEEP = re.compile(SEP + r"sleep\s+([0-9.]+)([smhd]?)\b")
 FULL_SUITE = re.compile(r"tests/run\.py\s+(?:(?:-j\s+\d+|--skip-fresh)\s+)*(all|free)\b")
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?\n\s*\2\b", re.S)
+QUEUE_LOOK = re.compile(r"\bmergeq\.py\s+status\b|\bmergeq/(?:rounds\.jsonl|queue\.json)")
+QUEUE_WAIT = re.compile(r"\bmergeq\.py\s+wait\b")
 PEEK = re.compile(r"^\s*(?:cat|tail|head|wc|ls)\b[^;&|]*/tasks/\S+\.output\S*\s*(?:\|[^;&|]*)?$")
 QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
 RUN_CALL = re.compile(r"tests/run\.py((?:\s+(?:-j\s+\d+|--skip-fresh))*)((?:\s+(?:\d+|\$\{?\w+\}?)(?=\s|$|[;|)&]))+)")
@@ -245,9 +249,10 @@ def waited(transcript) -> int:
 
 
 def idle_row(event) -> str | None:
-    """Rule 10; only where ending the turn keeps the session open (a terminal job's main agent)."""
-    job = os.environ.get("DISPATCH_JOB")
-    if not job or event.get("agent_id") or not waits(event["tool_input"]):
+    """Rules 10 and 11; only where ending the turn keeps the session open (a terminal job's main agent)."""
+    job, command = os.environ.get("DISPATCH_JOB"), str(event["tool_input"].get("command") or "")
+    queue = not event["tool_input"].get("run_in_background") and QUEUE_WAIT.search(code(command))
+    if not job or event.get("agent_id") or not (queue or waits(event["tool_input"])):
         return None
     from core import tokens
     if not tokens.on("wait"):
@@ -255,6 +260,8 @@ def idle_row(event) -> str | None:
     record = Path(os.environ.get("DISPATCH_STATE") or jvhome.state("dispatch")) / f"{job}.json"
     if not json.loads(record.read_text(encoding="utf-8")).get("tty"):
         return None
+    if queue or QUEUE_LOOK.search(command) and not PEEK.match(command):
+        return i18n.t("prompts.waitguard.queue_look")
     n = waited(event["transcript_path"])            # this very call may already stand at the end of it
     return i18n.t("prompts.waitguard.idle_row", n=n) if n >= ROW + 1 else None
 

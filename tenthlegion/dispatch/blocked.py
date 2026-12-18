@@ -659,17 +659,23 @@ def loose_names(rec, text) -> bool:
     return any(w[i:i + 4] in text for w in words for i in range(len(w) - 3))
 
 
-def his_said(rec, chat=None, sole=False) -> str:
+def his_said(rec, chat=None, sole=False, others=()) -> str:
     """The sentence in which he said, after the block was told, that he did this step himself ("" if none). The
- sentence names the matter, or (rule 12) the Tenth Legion line he answered within CTX_MIN names it, or SOLE (the only
- open record) and the sentence is about a step on the user's phone (authorized / scanned / logged in)."""
+ sentence names the matter, or it names nothing and (rule 12) the Tenth Legion line he answered within CTX_MIN put only
+ this matter to him, none of OTHERS, or SOLE (the only record, open then too) and the sentence is about a step on his phone
+ (authorization succeeded / scanning done / logged in)."""
+    known = " ".join(str(rec.get(k) or "") for k in ("channel", "subject", "reason"))
     for w in reversed(livecheck.his_words(rec.get("told_at") or rec["since"], chat or CHAT_FILE)):
         text = w["own"]
         ctx = w["before"] if w["at"] - w["before_at"] <= CTX_MIN * 60 else ""
         for s in re.split(r"[\u3002\uff01!\uff1f?\uff1b;\uff0c,\n]+", text):
             own = loose_names(rec, s) or loose_names(rec, text[:max(0, text.find(s))])
-            hit = livecheck.his_done(s) if own or (ctx and loose_names(rec, ctx)) else \
-                livecheck.his_done(s, step_only=True) if sole else ""
+            hit = livecheck.his_done(s)
+            if hit and not own:
+                bare = not livecheck.names_else(livecheck.clause(text, s), known)
+                one = bare and livecheck.puts_one(ctx, lambda x: loose_names(rec, x), [lambda x, o=o: names(o, x) for o in others])
+                alone = sole and not any(o["since"] <= w["at"] <= (o.get("cleared_at") or w["at"]) for o in others)
+                hit = hit if one else livecheck.his_done(s, step_only=True) if bare and alone else ""
             if hit:
                 return " ".join(s.split())[:120]
     return ""
@@ -779,9 +785,10 @@ def settle_by_him(state, now=None, probes=True, chat=None, jobs=None) -> list:
     live = [r for r in load(state)["records"] if r["status"] == "open"]
     if live and jobs is None:
         jobs = live_jobs(state, min(r["since"] for r in live))
+    lately = [r for r in load(state)["records"] if r["since"] >= now - 7 * 86400]
     for r in live:
         others = [o for o in live if o is not r]
-        said = his_said(r, chat, sole=not others)
+        said = his_said(r, chat, sole=not others, others=[o for o in lately if o["key"] != r["key"]])
         ag = None if said else agent_said(state, r, jobs or [], others)
         mt = "" if said or ag else matter_said(r, jobs or [])
         got = "" if said or ag or mt or not probes else probe(r)

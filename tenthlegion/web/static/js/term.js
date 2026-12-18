@@ -21,7 +21,7 @@ const Term = (() => {
   // server, jobs.tty_digest). It starts from the digest's latest part and fetches the rest when the reader scrolls to its top
   // (more): the phone's way in carries 20-35 KB/s (tenthlegion/README.md 4.2.5), and a long recording kept a computer waiting
   // 4-7 s (2026-12-17).
-  const TAIL = 64 * 1024, FILL = 8 * TAIL, MORE_PX = 240;
+  const TAIL = 64 * 1024, FILL = 8 * TAIL, MORE_PX = 240, SOON_MS = 5000;
   // A stalled request on the phone's lossy link must not freeze the terminal: each fetch is cut after FETCH_MS and
   // retried with backoff; after FAILS_SHOWN misses in a row the slot says so and a tap retries at once.
   const FETCH_MS = 15000, FAILS_SHOWN = 3;
@@ -74,6 +74,7 @@ const Term = (() => {
     if (!c.el.classList.contains("loading") || !force && (c.off < 0 || c.sizing)) return;
     c.el.classList.remove("loading");
     fit();
+    if (c.shown) c.term.write("", () => requestAnimationFrame(() => setTimeout(c.shown)));   // its rows are drawn in the next frame
   }
 
   // Touch scrolling of the xterm.js grid (it only scrolls by wheel): a vertical drag moves the scrollback a line per
@@ -267,7 +268,7 @@ const Term = (() => {
           headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cols, rows, phone: false }) });
         // A recording with size marks brings the new grid at the byte it took effect (fetched now); an older one
         // is resized here.
-        if (r.ok && c === cur) { if (c.marks) { clearTimeout(c.timer); c.timer = 0; pull(); } else { c.term.resize(cols, rows); fit(); } }
+        if (r.ok && c === cur) { if (c.marks) { clearTimeout(c.timer); c.timer = 0; pull(); } else { c.given = [cols, rows]; c.term.resize(cols, rows); fit(); } }
       } catch (e) { /* offline: the next resize retries */ }
       setTimeout(() => { c.sizing = false; reveal(c); }, c.marks ? 900 : 400);   // Claude Code's redraw at the new width lands first
     }, c.off < 0 ? 0 : 300);
@@ -287,7 +288,8 @@ const Term = (() => {
   // The reader reached the top of a recording cut to its tail: replace it by the whole digest, keeping the line they are
   // on. A tail that fills no screen first takes a longer one (FILL): a whole one can keep the server busy 1-6 s.
   function more(c, tail = 0) {
-    if (!c.cut || c.busy) return;
+    if (!c.cut) return;
+    if (c.busy) { c.want = true; return; }   // asked for while a poll is on its way: taken up as it ends
     c.cut = false;
     c.tail = tail;
     c.redo = true;       // what is on screen stays until the whole digest is here (pull)
@@ -314,8 +316,9 @@ const Term = (() => {
     c.busy = true;
     try {
       const first = c.off < 0;
-      const early = c.early;
+      const early = c.early, late = c.late;
       c.early = null;
+      c.late = false;
       const { r, raw } = await (early || ask(c, first ? `digest=1&tail=${c.tail}` : `from=${c.off}`));
       if (c !== cur) { c.busy = false; return; }
       c.fails = 0;
@@ -323,6 +326,8 @@ const Term = (() => {
       if (r.ok) {
         const buf = new Uint8Array(raw), size = +r.headers.get("X-Tty-Size") || 0;
         const from = +r.headers.get("X-Tty-From") || 0;
+        // Shorter than what was read: another recording under this name, shown from its own end.
+        if (!first && size < c.off) { c.off = -1; c.redo = true; c.tail = TAIL; c.busy = false; return pull(); }
         if (first && c.redo) {
           const b = c.term.buffer.active, slot = c.el.parentElement;
           c.redo = false;
@@ -342,6 +347,8 @@ const Term = (() => {
         // Shown once every byte so far is in (a long recording comes in several chunks), never midway through it.
         const done = () => {
           if (c !== cur) return;
+          // This window's size was granted before the recording came: its first bytes were parsed at the grid they were printed at.
+          if (first && c.given && !c.flow && (c.term.cols !== c.given[0] || c.term.rows !== c.given[1])) c.term.resize(...c.given);
           if (c.flow) render(c);
           const slot = c.el.parentElement;
           if (c.pin && slot) slot.scrollTop = 1e9;
@@ -353,8 +360,8 @@ const Term = (() => {
           reveal(c);
           if (slot && c.cut && !c.busy && (c.flow ? slot.scrollHeight < 1.5 * slot.clientHeight : b.baseY < c.term.rows / 2)) more(c, c.tail < FILL ? FILL : 0);
         };
-        if (buf.length) { if (!first) c.off += buf.length; c.term.write(buf, done); } else done();
-        if (c.off < size) { c.busy = false; return pull(); }
+        if (buf.length) { if (!first) c.off += buf.length; c.term.write(buf, done); } else c.term.write("", done);   // an empty answer too waits for the bytes before it to be drawn
+        if (c.off < size || late) { c.busy = false; return pull(); }
       } else if (first) { c.off = 0; reveal(c); }
     } catch (e) {
       // Timed out or the link dropped: retry (1, 2, 4, 8 s) whether or not the job still runs, and say so after a few.
@@ -366,6 +373,7 @@ const Term = (() => {
       return;
     }
     c.busy = false;
+    if (c === cur && c.want) { c.want = false; if (c.flow ? !c.pin && c.st < MORE_PX : atTop(c)) return more(c); }
     if (c === cur && c.live) c.timer = setTimeout(pull, 1000);
   }
 
@@ -383,17 +391,89 @@ const Term = (() => {
     }
   }
 
+  // The last bytes of the agents' rows on screen, kept in memory so that opening one without any lead (the keyboard, a
+  // script) waits for no request. One small request a second at most until each row has its copy, again after WARM_MS; none
+  // while the page is hidden or a terminal is open. A copy older than KEEP_MS is not used.
+  const WARM_MS = 120000, KEEP_MS = 2 * WARM_MS + 30000, WARM_MAX = 16, WARM_PHONE = 4;
+  const kept = new Map();      // id -> {at, replay, got}; got null = nothing to be had (no answer, or too costly now)
+  let warming = false;
+  function usable(id, j) {
+    const k = kept.get(id);
+    return k && k.got && (!j || k.replay === !!j.tty.replay) && performance.now() - k.at < KEEP_MS ? k : null;
+  }
+  // A closed phone drawer keeps its rows laid out but visibility: hidden (phone.css).
+  const seen = (e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden";
+  // ROWS: the elements of the rows, in order; jobOf(element): its job when it has a terminal. Returns the request made, if any.
+  function warm(rows, jobOf) {
+    if (warming || cur || document.hidden) return null;
+    const now = performance.now();
+    for (const e of [...rows].slice(0, phone() ? WARM_PHONE : WARM_MAX)) {
+      const j = jobOf(e), k = j && kept.get(j.id);
+      if (!j || k && now - k.at < WARM_MS || !seen(e)) continue;
+      const put = (got) => {
+        warming = false;
+        kept.delete(j.id);
+        kept.set(j.id, { at: now, replay: !!j.tty.replay, got });
+        while (kept.size > WARM_MAX) kept.delete(kept.keys().next().value);
+      };
+      warming = true;
+      return ask(j, `digest=1&tail=${TAIL}&warm=1`).then((g) => put(g.r.status === 200 && g.raw.byteLength ? g : null), () => put(null));
+    }
+    return null;
+  }
+
+  // Job ID's first bytes, asked for as the pointer rests on its row or a finger lands on it: the click finds them here or on
+  // their way. Kept a few seconds only; what the job printed since follows with the next pull.
+  let coming = null;
+  function soon(id) {
+    if (usable(id)) return null;
+    if (coming && coming.id === id && performance.now() - coming.at < SOON_MS) return coming;
+    coming = { id, at: performance.now(), got: ask({ id }, `digest=1&tail=${TAIL}`) };
+    coming.got.catch(() => { if (coming && coming.id === id) coming = null; });
+    return coming;
+  }
+
   // Put job J's terminal into SLOT (an element of the freshly painted sheet) and keep it fed while J runs.
+  // One terminal set up ahead while the page is idle: setting it up costs 30-60 ms, and the first bytes wait for it.
+  let spare = null;
+  function ahead() {
+    if (spare || typeof Terminal === "undefined" || !document.body) return;
+    const c = spare = make("", { cols: 120, rows: 40 }), host = document.createElement("div");
+    host.className = "jterm-spare";
+    c.el.classList.remove("loading");   // it loads nothing until it is taken
+    host.appendChild(c.el);
+    document.body.appendChild(host);
+    open(c);
+  }
+  function take(id, tty) {
+    if (!spare) return make(id, tty);
+    const c = spare, host = c.el.parentElement;
+    spare = null;
+    c.el.remove();
+    c.el.classList.add("loading");
+    host.remove();
+    Object.assign(c, { id, marks: !!tty.marks, replay: !!tty.replay });
+    if (tty.cols !== c.term.cols || tty.rows !== c.term.rows) c.term.resize(tty.cols, tty.rows);
+    return c;
+  }
+  function open(c) {
+    c.term.open(c.el); c.opened = true; touch(c);
+    c.el.appendChild(c.fl.el);   // after xterm.js's own element
+  }
+
   function attach(slot, j) {
     if (!slot || !j.tty || typeof Terminal === "undefined") return false;
     if (!cur || cur.id !== j.id || cur.replay !== !!j.tty.replay) {
       stop();
-      cur = make(j.id, j.tty);
-      cur.early = ask(cur, `digest=1&tail=${TAIL}`);   // on its way while the terminal is being set up
-      cur.early.catch(() => {});                       // pull meets the failure and retries
+      cur = take(j.id, j.tty);
+      const k = usable(j.id, j), c = k || soon(j.id);
+      if (c) cur.early = c.got;     // here already, or on its way while the terminal is being set up; pull meets a failure and retries
+      cur.late = !!k;               // a kept copy: what was printed since is asked for as soon as it is written
+      coming = null;
+      setTimeout(ahead, 500);       // the next one, for a tap on another agent: there before this one is closed
     }
     // The first open waits until the sheet is on screen: xterm.js adds its style sheets and measures twice, each a restyle of
-    // the whole page.
+    // the whole page. One set up ahead has that behind it.
     if (!cur.opened && !cur.drawn) {
       const c = cur;
       slot.appendChild(c.el);
@@ -405,10 +485,10 @@ const Term = (() => {
     slot.appendChild(cur.el);
     if (moved && !cur.pin && cur.st) slot.scrollTop = cur.st;
     follow(slot);
-    if (!cur.opened) {
-      cur.term.open(cur.el); cur.opened = true; touch(cur);
-      cur.el.appendChild(cur.fl.el);   // after xterm.js's own element
+    if (!cur.begun) {
+      if (!cur.opened) open(cur);
       const c = cur;
+      c.begun = true;
       setTimeout(() => c === cur && c.off >= 0 && reveal(c, true), SETTLE_MS);   // nothing in yet: keep "loading"
     }
     else if (!cur.flow) cur.term.refresh(0, cur.term.rows - 1);
@@ -418,7 +498,10 @@ const Term = (() => {
     cur.resizable = !!j.tty.resizable;
     cur.el.classList.toggle("fill", cur.resizable && cur.live);   // a grid sized to the box sits centred in it
     cur.marks = !!j.tty.marks;      // with size marks the recording itself sets the grid; else the record holds the PTY size
-    if (!cur.marks && !cur.replay && (j.tty.cols !== cur.term.cols || j.tty.rows !== cur.term.rows)) cur.term.resize(j.tty.cols, j.tty.rows);
+    // A record read before this window's size was granted still names the old one: the grid keeps what it was given.
+    const told = `${j.tty.cols}x${j.tty.rows}`, stale = cur.given && told === cur.told;
+    if (!cur.marks && !cur.replay && !stale && (j.tty.cols !== cur.term.cols || j.tty.rows !== cur.term.rows)) cur.term.resize(j.tty.cols, j.tty.rows);
+    if (!cur.given) cur.told = told;
     adapt();   // the view before the first paint, so a narrow screen never lays out the wide grid
     requestAnimationFrame(adapt);
     if (!cur.timer && !cur.busy) pull();
@@ -431,12 +514,13 @@ const Term = (() => {
     clearTimeout(cur.timer);
     cur.term.dispose();
     cur = null;
+    setTimeout(ahead, 700);   // after the sheet's closing animation
   }
 
   addEventListener("resize", () => { fit(); adapt(); });
   // Another device may have resized the PTY meanwhile: coming back to this page takes it back to this window.
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { fit(); adapt(); } });
-  // Resolves when the terminal being opened has its first bytes: at once when there is none, 300 ms at most.
-  const first = () => (cur && cur.early ? Promise.race([cur.early.catch(() => {}), new Promise((ok) => setTimeout(ok, 300))]) : Promise.resolve());
-  return { attach, stop, fit, first };
+  // Resolves once the terminal being opened shows its output: at once when there is none, 400 ms at most.
+  const first = () => (cur && cur.el.classList.contains("loading") ? new Promise((ok) => { cur.shown = ok; setTimeout(ok, 400); }) : Promise.resolve());
+  return { attach, stop, fit, first, ahead, warm, soon: (id) => { if (!cur || cur.id !== id) soon(id); } };
 })();

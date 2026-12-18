@@ -11,13 +11,18 @@ reader of the live sources every nag reads just before it goes out (blocked tell
 digest, remindcheck's evidence):
 
 1. His own words (his_words): his chat / voice messages after a moment, each with the Tenth Legion line just before and after
- it. A short "done, authorized" names its matter only through the Tenth Legion line it answers (before / before_at).
+ it in the same conversation. A short "done, authorization succeeded" names its matter only through the Tenth Legion line it answers
+ (before / before_at).
 2. The user's "done" (his_done): a sentence saying the user did their step (paid / scanned / logged in / authorised / consent given / done ...),
  not about Tenth Legion's own work, not negated, not a question.
 3. The agents' own progress (agent_lines): the main agent's narration in a job's stream-json log
  (<dispatch state>/<job>.log), read incrementally, also while the job is still running; passed is a sentence
  saying a login / authorization went through (authorized / login succeeded / status scanned-not-authorized -> authorized...).
 4. Bigram overlap (overlap) ties a free step text to a sentence when no stronger anchor exists.
+5. One sentence settles one question (answers; 2026-12-17 one done word about another matter closed four open
+ questions: the line before it was another conversation's finished-video report, which shared "fixed" / "problem" / "went live" with
+ their steps): the one his own words name, or, when they name nothing, the only question the Tenth Legion line right before
+ it put to him (puts_one). When in doubt it stays open.
 Python 3.9 compatible (imported by the Tenth Legion service and hb_doctor through blocked.py).
 """
 from __future__ import annotations
@@ -54,6 +59,12 @@ PASSED = re.compile(i18n.pattern("patterns.livecheck.passed"), re.I)
 NOT_YET = re.compile(i18n.pattern("patterns.livecheck.not_yet"))
 SPLIT = re.compile(r"[\u3002\uff01!\uff1f?\uff1b;\uff0c,\n]+")
 CJK2 = re.compile(r"(?=([\u4e00-\u9fff]{2}))")
+FILLER = re.compile(i18n.pattern("patterns.livecheck.filler"), re.I)     # words of an answer that name no matter
+ASKS = re.compile(i18n.pattern("patterns.livecheck.asks"))                # a line asking something of him
+ASKS_MORE = re.compile(i18n.pattern("patterns.livecheck.asks_more"))      # a question of its own beside it
+LIST_ITEM = re.compile(r"^(?:[-*\u2022]|\d+[.)\u3001\uff0e])\s*\S")
+RUN = re.compile(r"[\u4e00-\u9fff]+|[A-Za-z0-9][A-Za-z0-9.]*")
+CONTEXT_S = 1800                      # a Tenth Legion line this recent can be the question his short answer is about
 STOP2 = set(i18n.pattern("patterns.livecheck.stop").split("|"))
 
 
@@ -65,7 +76,12 @@ def _ts(iso) -> float:
 
 
 def messages(chat=None) -> list:
-    """[(at, role, text)] of the chat log's tail, oldest first; re-read only when the file changed."""
+    """[(at, role, text)] of the chat log's tail, oldest first."""
+    return [m[:3] for m in _rows(chat)]
+
+
+def _rows(chat=None) -> list:
+    """[(at, role, text, conversation)] of the chat log's tail, oldest first; re-read only when the file changed."""
     p = Path(chat or CHAT_FILE)
     try:
         s = p.stat()
@@ -89,22 +105,22 @@ def messages(chat=None) -> list:
             continue
         at = _ts(m.get("ts")) if isinstance(m, dict) else 0.0
         if at and m.get("text"):
-            out.append((at, m.get("role"), str(m["text"])))
+            out.append((at, m.get("role"), str(m["text"]), m.get("conv") or "home"))
     with _LOCK:
         _CHAT[str(p)] = (s.st_mtime, s.st_size, out)
     return out
 
 
 def his_words(since, chat=None) -> list:
-    """His own messages after SINCE, each with the Tenth Legion lines just before and after it:
- [{at, src, own, before, before_at, after, text}], oldest first."""
-    msgs = messages(chat)
+    """His own messages after SINCE, each with the Tenth Legion lines just before and after it in
+ its own conversation: [{at, src, own, before, before_at, after, text}], oldest first."""
+    msgs = _rows(chat)
     out = []
-    for i, (at, role, text) in enumerate(msgs):
+    for i, (at, role, text, conv) in enumerate(msgs):
         if role != "user" or at < since:
             continue
-        b = next(((a, t) for a, r, t in reversed(msgs[:i]) if r != "user"), (0.0, ""))
-        after = next((t for _, r, t in msgs[i + 1:] if r != "user"), "")
+        b = next(((a, t) for a, r, t, c in reversed(msgs[:i]) if r != "user" and c == conv), (0.0, ""))
+        after = next((t for _, r, t, c in msgs[i + 1:] if r != "user" and c == conv), "")
         out.append({"at": at, "src": i18n.t("server.livecheck.src_said"), "own": text, "before": b[1], "before_at": b[0], "after": after,
                     "text": i18n.t("prompts.livecheck.his_text", text=text, b=b[1][-400:], after=after[:400])})
     return out
@@ -171,9 +187,63 @@ def passed(sentence) -> str:
     return ""
 
 
+def _shared(a, b) -> set:
+    return {x for x in CJK2.findall(str(a or "")) if x not in STOP2 and x in str(b or "")}
+
+
 def overlap(a, b) -> int:
     """How many distinct CJK word pairs of A appear in B."""
-    return len({x for x in CJK2.findall(str(a or "")) if x not in STOP2 and x in str(b or "")})
+    return len(_shared(a, b))
+
+
+def names_else(text, known) -> str:
+    """The word by which a done sentence is about something not in KNOWN ("" when it names nothing of its own)."""
+    known = str(known or "").lower()
+    for run in RUN.findall(FILLER.sub(" ", HIS_DONE.sub(" ", str(text or "")))):
+        cjk = "\u4e00" <= run[0] <= "\u9fff"
+        if cjk and (run in known or any(p in known for p in CJK2.findall(run))):
+            continue
+        if not cjk and re.search(rf"(?<![a-z0-9]){re.escape(run.lower())}(?![a-z0-9])", known):
+            continue
+        return run
+    return ""
+
+
+def clause(text, s) -> str:
+    """Sentence S with what its full sentence in TEXT said before it."""
+    i = str(text).find(s)
+    return re.split(r"[\u3002\uff01!\uff1f?\uff1b;\n]", text[:i])[-1] + s if i >= 0 else s
+
+
+def puts_one(ctx, named, others=()) -> bool:
+    """The Tenth Legion line CTX puts exactly one question to him, the one NAMED(line) recognizes: no other open matter
+ (OTHERS, each a predicate over the text), no second question, not one row among several."""
+    lines = [x.strip() for x in str(ctx or "").splitlines() if x.strip()]
+    hits = [i for i, x in enumerate(lines) if named(x)]
+    rows = [i for i, x in enumerate(lines) if LIST_ITEM.match(x)]
+    if not hits or any(o(ctx) for o in others) or (len(rows) > 1 and all(i in rows for i in hits)):
+        return False
+    return any(ASKS.search(x) for i in hits for x in lines[i:i + 2]) and \
+        not any(ASKS_MORE.search(x) for i, x in enumerate(lines) if i not in hits)
+
+
+def answers(w, step, others=()) -> str:
+    """The sentence of his message W (his_words) that says the step STEP is done, "" if none (rule 5)."""
+    rest = [o for o in others if o != step]
+
+    def rival(text):
+        mine = _shared(step, text)
+        return any(len(x) >= 2 and not x < mine for x in (_shared(o, text) for o in rest))
+    for s in sentences(w["own"]):
+        if not his_done(s):
+            continue
+        if overlap(step, s) >= 2:
+            if not rival(s):
+                return s
+        elif w["at"] - w["before_at"] <= CONTEXT_S and not names_else(clause(w["own"], s), step) \
+                and puts_one(w["before"], lambda x: overlap(step, x) >= 2, [rival]):
+            return s
+    return ""
 
 
 DONE = re.compile(i18n.pattern("patterns.livecheck.done"))
@@ -199,15 +269,14 @@ def _done_in(s) -> bool:
     return any(not NOT_YET.search(s[max(0, m.start() - 4):m.start()]) for m in DONE.finditer(s))
 
 
-def settled(state, step, since, session="", chat=None, jobs=None) -> str:
-    """Why the step STEP (asked of him at SINCE) is no longer on him, read live ("" = still is): his own words naming it
- (or answering a Tenth Legion line within 30 minutes that names it) say he did it, or an agent of the same SESSION that
- started after SINCE (running or ended) wrote that it went through. Ties are two shared word pairs (overlap)."""
+def settled(state, step, since, session="", chat=None, jobs=None, others=()) -> str:
+    """Why the step STEP (asked of him at SINCE) is no longer on him, read live ("" = still is): a sentence of his that
+ answers it and none of the OTHERS put to him (answers), or an agent of the same SESSION that started after SINCE
+ (running or ended) wrote that it went through. Ties are two shared word pairs (overlap)."""
     for w in reversed(his_words(since, chat)):
-        ctx = w["before"] if w["at"] - w["before_at"] <= 1800 else ""
-        for s in sentences(w["own"]):
-            if (overlap(step, s) >= 2 or overlap(step, ctx) >= 2) and his_done(s):
-                return i18n.t("server.livecheck.he_said", s=s[:100])
+        s = answers(w, step, others)
+        if s:
+            return i18n.t("server.livecheck.he_said", s=s[:100])
     if not session:
         return ""
     for job in jobs if jobs is not None else jobs_since(state, since):

@@ -67,6 +67,11 @@ Now every job goes through three steps:
 15. visual work (a film draft in the look he had called crude
  stood until he asked): the checklist call also says whether the job makes something judged by its looks (`visual`,
  read by checkpoint.begin), and self_look keeps such a job from being done before its last checkpoint passed.
+16. still going is not "stopped" (2026-12-18, M0093: of 158 send-backs since 12/15 the checks took three things under way for
+ unfinished work): an agent SendMessage set going again is background work (revived); a branch in the merge queue is awaited
+ (in_queue); a verdict that comes out when the agent already went on is not typed at it (overtaken). The verdict itself is
+ asked as ever; only when it sends the agent back and the records show what will wake it, a second small question decides
+ whether that is all it lacks (still_going), else the agent is sent back. work_terminal wakes one waiting on the queue when its branch is live or came back.
 
 The verdict is stored on the job (`supervise`) and shown in the chat report (report_line). Supervisor messages carry
 the job's inbox key, so the agent knows they come from the dispatcher. Model calls run with no tools, no CLAUDE.md
@@ -81,6 +86,7 @@ import re
 import subprocess
 import tempfile
 import time
+from datetime import datetime
 from pathlib import Path
 
 import deliver
@@ -121,6 +127,9 @@ VERDICT_SCHEMA = {
     },
     "required": ["verdict", "missing", "need", "why", "leftover"],
 }
+
+WAITING_SCHEMA = {"type": "object", "properties": {"waiting": {"type": "boolean"}, "why": {"type": "string"}}, "required": ["waiting", "why"]}
+WAITING_SYSTEM = i18n.t("prompts.supervise.waiting_system")
 
 CRITERIA_SYSTEM = owner.fill("""You help Tenth Legion, <NAME>'s assistant, supervise a coding agent it dispatched into one of his
 projects. Read his request (his own words, then the background / problem / goal Tenth Legion wrote, and possibly the earlier
@@ -334,9 +343,22 @@ def launches(line) -> list:
     return out
 
 
+def revived(line) -> str | None:
+    """The id of the finished agent this line's SendMessage set going again."""
+    if '"resumedAgentId"' not in line:
+        return None
+    try:
+        d = json.loads(line)
+    except ValueError:
+        return None
+    tur = d.get("toolUseResult") if isinstance(d, dict) and d.get("type") == "user" else None
+    return tur.get("resumedAgentId") or None if isinstance(tur, dict) and tur.get("success") else None
+
+
 def pending_background(transcript, offset=0) -> list:
     """Ids of background commands / async agents started in the main session after OFFSET that have not reported
- back (no task-notification) and were not stopped. Launches before OFFSET belong to an earlier process: gone."""
+ back (no task-notification) and were not stopped. Launches before OFFSET belong to an earlier process: gone.
+ A stopped agent that SendMessage set going again is out again (three of them, sent back as idle)."""
     try:
         with open(transcript, "rb") as f:
             f.seek(offset)
@@ -348,10 +370,81 @@ def pending_background(transcript, offset=0) -> list:
         if '"isSidechain":true' in line.replace(" ", ""):
             continue
         started += launches(line)
+        back_at_work = revived(line)
         ended.update(NOTIFIED.findall(line))
+        if back_at_work:
+            started.append(back_at_work)
+            ended.discard(back_at_work)
         if '"name":"KillShell"' in line.replace(" ", "") or '"name":"TaskStop"' in line.replace(" ", ""):
             ended.update(STOPPED.findall(line))
     return [i for i in dict.fromkeys(started) if i not in ended]
+
+
+def overtaken(transcript, since) -> bool:
+    """The agent is already in its next turn: a notice of its own background work reached it after SINCE (the end of the turn being
+ judged) and it has answered. 24 of 279 verdicts from 12/15 to 12/18 came out for a turn left behind like this."""
+    told = False
+    try:
+        with open(transcript, "rb") as f:
+            f.seek(max(0, os.fstat(f.fileno()).st_size - 2_000_000))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+    except (OSError, TypeError):
+        return False
+    for line in lines:
+        if not told and "<task-notification>" not in line:
+            continue
+        try:
+            d = json.loads(line)
+            at = datetime.fromisoformat(d["timestamp"].replace("Z", "+00:00")).timestamp()
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+        if d.get("isSidechain") or at < since:
+            continue
+        if told and d.get("type") == "assistant":
+            return True
+        told = told or d.get("type") in ("user", "attachment") and not d.get("toolUseResult")
+    return False
+
+
+def in_queue(job) -> list:
+    """[(id, open, text)] of the branches JOB handed to the merge queue since it started, oldest first (mergeq.outcome)."""
+    try:
+        from core import mergeq
+        rows = [r for r in mergeq.items() if r.get("job") == job.get("id")][-6:]
+        return [(r["id"], o["open"], o["text"]) for r in rows for o in [mergeq.outcome(r)]]
+    except Exception:                             # noqa: BLE001 (no queue to read: judged as before)
+        return []
+
+
+def queue_news(job, ids) -> str:
+    """The message that wakes an agent waiting on hand-ins IDS once every one of them is settled, else ""."""
+    rows = [x for x in in_queue(job) if x[0] in ids]
+    if not rows or any(x[1] for x in rows):
+        return ""
+    return i18n.t("prompts.supervise.queue_news", v1=job.get("key") or "-", rows="\n".join(x[2] for x in rows))
+
+
+def still_going(job, out, request, claude, transcript, since) -> dict | None:
+    """The `wait` verdict for an agent sent back (OUT) while the records show something that will wake it, when a second small
+ question says that result is all it lacks; on a no, or any failure, it is sent back as before. Asked apart, never in the
+ verdict's own call: a field and a paragraph added there made that call pass more (2026-12-18 replay: 0f25/2, 3 of 3)."""
+    if out.get("verdict") != "continue":
+        return None
+    queue = in_queue(job)
+    ids = [q[0] for q in queue if q[1]]
+    if not ids and not (since and overtaken(transcript, since)):
+        return None
+    rows = "\n".join(q[2] for q in queue) if ids else i18n.t("prompts.supervise.waiting_notice")
+    try:
+        got = _ask(claude, WAITING_SYSTEM, i18n.t("prompts.supervise.waiting_request", request=request, rows=rows,
+                   missing="\n".join(f"- {m}" for m in out.get("missing") or []), why=out.get("why") or ""), WAITING_SCHEMA)
+    except Exception:                             # noqa: BLE001
+        return None
+    cost = (out.get("cost") or 0) + (got.get("cost") or 0)
+    if got.get("waiting") is not True:
+        out["cost"] = cost
+        return None
+    return {"verdict": "wait", "pending": ids, "queue": ids, "why": got.get("why") or out.get("why") or "", "cost": cost, "at": time.time()}
 
 
 def wait_nudge(job, ids, idle_min) -> str:
@@ -421,8 +514,8 @@ def evidence(job, final_text, log: Path, pending, files=()) -> str:
     return "\n\n".join(out)
 
 
-def check(job, final_text, log: Path, claude, can_wait=True, transcript=None) -> dict:
-    """Verdict on a turn the main agent just ended: {verdict: wait | done | continue | need_user | unchecked,...}."""
+def check(job, final_text, log: Path, claude, can_wait=True, transcript=None, since=None) -> dict:
+    """Verdict on the turn the main agent ended at SINCE: {verdict: wait | done | continue | need_user | unchecked,...}."""
     base = (job.get("supervise") or {}).get("base") or {}
     path = transcript or base.get("transcript")
     pending = pending_background(path, base.get("offset", 0) if str(path) == base.get("transcript") else 0) if path else []
@@ -439,6 +532,9 @@ def check(job, final_text, log: Path, claude, can_wait=True, transcript=None) ->
         out = _ask(claude, VERDICT_SYSTEM, request, VERDICT_SCHEMA)
     except Exception as e:                       # noqa: BLE001
         return {"verdict": "unchecked", "why": i18n.t("prompts.supervise.check_err", e=e)[:300], "at": time.time()}
+    held = still_going(job, out, request, claude, path, since) if can_wait else None
+    if held:
+        return held
     out = no_windows(out, final_text, log)       # the model's own items only, before the code checks add theirs
     out = live_codes(job, out)
     if pending and out.get("verdict") == "done":

@@ -58,9 +58,9 @@ MAX_RETYPE = int(os.environ.get("DISPATCH_MAX_RETYPE") or 3)      # in-session p
 MAX_RESUME = int(os.environ.get("DISPATCH_MAX_RESUME") or 2)      # lost-process continuations per chain
 ACTIVE_SEC = 40 * 60       # past the run cap, a sign of work this recent means the agent is working, not hung
 RESUMABLE = ("vanished", "exited", "timeout")
-KIND_ZH = {"api_error": i18n.t("server.liveness.api_error"), "stall": i18n.t("server.liveness.stall"), "vanished": i18n.t("server.liveness.vanished"), "exited": i18n.t("server.liveness.exited"),
-           "timeout": i18n.t("server.liveness.timeout"), "quota": i18n.t("server.liveness.quota"), "worker": i18n.t("server.liveness.worker"), "turn": i18n.t("server.liveness.turn"),
-           "account": i18n.t("server.liveness.account")}
+KIND_ZH = i18n.Words({"api_error": "server.liveness.api_error", "stall": "server.liveness.stall", "vanished": "server.liveness.vanished", "exited": "server.liveness.exited",
+           "timeout": "server.liveness.timeout", "quota": "server.liveness.quota", "worker": "server.liveness.worker", "turn": "server.liveness.turn",
+           "account": "server.liveness.account"})
 QUOTA = re.compile(r"usage limit|hit your (usage )?limit|limit reached|credit balance|out of (extra )?usage", re.I)
 
 

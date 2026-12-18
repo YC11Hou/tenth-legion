@@ -24,6 +24,7 @@ from . import endpoints
 from . import lessons
 from . import sourcecheck
 from . import vault
+import ai  # noqa: E402 (its errors in words that say what to do, ai/faults.py)
 import selfdo  # noqa: E402 
 import tripjob  # noqa: E402 
 import accountswitch  # noqa: E402 (an old account's session goes on only over a switch he spoke of, 12/16)
@@ -31,6 +32,7 @@ import donecheck  # noqa: E402 (completion check: the one completion gate shared
 import frontgate  # noqa: E402 
 from overseer import keeper as overseer_keeper  # noqa: E402 (what he handed over, until it is really done)
 from overseer import view as overseer_view  # noqa: E402
+from overseer import promises  # noqa: E402 (convention: a time he is told is kept by the service, not by this session)
 import requirements  # noqa: E402 (requirements roll-up: this matter's earlier requirements before Tenth Legion replies,)
 threading.Thread(target=requirements.warm, name="requirements-warm", daemon=True).start()
 from .rich import deliver, missed_note
@@ -167,12 +169,15 @@ def check_sources(b, reply, res, resubmit):
  SOURCE_HOLDS times; still unread after that -> the unsourced sentences are left out (nothing if that leaves
  nothing). No notice about the check ever reaches his chat, only the log. Returns
  (held, reply to send). The completion check (check_done) runs first, on every reply."""
+    if res.get("fault"):            # another AI's error, explained: nothing it could redo
+        return False, reply
     held, reply = check_done(b, reply, res, resubmit)
     if held:
         return True, reply
     if res.get("tools") is None:    # reply taken from the transcript: no tool record, nothing to judge
         return False, reply
-    miss = sourcecheck.missing(reply, getattr(b, "read_tools", None) or []) if reply and res["ok"] else None
+    known = " ".join((getattr(getattr(b, "stream", None), "mainlines", None) or {}).values())     # read by code for this session
+    miss = sourcecheck.missing(reply, getattr(b, "read_tools", None) or [], known) if reply and res["ok"] else None
     if not miss:
         return False, reply
     n = int(getattr(b, "source_held", 0) or 0)
@@ -273,6 +278,15 @@ def settle_turn(msgs, how="answered"):
     backlog.answered([m.get("mid") for m in msgs or [] if not m.get("replaying")], how)
 
 
+def end_turn(w, lock, field, mine):
+    """Settle MINE, the list of messages of the turn of W (its attribute FIELD) that just ended. A turn begun meanwhile has
+ a list of its own, which stays: wiped, its message was answered but never settled, and answered again after a restart."""
+    settle_turn(mine)
+    with lock:
+        if getattr(w, field, None) is mine:
+            setattr(w, field, [])
+
+
 def fresh_after_fallback(w, key, s, model):
     """A session the Opus safeguards flagged stays on the fallback model (claude-opus-4-8) for every later turn, since
  the flagged text stays in its context: renew its session id, so the next message starts a fresh session with
@@ -290,6 +304,15 @@ def unusable(err) -> bool:
 def same_ai(s) -> bool:
     """Whether stream S still runs on the AI chosen for the chat (ClaudeStream.current)."""
     return getattr(s, "current", lambda: True)()
+
+
+def hand_over(ch, chat_id, reply, workspace):
+    """Send a finished reply. A piece the service sent since his last message is not attached a second time, and a time
+ named in it is noted for the promise keeper (the web log is read there by itself)."""
+    reply = promises.unsent(reply, chat_id)
+    sent = deliver(ch, chat_id, reply, workspace)
+    promises.heard(ch.name, chat_id, reply)
+    return sent
 
 
 class Brain:
@@ -324,11 +347,13 @@ class Brain:
                 return s
             if s:
                 s.stop()
-            sys_prompt = w.prompts.build(main_session=True, heartbeat=False,
+            lines = w.prompts.mainlines()
+            sys_prompt = w.prompts.build(main_session=True, heartbeat=False, lines=lines,
                                          channel=" / ".join(c.name.capitalize() for c in w.chs.values()))
             self.key = key
             self.stream = ClaudeStream(w.runner, w.cfg["workspace"], sys_prompt, sid, existed and w.resumable(key, sid),
                                        self.on_result, on_event=self.on_event)
+            self.stream.mainlines = lines
             log.info("brain lane %s: session %s %s", self.lane, sid[:8], "resumed" if existed else "started")
             return self.stream
 
@@ -357,7 +382,7 @@ class Brain:
             if not s.busy() or s.compacting:
                 ch.progress(chat_id, self.own_ids({"type": "start"}))
             self.active = time.time()
-            s.send(note + "\n\n" + prompt)
+            s.send(note + "\n\n" + w.prompts.mainlines_news(s) + prompt)
         log.info("brain lane %s: message handed over at once (main session %s)", self.lane, "busy" if busy_on else "idle")
 
     def resubmit(self, text):
@@ -446,11 +471,11 @@ class Brain:
         if s is not self.stream or not self.to:
             return
         ch, chat_id = self.to
-        self.active = time.time()
+        self.active, mine = time.time(), self.msgs
         if res is None:
             with w.lock:
                 self.stream = None
-                if s.resume and unusable(s.stderr_tail):
+                if (s.resume or s.got_result) and unusable(s.stderr_tail):
                     w.sessions.reset(self.key)
             log.warning("brain lane %s: claude exited: %s", self.lane, s.stderr_tail[-300:])
             msgs, self.msgs = self.msgs, []         # spare1: the message was lost here
@@ -459,8 +484,11 @@ class Brain:
         if backlog.net_down(res.get("text")):
             if retry_transient(self, res["text"], self.resubmit, lambda: bool(self.msgs) and self.stream is s):
                 return
-            msgs, self.msgs = self.msgs, []
-            return park(w, ch, chat_id, msgs, res["text"], lambda ev: ch.progress(chat_id, self.own_ids(ev)), res)
+            theirs = ai.explain("chat", res["text"], final=True)
+            if not theirs:
+                msgs, self.msgs = self.msgs, []
+                return park(w, ch, chat_id, msgs, res["text"], lambda ev: ch.progress(chat_id, self.own_ids(ev)), res)
+            res = {**res, "ok": False, "fault": True, "text": theirs}
         backlog.mark_up("call")
         self.net_retries = 0
         if res["ok"]:
@@ -475,7 +503,7 @@ class Brain:
         if reply and res["ok"] and hold_handoff(self, reply, self.resubmit):
             return
         held, reply = check_sources(self, reply, res, self.resubmit)
-        if held or check_lanes(self, w, self.lane, reply, self.resubmit):
+        if held or not res.get("fault") and check_lanes(self, w, self.lane, reply, self.resubmit):
             return
         if reply and ch.name == "voice" and repeats(reply, w.router.recent, self.said):
             log.info("brain lane %s: reply repeats what was just said, not spoken again: %s", self.lane, reply[:80])
@@ -484,15 +512,14 @@ class Brain:
             except Exception:
                 log.exception("lane %s repeated reply not shown", self.lane)
             reply = ""
-        settle_turn(self.msgs)
-        self.msgs = []
+        end_turn(self, w.lock, "msgs", mine)
         ch.progress(chat_id, self.own_ids({"type": "end", "has_reply": bool(reply)}))
         if reply:
             w.router.remember("Tenth Legion", reply)
             lanesync.record(w.replies(), w.tag(self.lane), self.said, reply)
             sent = None
             try:
-                sent = deliver(ch, chat_id, reply, w.cfg["workspace"])
+                sent = hand_over(ch, chat_id, reply, w.cfg["workspace"])
             except Exception:
                 log.exception("lane %s reply send failed", self.lane)
             with w.lock:
@@ -693,8 +720,8 @@ class ChatWorker(threading.Thread):
             return
         if not backlog.poll():
             return
-        if self.busy() or self.restarting or self.q.qsize():
-            return
+        if self.busy() or self.restarting or self.q.qsize() or self.turn_msgs and self.idle_ticks < 2:
+            return          # turn_msgs left: the last turn has ended but is not settled yet
         with self.lock:
             e = backlog.take(self.owner())
             if not e:
@@ -710,7 +737,7 @@ class ChatWorker(threading.Thread):
                     log.exception("backlog notice send failed")
             log.info("backlog: replaying a message kept at %s (%s)", e.get("at"), (e.get("said") or "")[:60])
             new_turn(self, e.get("said", ""), False)
-            self.turn_msgs = [e]
+            self.turn_msgs, self.idle_ticks = [e], 0
             self.submit(e["chat_id"], backlog.replay_prompt(e, localtz.name()),
                         e.get("session_key") or e["chat_id"], ch=ch)
 
@@ -935,7 +962,7 @@ class ChatWorker(threading.Thread):
             if not self.stream.busy():
                 self.turn_by = self.ch.name     # who opened this turn: a spoken follow-up joins a voice-opened one
                 self.progress({"type": "start"})
-            self.stream.send(prompt)
+            self.stream.send(self.prompts.mainlines_news(self.stream) + prompt)
         self.ch.typing(chat_id)
 
     def own_session(self, key, sid, existed, s=None):
@@ -953,10 +980,12 @@ class ChatWorker(threading.Thread):
     def start_stream(self, chat_id, sid, resume):
         self.chat_id = chat_id
         self.recent_since = datetime.now(localtz.STORE).strftime("%Y-%m-%dT%H:%M:%S")   # record clock, like the worklog
-        sys_prompt = self.prompts.build(main_session=True, heartbeat=False,
+        lines = self.prompts.mainlines()
+        sys_prompt = self.prompts.build(main_session=True, heartbeat=False, lines=lines,
                                         channel=" / ".join(c.name.capitalize() for c in self.chs.values()))
         self.stream = ClaudeStream(self.runner, self.cfg["workspace"], sys_prompt, sid, resume, self.on_result,
                                    on_event=self.on_event)
+        self.stream.mainlines = lines       # what this session was told; later changes go out with a message
         return self.stream
 
     def on_result(self, s, res):
@@ -968,12 +997,15 @@ class ChatWorker(threading.Thread):
                 # gone session -> fresh one; fresh start on an id that already has a transcript -> resume it.
                 pending, self.stream = self.pending, None
                 self.pending = []
-                gone = s.resume and unusable(s.stderr_tail)
+                gone = (s.resume or s.got_result) and unusable(s.stderr_tail)     # another AI's program may lose it half way
                 in_use = not s.resume and "already in use" in s.stderr_tail
                 if pending and (gone or in_use):
                     log.warning("claude stream: session %s %s, retrying", s.sid, "gone" if gone else "in use")
                     self.start_stream(self.chat_id, self.sessions.reset(self.session_key) if gone else s.sid,
                                       resume=in_use)
+                    past = "\n".join(self.router.recent_text().splitlines()[:-1]) if gone else ""
+                    if past:
+                        pending = [f"[Runtime: this is a fresh session (another AI was chosen, or the old session is gone). Last exchanges:\n{past}]\n\n{pending[0]}", *pending[1:]]
                     for p in pending:
                         self.pending.append(p)
                         self.stream.send(p)
@@ -989,12 +1021,16 @@ class ChatWorker(threading.Thread):
                         log.exception("exit notice send failed")
                 return
             self.pending, self.turn_by = [], None
+            mine = getattr(self, "turn_msgs", [])
             if backlog.net_down(res.get("text")):
                 if retry_transient(self, res["text"], lambda t: self.submit(self.chat_id, t, self.session_key),
                                    lambda: bool(getattr(self, "turn_msgs", []))):
                     return
-                msgs, self.turn_msgs = getattr(self, "turn_msgs", []), []
-                return park(self, self.ch, self.chat_id, msgs, res["text"], self.progress, res)
+                theirs = ai.explain("chat", res["text"], final=True)
+                if not theirs:
+                    msgs, self.turn_msgs = getattr(self, "turn_msgs", []), []
+                    return park(self, self.ch, self.chat_id, msgs, res["text"], self.progress, res)
+                res = {**res, "ok": False, "fault": True, "text": theirs}      # the network works: it is that AI's own fault
             backlog.mark_up("call")
             self.net_retries = 0
             if res["ok"]:
@@ -1013,17 +1049,16 @@ class ChatWorker(threading.Thread):
             return
         resubmit = lambda text: self.submit(self.chat_id, text, self.session_key)
         held, reply = check_sources(self, reply, res, resubmit)
-        if held or check_lanes(self, self, "main", reply, resubmit):
+        if held or not res.get("fault") and check_lanes(self, self, "main", reply, resubmit):
             return
-        settle_turn(getattr(self, "turn_msgs", []))
-        self.turn_msgs = []
+        end_turn(self, self.lock, "turn_msgs", mine)
         if reply:
             self.router.remember("Tenth Legion", reply)
             lanesync.record(self.replies(), self.tag("main"), getattr(self, "said", ""), reply)
         self.progress({"type": "end", "has_reply": bool(reply)})
         if reply:
             try:
-                sent = deliver(self.ch, self.chat_id, reply, self.cfg["workspace"])    # images / pages in it go as media
+                sent = hand_over(self.ch, self.chat_id, reply, self.cfg["workspace"])    # images / pages in it go as media
                 if missed_note(sent):           # an image that did not go out is told to this session's next turn
                     with self.lock:
                         self.route_notes.append(missed_note(sent))

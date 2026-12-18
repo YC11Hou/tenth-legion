@@ -1,17 +1,17 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Tenth Legion setup</title>
+<title>{{onboard.btn.title}}</title>
 <link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/static/css/onboard.css">
 </head>
 <body>
 <main id="ob">
-  <header><span class="seal" aria-hidden="true">T</span><h1 id="ob-title">Tenth Legion</h1><span id="ob-step"></span></header>
+  <header><span class="seal" aria-hidden="true">T</span><h1 id="ob-title">{{onboard.btn.title}}</h1><span id="ob-step"></span></header>
   <a id="ob-chat" href="/setup" hidden></a>
-  <section id="ob-group"></section>
+  <section id="ob-group" data-login="{{onboard.btn.login}}"></section>
   <footer>
     <button id="ob-back" type="button" hidden></button>
     <span class="grow"></span>

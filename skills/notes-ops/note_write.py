@@ -83,7 +83,7 @@ end run'''
 def osa(script, *argv):
     r = subprocess.run(["osascript", "-e", script, *argv], capture_output=True, text=True)
     if r.returncode != 0:
-        raise Refused("osascript failed: " + r.stderr.strip()[:300])
+        raise Refused(i18n.t("server.notes.err.app", why=r.stderr.strip()[:300]))
     return r.stdout
 
 
@@ -155,7 +155,7 @@ def locked(note_id):
         except OSError:
             if time.time() > deadline:
                 fh.close()
-                raise Refused(f"another writer held the note lock for more than {LOCK_WAIT_S}s")
+                raise Refused(i18n.t("server.notes.err.locked", n=LOCK_WAIT_S))
             time.sleep(0.3)
     try:
         yield
@@ -186,19 +186,19 @@ def recreate(note_id, path, new):
     (MOVED_DIR / (_key(note_id) + ".id")).write_text(new_id)
     _, readback = live(new_id)
     if text_lines(readback) != text_lines(new):
-        raise Refused(f"recreated the note as {new_id} but its readback differs too")
+        raise Refused(i18n.t("server.notes.err.recreated_differs", id=new_id))
     return new_id, readback
 
 
 def commit(note_id, stamp, cur, new):
     # Caller holds the lock and has just read (stamp, cur). Writes NEW, verifies, restores CUR on any mismatch.
     if moved_to(note_id):
-        raise Refused(f"this note broke and was replaced by {moved_to(note_id)}; re-resolve the note by name")
+        raise Refused(i18n.t("server.notes.err.moved", id=moved_to(note_id)))
     if norm(new) == norm(cur):
         return "no change to write"
     # Compare visible text, not markup: Notes pads tables with long style attributes that a clean render omits.
     if sum(map(len, text_lines(new))) < 0.5 * sum(map(len, text_lines(cur))):
-        raise Refused("new body is empty or less than half the current one; writing it would wipe the note")
+        raise Refused(i18n.t("server.notes.err.shrunk"))
     # Notes can silently drop tables on set body, so keep the pre-write body on disk first.
     _at(BACKUP_DIR, note_id).mkdir(parents=True, exist_ok=True)
     backup = _at(BACKUP_DIR, note_id) / (_key(note_id) + time.strftime("-%Y%m%d-%H%M%S.html"))

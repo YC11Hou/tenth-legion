@@ -73,5 +73,7 @@
   "server.overseer.brief_unread": "⚠️ 没来得及读回 {n}：{names}",
   "server.overseer.answered": "对话里已答复，两处原文都核过",
   "server.overseer.sendlog": "对外发送记录",
-  "server.overseer.unsent": "{at}–{to} 对外发送记录 0 条"
+  "server.overseer.unsent": "{at}–{to} 对外发送记录 0 条",
+  "server.overseer.finished_void": "；另有 {n} 条中途作废，没有核",
+  "server.overseer.only_files": "（只发了图片 / 文件：{names}）"
 }

@@ -5,8 +5,7 @@
 // cached. The server stamps VERSION with offline.html's mtime, so a changed page installs a new worker.
 const VERSION = "__V__", CACHE = "tenthlegion-offline-" + VERSION, PAGE = "/static/offline.html", WAIT = 12000;
 // A worker has no i18n.js: its one string is copied from i18n/<lang>/ui.json, the language from ?lang= (app.js registers it).
-const LANG = (() => { try { return new URL(self.location.href).searchParams.get("lang") || ""; } catch (e) { return ""; } })()
-  || ((self.navigator && self.navigator.language) || "").replace(/^zh.*/, "zh-CN");
+const LANG = (() => { try { return new URL(self.location.href).searchParams.get("lang") || ""; } catch (e) { return ""; } })();
 const TEXT = { en: { "ui.sw.newMessage": "New message" }, "zh-CN": { "ui.sw.newMessage": "新消息" } };
 const t = (k) => (TEXT[LANG] || TEXT.en)[k] || TEXT.en[k];
 

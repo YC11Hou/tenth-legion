@@ -50,21 +50,21 @@ PAIR_SEC = 10          # a Notification this close to an auto-allowed Permission
 _HOME = re.escape(str(Path.home()))
 _ROOTS = rf"(?:/|~|\$HOME|\$\{{HOME\}}|{_HOME}|/Users|/System|/Library|/etc|/usr|/private|\.\.?)/?\*?"
 RISKY = [(re.compile(p), why) for p, why in (
-    (rf"\brm\s+(?:-\w+\s+)*-\w*[rR]\w*\s+(?:-\w+\s+)*['\"]?{_ROOTS}['\"]?(?:\s|;|&|\||$)", i18n.t("server.approval.rm_root")),
-    (r"\bsudo\s+rm\b", i18n.t("server.approval.sudo_rm")),
-    (r"\bgit\s+push\b[^;&|]*(?:\s-f\b|--force|\s\+\S)", i18n.t("server.approval.force_push")),
-    (r"\bgit\s+reset\s+[^;&|]*--hard", i18n.t("server.approval.reset_hard")),
-    (r"\bgit\s+clean\s+[^;&|]*-\w*f", i18n.t("server.approval.clean")),
-    (r"\bgit\s+checkout\s+(?:\S+\s+)?--\s", i18n.t("server.approval.checkout")),
-    (r"\bgit\s+restore\b(?![^;&|]*--staged)", i18n.t("server.approval.restore")),
-    (r"\bgit\s+stash\b(?!\s+list)", i18n.t("server.approval.stash")),
-    (r"\bgit\s+branch\s+[^;&|]*-D\b", i18n.t("server.approval.branch_d")),
-    (r"\bgit\s+(?:filter-repo|filter-branch)\b", i18n.t("server.approval.rewrite")),
-    (r"\b(?:mkfs|newfs_\w+|fdisk)\b|\bdiskutil\s+(?:erase|zero|partition)|\bdd\b[^;&|]*\bof=/dev/", i18n.t("server.approval.format")),
-    (r"\bcsrutil\s+(?:disable|enable|clear|authenticated-root)|\bnvram\s+(?:-c|-d|\S+=)|\bspctl\s+--master", i18n.t("server.approval.security")),
-    (r"\b(?:rm|mv|shred|chmod|chown)\b[^;&|\n]*(?:~|\$HOME|" + _HOME + r")/\.(?:ssh|gnupg|aws)\b", i18n.t("server.approval.keys_write")),
+    (rf"\brm\s+(?:-\w+\s+)*-\w*[rR]\w*\s+(?:-\w+\s+)*['\"]?{_ROOTS}['\"]?(?:\s|;|&|\||$)", "server.approval.rm_root"),
+    (r"\bsudo\s+rm\b", "server.approval.sudo_rm"),
+    (r"\bgit\s+push\b[^;&|]*(?:\s-f\b|--force|\s\+\S)", "server.approval.force_push"),
+    (r"\bgit\s+reset\s+[^;&|]*--hard", "server.approval.reset_hard"),
+    (r"\bgit\s+clean\s+[^;&|]*-\w*f", "server.approval.clean"),
+    (r"\bgit\s+checkout\s+(?:\S+\s+)?--\s", "server.approval.checkout"),
+    (r"\bgit\s+restore\b(?![^;&|]*--staged)", "server.approval.restore"),
+    (r"\bgit\s+stash\b(?!\s+list)", "server.approval.stash"),
+    (r"\bgit\s+branch\s+[^;&|]*-D\b", "server.approval.branch_d"),
+    (r"\bgit\s+(?:filter-repo|filter-branch)\b", "server.approval.rewrite"),
+    (r"\b(?:mkfs|newfs_\w+|fdisk)\b|\bdiskutil\s+(?:erase|zero|partition)|\bdd\b[^;&|]*\bof=/dev/", "server.approval.format"),
+    (r"\bcsrutil\s+(?:disable|enable|clear|authenticated-root)|\bnvram\s+(?:-c|-d|\S+=)|\bspctl\s+--master", "server.approval.security"),
+    (r"\b(?:rm|mv|shred|chmod|chown)\b[^;&|\n]*(?:~|\$HOME|" + _HOME + r")/\.(?:ssh|gnupg|aws)\b", "server.approval.keys_write"),
     (r"\b(?:cat|cp|scp|base64|curl|less|head|tail)\b[^;&|\n]*/\.(?:ssh|gnupg|aws)/(?:id_[a-z0-9]+\b(?!\.pub)|credentials\b|\S*\.pem\b)",
-     i18n.t("server.approval.keys_read")),
+     "server.approval.keys_read"),
 )]
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?(?:\n\s*\2\s*(?:\n|$)|$)", re.S)
 SAFEGUARD = re.compile(r"safeguards (?:flagged|stopped)")
@@ -86,7 +86,7 @@ def policy(tool, inp) -> tuple:
     inp = inp if isinstance(inp, dict) else {}
     text = " ".join(str(inp.get(k) or "") for k in ("command", "file_path", "notebook_path", "path")) if inp else ""
     text = HEREDOC.sub("<<heredoc\n", text or json.dumps(inp, ensure_ascii=False))
-    hit = next((why for rx, why in RISKY if rx.search(text)), None)
+    hit = next((i18n.t(why) for rx, why in RISKY if rx.search(text)), None)
     return (False, hit) if hit else (True, "")
 
 

@@ -25,10 +25,11 @@ if str(TENTHLEGION) not in sys.path:
 from core import home as jvhome  # noqa: E402 (the data root)
 CONFIG = jvhome.config()
 STATE = jvhome.state("ai")
-KEYS = STATE / "keys.json"
+KEYS = Path(os.environ.get("TENTHLEGION_AI_KEYS") or STATE / "keys.json")       # a test of new settings brings its own file
 SESSIONS = STATE / "sessions"
 ROLES = ("chat", "dispatch", "judge")
 _cache = {"stamp": None, "cfg": {}}
+_hidden = {}            # the saved keys as hide last read them
 
 
 class NotReady(RuntimeError):
@@ -131,6 +132,19 @@ def redact(text: str) -> str:
     return re.sub(r"\b(?:(?:sk|xai|gsk|AIza|tp|nvapi|hf|csk|fw|cpk|nt_live|ghp|gho|github_pat|ABSK|rc|vck)[-_A-Za-z0-9]{16,}|[0-9a-f]{32}\.\w{8,})", "***", text)
 
 
+def hide(raw):
+    """RAW (str or bytes) as a program printed it, any saved key starred over, same length: what is shown and kept as it streams."""
+    try:
+        stamp = KEYS.stat().st_mtime_ns
+    except OSError:
+        return raw
+    if _hidden.get("stamp") != stamp:
+        _hidden.update(stamp=stamp, keys=[k for k in _read(KEYS, {}).values() if len(k) > 7])
+    for k in _hidden["keys"]:
+        raw = raw.replace(k.encode(), b"*" * len(k.encode())) if isinstance(raw, bytes) else raw.replace(k, "*" * len(k))
+    return raw
+
+
 def find_bin(name: str, configured: str = "") -> str:
     """The program NAME: the configured one, else on PATH or where installers put it ("" when absent)."""
     if configured:
@@ -144,12 +158,12 @@ def claude_bin() -> str:
     return own if own and os.access(own, os.X_OK) else find_bin("claude")
 
 
-def resolve(provider: str, model: str = "") -> Route:
-    """How PROVIDER runs on this Mac: its runtime, address, models and capabilities."""
+def resolve(provider: str, model: str = "", own=None, secret=None) -> Route:
+    """How PROVIDER runs on this Mac: its runtime, address, models and capabilities; OWN / SECRET: not saved yet."""
     spec = catalog.PROVIDERS.get(provider)
     if not spec:
         raise NotReady(f"unknown AI provider: {provider}")
-    own = (settings().get("providers") or {}).get(provider) or {}
+    own = ((settings().get("providers") or {}).get(provider) or {}) if own is None else own
     anthropic_url, openai_url = spec.get("anthropic_url", ""), own.get("base_url") or spec.get("openai_url", "")
     if spec["runtime"] == "compatible":
         runtime = own.get("runtime") or ("claude-code" if anthropic_url and not own.get("base_url") and claude_bin() else "builtin")
@@ -159,7 +173,7 @@ def resolve(provider: str, model: str = "") -> Route:
                "acp": lambda: find_bin(spec["agent"], own.get("bin", ""))}.get(runtime, lambda: "")()
     url = anthropic_url if runtime == "claude-code" and provider != "claude" and not spec.get("cloud") else openai_url
     return Route(provider, runtime, model or own.get("model") or spec.get("model", ""),
-                 own.get("small_model") or spec.get("small_model", ""), url.rstrip("/"), program, key(provider),
+                 own.get("small_model") or spec.get("small_model", ""), url.rstrip("/"), program, key(provider) if secret is None else secret,
                  catalog.capabilities(provider, runtime))
 
 

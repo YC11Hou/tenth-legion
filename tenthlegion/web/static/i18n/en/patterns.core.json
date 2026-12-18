@@ -136,6 +136,7 @@
   "patterns.sourcecheck.outside": "\\bcompany\\b|\\bschool\\b|\\bprofessor\\b|\\bsupervisor\\b|\\bfamily\\b|\\bfriend\\b|whats\\s*app|\\bwechat\\b|\\be-?mail\\b|\\bsms\\b|verification code|\\bvisa\\b|\\boffer\\b|\\binterview\\b|background check|\\bportal\\b",
   "patterns.sourcecheck.said": "\\b(?:said|replied|answered|told (?:me|us|him|her))\\b",
   "patterns.sourcecheck.self": "\\bApp\\b|\\bMac\\b|iPhone|Tenth ?Legion|\\bserver log\\b|\\brelay\\b|\\bBase\\b|\\bdispatch(?:ed)? job\\b|\\bagent\\b|\\bheartbeat\\b|\\bfront-end\\b|\\bback-end\\b|\\bsimulator\\b|\\bredeploy\\b",
+  "patterns.sourcecheck.person": "\\b(?:you|he himself|him)\\b",
   "patterns.sourcecheck.sms": "\\bsms\\b|imessage|text message",
   "patterns.sourcecheck.wechat": "wechat",
   "patterns.talks.after": "day after tomorrow",
@@ -175,5 +176,12 @@
   "patterns.vault.sep": "",
   "patterns.veil.gen_keep": "",
   "patterns.voice_channel.voice_off": "(?i:\\b(off|stop|pause|quit|voice|rest|standby|sleep)\\b)",
-  "patterns.wincap.findmy": ""
+  "patterns.wincap.findmy": "",
+  "patterns.ai.fault_plan": "(?!)",
+  "patterns.ai.fault_balance": "(?!)",
+  "patterns.ai.fault_model": "(?!)",
+  "patterns.ai.fault_rate": "(?!)",
+  "patterns.ai.fault_key": "(?!)",
+  "patterns.ai.pitch": "(?!)",
+  "patterns.ai.reset": "(?!)"
 }

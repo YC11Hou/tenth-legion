@@ -339,6 +339,11 @@ def set_due(job_id, stage, at, why, now=None) -> dict:
     return edit(go)
 
 
+def promised(k, ts):
+    """The finished piece of card K is due when he was told it comes (overseer/promises.py): one clock, no line about it."""
+    edit(lambda d: d["cards"][k]["due"].update(final=ts) if k in d["cards"] and d["cards"][k]["due"].get("final") != ts else None)
+
+
 def due_at(c, stage) -> float:
     return c["due"].get(stage) or c["since"] + DUE_MIN[stage] * 60
 

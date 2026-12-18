@@ -80,7 +80,7 @@ LI_IN_BLOCK_RE = re.compile(r"<li>(.*?)</li>", re.S)
 
 CIRCLE = "○"
 # seeded by next_week.py; never matchable, and dropped on the day's first real write
-PLACEHOLDER_TEXT = i18n.t("server.timeline.line.placeholder")
+PLACEHOLDERS = {i18n.t("server.timeline.line.placeholder", code=c) for c in i18n.LANGS}
 
 
 def strip_tags(fragment):
@@ -148,7 +148,7 @@ def prefill_items(lines, start, end):
         else:
             m = LI_RE.match(line) or BULLET_RE.match(line)
             text = strip_tags(m.group(1)) if m else ""
-        if text and text != PLACEHOLDER_TEXT:
+        if text and text not in PLACEHOLDERS:
             out.append((i, text))
     return out
 
@@ -162,7 +162,7 @@ def drop_placeholder(lines, start, end):
  """
     for i in range(end - 1, start, -1):
         r = tl_line.parse(lines[i])
-        if r and r.name == PLACEHOLDER_TEXT:
+        if r and r.name in PLACEHOLDERS:
             del lines[i]
             end -= 1
     return end
@@ -203,7 +203,7 @@ def entry_html(start_time, name, slot=None):
 
 def cmd_list(args):
     day = tl_line.find_day(tl_line.load(args.body), args.day)
-    items = [r.name for r in day.rows if r.status == "todo" and r.name != PLACEHOLDER_TEXT]
+    items = [r.name for r in day.rows if r.status == "todo" and r.name not in PLACEHOLDERS]
     if not items:
         print("(no prefilled items)")
     for idx, text in enumerate(items):

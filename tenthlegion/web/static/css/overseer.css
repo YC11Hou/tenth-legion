@@ -5,7 +5,7 @@
 .ov-bar b { flex: none; font-weight: 600; color: var(--text); }
 .ov-bar span { min-width: 0; overflow-wrap: anywhere; }
 .ov-bar:hover { background: var(--surface-2); }
-.rail .ov-bar { flex-direction: column; gap: 2px; }
+.rail .ov-bar { flex-direction: column; gap: 2px; padding: 8px 10px 8px 20px; }
 
 #sheet-body > .ov-sheet { margin-right: 0; }
 .ov-sheet h2 { margin: 0 40px 0 0; font-size: var(--fs-title); font-weight: 600; }

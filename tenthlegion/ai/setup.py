@@ -8,11 +8,13 @@ choice is written only after test got a real answer from that very setup. Keys g
  setup.py list what can be used here, and what each one lacks
  setup.py connect ID [--model M] [--small M] [--url U] [--runtime claude-code|builtin] (the key is read from stdin)
  setup.py test ID one real message, read back
+ setup.py remove ID forget its key, address, models and test; refused while it is in use
  setup.py choose ID [--role chat|dispatch|judge...] all three roles when none is named
 """
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import subprocess
@@ -26,7 +28,7 @@ from pathlib import Path
 
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from ai import ROLES, acp, catalog, codex, shim, store         # noqa: E402
+from ai import ROLES, acp, catalog, codex, faults, shim, store         # noqa: E402
 from core import i18n                                     # noqa: E402
 
 TESTED = store.STATE / "tested.json"
@@ -91,7 +93,7 @@ def _option(pid: str, lang) -> dict:
             "key_url": spec.get("key_url", ""), "accepts_key": spec["kind"] == "key" or bool(spec.get("accepts_key")),
             "free_key": bool(spec.get("local") or spec.get("free_key")), "needs_url": bool(spec.get("needs_url")), "url_hint": spec.get("url_hint", ""), "needs_model": bool(spec.get("needs_model")),
             "base_url": own.get("base_url") or spec.get("openai_url", ""), "model": r.model, "models": models,
-            "has_key": bool(r.key), "talk_only": bool(spec.get("talk_only")), "tested": tested.get("print") == _fingerprint(pid), "recommended": False}
+            "has_key": bool(r.key), "saved": bool(own or store._read(store.KEYS, {}).get(pid)), "talk_only": bool(spec.get("talk_only")), "tested": tested.get("print") == _fingerprint(pid), "recommended": False}
 
 
 def _name(pid: str, lang=None) -> str:
@@ -138,69 +140,110 @@ def ready(options=None) -> bool:
     return r.provider != "codex" or bool(r.key) or codex.signed_in(r.bin)[0]
 
 
-def connect(provider, key=None, base_url=None, model=None, small_model=None, runtime=None) -> dict:
-    """Save what a provider needs. Only the fields given change; an empty string clears one."""
+def _checked(provider, key=None, base_url=None, model=None, small_model=None, runtime=None):
+    """(what is wrong with the fields, the provider's settings with them). An empty string clears a field."""
     spec = catalog.PROVIDERS.get(provider)
     if not spec:
-        return {"ok": False, "error": i18n.t("ai.closed", name=_name(catalog.CLOSED[provider][2])) if provider in catalog.CLOSED else f"unknown provider {provider}"}
+        return i18n.t("ai.closed", name=_name(catalog.CLOSED[provider][2])) if provider in catalog.CLOSED else i18n.t("server.web.unknown_choice", value=provider), None
     if spec.get("settings") is not None and (runtime or base_url):
-        return {"ok": False, "error": i18n.t("ai.error.plan_fixed")}
+        return i18n.t("ai.error.plan_fixed"), None
     if base_url and spec.get("cloud"):
         if not re.fullmatch(r"[\w.-]+" + r"/[\w.:-]+" * (len(spec["cloud"]["places"]) - 1), base_url.strip()):
-            return {"ok": False, "error": i18n.t("ai.error.place", hint=spec["url_hint"])}
+            return i18n.t("ai.error.place", hint=spec["url_hint"]), None
     elif base_url:
         u = urllib.request.urlparse(base_url.strip())
         local = u.hostname in ("localhost", "127.0.0.1", "::1")
         if u.scheme != "https" and not (u.scheme == "http" and local) or not u.hostname or u.username:
-            return {"ok": False, "error": i18n.t("ai.error.url")}
+            return i18n.t("ai.error.url"), None
     if key is not None and any(c.isspace() for c in key.strip()):
-        return {"ok": False, "error": i18n.t("ai.error.key")}
+        return i18n.t("ai.error.key"), None
     if runtime and runtime not in ("claude-code", "builtin"):
-        return {"ok": False, "error": "runtime: claude-code or builtin"}
-    ai = json.loads(json.dumps(store.settings()))
-    own = ai.setdefault("providers", {}).setdefault(provider, {})
-    given = {"base_url": base_url, "model": model, "small_model": small_model, "runtime": runtime}
-    for k, v in given.items():
+        return "runtime: claude-code or builtin", None
+    own = dict((store.settings().get("providers") or {}).get(provider) or {})
+    if base_url and not spec.get("cloud"):          # the whole path copied from a manual: the module adds that part itself
+        base_url = re.sub(r"/(chat/completions|responses|messages)/?$", "", base_url.strip())
+    for k, v in {"base_url": base_url, "model": model, "small_model": small_model, "runtime": runtime}.items():
         if v is not None:
             own[k] = v.strip()
             if not own[k]:
                 del own[k]
+    return "", own
+
+
+def connect(provider, key=None, **given) -> dict:
+    """Save what a provider needs. Only the fields given change; an empty string clears one."""
+    wrong, own = _checked(provider, key, **given)
+    if wrong:
+        return {"ok": False, "error": wrong}
     if any(v is not None for v in given.values()):
+        ai = json.loads(json.dumps(store.settings()))
+        ai.setdefault("providers", {})[provider] = own
         store.save_settings(ai)
     if key is not None:
         store.set_key(provider, key)
     return {"ok": True, "error": ""}
 
 
-def test(provider) -> dict:
+def remove(provider) -> dict:
+    """Forget the key, address, models and test of PROVIDER. Refused while a role uses it: nothing may switch by itself."""
+    if provider not in catalog.PROVIDERS:
+        return {"ok": False, "error": i18n.t("server.web.unknown_choice", value=provider)}
+    used = [r for r in ROLES if store.route(r).provider == provider]
+    if used:
+        return {"ok": False, "error": i18n.t("ai.error.in_use", name=_name(provider), roles=i18n.t("ai.ui.sep").join(i18n.t(f"ai.ui.role.{r}") for r in used))}
+    ai = json.loads(json.dumps(store.settings()))
+    if (ai.get("providers") or {}).pop(provider, None) is not None:
+        store.save_settings(ai)
+    store.set_key(provider, "")
+    seen = store._read(TESTED, {})
+    if seen.pop(provider, None):
+        store.write_private(TESTED, seen)
+    return {"ok": True, "error": ""}
+
+
+def test(provider, key=None, **given) -> dict:
     """One real message through the same path every turn uses; passes only when the code word comes back.
 
- Another AI is asked with a tool on offer: some services answer plain questions and refuse every call with tools."""
-    word, t0 = uuid.uuid4().hex[:8], time.time()
-    done = lambda ok, reply="", error="": {"ok": ok, "reply": reply, "error": store.redact(error)[:400], "seconds": round(time.time() - t0, 1)}  # noqa: E731
+ KEY / GIVEN: new settings, saved only once they answered, so a wrong key never replaces one in use. Another AI is asked
+ with a tool on offer: some services answer plain questions and refuse every call with tools."""
+    word, t0, key = uuid.uuid4().hex[:8], time.time(), key if key is None else key.strip()
+    done = lambda ok, reply="", error="": {"ok": ok, "reply": reply, "error": store.redact(error.replace(key, "***") if key else error)[:900], "seconds": round(time.time() - t0, 1)}  # noqa: E731
+    wrong, own = _checked(provider, key, **given)
+    if wrong:
+        return done(False, error=wrong)
+    saved = (store.settings().get("providers") or {}).get(provider) or {}
+    new = key is not None or own != saved
+    had = new and (saved or store.key(provider))
+    r = store.resolve(provider, own=own, secret=key)
+
+    def failed(error):
+        return done(False, error=error + (f"\n\n{i18n.t('ai.error.kept_old')}" if had else ""))
     try:
-        r = store.resolve(provider)
         shim.check(r)
     except store.NotReady as e:
-        return done(False, error=str(e))
+        return failed(str(e))
     try:
         if r.runtime == "codex" and not codex.prove(r.bin, again=True):
-            return done(False, error=i18n.t("ai.error.gate"))
+            return failed(i18n.t("ai.error.gate"))
         if r.runtime == "acp" and not acp.prove(catalog.PROVIDERS[provider]["agent"], r.bin, again=True):
-            return done(False, error=i18n.t("ai.error.acp_gate", name=_name(provider)))
+            return failed(i18n.t("ai.error.acp_gate", name=_name(provider)))
     except codex.Unfinished:
-        return done(False, error=i18n.t("ai.error.gate_slow"))
+        return failed(i18n.t("ai.error.gate_slow"))
     cfg = json.loads(json.dumps(store.config()))
     ai = cfg.setdefault("ai", {})
+    ai.setdefault("providers", {})[provider] = own
     ai["roles"] = {role: {"provider": provider} for role in ROLES}
     with tempfile.TemporaryDirectory(prefix="tenthlegion-ai-") as tmp:
         conf = Path(tmp) / "config.json"
         store.write_private(conf, cfg)
         env = {**os.environ, "TENTHLEGION_CONFIG": str(conf), "TENTHLEGION_STATE_DIR": str(store.STATE.parent)}
+        if key is not None:
+            env["TENTHLEGION_AI_KEYS"] = str(Path(tmp) / "keys.json")
+            store.write_private(Path(env["TENTHLEGION_AI_KEYS"]), {provider: key})
         for k in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"):
             env.pop(k, None)
         if provider != "claude":
-            env["CLAUDE_CODE_MAX_RETRIES"] = "2"        # its usual ten tries make a wrong key wait for minutes
+            env["CLAUDE_CODE_MAX_RETRIES"] = "1"        # its usual ten tries make a wrong key wait for minutes
         cmd = [sys.executable, str(Path(shim.__file__)), "judge", "-p", f"Reply with exactly this word and nothing else: {word}",
                "--model", "opus", "--tools", "" if provider == "claude" else "Read", "--strict-mcp-config", "--no-session-persistence", "--output-format", "json"]
         if provider == "claude":
@@ -209,14 +252,15 @@ def test(provider) -> dict:
             p = subprocess.run(cmd, cwd=tmp, env=env, capture_output=True, text=True, timeout=TEST_S, stdin=subprocess.DEVNULL)
             d = json.loads(p.stdout.strip().splitlines()[-1])
         except subprocess.TimeoutExpired:
-            return done(False, error=i18n.t("ai.error.timeout", s=TEST_S))
+            return failed(faults.explain(r, f"no answer within {TEST_S} s", here=True) if provider != "claude" else i18n.t("ai.error.timeout", s=TEST_S))
         except (ValueError, IndexError):
-            return done(False, error=(p.stderr or p.stdout)[-300:])
+            return failed((p.stderr or p.stdout)[-300:])
     reply = str(d.get("result") or "").strip()
-    if d.get("is_error") and provider != "claude" and "/login" in reply:     # Claude Code's words for a refused key
-        return done(False, error=i18n.t("ai.error.refused", name=catalog.PROVIDERS[provider]["name"]))
     if d.get("is_error") or word not in reply:
-        return done(False, error=reply or "no answer")
+        logging.getLogger("tenthlegion").warning("test of %s failed: %s", provider, store.redact(reply)[:600])
+        return failed((faults.explain(r, reply, here=True) if d.get("is_error") else reply) or "no answer")
+    if new:
+        connect(provider, key, **given)
     seen = store._read(TESTED, {})
     seen[provider] = {"print": _fingerprint(provider), "at": time.time()}
     store.write_private(TESTED, seen)
@@ -227,7 +271,7 @@ def choose(provider, roles=ROLES) -> dict:
     """Use PROVIDER for ROLES. Refused until test passed with the present key, address, model and program."""
     bad = [r for r in roles if r not in ROLES]
     if provider not in catalog.PROVIDERS or bad:
-        return {"ok": False, "error": f"unknown {'role ' + bad[0] if bad else 'provider'}", "lose": []}
+        return {"ok": False, "error": i18n.t("server.web.unknown_choice", value=bad[0] if bad else provider), "lose": []}
     if (store._read(TESTED, {}).get(provider) or {}).get("print") != _fingerprint(provider):
         return {"ok": False, "error": i18n.t("ai.error.untested"), "lose": []}
     if "tools" not in store.resolve(provider).caps:         # it can talk and judge; a project agent must be able to act
@@ -253,6 +297,7 @@ def main(argv) -> int:
         c.add_argument(f)
     c.add_argument("--no-key", action="store_true")
     sub.add_parser("test").add_argument("id")
+    sub.add_parser("remove").add_argument("id")
     u = sub.add_parser("choose")
     u.add_argument("id")
     u.add_argument("--role", action="append", choices=ROLES)
@@ -261,9 +306,11 @@ def main(argv) -> int:
         spec, secret = catalog.PROVIDERS.get(a.id) or {}, None
         if not a.no_key and (spec.get("kind") == "key" or spec.get("accepts_key")):
             secret = (getpass.getpass("API key (hidden; empty keeps the saved one): ") if sys.stdin.isatty() else sys.stdin.read()).strip() or None
-        out = connect(a.id, secret, a.url, a.model, a.small, a.runtime)
+        out = connect(a.id, secret, base_url=a.url, model=a.model, small_model=a.small, runtime=a.runtime)
     elif a.do == "test":
         out = test(a.id)
+    elif a.do == "remove":
+        out = remove(a.id)
     elif a.do == "choose":
         out = choose(a.id, a.role or ROLES)
     elif a.do == "list":

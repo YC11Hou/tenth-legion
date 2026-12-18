@@ -13,7 +13,7 @@ import logging
 
 from aiohttp import web
 
-from core import modules
+from core import i18n, modules
 
 log = logging.getLogger("tenthlegion.modules")
 
@@ -56,7 +56,7 @@ def change(b) -> dict:
     elif op == "order":
         modules.arrange(b.get("ids"))
     else:
-        raise ValueError(f"unknown op {op!r}")
+        raise ValueError(i18n.t("server.web.bad_request"))
     return listed()
 
 

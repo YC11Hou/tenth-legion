@@ -286,7 +286,7 @@ def _start(d, key, row, cfg, ln, s, t) -> list:
     try:
         prompt = d.brief(i18n.t("prompts.standing.start", name=ln['name'], request=ln.get('request') or i18n.t("prompts.standing.default_request"), n=n),
                          ln.get("background", ""), ln.get("problem", ""), ln.get("goal", ""))
-        job = d.submit(row["name"], prompt, origin=origin, new=i18n.t("server.standing.new", v1=key, n=n))
+        job = d.submit(row["name"], prompt, origin=origin, new=i18n.t("server.standing.new", v1=key, n=n), also=key)
         d.update_job(job["id"], standing=key)
     except Exception as e:
         retry = t + timedelta(seconds=max(RESTART_SEC, 30))

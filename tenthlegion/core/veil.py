@@ -296,6 +296,34 @@ def _in_row(text_, a, z) -> bool:
     return len(row) > 2 and not (all(box[:2]) if len(row) == 3 else all(box))
 
 
+NEAR = re.compile(r"[\s,\"'\\]{1,24}(\d{1,3}\.\d+)(?![\d.])")
+RAW = re.compile(r"\d+\.\d{12,}(?:\s|\\+[nrt]|(?:\x1b|\\+(?:u001[bB]|x1b))\[\d*[CG])+\d+\.\d{12,}")  # unrounded results side by side
+LISTED = re.compile(r"([A-Za-z_]\w{2,})[\s\"'\\]*[:=]\s*\[[\s\"'\\]*\d{1,3}\.\d+[\s,\"'\\]+$")    # second of a named list
+
+
+def _ranges(text_, a, z) -> bool:
+    """Whether one of the two numbers is an end of a span (68.3333-75.5667), or the pair only meets where one couple of
+ bare numbers ends and the next begins, its neighbours of the same kind far off (2026-12-17: the times of a film's
+ pieces were zeroed; the box of a place has its neighbours close by). Two unrounded results side by side (sizes in
+ GB printed by a script) are no place either: a recorded fix is named or has a comma. A list named after something else is none."""
+    t = text_[max(0, a - 48):z + 48]
+    t = t.decode("latin-1") if isinstance(t, (bytes, bytearray)) else t
+    at = min(a, 48)
+    left, pair, right = t[:at], t[at:at + z - a], t[at + z - a:]
+    first, second = (re.match(r"[\d.]+", pair).group(0), re.search(r"[\d.]+$", pair).group(0))
+    if re.search(r"\d-$", left) or re.match(r"-\d", right) or pair == first + "-" + second \
+            or RAW.fullmatch(pair):
+        return True
+    on = NEAR.match(right)
+    back = re.search(r"(?<![\d.])(\d{1,3}\.\d+)[\s,\"'\\]{1,24}$", left)
+    named = LISTED.search(left)
+    if back and on and named and not re.search(r"(?i)box|bound|extent|view|lat|lon|lng|geo|coord", named.group(1)):
+        return True
+    kind = lambda v: "lat" if LAT[0] <= v <= LAT[1] else "lon" if LON[0] <= v <= LON[1] else None
+    return any(m and kind(float(m.group(1))) == kind(float(v)) and abs(float(m.group(1)) - float(v)) > 2
+               for m, v in ((back, first), (on, second)))
+
+
 def _coord_spans(matches):
     """Spans of numbers that form a (lat, lon) pair inside the box, in either order, within COORD_GAP characters. A
  negative number is outside the box."""
@@ -305,7 +333,7 @@ def _coord_spans(matches):
         sign = text_[a - 1:a] in ("-", b"-") and not text_[max(0, a - 2):max(0, a - 1)].isdigit()
         kind = None if sign else "lat" if LAT[0] <= v <= LAT[1] else "lon" if LON[0] <= v <= LON[1] else None
         if kind and prev and prev[0] != kind and _joined(text_[prev[1].end():a]) \
-                and not _in_row(text_, prev[1].start(), m.end()):
+                and not _in_row(text_, prev[1].start(), m.end()) and not _ranges(text_, prev[1].start(), m.end()):
             out.update({prev[1].span(), m.span()})
         prev = (kind, m) if kind else None
     return out

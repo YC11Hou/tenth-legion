@@ -55,7 +55,9 @@ def chunks(events):
     delta = lambda **d: {"choices": [{"delta": d}]}       # noqa: E731
     for ev in events:
         kind, item = ev.get("type") or "", ev.get("item") or {}
-        if kind in ("response.output_text.delta", "response.refusal.delta"):
+        if kind == "response.created":                    # the service did begin to answer, whatever becomes of it
+            yield delta()
+        elif kind in ("response.output_text.delta", "response.refusal.delta"):
             yield delta(content=ev.get("delta") or "")
         elif kind == "response.output_item.done" and item.get("type") == "function_call":
             yield delta(tool_calls=[{"index": ev.get("output_index", 0), "id": item["call_id"],

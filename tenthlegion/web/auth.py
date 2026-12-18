@@ -25,6 +25,8 @@ from webauthn import (generate_authentication_options, generate_registration_opt
 from webauthn.helpers.structs import (AuthenticatorSelectionCriteria, PublicKeyCredentialDescriptor,
                                       ResidentKeyRequirement, UserVerificationRequirement)
 
+from core import i18n
+
 SESSION_DAYS = 90          # sliding: every day of use pushes expiry 90 days out, so a used device never logs in again
 ENROLL_MIN = 15
 CHALLENGE_SEC = 300
@@ -144,15 +146,15 @@ class Auth:
     def _take(self, nonce, kind) -> bytes:
         c = self.challenges.pop(nonce or "", None)
         if not c or c[0] != kind or c[2] < time.time():
-            raise PermissionError("challenge expired, try again")
+            raise PermissionError(i18n.t("server.auth.expired"))
         return c[1]
 
     def register_options(self, code, origin="") -> dict:
         if self._throttled():
-            raise PermissionError("too many failed attempts, wait 10 minutes")
+            raise PermissionError(i18n.t("server.auth.throttled"))
         if not self._enroll_ok(code):
             self.failures.append(time.time())
-            raise PermissionError("enrollment code wrong or expired (run: tenthlegionctl web-enroll)")
+            raise PermissionError(i18n.t("server.auth.code"))
         data = self._load()
         opts = generate_registration_options(
             rp_id=self.party(origin)[0], rp_name="Tenth Legion", user_id=unb64u(data["user_id"]), user_name=self.user_name,
@@ -171,7 +173,7 @@ class Auth:
                                              require_user_verification=True)
         except Exception as e:
             self.failures.append(time.time())
-            raise PermissionError(f"passkey registration failed: {e}")
+            raise PermissionError(i18n.t("server.auth.register", why=e))
         with self.lock:
             data = self._load()
             data["credentials"].append({"id": b64u(v.credential_id), "public_key": b64u(v.credential_public_key),
@@ -182,7 +184,7 @@ class Auth:
 
     def login_options(self, origin="") -> dict:
         if self._throttled():
-            raise PermissionError("too many failed attempts, wait 10 minutes")
+            raise PermissionError(i18n.t("server.auth.throttled"))
         opts = generate_authentication_options(rp_id=self.party(origin)[0], user_verification=UserVerificationRequirement.REQUIRED)
         return {"nonce": self._remember("auth", opts.challenge), "options": json.loads(options_to_json(opts))}
 
@@ -193,7 +195,7 @@ class Auth:
         cred = next((c for c in data["credentials"] if c["id"] == credential.get("id")), None)
         if not cred:
             self.failures.append(time.time())
-            raise PermissionError("unknown passkey")
+            raise PermissionError(i18n.t("server.auth.unknown"))
         try:
             v = verify_authentication_response(credential=json.dumps(credential), expected_challenge=challenge,
                                                expected_rp_id=rp_id, expected_origin=origin,
@@ -202,7 +204,7 @@ class Auth:
                                                require_user_verification=True)
         except Exception as e:
             self.failures.append(time.time())
-            raise PermissionError(f"passkey check failed: {e}")
+            raise PermissionError(i18n.t("server.auth.check", why=e))
         with self.lock:
             data = self._load()
             for c in data["credentials"]:

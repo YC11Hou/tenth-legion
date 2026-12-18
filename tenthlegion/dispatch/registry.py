@@ -250,21 +250,21 @@ def check() -> list:
         n = p.get("name", "")
         purpose = p.get("purpose", "")
         if not purpose or purpose == AUTO_PURPOSE:
-            problems.append(f"{n}: purpose missing")
+            problems.append(i18n.t("server.registry.bad.no_purpose", name=n))
         elif "\n" in purpose or len(purpose) > PURPOSE_MAX:
-            problems.append(f"{n}: purpose must be one line of at most {PURPOSE_MAX} characters")
+            problems.append(i18n.t("server.registry.bad.long_purpose", name=n, n=PURPOSE_MAX))
         if not Path(p["path"]).is_dir():
-            problems.append(f"{n}: folder missing {p['path']}")
+            problems.append(i18n.t("server.registry.bad.no_folder", name=n, path=p["path"]))
         real = os.path.realpath(p["path"])
         if real in paths:
-            problems.append(f"{n}: same folder as {paths[real]}")
+            problems.append(i18n.t("server.registry.bad.same_folder", name=n, other=paths[real]))
         paths.setdefault(real, n)
         for kind, words in (("name", [n] + p.get("aliases", [])), ("route", p.get("routes", []))):
             for w in words:
                 k = w.strip().lower()
                 if k and owner.setdefault(k, n) != n:
-                    problems.append(f"{n}: {kind} {w!r} also belongs to {owner[k]}")
-    problems += [f"{d['name']}: folder {d['path']} not registered (run `dispatch.py sync`)" for d in unregistered()]
+                    problems.append(i18n.t(f"server.registry.bad.two_{kind}s", name=n, word=repr(w), other=owner[k]))
+    problems += [i18n.t("server.registry.bad.unregistered", name=d["name"], path=d["path"]) for d in unregistered()]
     return problems
 
 

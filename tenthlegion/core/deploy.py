@@ -80,6 +80,7 @@ HEALTHY_SEC = float(os.environ.get("DEPLOY_HEALTHY_SEC") or 30)  # up this long 
 HEALTH_SEC = float(os.environ.get("DEPLOY_HEALTH_SEC") or 20)    # read back: still the same pid this much later
 READY_SEC = float(os.environ.get("DEPLOY_READY_SEC") or 120)     # a restarted service must be ready within this
 BEAT_FRESH_SEC = 60
+RELAUNCH_SEC = 15     # launchd brings a service that exited back within this (its own throttle is 10 s)
 IMPORT_CHECK = ("import sys; sys.path[:0] = [{j!r}, {w!r}]; import core.main, channels, server"
                 .format(j=str(TENTHLEGION), w=str(TENTHLEGION / "web")))
 DONE_MARK = i18n.t("server.deploy.done_mark")
@@ -162,7 +163,10 @@ class Service:
         write(self.p.status, {"pid": self.pid, "started": self.started, "ready_at": now(), "head": head, "beat": now(),
                               "idle": None, "stale": [], "deploy": 1})
         req = read(self.p.request)
-        if req and req.get("state") == "restarting" and req.get("old_pid") != self.pid:
+        # asked while the old process was already going down by itself: this one started after it, on these very files
+        met = self.request() and self.started >= req.get("requested", 0) and \
+            all(_mtime(self.p.ws / f) <= self.started for f in req.get("files") or [])
+        if req and (met or req.get("state") == "restarting") and req.get("old_pid") != self.pid:
             write(self.p.request, dict(req, state="up", new_pid=self.pid, up_at=now()))
         self.p.note(f"service up: pid {self.pid}, head {head[:10]}")
         activity.note(i18n.t("server.deploy.service_up", pid=self.pid, head=head[:10]), self.p.state)
@@ -539,6 +543,8 @@ class Deployer:
                 again = read(self.p.request, {}) or {}
                 if again.get("id") == rid and again.get("state") != "pending" or self.ld.pid() not in (old, None):
                     continue
+                if self.relaunched(old):
+                    return
                 self.say(i18n.t("server.deploy.heartbeat_stopped"))
                 break
             time.sleep(self.poll)
@@ -546,6 +552,16 @@ class Deployer:
             self.say(i18n.t("server.deploy.not_taken", wait_min=wait_min))
         self.voice_clear(i18n.t("server.deploy.kickstart_why", rid=rid))
         self.ld.kick()
+
+    def relaunched(self, old) -> bool:
+        """OLD exited without taking the request (it was already restarting itself on the same commit,): give
+ launchd RELAUNCH_SEC to bring its successor up. False while OLD still runs (hung) or when nobody comes."""
+        end = now() + RELAUNCH_SEC
+        while not pid_alive(old) and now() < end:
+            if self.ld.pid() not in (old, None):
+                return True
+            time.sleep(min(self.poll, 0.5))
+        return False
 
     def _kick_when_idle(self, old, idle_min):
         """Old code, a hung or stopped service: wait (bounded) until no chat turn runs, then kickstart."""

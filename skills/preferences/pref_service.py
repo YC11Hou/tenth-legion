@@ -47,7 +47,7 @@ STORE = Path(os.environ.get("PREF_STORE", jvhome.skill("preferences", "state", "
 MD = Path(os.environ.get("PREF_MD", jvhome.context("PREFERENCES.md")))
 TZ = localtz.STORE
 
-CATEGORIES = {c: i18n.t("prompts.prefs.cat." + c) for c in ("priority", "gating", "scope", "habits")}
+CATEGORIES = i18n.Words({c: "prompts.prefs.cat." + c for c in ("priority", "gating", "scope", "habits")})
 # Decision points that ask for their preferences; "all" rules reach every one of them.
 SCOPES = ["timeline-plan", "timeline", "dispatch", "reminders", "daily-check", "chat", "all"]
 SCOPE_HINTS = [(s, i18n.pattern("patterns.prefs.hint." + s))
@@ -94,7 +94,7 @@ def save(db):
 def find(db, pid):
     hit = next((x for x in db["items"] if x["id"] == pid), None)
     if not hit:
-        raise PrefError(f"no preference {pid}")
+        raise PrefError(i18n.t("server.prefs.err.none", id=pid))
     return hit
 
 
@@ -105,12 +105,12 @@ def guess_scopes(text):
 
 def add(category, rule, quote="", source=CHAT, scopes=None, impact="", supersedes=(), date=None) -> dict:
     if category not in CATEGORIES:
-        raise PrefError(f"category must be one of {list(CATEGORIES)}")
+        raise PrefError(i18n.t("server.prefs.err.category", names=", ".join(CATEGORIES)))
     if not rule.strip():
-        raise PrefError("rule is empty")
+        raise PrefError(i18n.t("server.prefs.err.empty"))
     bad = [s for s in scopes or [] if s not in SCOPES]
     if bad:
-        raise PrefError(f"unknown scope {bad}; use {SCOPES}")
+        raise PrefError(i18n.t("server.prefs.err.scope", bad=", ".join(bad), names=", ".join(SCOPES)))
     with locked():
         db = load()
         same = next((x for x in db["items"] if x["status"] == "active" and x["rule"].strip() == rule.strip()), None)
@@ -140,7 +140,7 @@ def edit(pid, **changes) -> dict:
             if v is None:
                 continue
             if k == "category" and v not in CATEGORIES:
-                raise PrefError(f"category must be one of {list(CATEGORIES)}")
+                raise PrefError(i18n.t("server.prefs.err.category", names=", ".join(CATEGORIES)))
             item[k] = v
         item["history"].append({"at": now_iso(), "what": "edited", "before": before})
         save(db)
@@ -167,6 +167,14 @@ def active(scopes=None) -> list:
 def line(x) -> str:
     tail = i18n.t("prompts.prefs.source_tail") + x["source"] + (i18n.t("prompts.prefs.impact_tail", impact=x["impact"]) if x["impact"] else "")
     return f"- [{x['date']}] `{x['id']}` {x['rule']}{tail}"
+
+
+def untraced(text) -> str:
+    """TEXT without the sources that only name the channel a rule came in by, the same words on nearly every line; a
+ source that says more (a time, a place) stays, and so do rule, date, id and impact."""
+    tail, sep = i18n.t("prompts.prefs.source_tail"), i18n.t("prompts.prefs.impact_tail", impact="")
+    named = re.compile(re.escape(tail) + "(?:" + i18n.pattern("patterns.prefs.channels") + ")(?:(" + re.escape(sep) + ")|$)", re.M)
+    return named.sub(lambda m: sep.replace("\u00b7", "\u2014\u2014" if "\u2014\u2014" in tail else "\u2014") if m[1] else "", text)
 
 
 def context(scopes) -> str:

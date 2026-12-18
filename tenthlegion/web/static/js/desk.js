@@ -88,7 +88,7 @@ const Desk = (() => {
       .then((a) => { about = a; }, () => { about = { err: true }; }).then(() => { if (menu && !menu.hidden && tab === "about") paintMenu(); });
   }
   // One legal page in a full-window sheet over the app (an iframe of the same origin), so the iPhone shell never leaves its page.
-  const legalSheet = (f) => sheet(`/static/legal/${f}.html`, f);
+  const legalSheet = (f) => sheet(`/static/legal/${f}.html#${window.I18N.lang === "en" ? "en" : "zh"}`, window.t("ui.desk." + f));
   function sheet(src, title) {
     const box = document.createElement("div");
     box.className = "legal-sheet";
@@ -116,7 +116,7 @@ const Desk = (() => {
       row(window.t("ui.desk.voiceMerge"), window.t("ui.desk.voiceMergeNote"), toggle("voice-merge", !VoiceLog.split())));
     if (tab === "modules") return `<div data-modules></div>`;
     if (tab === "keys" && root.dataset.form === "phone") return row(window.t("ui.desk.shortcuts"), window.t("ui.desk.shortcutsPhone"), "");
-    if (tab === "keys") return [[window.t("ui.desk.searchChats"), "⌘K"], [window.t("ui.desk.keySidebar"), "⌘⇧S"], [window.t("ui.desk.keySend"), "↩"], [window.t("ui.desk.keyNewline"), "⇧↩"], [window.t("ui.desk.keyClose"), "esc"]]
+    if (tab === "keys") return [[window.t("ui.desk.searchChats"), "⌘K"], [window.t("ui.desk.keySidebar"), "⌘⇧S"], [window.t("ui.desk.keySend"), "↩︎"], [window.t("ui.desk.keyNewline"), "⇧↩︎"], [window.t("ui.desk.keyClose"), "esc"]]
       .map(([a, k]) => row(a, "", `<kbd>${k}</kbd>`)).join("");
     if (tab === "about") {
       // Privacy policy and terms (static/legal/, readable without login; App Review 5.1.1(i)): shown whatever the version read gives.
@@ -138,6 +138,8 @@ const Desk = (() => {
   function paintMenu() {
     if (!menu) return;
     $(".dk-nav", menu).innerHTML = SECTIONS.map(([k, l]) => `<button type="button" data-tab="${k}" aria-current="${k === tab}">${l}</button>`).join("");
+    const nav = $(".dk-nav", menu), cur = $("[aria-current=true]", nav);
+    if (nav.scrollWidth > nav.clientWidth) nav.scrollLeft = cur.offsetLeft - (nav.clientWidth - cur.offsetWidth) / 2;   // a phone's tab strip: the chosen tab in view
     $(".dk-pane h2", menu).textContent = SECTIONS.find(([k]) => k === tab)[1];
     $(".dk-rows", menu).innerHTML = pane();
     Features.mount($(".dk-rows [data-features]", menu));
@@ -166,8 +168,8 @@ const Desk = (() => {
     closeSearch();
     if (at) tab = at;
     if (tab === "about" || !about) loadAbout();
+    menu.hidden = false;   // shown first: the tab strip is measured when painted
     paintMenu();
-    menu.hidden = false;
     $("#dk-gear")?.setAttribute("aria-expanded", "true");
     $(".dk-nav [aria-current=true]", menu)?.focus();
   }

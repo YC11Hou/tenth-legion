@@ -54,6 +54,7 @@ for sub in ("skills/timeline", "skills/preferences", "tenthlegion/dispatch"):
 if str(TENTHLEGION) not in sys.path:
     sys.path.insert(0, str(TENTHLEGION))
 import pref_service   # noqa: E402
+import dispatch       # noqa: E402 (the dispatch records behind the panel)
 import registry       # noqa: E402 (the project routing table)
 import notes_store    # noqa: E402
 import tl_service     # noqa: E402
@@ -77,6 +78,7 @@ import tunnel         # noqa: E402 (upload side door: a free Cloudflare Quick Tu
 import lean           # noqa: E402 (small image copies, file pieces, changed panel rows only)
 import preview        # noqa: E402 (file cards: info and the signed link that opens a PDF in the system viewer)
 import crashlog       # noqa: E402 (the native apps' crash / abnormal-exit reports: /api/client/crash)
+from agentlog import AgentLog, live as live_agents  # noqa: E402
 from presence import Presence  # noqa: E402 (pages in front: phone notifications wait, tenthlegion/link/notify.py)
 from link import webpush       # noqa: E402 
 import commands       # noqa: E402
@@ -105,11 +107,18 @@ CHAT_KEEP = 400
 CONV_KEEP = 2000                        # messages one conversation log keeps (core/convs.py)
 MEDIA = jvhome.state("media")   # where Discord attachments go too
 MAX_UPLOAD = 20 * 1024 * 1024
+MAX_ERROR = 64 << 10        # bytes of one page error report
 SYNC_STEPS, BRIEF_STEPS = 6, 12     # steps per linked job in a catch-up / in a phone's history page (jobs.views_for)
 MEDIA_FILE = re.compile(r"^/api/media/([^/]+)/([^/]+)$")   # a file itself (not /info): what a signed link may open
-LINK_GONE = ('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-             '<title>{title}</title><body style="font:16px -apple-system,sans-serif;text-align:center;padding:30vh 16px 0">'
-             '{body}</body>').format(title=i18n.t("server.web.link_gone_title"), body=i18n.t("server.web.link_gone_body"))
+
+
+def link_gone():
+    """The page a signed file link shows once it has expired."""
+    return ('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<title>{title}</title><body style="font:16px -apple-system,sans-serif;text-align:center;padding:30vh 16px 0">'
+            '{body}</body>').format(title=i18n.t("server.web.link_gone_title"), body=i18n.t("server.web.link_gone_body"))
+
+
 SANDBOX_CSP = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms"   # = rich.js iframe sandbox
 BURST_S = 1.5                           # idle messages this close together reach Tenth Legion as one prompt
 WEEK_LIST_SEC = 60                      # the week's Timeline note is looked up among all notes at least this often
@@ -578,7 +587,7 @@ class Room:
         try:
             down, up = float(body["down"]) / 1000, float(body["up"]) / 1000
         except (KeyError, TypeError, ValueError):
-            raise ValueError("bad outage")
+            raise ValueError(i18n.t("server.web.bad_request"))
         told = {c for m in self.chat.items if m.get("notice") == "outage" for c in m.get("cids") or []}
         got = {m["cid"]: m for m in self.chat.items if m.get("role") == "user" and m.get("cid")}
         rows = []
@@ -659,6 +668,8 @@ class WebApp:
                                      clip_dir=self.state_root / "voicechat" / "rec")   # hold to talk over requests
         self.endpoints = endpoints.for_page(state_dir)   # live: state/endpoints; a test page: its own dir
         self.presence = Presence()
+        self.agentlog = AgentLog(Path(state_dir).parent if Path(state_dir).name == "web" else state_dir)   # live: state/agentlist
+        self.page_errors = crashlog.PageErrors()     # its `tell` is set by core/main.py: a new one is looked into
         self.push_dir = Path(os.environ.get("TENTHLEGION_LINK_DIR") or (Path(state_dir).parent if Path(state_dir).name == "web" else Path(state_dir)) / "link")   # live: the Base's state/link
         self.workspace = cfg.get("workspace") or str(WORKSPACE)
         self.heartbeat_cfg = cfg.get("heartbeat") or {}
@@ -746,7 +757,7 @@ class WebApp:
             elif body.get("archived") is False:
                 item = await self.blocking(self.convs.restore, cid)
             else:
-                raise ValueError("nothing to change")
+                raise ValueError(i18n.t("server.web.bad_request"))
         except KeyError:
             return web.json_response({"error": i18n.t("server.web.no_conv")}, status=404)
         except ValueError as e:
@@ -832,15 +843,15 @@ class WebApp:
         if request.method == "POST":
             origin = request.headers.get("Origin")
             if origin and origin not in (self.origin, self.local) and not origin.startswith("http://127.0.0.1"):
-                return web.json_response({"error": "bad origin"}, status=403)
+                return web.json_response({"error": i18n.t("server.web.bad_origin")}, status=403)
         if path.startswith("/api/") and not path.startswith("/api/auth/"):
             siri_ok = path in (siri.PATH, siri.NEXT_PATH) and siri.token_ok(request.headers.get(siri.HEADER), self.state_root)
             m = request.method == "GET" and "sig" in request.query and MEDIA_FILE.match(path)
             link_ok = bool(m) and preview.signed_ok(f"{m[1]}/{m[2]}", request.query.get("sig"))   # one file, no cookie
             if not siri_ok and not link_ok and not self.auth.check(request.cookies.get(COOKIE)):
                 if m:   # an outdated signed link opens in a cookieless window: say so instead of a blank JSON page
-                    return web.Response(text=LINK_GONE, content_type="text/html", status=401)
-                return web.json_response({"error": "login required"}, status=401)
+                    return web.Response(text=link_gone(), content_type="text/html", status=401)
+                return web.json_response({"error": i18n.t("server.web.login_required")}, status=401)
         try:
             resp = await handler(request)
             token = request.cookies.get(COOKIE)
@@ -865,7 +876,7 @@ class WebApp:
         if request.method == "OPTIONS":
             return web.Response(status=204, headers=cors)
         if request.method != "POST" or request.headers.get("Origin") not in (self.origin, None) or not tunnel.token_ok(request.query.get("t")):
-            return web.json_response({"error": "forbidden"}, status=403, headers=cors)
+            return web.json_response({"error": i18n.t("server.web.forbidden")}, status=403, headers=cors)
         try:
             resp = await handler(request)
         except ValueError as e:
@@ -990,7 +1001,7 @@ class WebApp:
         body = await request.json()
         text = (body.get("text") or "").strip()
         if not text:
-            raise ValueError("empty")
+            raise ValueError(i18n.t("server.web.empty"))
         day = date.fromisoformat(body.get("date") or localtz.now().date().isoformat())
         cid = str(body.get("cid") or "")[:64]
         log.info("say post cid=%s try=%s via=%s", cid, body.get("try"), request.headers.get("X-Forwarded-For", "local"))
@@ -1017,7 +1028,7 @@ class WebApp:
 
     async def prefs(self, request):
         db = await self.blocking(pref_service.load)
-        return web.json_response({"items": db["items"], "categories": pref_service.CATEGORIES, "scopes": pref_service.SCOPES})
+        return web.json_response({"items": db["items"], "categories": dict(pref_service.CATEGORIES.items()), "scopes": pref_service.SCOPES})
 
     async def heartbeat(self, request):
         raw = await self.blocking(read_json, HEARTBEAT_REPORT_FILE, None)
@@ -1046,7 +1057,7 @@ class WebApp:
         elif op == "retire":
             item = await self.blocking(pref_service.retire, b["id"], b.get("reason", i18n.t("server.web.pref_retired")))
         else:
-            raise ValueError(f"unknown op {op!r}")
+            raise ValueError(i18n.t("server.web.bad_request"))
         return web.json_response({"ok": True, "item": item})
 
     async def features_get(self, request):
@@ -1056,14 +1067,14 @@ class WebApp:
     async def features_set(self, request):
         key, on = request.match_info["key"], (await request.json()).get("on")
         if key not in self.switches.features or not isinstance(on, bool):
-            return web.json_response({"ok": False, "error": f"unknown switch {key!r}"}, status=400)
+            return web.json_response({"ok": False, "error": i18n.t("server.web.unknown_choice", value=key)}, status=400)
         return web.json_response({"ok": True, "item": await self.blocking(self.switches.set, key, on)})
 
     async def set_language(self, request):
         """Settings: the interface language (config.local.json `language`), every other key and the file's style kept."""
         code = (await request.json()).get("language")
         if code not in i18n.LANGS:
-            return web.json_response({"ok": False, "error": f"unknown language {code!r}"}, status=400)
+            return web.json_response({"ok": False, "error": i18n.t("server.web.unknown_choice", value=code)}, status=400)
 
         def write():
             try:
@@ -1086,7 +1097,7 @@ class WebApp:
         m = re.fullmatch(r"(\d{4}-\d{2}-\d{2})/([A-Za-z0-9][A-Za-z0-9._-]{0,120})", str(ref or ""))
         p = (MEDIA / m.group(1) / m.group(2)).resolve() if m else None
         if not p or MEDIA.resolve() not in p.parents or not p.is_file():
-            raise ValueError("attachment not found")
+            raise ValueError(i18n.t("server.web.no_attachment"))
         return p
 
     @staticmethod
@@ -1124,7 +1135,7 @@ class WebApp:
         body = await request.json()
         rid, target = str(body.get("id") or ""), str(body.get("target") or "")
         if not re.fullmatch(r"[0-9a-f]{8}", rid) or not re.fullmatch(r"[\w.\- ]{1,64}", target):
-            raise ValueError("bad reroute")
+            raise ValueError(i18n.t("server.web.bad_request"))
         self.deliver({"channel": "web", "chat_id": "web", "session_key": None, "message_id": uuid.uuid4().hex[:12],
                       "sender_id": "web", "sender": owner.sender("web"), "date": time.time(),
                       "text": f"/reroute {rid} {target.replace(' ', '')}", "quoted": None, "attachments": []})
@@ -1152,24 +1163,72 @@ class WebApp:
         #.
         after = request.query.get("after") or ""
         new = items_after(room.chat.items, after) if after else None
+        if new and (before := request.query.get("before")):      # a page of the backlog between the two messages the device holds
+            new = new[:next((i for i, m in enumerate(new) if m.get("id") == before), 0)]
         items = new[-limit:] if new is not None else room.chat.items[-limit:]
-        if (who := self.who(request)).endswith("iPhone"):
-            log.info("chat %s %s n=%d last=%s %s", "sync" if new is not None else "list", who, len(items),
-                     items[-1].get("id") if items else "-", items[-1].get("ts") if items else "-")
+        t0 = time.monotonic()
         tail = SYNC_STEPS if new is not None else BRIEF_STEPS if request.query.get("brief") == "1" else None
         near = room.chat.items[-40:] + [{"trace": room.turn}] if tail else []
         jobs = await self.blocking(self.jobs.views_for, items, tail, near) if items else {}
-        out = {"items": items, "turn": room.turn_view(), "pending": bool(room.burst), "jobs": jobs, "conv": room.conv}
+        out = {"items": lean.lite(items) if request.query.get("lite") == "1" else items, "turn": room.turn_view(), "pending": bool(room.burst), "jobs": jobs, "conv": room.conv}
         if new is not None:
-            out.update(after=after, more=len(new) > limit)
+            out.update(after=after, more=len(new) > limit, left=len(new) - len(items))
         else:
-            out.update(panel=await self.blocking(self.jobs.panel), reset=bool(after))
+            out.update(reset=bool(after), **({"panel": await self.blocking(self.jobs.panel)} if request.query.get("panel") != "0" else {}))
+            if "panel" in out:
+                self.agents_sent(request, "chat", out["panel"])
         resp = web.json_response(out)
+        if (who := self.who(request)).endswith("iPhone"):
+            log.info("chat %s %s n=%d last=%s %s left=%d bytes=%d ms=%d", "sync" if new is not None else "list", who, len(items),
+                     items[-1].get("id") if items else "-", items[-1].get("ts") if items else "-", out.get("left", 0),
+                     len(resp.body), (time.monotonic() - t0) * 1000)
         gzip_off_loop(resp)   # ~1 MB of history gzips ~6x over the Funnel / a phone's mobile data (the relay deflates itself)
         return resp
 
+    async def chat_trace(self, request):
+        """The whole trace of one message a `lite` answer sent folded (lean.lite), asked for when its card is read."""
+        try:
+            room = self.room(request.query.get("conv"))
+        except KeyError:
+            return web.json_response({"error": i18n.t("server.web.no_conv"), "gone": True}, status=404)
+        mid = request.query.get("id") or ""
+        item = next((m for m in reversed(room.chat.items) if m.get("id") == mid), None) or {}
+        resp = web.json_response({"id": mid, "steps": (item.get("trace") or {}).get("steps") or []})
+        gzip_off_loop(resp)
+        return resp
+
     async def jobs_panel(self, request):
-        return web.json_response({"items": await self.blocking(self.jobs.panel)})
+        rows = await self.blocking(self.jobs.panel)
+        self.agents_sent(request, "jobs", rows)
+        return web.json_response({"items": rows})
+
+    def phone_of(self, request) -> str:
+        """The device behind a phone's request: its paired id, else its session's digest (agentlog.py)."""
+        token = request.cookies.get(COOKIE) or ""
+        label = self.auth.label(token)
+        return label[5:] if label.startswith("link:") else f"session-{digest(token)[:8]}"
+
+    def agents_sent(self, request, via, rows):
+        """One log line for a list that goes to a phone, written in the background: never waited for, never in its way."""
+        if self.who(request).endswith("iPhone"):
+            agents, at = live_agents(rows), time.time()
+            self.bg_pool.submit(lambda: self.agentlog.sent(self.phone_of(request), via, agents, at))
+
+    async def agents_shown(self, request):
+        """POST /api/client/agents {items}: what a phone's drawer showed of the agents (static/js/phone.js), kept beside the panel read at once."""
+        try:
+            items = (await request.json()).get("items")
+        except (ValueError, AttributeError):
+            items = None
+        if not isinstance(items, list):
+            return web.json_response({"error": i18n.t("server.web.bad_request")}, status=400)
+        at = time.time()
+        try:
+            rows = await self.background(self.jobs.panel)
+        except Exception as e:      # the receipt is kept whatever the panel met
+            rows = log.warning("agent list receipt without the server's side: %s", e)
+        self.bg_pool.submit(lambda: self.agentlog.shown(self.phone_of(request), items, at, rows, dispatch.jobs_named))
+        return web.json_response({"ok": True})
 
     async def job_detail(self, request):
         job = await self.blocking(self.jobs.detail, request.match_info["id"])
@@ -1178,7 +1237,8 @@ class WebApp:
     async def job_tty(self, request):
         """A terminal job's raw PTY bytes from ?from=N (or, with ?tail=N, from the line starting within the last N
  bytes), as written (dispatch/terminal.py); X-Tty-From = where they start, X-Tty-Size = whole file. ?digest=1
- opens a recording: the same screen without its spinner redraws (jobs.tty_digest)."""
+ opens a recording: the same screen without its spinner redraws (jobs.tty_digest); &warm=1 = only if that is cheap,
+ else 204."""
         try:
             off = max(0, int(request.query.get("from") or 0))
             tail = max(0, int(request.query.get("tail") or 0))
@@ -1186,15 +1246,17 @@ class WebApp:
             off, tail = 0, 0
         jid, headers = request.match_info["id"], {"Cache-Control": "no-store"}
         if "digest" in request.query:   # X-Tty-Next = where this recording goes on with ?from=
-            got = await self.blocking(self.jobs.tty_digest, jid, tail)
+            got = await self.blocking(self.jobs.tty_digest, jid, tail, "warm" in request.query)
+            if got is None and "warm" in request.query:
+                return web.Response(status=204, headers=headers)      # not cheap to make now: an open asks for it itself
             if got is None:
-                return web.json_response({"error": "no terminal for this job"}, status=404)
+                return web.json_response({"error": i18n.t("server.web.no_terminal")}, status=404)
             data, nxt, size, off, grid = got
             headers["X-Tty-Next"] = str(nxt)
         else:
             got = await self.blocking(self.jobs.tty_chunk, jid, off, tail)
             if got is None:
-                return web.json_response({"error": "no terminal for this job"}, status=404)
+                return web.json_response({"error": i18n.t("server.web.no_terminal")}, status=404)
             data, size, off, grid = got
         headers.update({"X-Tty-Size": str(size), "X-Tty-From": str(off)})
         if grid:        # a recording cut to its tail: the grid its first byte was printed at
@@ -1227,7 +1289,7 @@ class WebApp:
         text = (body.get("text") or "").strip()
         atts = body.get("attachments") or []
         if not text and not atts:
-            raise ValueError("empty")
+            raise ValueError(i18n.t("server.web.empty"))
         if not isinstance(atts, list) or len(atts) > 10:
             raise ValueError(i18n.t("server.web.max_files", n=10))
         cid = str(body.get("cid") or "")[:64]
@@ -1337,7 +1399,7 @@ class WebApp:
         try:
             body = await request.json()
         except ValueError:
-            return web.json_response({"error": "bad json"}, status=400)
+            return web.json_response({"error": i18n.t("server.web.bad_request")}, status=400)
         ep = await self.blocking(self.endpoint_of, request, body.get("client"))
         out = {"ok": True, "endpoint": endpoints.device_meta(ep), "mobile": ep.get("mobile")}
         for cap in endpoints.CAPS:
@@ -1362,9 +1424,9 @@ class WebApp:
         except ConnectionError:   # a reload cut the report short: the next page reports again
             return web.Response(status=499)
         except ValueError:
-            return web.json_response({"error": "bad json"}, status=400)
+            return web.json_response({"error": i18n.t("server.web.bad_request")}, status=400)
         if not isinstance(body, dict):
-            return web.json_response({"error": "bad json"}, status=400)
+            return web.json_response({"error": i18n.t("server.web.bad_request")}, status=400)
         self.presence.report(body.get("page"), body.get("front"), body.get("conv"), body.get("form"))
         return web.json_response({"ok": True})
 
@@ -1388,7 +1450,7 @@ class WebApp:
         """POST /api/push/sub {sub, form, standalone}: keep this browser's subscription; the Base pushes to it."""
         body = await self.push_body(request)
         if body is None:
-            return web.json_response({"error": "bad json"}, status=400)
+            return web.json_response({"error": i18n.t("server.web.bad_request")}, status=400)
         rec = webpush.Subs(self.push_dir).add(body.get("sub"), body.get("form"), body.get("standalone"),
                                               request.headers.get("User-Agent", ""))   # ValueError -> 400 in guard
         log.info("push: subscribed %s form=%s standalone=%s", rec["endpoint"].split("/")[2], rec["form"], rec["standalone"])
@@ -1405,7 +1467,7 @@ class WebApp:
         """POST /api/push/ack {id, event}: the service worker showed (or he tapped) a push: delivery read back."""
         body = await self.push_body(request)
         if body is None:
-            return web.json_response({"error": "bad json"}, status=400)
+            return web.json_response({"error": i18n.t("server.web.bad_request")}, status=400)
         rec = webpush.ack(self.push_dir, body, request.headers.get("User-Agent", ""))
         log.info("push: ack %s %s", rec["id"], rec["event"])
         return web.json_response({"ok": True})
@@ -1421,7 +1483,7 @@ class WebApp:
         try:
             body = await request.json()
         except ValueError:
-            return web.json_response({"error": "bad json"}, status=400)
+            return web.json_response({"error": i18n.t("server.web.bad_request")}, status=400)
         log.info("client metrics %s", json.dumps(body, ensure_ascii=False)[:800])
         return web.json_response({"ok": True})
 
@@ -1430,13 +1492,34 @@ class WebApp:
         try:
             body = await request.json()
         except ValueError:
-            return web.json_response({"error": "bad json"}, status=400)
+            return web.json_response({"error": i18n.t("server.web.bad_request")}, status=400)
         lines, err = crashlog.accept(body)
         if err:
             return web.json_response({"error": err}, status=400)
         for line in lines:
             log.info("client crash %s", json.dumps(line, ensure_ascii=False)[:400])
         return web.json_response({"ok": True, "saved": len(lines)})
+
+    async def client_error(self, request):
+        """An error of the page itself (static/js/errors.js), written down off the event loop (crashlog.py PageErrors)."""
+        raw = b""
+        async for part in request.content.iter_chunked(8192):      # a slow link brings it in pieces
+            raw += part
+            if len(raw) > MAX_ERROR:
+                break
+        try:
+            body = json.loads(raw) if 0 < len(raw) <= MAX_ERROR else None
+        except ValueError:
+            body = None
+        line, how = await asyncio.get_running_loop().run_in_executor(self.bg_pool, self.page_error, request, body)
+        return web.json_response({"ok": how != "bad", "how": how}, status=400 if how == "bad" else 200)
+
+    def page_error(self, request, body):
+        label = self.auth.label(request.cookies.get(COOKIE) or "") or ""
+        line, how = self.page_errors.add(body, device="paired" if label.startswith("link:") else "web")
+        if line:
+            log.warning("page error %s", json.dumps(line, ensure_ascii=False))
+        return line, how
 
     async def chat_upload(self, request):
         """multipart/form-data, one or more `file` parts; each is saved under state/media/<record-clock date>/."""
@@ -1463,7 +1546,7 @@ class WebApp:
                     f.write(chunk)
             out.append(self.media_file(dest, part.filename, size))
         if not out:
-            raise ValueError("no file")
+            raise ValueError(i18n.t("server.web.no_attachment"))
         return web.json_response({"ok": True, "files": out})
 
     def media_dest(self, day, filename):
@@ -1495,7 +1578,7 @@ class WebApp:
         q = request.query
         uid, name = q.get("id", ""), q.get("name") or "file"
         if not UPLOAD_ID.fullmatch(uid):
-            raise ValueError("bad upload id")
+            raise ValueError(i18n.t("server.web.bad_request"))
         if uid in self.uploads:         # the file is whole, only the answer to the last piece was lost
             return web.json_response({"ok": True, "files": [self.uploads[uid]]})
         at, data = int(q.get("at", "0")), await request.read()
@@ -1540,7 +1623,7 @@ class WebApp:
         """Hey Siri (voicechat/siri.py Shortcut): {"text"} -> {"speak": the short brief Siri says, "done"}; the full reply is
  shown on Discord as for any voice message. Opened by a session or by the Shortcut's own token (guard)."""
         if not self.voice_channel:
-            return web.json_response({"error": "voice channel off", "speak": i18n.t("server.web.voice_off")}, status=503)
+            return web.json_response({"error": i18n.t("server.web.voice_off"), "speak": i18n.t("server.web.voice_off")}, status=503)
         body = await request.json()
         text = " ".join(str(body.get("text") or "").split())
         return web.json_response(await self.blocking(self.voice_channel.ask, text[:2000]))   # empty: counted, listen again
@@ -1557,7 +1640,7 @@ class WebApp:
  Session only: the file carries the Siri token, and that token opens nothing but /api/voice/say (guard)."""
         p = self.state_root / "voicechat" / f"{siri.NAME}.shortcut"
         if not p.is_file():
-            return web.json_response({"error": "no Shortcut yet: ./tenthlegionctl voice siri shortcut"}, status=404)
+            return web.json_response({"error": i18n.t("server.web.no_shortcut")}, status=404)
         return web.FileResponse(p, headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
                                             "Content-Type": "application/octet-stream",
                                             "Content-Disposition": f'attachment; filename="{siri.NAME}.shortcut"'})
@@ -1565,7 +1648,7 @@ class WebApp:
     async def voice_call(self, request):
         """The phone call (web/call.py, static/js/call.js): PCM in, Tenth Legion's voice out, over one WebSocket."""
         if not self.voice_channel:
-            return web.json_response({"error": "voice channel off"}, status=503)
+            return web.json_response({"error": i18n.t("server.web.voice_off")}, status=503)
         ws = web.WebSocketResponse(heartbeat=20, max_msg_size=1 << 20)
         await ws.prepare(request)
         loop = asyncio.get_running_loop()
@@ -1614,6 +1697,12 @@ class WebApp:
     async def media(self, request):
         p = self.media_path(f"{request.match_info['day']}/{request.match_info['name']}")
         headers = {"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"}
+        if request.query.get("s") in ("v", "f") and p.suffix.lower() in lean.VIDEO_TYPES:      # js/clips.js: a video's parts / the copy they are in
+            info = await asyncio.get_running_loop().run_in_executor(lean.COVERS, lean.stream, p)
+            if request.query["s"] == "v":
+                return web.json_response({**info, "size": p.stat().st_size, "mime": mimetypes.guess_type(p.name)[0]})
+            return web.FileResponse(lean.streamed(p), headers={**headers, "Content-Type": "video/mp4"}) if info else \
+                web.json_response({"error": i18n.t("server.web.not_found")}, status=404)
         if "at" in request.query or request.query.get("s") == "p":      # js/pics.js: an image's small copy / one piece of a file
             try:
                 pool = lean.COVERS if request.query.get("s") == "p" and p.suffix.lower() in lean.VIDEO_TYPES else None
@@ -1654,7 +1743,7 @@ class WebApp:
         try:
             p = self.media_path(f"{request.match_info['day']}/{request.match_info['name']}")
         except ValueError:
-            return web.json_response({"error": "not found"}, status=404)
+            return web.json_response({"error": i18n.t("server.web.not_found")}, status=404)
         out = dict(await self.blocking(preview.info, p))
         if out.get("preview") == "pdf":
             ref = f"{p.parent.name}/{p.name}"
@@ -1676,19 +1765,24 @@ class WebApp:
         self.panel_due.add(q)
         who = self.who(request)
         phone = who.endswith("iPhone")     # delivery record for the phone's pages (App / Safari), 
+        told = None
         if phone:
             log.info("events open %s", who)
         try:
             await resp.write(b": hello\n\n")
-            ui = lambda mods: f"data: {json.dumps({'type': 'ui', 'v': ui_version(), **mods})}\n\n".encode()
+            ui = lambda mods: f"data: {json.dumps({'type': 'ui', 'v': ui_version(), 'lang': i18n.lang(), **mods})}\n\n".encode()
             await resp.write(ui(await self.blocking(modules_api.stamp) if modules_api.some() else {}))
             ui_at = time.monotonic()
             while True:
                 try:
                     ev = await asyncio.wait_for(q.get(), timeout=20)
-                    if ev.get("type") == "jobs":
+                    rows = ev["items"] if ev.get("type") == "jobs" else None
+                    if rows is not None:
                         ev = panel.event(ev)
                     await resp.write(f"data: {json.dumps(ev, ensure_ascii=False)}\n\n".encode())
+                    if phone and rows is not None and (now := live_agents(rows)) != told:     # a clock or a brief moving is no new list
+                        told = now
+                        self.agents_sent(request, "event", rows)
                     if phone and ev.get("type") == "chat":
                         log.info("events delivered %s id=%s", who, (ev.get("item") or {}).get("id", "-"))
                 except asyncio.TimeoutError:
@@ -1856,6 +1950,7 @@ class WebApp:
         r.add_patch("/api/conversations/{id}", self.conv_change)
         r.add_delete("/api/conversations/{id}", self.conv_delete)
         r.add_get("/api/chat", self.chat_list)
+        r.add_get("/api/chat/trace", self.chat_trace)
         r.add_post("/api/chat", self.chat_post)
         r.add_post("/api/chat/outage", self.chat_outage)
         r.add_post("/api/chat/upload", self.chat_upload)
@@ -1870,6 +1965,7 @@ class WebApp:
         r.add_get("/api/voice/meter", self.meter.stream)
         r.add_get("/api/chat/commands", self.chat_commands)
         r.add_post("/api/client/metrics", self.client_metrics)
+        r.add_post("/api/client/agents", self.agents_shown)
         r.add_post("/api/device/report", self.device_report)
         r.add_get("/api/device", self.device_where)
         r.add_post("/api/presence", self.presence_report)
@@ -1880,6 +1976,7 @@ class WebApp:
         r.add_get("/api/push/subs", self.push_subs)
         r.add_post("/api/push/ack", self.push_ack)
         r.add_post("/api/client/crash", self.client_crash)
+        r.add_post("/api/client/error", self.client_error)
         r.add_get("/api/media/{day}/{name}", self.media)
         r.add_get("/api/media/{day}/{name}/info", self.media_info)
         r.add_get("/api/jobs", self.jobs_panel)

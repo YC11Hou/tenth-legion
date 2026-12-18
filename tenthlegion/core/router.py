@@ -341,7 +341,7 @@ def read_timeline(now):
         import tl_line
         import tl_service
         body = tl_service.settled_read(key)[2]
-        day = next((d for d in tl_line.parse_body(body).days if d.header == tl_service.header(key)), None)
+        day = tl_line.day_in(tl_line.parse_body(body), tl_service.header(key))
     except Exception as e:
         log.info("router: Timeline not read: %r", e)
         day = None
@@ -361,7 +361,7 @@ def timeline_focus(day, now, home=""):
         import tl_service
     except ImportError:
         return None
-    rows = [r for r in day.rows if not tl_line.is_auto(r) and r.name != tl_line.PLACEHOLDER]
+    rows = [r for r in day.rows if not tl_line.is_auto(r) and r.name not in tl_line.PLACEHOLDERS]
     t = now.hour * 60 + now.minute
     running = sorted((r for r in rows if r.status == "running" and r.segs), key=lambda r: tl_line.hm(r.segs[-1][0]))
     timed = sorted((r for r in rows if r.status == "todo" and r.slot and len(r.slot) >= 11), key=lambda r: r.slot)
@@ -896,7 +896,10 @@ class Router:
         extra += dispatch.testskip.routed(part["task"], whole, msg, bool(others))
         text = self.prompt(part, msg, whole, extra, images, others)
         if part.get("follow"):
-            r = dispatch.follow(part["follow"], text, origin, urgent=True)   # his own words: green light
+            try:
+                r = dispatch.follow(part["follow"], text, origin, urgent=True)   # his own words: green light
+            except dispatch.Duplicate as e:
+                return self.kept(part, e)
             j = r["continued"] or r["job"]
             if part.get("lift") and self.tenthlegion_paused(j):     # only his go-ahead lifts a discussion pause
                 j = dispatch.governor.resume(dispatch, j, i18n.t("server.router.resume_reason"))
@@ -905,14 +908,31 @@ class Router:
         why = new_why or part.get("why") or i18n.t("server.router.why_unrelated")
         created = self.create(part) if part.get("create") else False
         try:
-            j = dispatch.submit(part["project"], text, origin=origin, new=why if dispatch.live_in(part["project"]) else None,
-                                urgent=True)
+            j = self.start(part["project"], text, origin, why)
+        except dispatch.Duplicate as e:
+            if dispatch.read_job(e.job)["status"] != "done":
+                return self.kept(part, e)
+            j = self.start(part["project"], text, origin, why, also="he said it again after that job was done")
+        return {"project": j["project"], "job": j["id"], "seq": j.get("seq"), "mode": "new", "why": part.get("why", ""),
+                **({"created": True} if created else {})}
+
+    @staticmethod
+    def start(project, text, origin, why, also=None):
+        try:
+            return dispatch.submit(project, text, origin=origin, new=why if dispatch.live_in(project) else None, urgent=True, also=also)
         except dispatch.DispatchError as e:
             if "already has live jobs" not in str(e):
                 raise
-            j = dispatch.submit(part["project"], text, origin=origin, new=why, urgent=True)
-        return {"project": j["project"], "job": j["id"], "seq": j.get("seq"), "mode": "new", "why": part.get("why", ""),
-                **({"created": True} if created else {})}
+            return dispatch.submit(project, text, origin=origin, new=why, urgent=True, also=also)
+
+    @staticmethod
+    def kept(part, dup):
+        """The hop of a part another lane handed out first: the live job that has it, nothing sent twice. One that
+ ended without doing it is no such job, so the refusal goes on as an error he sees."""
+        j = dispatch.read_job(dup.job)
+        if j["status"] in dispatch.ENDED:
+            raise dup
+        return {"project": j["project"], "job": j["id"], "seq": j.get("seq"), "mode": "kept", "why": part.get("why", "")}
 
     @staticmethod
     def create(part):
@@ -999,7 +1019,7 @@ class Router:
         if gaps:          # checked before anything is undone, so a refused reroute changes nothing
             raise dispatch.DispatchError(i18n.t("server.router.reroute_no_brief", join=' / '.join(gaps), tgt=tgt))
         for h in rec["hops"]:
-            if not h.get("job") or h["mode"] == "error":
+            if not h.get("job") or h["mode"] in ("error", "kept"):     # kept: that job got it from another lane, not from here
                 continue
             if h["mode"] == "new":
                 dispatch.abort(h["job"], i18n.t("server.router.abort_rerouted", tgt=tgt))
@@ -1039,6 +1059,9 @@ def notice(rec):
     for h in rec["hops"]:
         if h["mode"] == "error":
             rows.append(i18n.t("server.router.notice_failed", project=h['project'], why=h['why']))
+            continue
+        if h["mode"] == "kept":
+            rows.append(i18n.t("server.router.notice_kept", project=h["project"], seq=h.get("seq") or "?"))
             continue
         how = i18n.t("server.router.how_follow") if h["mode"] == "follow" else i18n.t("server.router.how_new_project") if h.get("created") else i18n.t("server.router.how_new")
         rows.append(i18n.t("server.router.notice_hop", how=how, project=h['project'], v5=h.get('seq') or '?') + (i18n.t("server.router.notice_why", why=h['why']) if h.get("why") else ""))

@@ -16,6 +16,7 @@ claims(reply) -> status sentences in the reply ([] = nothing to check)
 split(found) -> (outward claims, self claims)
 channels(text) -> conversation channels a text names (whatsapp / wechat / mail / sms)
 reads(tools) -> sources this turn's tool calls read (channels + "agent" + "local")
+told(claim, known) -> whether a claim only repeats the main lines code read from the ledgers for this session
 missing(reply, tools) -> what is unread for the reply's claims (None = fine)
 strip(reply, claims) -> the reply without the unsourced sentences (the last resort, no notice)
 """
@@ -116,12 +117,28 @@ def reads(tools):
     return got
 
 
-def missing(reply, tools):
+def told(claim, known) -> bool:
+    """CLAIM says nothing beyond KNOWN, the main lines this session was given: every number in it stands there and so
+ do three fifths of its Chinese character pairs (two fifths when a clock time pins the sentence to one entry), words for
+ him left out on both sides. Three fifths, not two thirds (2026-12-18 live questions): a fair summary of a digest entry
+ scored 0.62 and its hold sent the session to re-read every source for the rest of the day, while the false
+ statements tried scored 0.56 at most. Anything he would hear for the first time still needs its source."""
+    person = i18n.pattern("patterns.sourcecheck.person")          # "you" in a reply is "he himself" in the digest
+    claim, known = re.sub(person, "", claim), re.sub(person, "", known)
+    han = re.findall(r"[\u4e00-\u9fff]+", claim)
+    pairs = {w[i:i + 2] for w in han for i in range(len(w) - 1)}
+    numbers = set(re.findall(r"\d+", claim))
+    clock = re.search(r"\d{1,2}:\d\d", claim)
+    share = sum(p in known for p in pairs) / (len(pairs) or 1)
+    return numbers <= set(re.findall(r"\d+", known)) and share >= (2 / 5 if clock and clock.group() in known else 3 / 5)
+
+
+def missing(reply, tools, known=""):
     """None when REPLY states no status or this turn read its source; else {"claims", "need", "read"}. Outward claims:
  a reply that names a conversation channel needs a read of one of the channels it names (the agent's narration of
  a chat is not the chat), otherwise any outward source; a local read never counts. Claims about Tenth Legion itself: any
  read of this turn, local logs and files included."""
-    outward, own = split(claims(reply))
+    outward, own = split([c for c in claims(reply) if not (known and told(c, known))])
     got = reads(tools)
     if outward:
         named = channels(reply)

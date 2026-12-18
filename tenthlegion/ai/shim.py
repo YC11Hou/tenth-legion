@@ -21,6 +21,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE.parent) not in sys.path:
     sys.path.insert(0, str(HERE.parent))
 from ai import catalog, request, store                     # noqa: E402
+from ai.appserver import Lost                              # noqa: E402
 from ai.events import Emitter                              # noqa: E402
 
 INJECTED = "TENTHLEGION_AI_ENV"          # names this module set for a Claude Code run: a nested run drops them first
@@ -34,6 +35,9 @@ def claude_env(route, env: dict, session: str = "") -> dict:
         return env
     spec = catalog.PROVIDERS[route.provider]
     add = {"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
+    for k, v in (("CLAUDE_CODE_MAX_RETRIES", "1"), ("API_TIMEOUT_MS", "120000")):       # until the answer begins; its ten tries of ten minutes are an hour of silence
+        if not env.get(k):
+            add[k] = v
     if spec.get("cloud"):
         cloud = spec["cloud"]
         env = {k: v for k, v in env.items() if k not in ("ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
@@ -71,13 +75,15 @@ def transcript(cwd: str, sid: str) -> Path:
 
 def check(route):
     """Raises NotReady with what is missing, in words for the user."""
-    name, spec = catalog.PROVIDERS[route.provider]["name"], catalog.PROVIDERS[route.provider]
+    from core import i18n                                   # only a refusal needs words
+    spec = catalog.PROVIDERS[route.provider]
+    name = i18n.table(i18n.lang()).get(f"ai.name.{route.provider}") or spec["name"]
     if route.runtime != "builtin" and not route.bin:
-        raise store.NotReady(f"{name}: the program is not installed")
+        raise store.NotReady(i18n.t("ai.error.no_program", name=name))
     if spec["kind"] == "key" and not (route.base_url and (route.model or spec.get("cloud"))):
-        raise store.NotReady(f"{name}: the address or the model is not set")
+        raise store.NotReady(i18n.t("ai.error.no_fields", name=name))
     if spec["kind"] == "key" and not route.key and not spec.get("local") and not spec.get("free_key"):
-        raise store.NotReady(f"{name}: no API key")
+        raise store.NotReady(i18n.t("ai.error.no_key", name=name))
 
 
 def blind(route, args: list):
@@ -118,7 +124,20 @@ def said(line: str):
     return c if isinstance(c, str) or c is None else "\n".join(b.get("text") or "" for b in c if isinstance(b, dict))
 
 
-def serve(ai, req, emit, first: str, box: queue.Queue) -> int:
+def anew(cwd: str, sid: str, prompt: str) -> str:
+    """PROMPT of a task whose earlier conversation this AI does not have."""
+    old = transcript(cwd, sid)
+    return ("[Tenth Legion: this task was started on another AI, or its conversation is gone, and you have no memory of it. "
+            + (f"Its full transcript (JSON lines) is {old}: read the end of it first." if old.exists() else
+               "Its transcript is gone: check the state of the files before continuing.") + "]\n\n" + prompt)
+
+
+def unknown(sid: str) -> int:
+    print(f"No conversation found with session ID: {sid}", file=sys.stderr)
+    return 1
+
+
+def serve(ai, req, emit, first: str, box: queue.Queue, role: str) -> int:
     """Turns until the input ends; what arrives during a turn goes into it."""
     def waiting():
         out, keep = [], []
@@ -155,7 +174,13 @@ def serve(ai, req, emit, first: str, box: queue.Queue) -> int:
             if ai.route.runtime in ("codex", "acp"):
                 emit.message_start()            # tells a live reader that a turn began
             try:
-                reply, error, answer, usage = ai.turn(text)
+                try:
+                    reply, error, answer, usage = ai.turn(text)
+                except Lost:                    # only its own program knew it: a task goes on from the transcript, a chat is opened again by Tenth Legion
+                    if role != "dispatch":
+                        return unknown(ai.sid)
+                    ai.thread = ai.told = ""
+                    reply, error, answer, usage = ai.turn(anew(ai.cwd, ai.sid, text))
             except (OSError, ValueError, KeyError) as e:
                 ai.stop()
                 reply, error, answer, usage = "", f"the AI adapter failed: {type(e).__name__}: {e}", None, {}
@@ -193,12 +218,8 @@ def main(argv: list) -> int:
         emit = Emitter(req, sid, route.pick(req.get("--model") or "") or route.provider)
         if resume and not history:
             if role != "dispatch":
-                print(f"No conversation found with session ID: {sid}", file=sys.stderr)
-                return 1
-            old = transcript(cwd, sid)
-            req.prompt = (f"[Tenth Legion: this task was started on another AI and you have no memory of it. "
-                          + (f"Its full transcript (JSON lines) is {old}: read the end of it first." if old.exists() else
-                             "Its transcript is gone: check the state of the files before continuing.") + "]\n\n" + req.prompt)
+                return unknown(sid)
+            req.prompt = anew(cwd, sid, req.prompt)
         elif history and not resume and req.get("--session-id"):
             print(f"Error: Session ID {sid} is already in use.", file=sys.stderr)
             return 1
@@ -224,8 +245,8 @@ def main(argv: list) -> int:
                     box.put(text)
             box.put(END)
         threading.Thread(target=pump, daemon=True).start()
-        return serve(ai, req, emit, req.prompt or None, box)
-    return serve(ai, req, emit, req.prompt or sys.stdin.read(), box)
+        return serve(ai, req, emit, req.prompt or None, box, role)
+    return serve(ai, req, emit, req.prompt or sys.stdin.read(), box, role)
 
 
 if __name__ == "__main__":

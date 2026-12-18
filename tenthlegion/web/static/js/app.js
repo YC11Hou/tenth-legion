@@ -9,15 +9,12 @@ const hm = (t) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
 const fmt = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 // Collapse the doubled blank of adjacent full-width punctuation (closing bracket, full stop, comma, opening bracket) by halving the first glyph; input must be escaped HTML.
 const cjk = (h) => String(h).replace(/([\u300D\u300F\uFF09\u3011\u300B\u3009\uFF0C\u3001\u3002\uFF1B\uFF1A\uFF01\uFF1F])(?=[\u300C\u300E\uFF08\u3010\u300A\u3008\u300D\u300F\uFF09\u3011\u300B\u3009\uFF0C\u3001\u3002\uFF1B\uFF1A\uFF01\uFF1F])/g, '<span class="pk">$1</span>');
-// Resolve a CSS colour token (they are light-dark pairs) to a concrete rgb string for SVG attributes.
-const col = (v) => {
-  const p = col.probe || (col.probe = document.body.appendChild(Object.assign(document.createElement("i"), { hidden: true })));
-  p.style.color = `var(${v})`;
-  return getComputedStyle(p).color;
-};
 const WD = [t("ui.app.wdSun"), t("ui.app.wdMon"), t("ui.app.wdTue"), t("ui.app.wdWed"), t("ui.app.wdThu"), t("ui.app.wdFri"), t("ui.app.wdSat")];
 
 const CHAT_FIRST = 20, CHAT_ALL = { timeout: 120000, tries: 2 };   // newest messages at once, the rest in the background
+const CHAT_WHOLE = 120;   // messages a page without a limit brings (server.py CHAT_PAGE)
+const CHAT_STEP = 50, GAP_MAX = 400;   // messages per page of a backlog; more than GAP_MAX missed: the device's old ones go, never a silent hole
+const lite = () => (Pics.on() ? "&lite=1" : "");   // a phone's answers: older traces folded (lean.py lite)
 const SEND_TIMEOUT = 15000, SEND_TRIES = 4, SSE_STALE = 45000;
 const DOOR_CHUNK = 256 * 1024, DOOR_TIMEOUT = 20000, DOOR_REFRESH = 600000;
 const CHUNK = 64 * 1024, CHUNK_TIMEOUT = 45000, CHUNK_TRIES = 8, SHRINK_OVER = 300 * 1024, SHRINK_SIDE = 2000, SHRINK_Q = .8;
@@ -57,7 +54,7 @@ async function api(path, body, { timeout = body === undefined ? 30000 : 0, tries
       continue;
     }
     if (got.r.status === 401) { showLogin(); throw new Error(t("ui.app.signInFirst")); }
-    if (!got.r.ok) throw Object.assign(new Error(got.data.error || `HTTP ${got.r.status}`), { empty: !!got.data.empty });
+    if (!got.r.ok) throw Object.assign(new Error(got.data.error || t("ui.app.httpErr", { n: got.r.status })), { empty: !!got.data.empty });
     return got.data;
   }
 }
@@ -238,7 +235,7 @@ function statusLine(d, now) {
 
 function rowTimes(r) {
   if (r.status === "todo") return r.slot ? r.slot.replace("-", "–") : "—";
-  return r.segs.map(([a, b]) => `${a}–${b || '<span class="now-t">now</span>'}`).join("<br>") || (r.done_at ? `–${r.done_at}` : "—");
+  return r.segs.map(([a, b]) => `${a}–${b || `<span class="now-t">${t("ui.app.segNow")}</span>`}`).join("<br>") || (r.done_at ? `–${r.done_at}` : "—");
 }
 
 // Display order follows what actually happened: started rows by their first real start, todo rows by plan.
@@ -313,25 +310,25 @@ function drawDial(d, now) {
   const arc = (a0, a1, r, color, width, opacity = 1, cap = "butt", cls = "") => {
     let x0 = ang(a0), x1 = ang(a1);
     if (x1 - x0 < minArc) { const m = (x0 + x1) / 2; x0 = m - minArc / 2; x1 = m + minArc / 2; }
-    return `<path class="${cls}" d="${arcPath(cx, cy, r, x0, x1)}" stroke="${color}" stroke-opacity="${opacity}" stroke-width="${width}" fill="none" stroke-linecap="${cap}"/>`;
+    return `<path class="${cls}" d="${arcPath(cx, cy, r, x0, x1)}" style="stroke:${color}" stroke-opacity="${opacity}" stroke-width="${width}" fill="none" stroke-linecap="${cap}"/>`;
   };
-  let g = arc(lo, hi, R, col("--track"), 14) + arc(lo, hi, RP, col("--track"), 4, 1, "round");
+  let g = arc(lo, hi, R, "var(--track)", 14) + arc(lo, hi, RP, "var(--track)", 4, 1, "round");
   for (let m = lo; m <= hi; m += 60) {
     const a = ang(m), major = (m - lo) % 120 === 0, [x0, y0] = pt(a, R + 10), [x1, y1] = pt(a, R + (major ? 15 : 13));
-    g += `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="${col("--text-3")}" stroke-opacity="${major ? 0.95 : 0.65}" stroke-width="1.5" stroke-linecap="round"/>`;
+    g += `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" style="stroke:var(--text-3)" stroke-opacity="${major ? 0.95 : 0.65}" stroke-width="1.5" stroke-linecap="round"/>`;
     if (major) {
       const [tx, ty] = pt(a, R + 31);
-      g += `<text x="${tx}" y="${(+ty + 4.2).toFixed(1)}" text-anchor="middle" class="rg-h" fill="${col("--text-2")}" >${String(m / 60).padStart(2, "0")}</text>`;
+      g += `<text x="${tx}" y="${(+ty + 4.2).toFixed(1)}" text-anchor="middle" class="rg-h" style="fill:var(--text-2)" >${String(m / 60).padStart(2, "0")}</text>`;
     }
   }
-  for (const r of d.rows) if (r.slot) g += arc(hm(r.slot.slice(0, 5)), hm(r.slot.slice(6)), RP, col("--plan"), 4, 1, "round");
+  for (const r of d.rows) if (r.slot) g += arc(hm(r.slot.slice(0, 5)), hm(r.slot.slice(6)), RP, "var(--plan)", 4, 1, "round");
   for (const r of d.rows) for (const [a, b] of r.segs) {
     const run = r.status === "running" && !b;
-    g += arc(hm(a), b ? hm(b) : nowMin, R, run ? col("--live") : r.status === "paused" ? col("--idle") : col("--ink"), 14, run ? 1 : 0.92, "butt", run ? "arc-run" : "");
+    g += arc(hm(a), b ? hm(b) : nowMin, R, run ? "var(--live)" : r.status === "paused" ? "var(--idle)" : "var(--ink)", 14, run ? 1 : 0.92, "butt", run ? "arc-run" : "");
   }
   if (d.today) {
     const a = ang(nowMin), [x1, y1] = pt(a, R);
-    g += `<circle cx="${x1}" cy="${y1}" r="9" fill="${col("--live")}" fill-opacity=".22"/><circle cx="${x1}" cy="${y1}" r="5" fill="${col("--live")}" stroke="${col("--surface")}" stroke-width="2"/>`;
+    g += `<circle cx="${x1}" cy="${y1}" r="9" style="fill:var(--live)" fill-opacity=".22"/><circle cx="${x1}" cy="${y1}" r="5" style="fill:var(--live);stroke:var(--surface)" stroke-width="2"/>`;
   }
   svg.innerHTML = g;
   const run = d.running[0];
@@ -356,26 +353,45 @@ function sheet(html, bind) {
 const closeSheet = () => { $("#sheet").hidden = true; Jobs.closed(); };
 const closeLightbox = () => Lightbox.close();
 
+// A time is typed as 24-hour HH:MM in a plain field: the system time field follows the device locale and showed "12:30 PM" (M0003, 12/18).
+const timeIn = (id, v = "") => `<input type="text" class="hhmm" id="${id}" value="${esc(v)}" inputmode="numeric" maxlength="5" placeholder="${t("ui.app.timeHint")}" autocomplete="off" spellcheck="false" pattern="([01][0-9]|2[0-3]):[0-5][0-9]">`;
+// What a time field holds, as HH:MM (930 -> 09:30, 9 -> 09:00), or "" when it is empty or no time of day.
+function hhmm(el) {
+  const d = String(el?.value || "").replace(/\D/g, "");
+  if (!d) return "";
+  const [h, m] = d.length <= 2 ? [+d, 0] : [+d.slice(0, d.length - 2), +d.slice(-2)];
+  return h < 24 && m < 60 ? fmt(h * 60 + m) : "";
+}
+document.addEventListener("input", (e) => {
+  const el = e.target;
+  if (!el.classList?.contains("hhmm")) return;
+  const d = el.value.replace(/\D/g, "").slice(0, 4);
+  el.value = d.length > 2 ? `${d.slice(0, 2)}:${d.slice(2)}` : d;
+});
+document.addEventListener("focusout", (e) => { const el = e.target; if (el.classList?.contains("hhmm") && el.value) el.value = hhmm(el) || el.value; });
+// The two ends of a slot, each under its name.
+const slotFields = (a = "", b = "") => `<div class="two"><label class="tfield"><span>${t("ui.app.slotStart")}</span>${timeIn("s-a", a)}</label><label class="tfield"><span>${t("ui.app.slotEnd")}</span>${timeIn("s-b", b)}</label></div>`;
+
 function moreSheet(r) {
   const now = sgtNow(), t = fmt(now.h * 60 + now.m);
   if (r.status === "todo") {
     const [a, b] = r.slot ? [r.slot.slice(0, 5), r.slot.slice(6)] : [t, fmt(Math.min(now.h * 60 + now.m + 30, 1439))];
     sheet(`<h3>${esc(r.name)}</h3><p class="muted small">${window.t("ui.app.moreTodoHint")}</p>
-      <div class="two"><input type="time" id="s-a" value="${a}"><input type="time" id="s-b" value="${b}"></div>
+      ${slotFields(a, b)}
       <button class="btn primary wide" id="s-move">${window.t("ui.app.moveHere")}</button>
-      <div class="two"><input type="time" id="s-st" value="${t}"><button class="btn" id="s-start">${window.t("ui.app.startAt")}</button></div>
+      <div class="two">${timeIn("s-st", t)}<button class="btn" id="s-start">${window.t("ui.app.startAt")}</button></div>
       <button class="btn danger wide" id="s-drop">${window.t("ui.app.deleteTodo")}</button><button class="btn ghost wide" id="s-x">${window.t("ui.app.cancel")}</button>`, (el) => {
-      $("#s-move", el).onclick = () => { closeSheet(); act("move", { name: r.name, slot: `${$("#s-a").value}-${$("#s-b").value}` }); };
-      $("#s-start", el).onclick = () => { closeSheet(); act("start", { name: r.name, time: $("#s-st").value }); };
+      $("#s-move", el).onclick = () => { const a = hhmm($("#s-a")), b = hhmm($("#s-b")); if (!a || !b) return; closeSheet(); act("move", { name: r.name, slot: `${a}-${b}` }); };
+      $("#s-start", el).onclick = () => { const at = hhmm($("#s-st")); if (!at) return; closeSheet(); act("start", { name: r.name, time: at }); };
       $("#s-drop", el).onclick = () => { closeSheet(); act("drop", { name: r.name }); };
       $("#s-x", el).onclick = closeSheet;
     });
   } else if (r.status === "running") {
     sheet(`<h3>${esc(r.base)}</h3><p class="muted small">${window.t("ui.app.runHint")}</p>
-      <input id="s-note" placeholder="${window.t("ui.app.notePh")}"><input type="time" id="s-t" value="${t}">
+      <input id="s-note" placeholder="${window.t("ui.app.notePh")}">${timeIn("s-t", t)}
       <div class="two"><button class="btn primary" id="s-done">${window.t("ui.app.done")}</button><button class="btn amber" id="s-pause">${window.t("ui.app.pause")}</button></div>
       <button class="btn ghost wide" id="s-x">${window.t("ui.app.cancel")}</button>`, (el) => {
-      const go = (action) => { closeSheet(); act(action, { name: r.name, time: $("#s-t").value, note: $("#s-note").value.trim() || undefined }); };
+      const go = (action) => { const at = hhmm($("#s-t")); if (!at) return; closeSheet(); act(action, { name: r.name, time: at, note: $("#s-note").value.trim() || undefined }); };
       $("#s-done", el).onclick = () => go("done"); $("#s-pause", el).onclick = () => go("pause"); $("#s-x", el).onclick = closeSheet;
     });
   }
@@ -383,10 +399,10 @@ function moreSheet(r) {
 
 function addSheet() {
   sheet(`<h3>${t("ui.app.addTodo")}</h3><input id="s-name" placeholder="${t("ui.app.taskName")}"><p class="muted small">${t("ui.app.slotOptional")}</p>
-    <div class="two"><input type="time" id="s-a"><input type="time" id="s-b"></div>
+    ${slotFields()}
     <button class="btn primary wide" id="s-ok">${S.day && S.day !== sgtNow().date ? t("ui.app.addToDay") : t("ui.app.addToToday")}</button><button class="btn ghost wide" id="s-x">${t("ui.app.cancel")}</button>`, (el) => {
     $("#s-ok", el).onclick = () => {
-      const name = $("#s-name").value.trim(), a = $("#s-a").value, b = $("#s-b").value;
+      const name = $("#s-name").value.trim(), a = hhmm($("#s-a")), b = hhmm($("#s-b"));
       if (!name) return;
       closeSheet(); act("add", { name, slot: a && b ? `${a}-${b}` : undefined });
     };
@@ -433,11 +449,12 @@ async function loadPrefs() {
   catch (e) { if (S.prefs) toast(e.message, true); else $("#mem").innerHTML = loadErr(t("ui.app.memoryErr"), e.message, "prefs"); }
 }
 
+const scopeName = (s) => { const k = "ui.app.scope." + s, name = t(k); return name === k ? s : name; };
 function renderPrefs() {
   const p = S.prefs, all = $("#mem-all").checked;
   if (!$("#pref-cat").options.length) {
     $("#pref-cat").innerHTML = Object.entries(p.categories).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
-    $("#pref-scopes").innerHTML = p.scopes.map((s) => `<label><input type="checkbox" value="${s}">${s}</label>`).join("");
+    $("#pref-scopes").innerHTML = p.scopes.map((s) => `<label><input type="checkbox" value="${s}">${esc(scopeName(s))}</label>`).join("");
   }
   const items = p.items.filter((x) => all || x.status === "active");
   $("#mem-count").textContent = `${typeof Phone !== "undefined" && Phone.isPhone() ? "" : "· "}${t("ui.app.activeCount", { n: p.items.filter((x) => x.status === "active").length })}`;
@@ -446,7 +463,7 @@ function renderPrefs() {
     if (!list.length) return "";
     return `<div class="mem-cat">${esc(title.replace(/^\S+\s/, ""))}</div>` + list.map((x) => `<div class="card pref ${x.status !== "active" ? "off" : ""}" data-id="${x.id}" style="margin-bottom:10px">
       <div class="rule">${cjk(esc(x.rule))}</div>
-      <div class="meta"><span class="pid">${x.id}</span><span class="nb">${x.date}</span><span class="tag">${esc(x.source)}</span>${x.scopes.map((t) => `<span class="tag">${esc(t)}</span>`).join("")}${x.status !== "active" ? `<span class="nb">${x.status === "superseded" ? t("ui.app.supersededBy", { id: x.superseded_by }) : t("ui.app.retired")}</span>` : ""}</div>
+      <div class="meta"><span class="pid">${x.id}</span><span class="nb">${x.date}</span><span class="tag">${esc(x.source)}</span>${x.scopes.map((s) => `<span class="tag">${esc(scopeName(s))}</span>`).join("")}${x.status !== "active" ? `<span class="nb">${x.status === "superseded" ? t("ui.app.supersededBy", { id: x.superseded_by }) : t("ui.app.retired")}</span>` : ""}</div>
       ${x.status === "active" ? `<div class="acts"><button class="btn ghost small" data-p="edit">${t("ui.app.rewrite")}</button><button class="btn ghost danger small" data-p="retire">${t("ui.app.retire")}</button></div>` : ""}</div>`).join("");
   }).join("");
 }
@@ -459,6 +476,42 @@ async function prefOp(body, msg) {
 
 // Every block (heading.md-h, list.md-l, table, code) is cut out on its own, so a paragraph never wraps a list or ends in a
 // stray <br>: the reply is a flat run of sibling blocks with one spacing rhythm and a selection that reads as one.
+// Lists of any depth: an item indented past the one above it opens a list inside it, an indented plain line goes on with its item.
+const MD_ITEM = /^([ \t]*)([-\u2022*+]|\d+\.) +(\S.*)$/;
+function mdLists(s, own) {
+  const out = [], lines = s.split("\n");
+  const close = (run) => {
+    let i = 0;
+    const level = (ind) => {
+      let html = "";
+      while (i < run.length && run[i].ind >= ind) {
+        const { ord, n } = run[i];
+        let lis = "";
+        while (i < run.length && run[i].ind >= ind && run[i].ord === ord) {
+          const it = run[i++];
+          let sub = "";
+          while (i < run.length && run[i].ind > it.ind + 1) sub += level(run[i].ind);
+          lis += `<li>${it.text}${sub}</li>`;
+        }
+        html += ord ? `<ol class="md-l"${n > 1 ? ` start="${n}" style="--md-s:${n - 1}"` : ""}>${lis}</ol>` : `<ul class="md-l">${lis}</ul>`;
+      }
+      return html;
+    };
+    return own(level(0));
+  };
+  let run = null;
+  lines.forEach((line, at) => {
+    const m = line.match(MD_ITEM), ind = m ? m[1].replace(/\t/g, "    ").length : 0;
+    if (m && (run || ind < 4)) { (run = run || []).push({ ind, ord: /\d/.test(m[2]), n: parseInt(m[2], 10) || 0, text: m[3] }); return; }
+    if (run && !line.trim() && MD_ITEM.test(lines[at + 1] || "")) return;
+    if (run && /^(?: {2,}|\t)\S/.test(line)) { run[run.length - 1].text += "<br>" + line.trim(); return; }
+    if (run) { out.push(close(run)); run = null; }
+    out.push(line);
+  });
+  if (run) out.push(close(run));
+  return out.join("\n");
+}
+
 function md(src) {
   const blocks = [];
   const own = (html) => `\n\n${html}\n\n`;
@@ -468,16 +521,16 @@ function md(src) {
     const rows = tbl.trim().split("\n").filter((r) => !/^\|\s*:?-+/.test(r));
     return own("<table>" + rows.map((r, i) => "<tr>" + r.trim().replace(/^\||\|$/g, "").split("|").map((c) => `<${i ? "td" : "th"}>${c.trim()}</${i ? "td" : "th"}>`).join("") + "</tr>").join("") + "</table>");
   });
-  s = s.replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<i>$2</i>")
+  s = s.replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/(^|[^*])\*(?=\S)([^*\n]+)\*/g, "$1<i>$2</i>")
     .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
     .replace(/(?:^&gt; ?.*(?:\n|$))+/gm, (m) => own(`<blockquote>${m.trim().split("\n").map((l) => l.replace(/^&gt; ?/, "")).join("<br>")}</blockquote>`))
-    .replace(/^#{1,3} (.*)$/gm, (_, t) => own(`<p class="md-h"><b>${t}</b></p>`))
-    .replace(/^<b>((?:(?!<\/?b>).)+)<\/b>([\uFF1A:]?)[ \t]*$/gm, (line, t, colon, at, all) => (all.trim() === line.trim() ? line : own(`<p class="md-h"><b>${t}${colon}</b></p>`)))
-    .replace(/(?:^[-•] .*(?:\n|$)(?:\n(?=[-•] ))?)+/gm, (m) => own('<ul class="md-l">' + m.trim().split(/\n+/).map((l) => `<li>${l.replace(/^[-•] /, "")}</li>`).join("") + "</ul>"))
-    .replace(/(?:^\d+\. .*(?:\n|$)(?:\n(?=\d+\. ))?)+/gm, (m) => own(`<ol class="md-l"${+m.match(/^\d+/)[0] > 1 ? ` start="${+m.match(/^\d+/)[0]}" style="--md-s:${+m.match(/^\d+/)[0] - 1}"` : ""}>` + m.trim().split(/\n+/).map((l) => `<li>${l.replace(/^\d+\. /, "")}</li>`).join("") + "</ol>"));
+    .replace(/^(#{1,6}) (.*)$/gm, (_, n, t) => own(`<p class="md-h${n.length > 2 ? " sub" : ""}"><b>${t}</b></p>`))
+    .replace(/^<b>((?:(?!<\/?b>).)+)<\/b>([\uFF1A:]?)[ \t]*$/gm, (line, t, colon, at, all) => (all.trim() === line.trim() ? line : own(`<p class="md-h sub"><b>${t}${colon}</b></p>`)))
+    .replace(/^(?:---+|\*\*\*+|___+)[ \t]*$/gm, () => own('<hr class="md-hr">'));
+  s = mdLists(s, own);
   s = Icon.marks(autolink(s));
   s = s.split(/\n{2,}/).map((p) => p.replace(/^\n+|\n+$/g, "")).filter((p) => p.trim())
-    .map((p) => (/^(<(ul|ol|table|pre|blockquote|p class="md-h")|\u0000\d+\u0000$)/.test(p) ? p : `<p>${p.replace(/\n/g, "<br>")}</p>`)).join("");
+    .map((p) => (/^(<(ul|ol|table|pre|blockquote|hr|p class="md-h[ "])|\u0000\d+\u0000$)/.test(p) ? p : `<p>${p.replace(/\n/g, "<br>")}</p>`)).join("");
   return s.replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[i]);
 }
 
@@ -581,10 +634,18 @@ const soonTurn = () => { if (!turnFrame) turnFrame = setTimeout(() => { turnFram
 // A fenced block as ChatGPT sets it: a head with the language and a copy key over the code.
 function codeBlock(lang, code) {
   const icon = Icon("copy");
-  return `<div class="codeblk"><div class="code-hd"><span>${esc(lang || t("ui.app.code"))}</span><button type="button" class="code-cp" aria-label="${t("ui.app.copyCode")}">${icon}<span>${t("ui.app.copy")}</span></button></div><pre><code>${esc(code)}</code></pre></div>`;
+  return `<div class="codeblk"><div class="code-hd"><span>${esc(lang || t("ui.app.code"))}</span><button type="button" class="code-cp" aria-label="${t("ui.app.copyCode")}">${icon}<span>${t("ui.app.copy")}</span></button></div><pre><code>${codeLines(code)}</code></pre></div>`;
+}
+// One block per line with a hanging indent, so a long line that wraps (narrow phone) goes on under its own indent, not at the left edge (M0003, 12/18).
+function codeLines(code) {
+  return String(code).replace(/\n$/, "").split("\n").map((l) => {
+    const lead = (l.match(/^[ \t]*/) || [""])[0], ind = [...lead].reduce((n, c) => n + (c === "\t" ? 4 : 1), 0);
+    return `<span class="cl"${ind ? ` style="--ind:${ind}ch"` : ""}>${esc(l)}</span>`;
+  }).join("");
 }
 async function copyCode(btn) {
-  const code = btn.closest(".codeblk")?.querySelector("code")?.textContent;
+  const box = btn.closest(".codeblk")?.querySelector("code"), lines = box ? [...box.querySelectorAll(".cl")] : [];
+  const code = lines.length ? lines.map((e) => e.textContent).join("\n") : box?.textContent;
   if (code == null) return;
   try { await navigator.clipboard.writeText(code); } catch { return toast(t("ui.app.copyFailed"), true); }
   btn.classList.add("done");
@@ -1022,12 +1083,16 @@ function prerenderChat() {
 
 // LIMIT asks for just the newest messages; items outside the answer (older history, a reply that arrived meanwhile) are kept.
 async function loadChat(limit, opt) {
-  const conv = Convs.id;   // the conversation on screen (convs.js); an answer for one switched away from is dropped
+  const conv = Convs.id, seen = Jobs.at;   // the conversation on screen (convs.js); an answer for one switched away from is dropped
   let r;
-  try { r = await api(`/api/chat?conv=${encodeURIComponent(conv)}` + (limit ? `&limit=${limit}` : "") + (Pics.on() ? "&brief=1" : ""), undefined, opt); }
+  try { r = await api(`/api/chat?conv=${encodeURIComponent(conv)}` + (limit ? `&limit=${limit}` : "") + (Pics.on() ? "&brief=1" : "") + lite() + (opt === CHAT_ALL ? "&panel=0" : ""), undefined, opt); }
   catch (e) { if (conv !== "home" && new RegExp(window.t("ui.pat.noConv")).test(e.message || "")) { Convs.open("home"); return; } throw e; }
   if (conv !== Convs.id || (r.conv && r.conv !== conv)) return;
   ChatCache.fresh();   // the cached list painted at start goes whole; this answer takes its place
+  const held = new Map(S.chat.map((m) => [m.id, m]));
+  r.items = r.items.map((m) => Trace.kept(m, held.get(m.id)));
+  if (!limit || !S.gap || r.items.some((m) => m.id === S.gap.after)) S.gap = null;   // a whole page is in: no hole left to fill
+  if (!limit) S.fetched = CHAT_WHOLE;
   const got = new Set(r.items.map((m) => m.id)), first = r.items[0], last = r.items[r.items.length - 1];
   const older = limit && first ? S.chat.filter((m) => !got.has(m.id) && m.ts <= first.ts) : [];
   const newer = last ? S.chat.filter((m) => !got.has(m.id) && m.ts >= last.ts && !older.includes(m)) : [];
@@ -1041,14 +1106,30 @@ async function loadChat(limit, opt) {
   if (opt !== CHAT_ALL) {   // the background history load can be a minute old on arrival: it must not undo live state
     S.turn = r.turn ? newTurn(r.turn) : r.pending ? newTurn({ pending: true }) : null;
     Typer.shown.clear();   // the restored card shows all it has; the reveal picks up from there
-    Jobs.setRows(r.panel);
+    if (Jobs.at === seen) Jobs.setRows(r.panel);   // the stream's list that came meanwhile is newer: a finished agent stays finished
   }
   if (S.page === "chat") renderChat();
   else prerenderChat();
   VoiceLog.refresh();
 }
 
-function onChatItem(item) {
+// Several messages at once (a catch-up): all are taken in, then the page is drawn once. Each used to redraw the whole chat:
+// 120 of them held his phone for seconds, nothing on it reacting.
+function onChatItems(items) {
+  if (items.length < 2) return items.forEach((m) => onChatItem(m));
+  if (Typer.frame && !document.hidden) {   // the answer being revealed ends first, as for one message
+    if (!Typer.waits.length) setTimeout(typeFlush, 1500);
+    Typer.waits.push(() => onChatItems(items));
+    return;
+  }
+  items.forEach((m) => onChatItem(m, { quiet: true }));
+  if (items.some((m) => m.role !== "user")) refreshWeek();
+  if (S.page === "chat") { renderChat(); followChat(); } else prerenderChat();
+}
+
+// HOW.quiet: one of several, whoever calls draws them together.
+function onChatItem(item, how) {
+  const quiet = !!(how && how.quiet);
   // the answer still being revealed in the live card finishes first, then the reply takes its place without a jump
   if (item.role !== "user" && Typer.frame && !document.hidden && !S.chat.some((m) => m.id === item.id)) {
     if (!Typer.waits.length) setTimeout(typeFlush, 1500);   // a page frozen meanwhile (hidden tab, occluded app) gets it anyway
@@ -1056,6 +1137,7 @@ function onChatItem(item) {
     return;
   }
   const at = S.chat.findIndex((m) => m.id === item.id), fresh = at < 0;
+  if (!fresh) item = Trace.kept(item, S.chat[at]);
   if (item.cid) Outbox.seen([item]);
   if (fresh) S.chat.push(item);
   else S.chat[at] = item;   // the same reply again: its background subagents reported more steps (server.py _fold_bg)
@@ -1069,10 +1151,11 @@ function onChatItem(item) {
     if (lane) Mind.drop(t, lane);
     if (t && !item.notice && (t.pending || (t.ending && !(lane && t.steps.length)))) S.turn = null;   // a notice (server.py chat_outage) is no answer
     if (S.page !== "chat" && shown) { $("#chat-badge").hidden = false; toast(window.t("ui.app.replyToast", { text: item.text.slice(0, 120) }), false, 6000); }
-    refreshWeek();   // a reply often means Tenth Legion just wrote the Timeline
+    if (!quiet) refreshWeek();   // a reply often means Tenth Legion just wrote the Timeline
   }
+  if (S.page === "chat" && fresh && !S.stick && shown) S.unseen++;
+  if (quiet) return;
   if (S.page === "chat") {
-    if (fresh && !S.stick && shown) S.unseen++;
     renderChat();
     followChat();
   } else prerenderChat();
@@ -1174,6 +1257,7 @@ function askPanel() {
         const r = await api("/api/jobs", undefined, { timeout: Math.min(8000 * n, 30000), tries: 1 });
         if (Jobs.at === seen && Array.isArray(r.items)) return onPanel(r.items);
       } catch { /* lost on the way: asked again below */ }
+      if (Jobs.at === seen) Jobs.lose(S.heardAt);
       if (Jobs.at === seen) await sleep(Math.min(1000 * 2 ** (n - 1), 15000));
     }
   })().finally(() => { panelAsk = null; });
@@ -1268,7 +1352,7 @@ async function upload(a, b) {
     if (door && got.r.status === 403) { door = null; sideDoor.at = 0; continue; }   // a new tunnel or token since: ask again later
     if (got.r.status === 401) { showLogin(); throw new Error(t("ui.app.signInFirst")); }
     if (got.r.status === 409) { at = got.data.size; continue; }
-    if (!got.r.ok) throw new Error(got.data.error || `HTTP ${got.r.status}`);
+    if (!got.r.ok) throw new Error(got.data.error || t("ui.app.httpErr", { n: got.r.status }));
     if (last) return got.data.files[0];
     at = end;
     miss = doorMiss = 0;
@@ -1446,15 +1530,19 @@ function wireChat() {
   laidOut.observe($("#chat"), { childList: true, subtree: true, characterData: true });
   wireChatScroll();
   // Late images, a block's first layout, a reply laid out smaller than its card: a follower follows, a reader keeps his line
-  // (WebKit does not anchor the body scroller, measured 11/25).
-  new ResizeObserver(() => {
+  // (WebKit does not anchor the body scroller, measured 11/25). The page's own height counts too: an iPhone's safe areas land after
+  // the first layout, a phone turns, a window is resized, and the last reply then stood under the composer (12/17).
+  const keep = () => {
     if (S.page !== "chat" || S.touching) return;
     if (S.stick) scrollChat();
     else if (S.held) {
       const b = document.body, at = b.scrollTop - S.heldAt;
       if (Math.abs(at) < 1 || (at < 0 && b.scrollHeight - b.scrollTop - b.clientHeight < 1)) holdChat(S.held); else retake();
     }
-  }).observe($("#chat"));
+  };
+  new ResizeObserver(keep).observe($("#chat"));
+  const frame = new ResizeObserver(() => requestAnimationFrame(keep));
+  frame.observe(document.body); frame.observe($("#app > .top"), { box: "border-box" });
   Voice.wire();
   Call.wire();
   Incognito.wire();
@@ -1502,7 +1590,8 @@ function askAfter(conv, id) {
   const ask = () => {
     const c = new AbortController();
     stops.push(c);
-    return api(`/api/chat?conv=${encodeURIComponent(conv)}&after=${encodeURIComponent(id)}`, undefined, { timeout: SYNC_WAIT, tries: 1, signal: c.signal });
+    const t0 = performance.now();
+    return api(`/api/chat?conv=${encodeURIComponent(conv)}&after=${encodeURIComponent(id)}` + (lite() && `&limit=${CHAT_FIRST}${lite()}`), undefined, { timeout: SYNC_WAIT, tries: 1, signal: c.signal }).then((r) => Object.assign(r, { net: Math.round(performance.now() - t0) }));
   };
   const again = async () => { await sleep(SYNC_HEDGE); if (done) throw new Error("answered"); return ask(); };
   const mine = { key };
@@ -1510,6 +1599,60 @@ function askAfter(conv, id) {
     .finally(() => { done = true; stops.forEach((c) => c.abort()); if (asking === mine) asking = null; });
   asking = mine;
   return mine.answer;
+}
+
+// One answer to askAfter taken in, once however many asked for it (the opening sync and a catch-up share one); the number of
+// messages it added. A phone gets the newest first: the ones between them and what the device held follow in fillGap.
+function takeAfter(r, last) {
+  if (r.added != null) return r.added;
+  const t0 = performance.now(), before = S.chat.length;
+  for (const [id, j] of Object.entries(r.jobs || {})) S.jobs[id] = Trace.norm(j, j.tail && S.jobs[id]);
+  // Another backlog while one is still being filled: one hole again, from the first one's start to this one's end.
+  if (r.more && r.items.length) S.gap = { after: S.gap ? S.gap.after : last.id, before: r.items[0].id, left: (r.left || 0) + (S.gap ? S.gap.left + before : 0) };
+  onChatItems(r.items);
+  r.drawn = Math.round(performance.now() - t0);
+  S.took = { net: r.net, draw: r.drawn };
+  S.fetched = (S.fetched || 0) + r.items.length;   // with fillGap: how many of the newest came from the server in a row
+  return (r.added = S.chat.length - before);
+}
+
+// The backlog behind the newest messages, newest page first, each put in its place under a reader who does not move; sending
+// and scrolling go on meanwhile. Cut off half way it goes on at the next catch-up. The page's own history load comes after.
+let filling = null;
+function fillGap() {
+  if (filling) return filling;
+  const conv = chatConv(), t0 = performance.now(), g = S.gap, seen = { n: 0, pages: 0, drawn: 0 };
+  if (!g) return Promise.resolve();
+  const hole = () => S.gap === g && conv === chatConv();
+  const run = async () => {
+    if (g.left > GAP_MAX) {
+      const at = S.chat.findIndex((m) => m.id === g.before);
+      if (at > 0) S.chat.splice(0, at);
+      S.gap = null;
+      renderChat();
+      return loadChat(0, CHAT_ALL);
+    }
+    const page = (before) => api(`/api/chat?conv=${encodeURIComponent(conv)}&after=${encodeURIComponent(g.after)}&before=${encodeURIComponent(before)}&limit=${CHAT_STEP}${lite()}`);
+    let next = page(g.before);
+    while (hole()) {
+      const r = await next;
+      if (hole() && r.after && r.more && r.items.length) (next = page(r.items[0].id)).catch(() => {});   // on its way while this one is drawn
+      const at = S.chat.findIndex((m) => m.id === g.before);
+      if (!hole()) return;
+      if (!r.after || at < 0) { S.gap = null; return loadChat(0, CHAT_ALL); }
+      const t = performance.now(), inPage = new Set(r.items.map((m) => m.id)), held = new Map(S.chat.map((m) => [m.id, m]));
+      for (const [id, j] of Object.entries(r.jobs || {})) S.jobs[id] = Trace.norm(j, j.tail && S.jobs[id]);
+      const rest = (list) => list.filter((m) => !inPage.has(m.id));
+      S.chat = [...rest(S.chat.slice(0, at)), ...r.items.map((m) => Trace.kept(m, held.get(m.id))), ...rest(S.chat.slice(at))];
+      if (r.items.length) g.before = r.items[0].id;
+      if (!r.more || !r.items.length) S.gap = null;
+      if (S.page === "chat") { renderChat(); followChat(); } else prerenderChat();
+      S.fetched = (S.fetched || 0) + r.items.length;
+      seen.n += r.items.length; seen.pages++; seen.drawn += performance.now() - t;
+    }
+    report({ kind: "chat-filled", ms: Math.round(performance.now() - t0), added: seen.n, pages: seen.pages, draw: Math.round(seen.drawn) });
+  };
+  return (filling = run().finally(() => { filling = null; }).then(() => (S.gap && S.gap !== g && conv === chatConv() ? fillGap() : undefined)));
 }
 
 // Catch-up by sequence: the server's log decides what is in the
@@ -1525,9 +1668,9 @@ function catchUp() {
     const r = await askAfter(conv, last.id);
     if (conv !== chatConv() || (r.conv && r.conv !== conv)) return;
     if (!r.after) return loadChat(CHAT_FIRST);
-    for (const [id, j] of Object.entries(r.jobs || {})) S.jobs[id] = Trace.norm(j, j.tail && S.jobs[id]);
-    r.items.forEach(onChatItem);
-    if (r.more) loadChat(0, CHAT_ALL).catch(() => {});
+    takeAfter(r, last);
+    if (S.gap) fillGap().catch(() => {});
+    else if (r.more) loadChat(0, CHAT_ALL).catch(() => {});
     if (!sseLive()) {   // no live stream to tell the turn's start / end: the answer's view of it stands
       if (!r.turn && !r.pending && S.turn && !S.turn.ending) S.turn = null;
       else if (r.turn && !S.turn) S.turn = newTurn(r.turn);
@@ -1544,6 +1687,7 @@ function catchUp() {
 
 function connectEvents() {
   if (S.es) S.es.close(); else watchEvents();
+  if (Jobs.at) Jobs.lose(S.heardAt);   // until this stream brings the agents: one that hangs never reports an error
   const es = S.es = new EventSource("/api/events?d=1");
   S.sseAt = Date.now();
   $("#live").classList.remove("on");
@@ -1556,9 +1700,9 @@ function connectEvents() {
     const seen = Jobs.at;   // the server sends the agents on every open; a stream that did not is made up for
     setTimeout(() => { if (S.es === es && Jobs.at === seen) askPanel(); }, PANEL_DUE);
   };
-  es.onerror = () => { $("#live").classList.remove("on"); Reach.trouble(); if (Date.now() - (S.syncAt || 0) > SYNC_DUE) catchUp(); };
+  es.onerror = () => { $("#live").classList.remove("on"); Jobs.lose(S.heardAt); Reach.trouble(); if (Date.now() - (S.syncAt || 0) > SYNC_DUE) catchUp(); };
   es.onmessage = async (e) => {
-    S.sseAt = Date.now();
+    S.sseAt = S.heardAt = Date.now();
     Reach.fine();
     const ev = JSON.parse(e.data);
     // Another conversation's message or live card: only its row in Recents changes (unread dot), never this chat (convs.js).
@@ -1570,10 +1714,14 @@ function connectEvents() {
     else if (ev.type === "chat") onChatItem(ev.item);
     else if (ev.type === "turn") onTurn(ev);
     else if (ev.type === "job") onJob(ev);
-    else if (ev.type === "jobs") { const rows = ev.items || Jobs.patched(ev); if (rows) onPanel(rows); }
+    else if (ev.type === "jobs") {
+      const rows = ev.items || Jobs.patched(ev);
+      if (rows) onPanel(rows);
+      if (rows && !ev.items && rows.length < (ev.order || []).length) askPanel();   // an older answer had replaced the list: agents this page never got are fetched, not left out
+    }
     else if (ev.type === "timeline") { refreshWeek(); Modules.timeline(); }
     else if (ev.type === "heartbeat") Heartbeat.onNew();
-    else if (ev.type === "ui") { onUi(ev.v); Modules.stamp(ev.mods); }
+    else if (ev.type === "ui") { onUi(ev.v); onLang(ev.lang); Modules.stamp(ev.mods); }
   };
 }
 
@@ -1591,6 +1739,13 @@ function onUi(v) {
   swapPage();
 }
 
+// The interface language was changed on another device or in setup: this page follows the same way, once per switch.
+function onLang(lang) {
+  if (!lang || lang === I18N.lang) return;
+  try { if (sessionStorage.getItem("jv-lang-swap") === lang) return; sessionStorage.setItem("jv-lang-swap", lang); } catch { return; }
+  swapPage();
+}
+
 function swapPage() {
   if (S.uiTimer) return;
   S.uiTimer = setInterval(reloadIfIdle, 3000);
@@ -1603,11 +1758,18 @@ function firstUi(v) {
   S.uiAsk = Fresh.old(v).then((old) => { S.ui = v; if (old) swapPage(); }, () => {}).finally(() => { S.uiAsk = null; });   // not answered: asked again on the next ping
 }
 
-function reloadIfIdle() {
+// Nothing on screen would be lost or interrupted by a fresh page (also asked by TenthLegion.app, macapp/StoreTrim.swift).
+function pageIdle() {
   const page = $("#page-" + S.page), still = Date.now() - (S.inputAt || 0) > UI_IDLE || (S.inputAt || 0) < (S.backAt || 0);   // or untouched since he came back
   const atEnd = S.stick && nearBottom();
   const placed = S.page === "chat" ? atEnd || !$("#chat .st.full") : document.body.scrollTop < 8 && !(page && page.querySelector("details[open]"));
-  if (!still || !placed || !$("#sheet").hidden || !$("#lightbox").hidden || Rich.viewing() || Rich.playing() || $("#say").value.trim() || Voice.active() || Incognito.active() || VoiceLog.active()) return;
+  if (!still || !placed || !$("#sheet").hidden || !$("#lightbox").hidden || Rich.viewing() || Rich.playing() || $("#say").value.trim() || Voice.active() || Incognito.active() || VoiceLog.active()) return false;
+  return true;
+}
+
+function reloadIfIdle() {
+  if (!pageIdle()) return;
+  const atEnd = S.stick && nearBottom();
   if (!Fresh.ready()) {   // the app still holds the old copy; given up for now: asked anew when he comes back
     if (Fresh.spent()) { clearInterval(S.uiTimer); S.uiTimer = 0; S.ui = null; S.uiOff = true; }
     return;
@@ -1728,47 +1890,71 @@ async function firstLoad() {
     try {
       const got = stored ? await syncFromStore() : null;
       if (got === null) await loadChat(CHAT_FIRST);
-      return openMetric("cold", stored ? (got === null ? "store-reset" : "store") : "server", t0, got || 0);
+      return openMetric("cold", stored ? (got === null ? "store-reset" : "store") : "server", t0, got ? got.added : 0, { at: Math.round(performance.now()), tries: n, ...(got && { net: got.net, draw: got.draw }) });
     } catch (e) { if (!$("#login").hidden) throw e; await sleep(Math.min(1000 * n, 5000)); }
   }
 }
 
 // One catch-up from the store's newest message; the number of messages it added, or null when the server no longer holds
 // that message (the caller loads the newest page then).
+// Asked beside the sign-in check, not after it: one trip across the relay less until the newest message is up.
+let early = null;
+function askEarly() {
+  const last = [...S.chat].reverse().find((m) => m.id);
+  if (!last) return;
+  early = { key: `${chatConv()} ${last.id}`, answer: askAfter(chatConv(), last.id) };
+  early.answer.catch(() => {});
+}
 async function syncFromStore() {
-  const conv = chatConv(), last = [...S.chat].reverse().find((m) => m.id);
-  const r = await askAfter(conv, last.id);
-  if (conv !== chatConv() || (r.conv && r.conv !== conv)) return 0;
+  const conv = chatConv(), last = [...S.chat].reverse().find((m) => m.id), e = early;
+  early = null;
+  const r = await (e && e.key === `${conv} ${last.id}` ? e.answer.catch(() => askAfter(conv, last.id)) : askAfter(conv, last.id));
+  if (conv !== chatConv() || (r.conv && r.conv !== conv)) return { added: 0 };
   if (!r.after) return null;
-  for (const [id, j] of Object.entries(r.jobs || {})) S.jobs[id] = Trace.norm(j, j.tail && S.jobs[id]);
-  const before = S.chat.length;
-  r.items.forEach(onChatItem);
+  const added = takeAfter(r, last);
   S.turn = r.turn ? newTurn(r.turn) : r.pending ? newTurn({ pending: true }) : null;
   ChatCache.fresh();
   renderTurn();
-  if (S.page === "chat") renderChat(); else prerenderChat();
-  return S.chat.length - before;
+  return { added, net: r.net, draw: r.drawn };
+}
+
+// The longest time since the last report in which the page could not react (a busy main thread), measured for a minute after
+// a start or a return to the front. A page in the background is frozen, not busy: that time never counts.
+const Stall = (() => {
+  let worst = 0, last = 0, timer = 0, end = 0;
+  const tick = () => { if (!last) return; const n = performance.now(); worst = Math.max(worst, n - last - 100); last = n; };
+  const stop = () => { clearInterval(timer); clearTimeout(end); last = 0; };
+  const watch = () => { stop(); worst = 0; last = performance.now(); timer = setInterval(tick, 100); end = setTimeout(stop, 60000); };
+  document.addEventListener("visibilitychange", () => (document.hidden ? stop() : watch()));
+  return { watch, stop, take: () => { tick(); const w = Math.round(Math.max(0, worst)); worst = 0; return w; } };
+})();
+function report(body) {
+  fetch("/api/client/metrics", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ dev: /iPhone/.test(navigator.userAgent) ? "iPhone" : "Mac", stall: Stall.take(), ...body }) }).catch(() => {});
 }
 
 // Open / foreground -> newest message on screen, in ms, one line in tenthlegion.log per open (real-device proof, read passively).
-function openMetric(kind, via, t0, added) {
-  const body = { kind: "chat-open", dev: /iPhone/.test(navigator.userAgent) ? "iPhone" : "Mac", open: kind, via, ms: Math.round(performance.now() - t0), added, n: S.chat.length,
-    shown: kind === "cold" ? (S.shownAt ? Math.round(S.shownAt) : null) : 0 };   // the stored chat is already up when returning
-  fetch("/api/client/metrics", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => {});
+// at: ms since the page began; net: from asking to the whole answer; draw: putting it on screen; stall: see Stall. Slow link or slow page is read off them.
+function openMetric(kind, via, t0, added, parts) {
+  const body = { kind: "chat-open", open: kind, via, ms: Math.round(performance.now() - t0), added, n: S.chat.length,
+    shown: kind === "cold" ? (S.shownAt ? Math.round(S.shownAt) : null) : 0, ...parts };   // the stored chat is already up when returning
+  report(body);
 }
 function watchForeground() {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) return;
     const t0 = performance.now(), before = S.chat.length;
-    setTimeout(() => Promise.resolve(S.syncing).then(() => openMetric("foreground", "sync", t0, S.chat.length - before)), 0);
+    S.took = null;
+    setTimeout(() => Promise.resolve(S.syncing).then(() => openMetric("foreground", "sync", t0, S.chat.length - before, S.took || {})), 0);
   });
 }
 
-async function start() {
-  $("#login").hidden = true; $("#app").hidden = false;
-  restoreOpenTraces();
-  Fresh.report();
-  for (const t of ["pointerdown", "keydown", "wheel", "touchstart"]) addEventListener(t, () => (S.inputAt = Date.now()), { passive: true, capture: true });
+// The send button works from the moment the stored chat is up: it used to be wired only after the sign-in check had crossed
+// the relay, and a message sent before that threw and was never shown (found 2026-12-17 in the cold-start benchmark).
+let sendWired = false;
+function wireSend() {
+  if (sendWired) return;
+  sendWired = true;
   // Messages queued while offline or before a reload go out first, in order (outbox.js).
   // A queued bubble is stamped on the record clock (js/clock.js), as the server stamps chat.jsonl.
   // The Mac out of reach (its own network down): a banner says so on this device; back, the queue goes at once (reach.js).
@@ -1778,6 +1964,16 @@ async function start() {
     // a send with no answer: the Mac may already have it (its answer was lost), the catch-up shows that and clears the "!"
     netFail: () => { Reach.trouble(); catchUp(); }, netOk: Reach.fine,
     paint: () => { Reach.paint(); if (S.page !== "chat") return prerenderChat(); renderChat(); followChat(); } });
+}
+
+async function start() {
+  Stall.watch();
+  $("#login").hidden = true; $("#app").hidden = false;
+  restoreOpenTraces();
+  Fresh.report();
+  for (const t of ["pointerdown", "keydown", "wheel", "touchstart"]) addEventListener(t, () => (S.inputAt = Date.now()), { passive: true, capture: true });
+  wireSend();
+  Outbox.nudge();   // messages kept from before go out first; signed in anew, they go now
   Convs.init({ switched: switchConv, jump: jumpToMessage, buzz: (k) => typeof Phone !== "undefined" && Phone.buzz(k) });
   Convs.refresh().catch(() => {});
   // Nothing waits for anything: the input box works while the week and the history are still on their way over a slow path.
@@ -1791,8 +1987,8 @@ async function start() {
     if (S.page !== "chat") back = null;
     else if (placeBack(back)) back = null;
     else if (!back) scrollChat();
-    return loadChat(0, CHAT_ALL);
-  }).then(() => { if (back && S.page === "chat" && !placeBack(back)) scrollChat(); }).catch(() => {});
+    return fillGap().then(() => (S.gap || (S.fetched || 0) < CHAT_WHOLE ? loadChat(0, CHAT_ALL) : null)).finally(() => { S.caught = true; });   // a backlog of a whole page is that page
+  }).then(() => { ChatCache.ahead(); if (back && S.page === "chat" && !placeBack(back)) scrollChat(); }).catch(() => {});
   try {
     await loadWeek();
     renderAll();
@@ -1802,7 +1998,8 @@ async function start() {
 // Another conversation opened (convs.js): its cached list shows at once, then its history; nothing of the last one stays.
 function switchConv() {
   ChatCache.drop();
-  S.chat = []; S.turn = null; S.unseen = 0; S.stick = true;
+  S.chat = []; S.gap = null; S.fetched = 0; S.turn = null; S.unseen = 0; S.stick = true;
+  S.chatParts = null;   // nothing of the other chat stays: swapped whole, not measured and matched block by block
   Typer.shown.clear(); Typer.waits = [];
   ChatCache.restore();
   if (S.page !== "chat") go("chat"); else { renderChat(); scrollChat(); }
@@ -1848,7 +2045,7 @@ function bootFailed(e) {
   try { sessionStorage.removeItem("jv-boot-retry"); } catch { /* private storage */ }
   tickClock();
   // the chat this device last saw shows at once, before the auth check crosses the relay (chatcache.js); no session hides it again
-  if (((location.hash || "").slice(1) || Phone.home()) === "chat" && ChatCache.restore()) { $("#login").hidden = true; $("#app").hidden = false; go("chat"); }
+  if (((location.hash || "").slice(1) || Phone.home()) === "chat" && ChatCache.restore()) { $("#login").hidden = true; $("#app").hidden = false; wireSend(); go("chat"); askEarly(); }
   let st = null;
   // A service restart is not a logout: only a real answer may show the login page. No answer keeps asking, however long the
   // restart takes.

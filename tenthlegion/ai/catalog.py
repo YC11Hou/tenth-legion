@@ -62,7 +62,8 @@ def _local(name, port, page, path="/v1", **more):
     return _key(name, f"http://localhost:{port}{path}", "", needs_model=True, page=page, local=True, group="local", **more)
 
 
-_GLM = {"API_TIMEOUT_MS": "3000000", "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "512000"}
+# the maker also suggests API_TIMEOUT_MS=3000000: a service that never begins to answer would then hold a message for hours
+_GLM = {"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "512000"}
 PROVIDERS = {
     "claude": dict(name="Claude Code", runtime="claude-code", kind="cli", group="plan", login="claude auth login", images=True,
                    install="https://code.claude.com/docs/en/setup"),

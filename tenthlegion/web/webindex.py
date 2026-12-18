@@ -50,6 +50,11 @@ def localized(page: str, static: Path) -> str:
     return page.replace('<script src="/static/js/i18n.js', f"<script>window.JV_I18N={blob};</script>" + '<script src="/static/js/i18n.js', 1)
 
 
+def filled(page: str) -> str:
+    """A page outside index.html (first-run setup) in the interface language: {{lang}} and {{any.key}} filled."""
+    return re.sub(r"\{\{([a-z]+\.[\w.]+)\}\}", lambda m: html.escape(i18n.t(m.group(1)), quote=True), page).replace("{{lang}}", i18n.lang())
+
+
 def ui_version(static: Path) -> int:
     """Newest mtime under static/: an open page that sees it change reloads itself, so a front-end fix shows without ⌘R."""
     return int(max((f.stat().st_mtime for f in static.rglob("*") if f.is_file()), default=0))

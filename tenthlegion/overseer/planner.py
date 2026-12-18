@@ -15,6 +15,7 @@ decides the next step and gives it to someone.
 """
 from __future__ import annotations
 
+import os
 import re
 import time
 from datetime import datetime, timedelta
@@ -26,7 +27,7 @@ from . import intake, ledger, view
 KEEP, MAX_IDLE, PLAIN_MAX = 12, 4, 2
 GAP_S = 600
 TALK_S, TALK_N = 6 * 3600, 14      # the chat read before planning
-OWN_LOST_S = 3600               # an own step not back after this (the service restarted under it) counts as ended
+OWN_LOST_S = 3600               # an own step not back after this counts as ended
 STOPPED_S = 3600                # a job ended on purpose: whoever ended it gets this long to say what comes instead
 RANK = {"open": 0, "him": 0, "claimed": 1, "met": 2, "void": 2}
 PLAN = {"type": "object", "properties": {
@@ -56,7 +57,8 @@ def idle(it) -> list:
     for p in reversed(it.get("plans") or []):
         if p["action"] in ("him", "told") or p["words"] < len(it["said"]) or moved(it, p):
             break
-        if p["action"] != "wait":                   # waiting neither helps nor hides a standstill
+        unborn = p["action"] in ("resume", "dispatch") and not p.get("job") and not p.get("failed")      # the service went down first: never tried
+        if p["action"] != "wait" and not unborn:    # waiting neither helps nor hides a standstill
             out.insert(0, p)
     return out
 
@@ -70,6 +72,24 @@ def record(it, action, method, text, reqs, why="", nxt=None, **kw):
         x["plans"] = ((x.get("plans") or []) + [row])[-KEEP:]
         x["next"] = nxt
     return ledger.update(it["id"], go, f"plan: {action} · {row['method']}")
+
+
+def lost(p, now, running=True) -> bool:
+    """Tenth Legion's own step P was begun and will not come back: its process is gone (the service restarted under it), this
+ process runs none (RUNNING), or it has taken OWN_LOST_S."""
+    if not p.get("began") or p.get("ran"):
+        return False
+    if now - p["began"] >= OWN_LOST_S:
+        return True
+    if not p.get("pid") or p["pid"] == os.getpid():
+        return bool(p.get("pid")) and not running
+    try:
+        os.kill(p["pid"], 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        pass
+    return False
 
 
 def mark(mid, **kw):
@@ -137,9 +157,10 @@ def request(d, it, jobs, facts, now=None) -> str:
 
 def outward(d, text) -> bool:
     """Whether TEXT sends or gives up something for good; a clause that forbids a thing, or words quoted
- from him, is no plan to do it."""
-    parts = re.split(i18n.pattern("patterns.overseer.clause"), d.outward.QUOTED.sub("", text or ""))
-    return bool(d.outward.gated("\n".join(c for c in parts if not re.match(i18n.pattern("patterns.overseer.forbids"), c.strip()))))
+ from him, is no plan to do it, nor is trying out a chat of our own with nobody named at the other end."""
+    parts = re.split(i18n.heard("patterns.overseer.clause"), d.outward.QUOTED.sub("", text or ""))
+    mine = "|".join(i18n.heard(f"patterns.overseer.{k}") for k in ("forbids", "trial"))
+    return bool(d.outward.gated("\n".join(c for c in parts if not re.match(mine, c.strip()))))
 
 
 def task(it, p, n) -> str:
@@ -175,7 +196,8 @@ def plan(d, it, jobs, ask, facts, now) -> dict:
     p["reqs"] = [n for n in p.get("reqs") or [] if str(n) in states(it)]
     if p["action"] in ("resume", "dispatch") and outward(d, p["text"]):
         p.update(action="him", why="")
-    if p["action"] == "him" and d.selfdo.agent_can({"step": p["next"], "blocked_on": p["why"], "options": p.get("options") or []}):
+    x = {"step": p["next"], "blocked_on": p["why"], "options": p.get("options") or []}
+    if p["action"] == "him" and (d.selfdo.agent_can(x) or ledger.trusted(it) and d.pending.choice(dict(x, step=f"{p['next']} {p['text']}"))):
         p["action"] = "own"
     if p["action"] == "resume" and not jobs:
         p["action"] = "dispatch"
@@ -204,14 +226,24 @@ def carry_out(d, it, p, jobs, origin) -> str:
     if p["action"] not in ("resume", "dispatch"):
         return ""
     text = task(it, p, len(it.get("plans") or []) + 1)
-    if p["action"] == "resume":
-        job = next((j for j in jobs if j["id"] == p.get("job")), None) or max(jobs, key=ended)
-        r = d.follow(job["id"], text)
-        new = (r.get("continued") or r["job"])["id"]
-    else:
-        known = {x["name"] for x in d.registry.projects()}
-        name = p.get("project") if p.get("project") in known else (jobs[0]["project"] if jobs else "tenthlegion-workspace")
-        new = d.submit(name, text, origin=origin, new=f"overseer {it['id']}: {p['method']}")["id"]
-        ledger.add_job(it["id"], new)
+    try:
+        if p["action"] == "resume":
+            job = next((j for j in jobs if j["id"] == p.get("job")), None) or max(jobs, key=ended)
+            r = d.follow(job["id"], text)
+            new = (r.get("continued") or r["job"])["id"]
+        else:
+            known = {x["name"] for x in d.registry.projects()}
+            name = p.get("project") if p.get("project") in known else (jobs[0]["project"] if jobs else "tenthlegion-workspace")
+            why = f"overseer {it['id']}: {p['method']}"
+            try:
+                new = d.submit(name, text, origin=origin, new=why)["id"]
+            except d.Duplicate as e:        # the step before it, just ended, carries the same words; another lane's job on them keeps it out
+                if d.read_job(e.job)["status"] in d.LIVE or e.job not in {x["id"] for j in jobs for x in d.chain(j, 30) + [j]}:
+                    raise
+                new = d.submit(name, text, origin=origin, new=why, also=f"next step of {it['id']}")["id"]
+            ledger.add_job(it["id"], new)
+    except d.DispatchError as e:
+        mark(it["id"], failed=ledger._clip(e, 80))
+        raise
     mark(it["id"], job=new)
     return new

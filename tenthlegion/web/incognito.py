@@ -39,8 +39,12 @@ NOTE = (
 def settings() -> str:
     """--settings for an incognito stream: every file-edit tool denied everywhere; the dispatch guard still checks Bash."""
     hook = {"type": "command", "command": f"{shlex.quote(sys.executable)} {shlex.quote(str(GUARD))}", "timeout": 20}
-    return json.dumps({"permissions": {"deny": ["Edit", "Write", "MultiEdit", "NotebookEdit"]},
-                       "hooks": {"PreToolUse": [{"matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash", "hooks": [hook]}]}})
+    hooks = {"PreToolUse": [{"matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash", "hooks": [hook]}]}
+    return json.dumps({"permissions": {"deny": ["Edit", "Write", "MultiEdit", "NotebookEdit"]}, "hooks": hooks})
+
+
+class Ended(KeyError):
+    __str__ = Exception.__str__      # a KeyError shows its text in quotes, and the page shows this one
 
 
 class Room:
@@ -75,14 +79,14 @@ class Incognito:
     def get(self, rid) -> Room:
         room = self.rooms.get(str(rid or ""))
         if not room:
-            raise KeyError("incognito chat ended")
+            raise Ended(i18n.t("server.web.incognito_ended"))
         room.seen = time.monotonic()
         return room
 
     def say(self, rid, text) -> dict:
         text = str(text or "").strip()[:MAX_TEXT]
         if not text:
-            raise ValueError("empty message")
+            raise ValueError(i18n.t("server.web.empty"))
         with self.lock:
             room = self.get(rid)
             if not (room.stream and room.stream.alive()):

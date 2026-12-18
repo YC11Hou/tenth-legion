@@ -147,6 +147,20 @@ final class PairingController: UIViewController, AVCaptureMetadataOutputObjectsD
         begin(text)
     }
 
+    /// What went wrong, in the interface language; LinkError's own text is for the log.
+    private static func why(_ error: Error) -> String {
+        guard let e = error as? LinkError else { return error.localizedDescription }
+        NSLog("tenthlegion: pairing: \(e)")
+        switch e {
+        case .badPairURL, .badEncoding, .badKey: return L("native.pair.why.link")
+        case .pairExpired, .pairRefused("code expired"): return L("native.pair.why.expired")
+        case .pairRefused: return L("native.pair.why.refused")
+        case .notConnected, .closed, .timeout: return L("native.pair.why.network")
+        case .keychain(let status): return L("native.pair.why.keychain", ["status": status])
+        default: return L("native.pair.why.check")
+        }
+    }
+
     private func begin(_ link: String) {
         guard pairing == nil else { return }
         let invite: PairInvite
@@ -155,7 +169,7 @@ final class PairingController: UIViewController, AVCaptureMetadataOutputObjectsD
             invite = try PairInvite(url: link)
             identity = try LinkHub.shared.identity()
         } catch {
-            status.text = (error as? LinkError).map { "\($0)" } ?? "\(error)"
+            status.text = Self.why(error)
             status.textColor = .systemRed
             return
         }
@@ -184,7 +198,7 @@ final class PairingController: UIViewController, AVCaptureMetadataOutputObjectsD
                     self?.pairButton.isEnabled = true
                     self?.code.isHidden = true
                     self?.status.textColor = .systemRed
-                    self?.status.text = L("native.pair.failed", ["why": (error as? LinkError).map { "\($0)" } ?? error.localizedDescription])
+                    self?.status.text = L("native.pair.failed", ["why": Self.why(error)])
                     self?.startCamera()
                 }
             }

@@ -31,7 +31,7 @@ _drawn, _lock = {}, threading.Lock()
 
 class _Job:
     def __init__(self):
-        self.off, self.out, self.mapper, self.sub = 0, bytearray(), StreamMapper(), {}
+        self.off, self.out, self.mapper, self.sub = 0, bytearray(), StreamMapper(role="dispatch"), {}
         self.say(DIM + i18n.t("server.replay.head") + OFF)
 
     def say(self, text):

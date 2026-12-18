@@ -20,7 +20,7 @@ from .nightly import Nightly
 from .autopush import AutoPush
 from . import mergeq
 from .starve import Starve, freeze_agents
-from .ops import (announce_restart, code_reloader, token_keeper, veil_keeper, dispatch_watcher, grant_permissions, looks_keeper, overseer_keeper, reminder_keeper, standing_keeper,
+from .ops import (announce_restart, code_reloader, mainlines_keeper, token_keeper, veil_keeper, dispatch_watcher, grant_permissions, looks_keeper, overseer_keeper, reminder_keeper, standing_keeper,
                   start_net_backlog)
 from . import backlog
 from . import memsync
@@ -32,17 +32,25 @@ from .timeline_voice import VoiceRecord
 from .timeline_watch import SENDER, DetailWatch
 
 
-def details_sink(channels, workers):
-    """Where Timeline-details messages go: the web chat if it is on (it shares Discord's session), else the first channel."""
+def details_sink(channels, workers, tag="timeline", sender=SENDER):
+    """Where messages of the service itself (Timeline details, a page error) go: the web chat if it is on (it shares Discord's session), else the first channel."""
     target = next((c for c in channels if c.name == "web"), channels[0])
     worker = workers.get(getattr(target, "share_with", None)) or workers[target.name]
     key = getattr(target, "session_key", None) or target.chat_id
 
     def deliver(text):
         worker.q.put({"channel": target.name, "chat_id": target.chat_id, "session_key": key,
-                      "message_id": f"timeline-{int(time.time())}", "sender_id": "timeline", "sender": SENDER,
+                      "message_id": f"{tag}-{int(time.time())}", "sender_id": tag, "sender": sender,
                       "date": time.time(), "text": text, "quoted": None, "attachments": []})
     return deliver
+
+
+def watch_page_errors(channels, deliver):
+    """A new error of the web page (web/crashlog.py PageErrors) becomes a message to Tenth Legion, who finds it before he has to tell."""
+    for ch in channels:
+        errors = getattr(getattr(ch, "app", None), "page_errors", None)
+        if errors:
+            errors.tell = lambda line, e=errors: deliver(e.brief(line))
 
 
 def session_note(channels, workers):
@@ -201,8 +209,10 @@ def main():
     threading.Thread(target=looks_keeper, args=(channels,), name="looks-keeper", daemon=True).start()
     threading.Thread(target=veil_keeper, name="veil-keeper", daemon=True).start()   #: records veiled in place
     threading.Thread(target=token_keeper, args=(channels,), name="token-keeper", daemon=True).start()   # token use, weekly pace
+    threading.Thread(target=mainlines_keeper, args=(prompts,), name="mainlines-keeper", daemon=True).start()   # main lines kept current
     if cfg.get("timeline_details_watch", True):
         DetailWatch(cfg, details_sink(channels, workers)).start()
+    watch_page_errors(channels, details_sink(channels, workers, "page-error", i18n.t("server.crashlog.sender")))
     if (cfg.get("inbox_watch") or {}).get("enabled", True):
         InboxWatch(cfg, channels, note=session_note(channels, workers)).start()   # new SMS / mail pushed in minutes
     if cfg.get("timeline_auto", True):
@@ -211,7 +221,7 @@ def main():
         VoiceRecord(cfg).start()    # voice work on a plan row opens and pauses that row by itself (core/timeline_voice.py)
     heartbeat = Heartbeat(cfg, channels, runner, prompts)
     heartbeat.start()
-    Starve(cfg, channels, freeze=freeze_agents).start()   # the service watches itself for starvation (core/starve.py)
+    Starve(cfg, channels, freeze=freeze_agents, watch_disk=True).start()   # starvation and a full disk (core/starve.py, core/disk.py)
     every = AllWorkers(workers, hub)
     start_net_backlog(cfg, channels, every, heartbeat)   # Network backlog: collect, audit, finish
     Initiative(cfg).start()

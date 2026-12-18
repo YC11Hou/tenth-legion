@@ -14,9 +14,24 @@ JOB_ID = r"J\d{8}-\d{6}-[0-9a-f]{4}"
 PREVIEW_LINES, PREVIEW_COLS, TODO_KEEP = 3, 160, 20
 
 
+def without_pictures(line: bytes) -> bytes:
+    """A stream line with the picture bytes in it left out: a screenshot is written twice into one line, about 1 MB, and
+ no step shows it; parsing 200 MB of them held every other request up for a second (2026-12-17)."""
+    for key in (b'"type": "base64", "data": "', b'"type": "image", "file": {"base64": "'):
+        at = line.find(key)
+        while at >= 0:
+            at += len(key)
+            end = line.find(b'"', at)
+            if end - at > 4096:
+                line = line[:at] + line[end:]
+            at = line.find(key, at)
+    return line
+
+
 def dispatched_jobs(text):
     """Job ids that `dispatch.py run` / `follow` printed: a DISPATCH_JOB / DISPATCH_FOLLOW {json} line, else the
- "dispatched <id> →" line."""
+ "dispatched <id> →" line. Only a line that begins so: an agent reading a chat log meets those words inside a
+ record and was linked to its own job."""
     found = []
     for line in str(text or "").splitlines():
         m = re.match(r"\s*DISPATCH_(?:JOB|FOLLOW) (\{.*\})\s*$", line)
@@ -24,7 +39,7 @@ def dispatched_jobs(text):
             jid = json.loads(m.group(1)).get("id") if m else None
         except ValueError:
             jid = None
-        m2 = None if jid else re.search(r"\bdispatched (" + JOB_ID + r")\b", line)
+        m2 = None if jid else re.match(r"\s*dispatched (" + JOB_ID + r")\b", line)
         jid = jid or (m2 and m2.group(1))
         if jid and re.fullmatch(JOB_ID, str(jid)) and jid not in found:
             found.append(jid)
@@ -148,8 +163,8 @@ class StreamMapper:
  are completed (label, argument) by the full message; their results close them with a one-line outcome.
  """
 
-    def __init__(self, subagent_model="opus"):
-        self.model, self.seq = subagent_model, 0
+    def __init__(self, subagent_model="opus", role=None):
+        self.model, self.seq, self.role = subagent_model, 0, role
         self.open = {}          # (parent, block index) -> step id, for the message being streamed
         self.unclosed = []      # [(parent, kind, step id)] streamed blocks waiting for their complete message
         self.tools = {}         # tool_use id -> tool name, for summarizing results
@@ -172,6 +187,9 @@ class StreamMapper:
                     full = (b.get("thinking") if t == "thinking" else b.get("text")) or ""
                     if t == "text" and not full.strip():
                         continue
+                    if t == "text" and self.role and data["message"].get("model") == "<synthetic>":     # Claude Code's own line for a failed call
+                        import ai                       # only a failure needs it
+                        full = ai.step(self.role, full, data.get("session_id") or data.get("sessionId"))
                     sid = next((x for x in self.unclosed if x[0] == parent and x[1] == t), None)
                     if sid:
                         self.unclosed.remove(sid)

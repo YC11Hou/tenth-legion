@@ -109,8 +109,9 @@ def bench_env(key):
     if trace.exists():
         for f in trace.iterdir():
             f.unlink()
-    env.update(TENTHLEGION_DEP_TRACE=str(trace), TENTHLEGION_DEP_ROOT=str(ROOT),
-               PYTHONPATH=os.pathsep.join(x for x in (str(HERE / "deptrace"), env.get("PYTHONPATH")) if x))
+    env.update(TENTHLEGION_DEP_TRACE=str(trace), TENTHLEGION_DEP_ROOT=str(ROOT), **common.trace_env(str(SLOTS.parent / "gate" / "speed")),
+               PYTHONPATH=os.pathsep.join(x for x in (str(HERE / "deptrace"), env.get("PYTHONPATH")) if x),
+               PATH=common.direct_path(str(SLOTS.parent / "gate" / "speed"), env.get("PATH", os.defpath)))
     return env
 
 

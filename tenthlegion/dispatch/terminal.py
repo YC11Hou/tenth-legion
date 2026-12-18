@@ -32,12 +32,15 @@ import pty
 import re
 import select
 import struct
+import sys
 import termios
 import time
 import unicodedata
 from pathlib import Path
 
-import approval
+sys.path[:0] = [p for p in (str(Path(__file__).resolve().parents[1]),) if p not in sys.path]
+import ai  # noqa: E402
+import approval  # noqa: E402
 
 COLS, ROWS = 160, 48        # a new job's PTY until a computer's page has shown its box size (start_size)
 LAST_SIZE = "winsize.last"  # in the dispatch state folder: the box a computer's page last asked for
@@ -185,21 +188,43 @@ class Screen:
         return ["".join(x for _, x in sorted(row.items())).replace(" ", "") for _, row in sorted(self.cells.items())][-last:]
 
 
+SIZES: dict = {}            # recording -> (byte looked through up to, where its last mark there ends, the grid): opening it again reads only what was added
+
+
 def size_at(path: Path, off: int):
     """(cols, rows) of the last size mark before byte OFF of a recording, or None (a recording made before marks)."""
+    done, end, grid = SIZES.get(str(path), (0, 0, None))
+    if end <= off <= done:
+        return grid                 # no mark between the remembered one and DONE: an earlier place has the same answer
+    known = off > done
     try:
         with open(path, "rb") as f:
-            end, tail = off, b""
-            while end > 0:
-                start = max(0, end - (1 << 20))
-                f.seek(start)
-                buf = f.read(end - start) + tail[:16]
-                hits = list(MARK_RE.finditer(buf))
-                if hits:
-                    return int(hits[-1].group(2)), int(hits[-1].group(1))
-                end, tail = start, buf
+            hit = last_mark(f, max(0, done - 16) if known else 0, off)
     except OSError:
-        pass
+        return None
+    if not known:
+        return hit and hit[1]
+    end, grid = hit or (end, grid)
+    SIZES.pop(str(path), None)
+    SIZES[str(path)] = (off, end, grid)
+    for old in list(SIZES)[:-64]:
+        SIZES.pop(old, None)
+    return grid
+
+
+def last_mark(f, start: int, end: int):
+    """(where it ends, its grid) of the last size mark between two bytes of an open recording, from its end back, or None."""
+    tail = b""
+    while end > start:
+        at = max(start, end - (1 << 20))
+        f.seek(at)
+        buf = f.read(end - at) + tail[:16]
+        hit = buf.rfind(b"\x1b[8;")      # far faster than the pattern over 50 MB without a mark
+        while hit >= 0:
+            if m := MARK_RE.match(buf, hit):
+                return at + m.end(), (int(m.group(2)), int(m.group(1)))
+            hit = buf.rfind(b"\x1b[8;", 0, hit)
+        end, tail = at, buf
     return None
 
 
@@ -320,7 +345,7 @@ class Pty:
                 self.out.flush()
                 return False
             if self.recording:
-                self.out.write(b)
+                self.out.write(ai.store.hide(b))
                 self.out.flush()
             self.fresh += b
             del self.fresh[:-65536]
@@ -415,7 +440,7 @@ class Transcript:
         end = chunk.rfind(b"\n") + 1
         self.off += end
         out = []
-        for line in chunk[:end].splitlines():
+        for line in ai.store.hide(chunk[:end]).splitlines():
             try:
                 d = json.loads(line)
             except ValueError:
@@ -440,6 +465,11 @@ def _hook_lines(path: Path) -> list:
 def turns(path: Path) -> int:
     """How many turns the main agent has ended (Stop hook lines)."""
     return sum(1 for x in _hook_lines(path) if x.get("event") == "Stop")
+
+
+def ended_at(path: Path):
+    """When the main agent last ended a turn (epoch seconds), or None."""
+    return next((x.get("at") for x in reversed(_hook_lines(path)) if x.get("event") == "Stop"), None)
 
 
 def hooked_transcript(path: Path):

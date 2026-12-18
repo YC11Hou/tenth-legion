@@ -443,8 +443,16 @@ class Talk:
                 onboard.answer(other, onboard.region_of(got["value"]) if other == "region" else [got["value"]])
         if key in RESTART and (got["value"] or None) != (before or None):
             self.st["restart"] = True
-        self.cfg = onboard.load()
+        was, self.cfg = self.lang, onboard.load()
+        if key == "language" and self.lang != was:
+            self.regreet(was)
         return got["value"]
+
+    def regreet(self, was):
+        """The greeting asked in the language before (WAS) is put again in the chosen one: the page holds one language."""
+        for m in self.st["msgs"]:
+            if m["text"] == i18n.t("onboard.chat.hello", was, lang=i18n.LANGS[was]):
+                m.update(text=self.t("hello", lang=i18n.LANGS[self.lang]), why=self.t("hello_how"))
 
     def label(self, key, value):
         """A stored value as the user reads it."""

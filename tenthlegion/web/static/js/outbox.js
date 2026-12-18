@@ -148,7 +148,7 @@ const Outbox = (() => {
     if (got.r.status >= 500 && !got.data.error) { if (deps.netFail) deps.netFail(); return "net"; }
     if (deps.netOk) deps.netOk();   // the Mac answered (reach.js)
     if (got.r.status === 401) { deps.login(); return "net"; }
-    if (!got.r.ok) { e.err = got.data.error || `HTTP ${got.r.status}`; return "dead"; }
+    if (!got.r.ok) { e.err = got.data.error || t("ui.app.httpErr", { n: got.r.status }); return "dead"; }
     drop(e);
     stall = 0;
     deps.landed(got.data, e.text);

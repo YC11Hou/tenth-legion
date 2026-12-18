@@ -103,6 +103,18 @@ def req_text(a: str) -> bool:
     return bool(re.search(r"\s", a))
 
 
+def in_parts(doc: Path, depth=5) -> list:
+    """DOC and the files it takes in by a line `@path` of its own, as Claude Code reads them: each once, missing ones left out."""
+    out, left = [], [(Path(doc), depth)]
+    while left:
+        p, n = left.pop(0)
+        if p.is_file() and p.resolve() not in [x.resolve() for x in out]:
+            out.append(p)
+            found = re.findall(r"^@(\S+)[ \t]*$", p.read_text(encoding="utf-8", errors="replace"), re.M) if n else []
+            left = [(p.parent / Path(x).expanduser(), n - 1) for x in found] + left
+    return out
+
+
 def images_in(text: str) -> list:
     """Image files named in a prompt that exist on this Mac."""
     out = []

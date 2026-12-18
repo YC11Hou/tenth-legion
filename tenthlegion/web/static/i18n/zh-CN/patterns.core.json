@@ -136,6 +136,7 @@
   "patterns.sourcecheck.outside": "公司|学校|老师|教授|导师|家人|妈|爸|朋友|微信|whats\\s*app|邮件|邮箱|短信|验证码|签证|offer|面试|笔试|网申|背调|订单|快递|门户|官网",
   "patterns.sourcecheck.said": "说|回复|回了|回信|答复|答应|讲|要求|发来|重发|确认|同意|拒绝|表示|提出|告诉|报错|查到|主动",
   "patterns.sourcecheck.self": "\\bApp\\b|\\bapp\\b|\\bMac\\b|iPhone|Tenth ?Legion|tenth ?legion|日志|服务端|中转|relay|\\bBase\\b|派单|\\bagent\\b|\\d+\\s*号|测试|上线|代码|commit|横幅|离线|待发|队列|心跳|网页|前端|后端|模拟器|部署|redeploy|进程|配对|推送|闪退|重启|缓存",
+  "patterns.sourcecheck.person": "他本人|你们|你|他",
   "patterns.sourcecheck.sms": "短信|imessage|sms",
   "patterns.sourcecheck.wechat": "微信|wechat",
   "patterns.talks.after": "后[天日晚]",
@@ -175,5 +176,12 @@
   "patterns.vault.sep": "是|为|:|：",
   "patterns.veil.gen_keep": "路街道巷弄区市县镇乡村号楼园站场馆苑里",
   "patterns.voice_channel.voice_off": "关|停|退|语音|休息|待机",
-  "patterns.wincap.findmy": "查找"
+  "patterns.wincap.findmy": "查找",
+  "patterns.ai.fault_plan": "使用上限|限额将",
+  "patterns.ai.fault_balance": "余额不足|欠费|资源包",
+  "patterns.ai.fault_model": "模型不存在|不支持的模型",
+  "patterns.ai.fault_rate": "限流|频率|速率",
+  "patterns.ai.fault_key": "身份验证|令牌|登录已过期",
+  "patterns.ai.pitch": "升级|充值|购买|加购|续费|订阅",
+  "patterns.ai.reset": "将在\\s*(?P<zh>[\\d\\-/: ]+\\d)\\s*重置"
 }

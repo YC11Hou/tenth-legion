@@ -7,7 +7,7 @@
   --bg: light-dark(#f9f8f7, #1e1d1d); --bg-raise: light-dark(#fcfcfb, #232222);
   --surface: light-dark(#fefefc, #2a2929); --surface-2: light-dark(#f2f1ef, #302f2e); --sunken: light-dark(#eeedea, #171616);
   --hair: light-dark(rgba(0, 0, 0, .08), rgba(255, 255, 255, .08)); --hair-2: light-dark(rgba(0, 0, 0, .15), rgba(255, 255, 255, .16));
-  --text: light-dark(#2c2c2b, #e6e5e3); --text-2: light-dark(#52514f, #b8b7b4); --text-3: light-dark(#7a7976, #8f8e8b);
+  --text: light-dark(#2c2c2b, #e6e5e3); --text-2: light-dark(#52514f, #b8b7b4); --text-3: light-dark(#6f6e6b, #989794); --text-tint: color-mix(in srgb, var(--text-2) 70%, var(--text-3));
   --accent: light-dark(#c15f3c, #e08a6d); --accent-strong: light-dark(#9a4528, #f2b29b);
   --accent-wash: light-dark(rgba(193, 95, 60, .08), rgba(224, 138, 109, .13)); --accent-line: light-dark(rgba(193, 95, 60, .34), rgba(224, 138, 109, .4));
   --on-accent: light-dark(#ffffff, #1a1a1a);
@@ -29,7 +29,7 @@
   --on-night: #fff; --on-night-2: rgba(255, 255, 255, .8); --night-wash: rgba(255, 255, 255, .14);
   --term: #1c1c1e; --term-text: #e5e5e7; --term-note: #8e8e93; --term-warn: #f2c55c;
   /* state: done, voice phases, hang up */
-  --ok: light-dark(#2f8a4a, #6fcf8e); --ok-wash: light-dark(rgba(47, 138, 74, .14), rgba(111, 207, 142, .18));
+  --ok: light-dark(#297f43, #6fcf8e); --ok-wash: light-dark(rgba(41, 127, 67, .14), rgba(111, 207, 142, .18));
   --hang: #ff3b30;
   /* the three states: green = at work or done, amber (--warm) = needs a look, red (--bad) = failed; every status dot is one size */
   --live: var(--ok); --live-wash: var(--ok-wash); --dot: 6px;
@@ -40,7 +40,7 @@
   --diff-del-mark: light-dark(rgba(218, 54, 51, .28), rgba(248, 81, 73, .4));
   --diff-hunk: light-dark(#3b62a8, #8fb0ea);
   /* file kinds */
-  --file: #6f6f6b; --file-pdf: #e5484d; --file-word: #2f6fde; --file-sheet: #1f9d55; --file-slide: #e8743b; --file-zip: #8a7f72;
+  --file: #6f6f6b; --file-pdf: #d13a3f; --file-word: #2f6fde; --file-sheet: #1a7f45; --file-slide: #c2541c; --file-zip: #776c5f;
   /* sidebar */
   --side-hover: light-dark(rgba(0, 0, 0, .045), rgba(255, 255, 255, .06)); --side-on: light-dark(rgba(0, 0, 0, .06), rgba(255, 255, 255, .09));
   --side-glass: light-dark(rgba(242, 241, 238, .78), rgba(27, 26, 26, .82)); --page: light-dark(#f9f8f7, #1e1d1d);

@@ -44,15 +44,15 @@ const Pics = (() => {
   }
 
   // ------------------------------------------------------------ fetching
-  async function piece(url, query, at) {
+  async function piece(url, query, at, whole) {
     for (let n = 1; ; n++) {
       const t0 = performance.now();
       try {
-        const r = await fetch(`${url}?${query}at=${at}&n=${size}`, { credentials: "same-origin" });
+        const r = await fetch(`${url}?${query}at=${at}&n=${whole || size}`, { credentials: "same-origin" });
         if (r.status >= 400 && r.status < 500) throw Object.assign(new Error(`HTTP ${r.status}`), { gone: true });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const buf = new Uint8Array(await r.arrayBuffer()), ms = performance.now() - t0;
-        if (ms < FAST) size = Math.min(MAX, size * 2); else if (ms > SLOW) size = Math.max(MIN, size / 2);
+        if (whole) ; else if (ms < FAST) size = Math.min(MAX, size * 2); else if (ms > SLOW) size = Math.max(MIN, size / 2);
         return { buf, total: +r.headers.get("X-Total") || 0, type: r.headers.get("Content-Type") || "image/jpeg" };
       } catch (e) {
         if (e.gone || n >= TRIES) throw e;
@@ -60,11 +60,11 @@ const Pics = (() => {
       }
     }
   }
-  async function pull(url, query) {
+  async function pull(url, query, whole) {
     const parts = [];
     let at = 0, total = 1, type = "";
     while (at < total) {
-      const p = await piece(url, query, at);
+      const p = await piece(url, query, at, whole);
       if (!p.buf.length) throw new Error("empty piece");
       parts.push(p.buf); at += p.buf.length; total = p.total; type = p.type;
     }
@@ -72,13 +72,13 @@ const Pics = (() => {
   }
   const inLine = (fn) => { const run = line.then(fn); line = run.catch(() => {}); return run; };
 
-  function load(url) {
+  function load(url, whole) {      // whole: bytes a request instead of what the link's speed says
     if (ready.has(url)) return Promise.resolve(ready.get(url));
     if (!doing.has(url)) doing.set(url, (async () => {
       const had = await tx("readonly", (s) => s.get(url));
       let blob = had && had.buf && new Blob([had.buf], { type: had.type });
       if (!blob) {
-        blob = await inLine(() => pull(url, "s=p&"));
+        blob = await inLine(() => pull(url, "s=p&", whole));
         blob.arrayBuffer().then((b) => keep(url, b, blob.type)).catch(() => {});
       }
       ready.set(url, URL.createObjectURL(blob));

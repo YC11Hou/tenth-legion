@@ -61,7 +61,7 @@ import ai  # noqa: E402
 
 FILE = Path(os.environ.get("TENTHLEGION_NET_BACKLOG") or STATE_DIR / "net_backlog.json")   # tests/run.py: never the live one
 LEGACY = STATE_DIR / "chat_backlog.json"
-KINDS = {k: i18n.t("server.backlog.kind." + k) for k in ("chat", "send", "scheduled", "dispatch")}
+KINDS = i18n.Words({k: "server.backlog.kind." + k for k in ("chat", "send", "scheduled", "dispatch")})
 
 
 def kind_label(kind) -> str:

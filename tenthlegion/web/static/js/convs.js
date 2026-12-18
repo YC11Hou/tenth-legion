@@ -15,6 +15,7 @@ const Convs = (() => {
     more: Icon("more", "cv-ic"),
     pen: Icon("rename", "cv-ic"),
     trash: Icon("trash", "cv-ic"),
+    archive: Icon("archive", "cv-ic"),
     plus: Icon("plus", "cv-ic"),
   };
   const BUCKETS = [t("ui.convs.today"), t("ui.convs.yesterday"), t("ui.convs.last7Days"), t("ui.convs.older")];
@@ -246,8 +247,8 @@ const Convs = (() => {
     const it = find(id);
     if (!it) return;
     const acts = [{ k: "rename", label: t("ui.convs.rename"), icon: ICON.pen }];
-    if (id !== HOME) acts.push({ k: "delete", label: t("ui.convs.delete"), icon: ICON.trash, bad: true });
-    const pick = (k) => (k === "rename" ? rename(it) : remove(it));
+    if (id !== HOME) acts.push({ k: "archive", label: t("ui.convs.archive"), icon: ICON.archive });   // it only moves to "Archived", so it is called that
+    const pick = (k) => (k === "rename" ? rename(it) : archive(it));
     if (form === "phone") sheet(it, acts, pick); else popover(id, acts, at, pick);
   }
   function closeMenu() { if (menu) menu.close(); }
@@ -368,9 +369,9 @@ const Convs = (() => {
       refresh();
     } catch (e) { fail(e); }
   }
-  async function remove(it) {
+  async function archive(it) {
     if (it.id === HOME) return;
-    const ok = await dialog({ title: t("ui.convs.deleteTitle"), body: t("ui.convs.deleteBody", { title: titleOf(it) }), ok: t("ui.convs.delete"), bad: true });
+    const ok = await dialog({ title: t("ui.convs.archiveTitle"), body: t("ui.convs.archiveBody", { title: titleOf(it) }), ok: t("ui.convs.archive") });
     if (!ok) return;
     try {
       const j = await call(`${API}/${enc(it.id)}`, "PATCH", { archived: true });

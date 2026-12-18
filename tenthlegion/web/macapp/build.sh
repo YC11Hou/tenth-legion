@@ -11,7 +11,7 @@ OUT="${1:-$HOME/Applications}/TenthLegion.app"
 TMP="$(mktemp -d)"
 
 mkdir -p "$TMP/TenthLegion.app/Contents/MacOS" "$TMP/TenthLegion.app/Contents/Resources" "$TMP/icon.iconset"
-swiftc -O -o "$TMP/TenthLegion.app/Contents/MacOS/TenthLegion" "$HERE/main.swift" "$HERE/DragWebView.swift" "$HERE/Paste.swift" "$HERE/Downloads.swift" "$HERE/LinkClient.swift" "$HERE/BaseMenu.swift" "$HERE/Strings.swift" -framework Cocoa -framework WebKit -framework CoreImage
+swiftc -O -o "$TMP/TenthLegion.app/Contents/MacOS/TenthLegion" "$HERE/main.swift" "$HERE/DragWebView.swift" "$HERE/Paste.swift" "$HERE/Downloads.swift" "$HERE/StoreTrim.swift" "$HERE/LinkClient.swift" "$HERE/BaseMenu.swift" "$HERE/Strings.swift" -framework Cocoa -framework WebKit -framework CoreImage
 
 # Size-specific masters: the plain mark at <=32 px, the name without ink wear up to 128 px, the full mark above.
 master() { if [ "$1" -le 32 ]; then echo icon-small.svg; elif [ "$1" -le 128 ]; then echo icon-mid.svg; else echo icon.svg; fi; }

@@ -133,7 +133,7 @@ const Rich = (() => {
         <a href="${url}" target="_blank" rel="noopener">${t("ui.rich.newWindow")}</a></div>
         <iframe src="${url}" sandbox="${SANDBOX}" loading="lazy" referrerpolicy="no-referrer" title="${cap || t("ui.rich.page")}"${h ? ` style="height:${h}px"` : ""}></iframe></figure>`;
     }
-    if (it.kind === "video") return `<figure class="rich rich-av"><video src="${url}" poster="${url}?s=p" controls preload="metadata" playsinline></video>${cap ? `<figcaption>${cap}</figcaption>` : ""}</figure>`;
+    if (it.kind === "video") return `<figure class="rich rich-av">${Clips.html(it.url)}${cap ? `<figcaption>${cap}</figcaption>` : ""}</figure>`;
     if (it.kind === "audio") return `<figure class="rich rich-av"><audio src="${url}" controls preload="metadata"></audio>${cap ? `<figcaption>${cap}</figcaption>` : ""}</figure>`;
     return fileCard(it);
   }
@@ -148,7 +148,7 @@ const Rich = (() => {
   const AV = ".rich-av video, .rich-av audio", PLACES = "jv-media-places", KEEP_PLACES = 50;
   const begun = new WeakSet(), places = new Map();
   try { for (const [k, v] of JSON.parse(sessionStorage.getItem(PLACES) || "[]")) places.set(k, v); } catch { /* private or damaged storage */ }
-  const avKey = (el) => `${el.closest("[data-mid]")?.dataset.mid || ""} ${el.getAttribute("src")}`;
+  const avKey = (el) => `${el.closest("[data-mid]")?.dataset.mid || ""} ${el.dataset.full || el.getAttribute("src")}`;
   const isAv = (el) => el instanceof HTMLMediaElement && el.matches(AV);
   const playing = () => [...document.querySelectorAll(AV)].some((v) => !v.paused && !v.ended);
 

@@ -18,6 +18,8 @@ the ledger, the rules for such work and the earlier verdicts.
 4. He hears one line only when the whole direction was off, a stage slips, or looking itself keeps failing; at night or
  in an interview the line waits (aloud), the send-back does not.
 5. Cost: one call per registration (two when only the look itself finds our product in it), DAY_CAP a day, tokens of every call kept on its row (stats).
+ A finished piece has FINAL_CAP of its own and goes first; those used up too, Tenth Legion itself looks (own_look). He is told by name what waits: on
+ 2026-12-17 the day's looks were gone at 13:00 and a finished film lay `pending` without a word.
 """
 from __future__ import annotations
 
@@ -34,11 +36,13 @@ from pathlib import Path
 
 from core import i18n, localtz, tokens
 
-from . import keeper, ledger, productshots, view
+from . import keeper, ledger, productshots, promises, view
 
 MODEL = os.environ.get("TENTHLEGION_LOOKS_MODEL") or "opus"
 TIMEOUT_S = 420
 DAY_CAP = int(os.environ.get("TENTHLEGION_LOOKS_DAY") or 60)
+FINAL_CAP = int(os.environ.get("TENTHLEGION_LOOKS_FINAL_DAY") or 40)     # finished pieces only, beside DAY_CAP
+OWN_S, OWN_TRIES = 1800, 3          # Tenth Legion's own look without a verdict is asked for again after this, so often
 EVERY_S, STAT_S = 60, 10            # a round at least this often (due times) / how often the store is stat'ed
 RETRY_S = (0, 120, 600, 1800)       # wait before the next try of a look that failed
 TELL_TRIES, TELL_BACKS = 3, 4       # failures / send-backs of one stage he is told about
@@ -289,20 +293,65 @@ def clock(ts) -> str:
     return f"{at:%H:%M} {localtz.abbr(at)}"
 
 
-def take(d, now):
-    """Today's allowance for one more look; "cap" the first time it is used up, False after that."""
-    day = ledger.now_iso(now)[:10]
+def piece(d, row) -> bool:
+    """A finished piece, or one he was promised by a time."""
+    return row["stage"] == d.checkpoint.STAGES[-1] or bool(row.get("promised"))
+
+
+def take(d, row, now):
+    """Today's allowance for ROW: True, or "cap" the first time its share is used up, False after that. One registration
+ is charged once, however often its look is cut off or fails (30 looks had used up 60 on 2026-12-17)."""
+    day, final = ledger.now_iso(now)[:10], piece(d, row)
+    pool, cap, told = ("finals", FINAL_CAP, "told_final") if final else ("looks", DAY_CAP, "told")
 
     def go(x):
         t = x["days"].setdefault(day, {"looks": 0, "told": False})
         for old in sorted(x["days"])[:-31]:
             x["days"].pop(old)
-        if t["looks"] < DAY_CAP:
-            t["looks"] += 1
+        if row["id"] in t.setdefault("ids", []):
             return True
-        first, t["told"] = not t["told"], True
+        if t.setdefault(pool, 0) < cap:
+            t[pool] += 1
+            t["ids"].append(row["id"])
+            return True
+        first, t[told] = not t.get(told), True
         return "cap" if first else False
     return d.checkpoint.edit(go)
+
+
+def own_look(d, row, now, run=None) -> list:
+    """No look left today for a finished piece: Tenth Legion's main agent opens it and writes the verdict (cli.py judged)."""
+    own = row.get("own") or {"n": 0, "next": 0}
+    if own["n"] >= OWN_TRIES or now < own["next"]:
+        return []
+    cp, b = d.checkpoint, brief(d, row)
+    cp.edit(lambda x: [r.update(own={"n": own["n"] + 1, "next": now + OWN_S}) for r in x["rows"] if r["id"] == row["id"]] and None)
+    step = i18n.t("prompts.looks.own", id=row["id"], title=b["title"], note=row.get("note") or "", images="\n".join(row["images"] + row["src"]),
+                  said="\n".join(b["lines"]["said"][-12:]), tool=f"python3 {Path(__file__).with_name('cli.py')} judged {row['id']}")
+    promises.SPAWN(lambda: (run or d.run_duty)({"job": b["job"]["id"], "project": b["job"].get("project"), "step": step}))
+    return [] if own["n"] else [(b["job"].get("origin"), i18n.t("server.looks.cap_final", title=b["title"], id=row["id"], n=FINAL_CAP))]
+
+
+def judged(d, cid, verdict, why) -> dict:
+    """The verdict Tenth Legion itself reached on registration CID; one sent back goes to the agent as always."""
+    cp = d.checkpoint
+
+    def go(x):
+        r = next((r for r in x["rows"] if r["id"] == cid), None)
+        if r is None or r["state"] != cp.PENDING:
+            raise ledger.LedgerError(f"{cid} is not waiting for a look")
+        f = {"shown": why, "basis": "unseen", "quote": "", "fix": why, "must": True}
+        r.update(state=cp.PASS if verdict == "pass" else cp.BACK, judged=cp.iso(),
+                 verdict={"verdict": verdict, "said": verdict, "major": False, "summary": why, "findings": [f] if verdict == "back" else [], "checks": [], "by": "tenthlegion"})
+        x["cards"][r["card"]].update(since=time.time(), asked=0)
+        return dict(r)
+    if len(why.strip()) < 6:
+        raise ledger.LedgerError("say what was seen")
+    row = cp.edit(go)
+    job = d.read_job(cp.index()["cards"][row["card"]]["job"])
+    if verdict == "back" and (job["status"] in d.LIVE or job["status"] == "done"):
+        d.follow(job["id"], i18n.t("prompts.looks.back", id=row["id"], stage=cp.name(row["stage"]), step=row["stage"], summary=why, tool=cp.tool(), items=""))
+    return row
 
 
 def judge(d, row, ask, now) -> list:
@@ -369,7 +418,7 @@ def chase(d, k, c, now) -> list:
     cp.edit(lambda x: x["cards"][k].update(asked=asked + 1))
     if asked < 2:
         d.follow(job["id"], i18n.t("prompts.looks.late", stage=cp.name(s), step=s, at=at, tool=cp.tool()))
-    else:
+    elif not promises.covers(d, job):
         out.append((job.get("origin"), i18n.t("server.looks.silent", title=title(), stage=cp.name(s), at=at)))
     return out
 
@@ -384,16 +433,19 @@ def tick(d, ask=None, now=None) -> list:
     if not enabled() or not d.checkpoint.mark():
         return []
     out, data = [], d.checkpoint.index()
-    for row in [r for r in data["rows"] if r["state"] == d.checkpoint.PENDING]:
+    waiting = [r for r in data["rows"] if r["state"] == d.checkpoint.PENDING]
+    for row in sorted(waiting, key=lambda r: not piece(d, r)):      # what he waits for goes first
         t = now or time.time()
         if t < row.get("next", 0):
             continue
-        room = take(d, t)
-        if room is not True:
-            out += [(None, i18n.t("server.looks.cap", n=DAY_CAP))] if room else []
-            break
         try:
-            out += judge(d, row, ask, t)
+            room = take(d, row, t)
+            if room is True:
+                out += judge(d, row, ask, t)
+            elif piece(d, row):
+                out += own_look(d, row, t)
+            elif room:
+                out.append((brief(d, row)["job"].get("origin"), i18n.t("server.looks.cap", n=DAY_CAP, title=brief(d, row)["title"], id=row["id"])))
         except Exception as e:                      # noqa: BLE001 one work never stops the others
             print(f"looks: {row['id']} {type(e).__name__}: {e}", file=sys.stderr)
     for k, c in d.checkpoint.index()["cards"].items():

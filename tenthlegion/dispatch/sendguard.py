@@ -22,6 +22,11 @@ are recognised (bash_sends: a project's mail send script with `--real`, the shar
  alternate key, so name-only and contact-id sends of the same content meet.
  6. CLI: `list` shows the ledger; `allow <recipient>` clears a recipient's records, only on the user's explicit
  words this turn to send it again.
+ 7. One mail channel (wrong_mail_channel, checked first): outward mail leaves only from the Outlook personal
+ mailbox through Graph (mail MCP mail_send_draft, the send_email.py default graph channel), read back in Sent
+ Items. Apple Mail sends (AppleScript `send`, System Events ⌘⇧D / a Send button in process "Mail", inline,
+ heredoc or a script file run by osascript), Gmail sends (a Gmail MCP send tool, smtp.gmail.com, the Gmail API
+ messages.send) and send_email.py --channel applescript are denied, naming the Outlook channel. Mails sent by Apple Mail + Gmail never showed on the user's phone or Outlook.
  8. Draft only on his word: a mail he asked for is sent
  directly, but while the job's newest line, or in a chat lane his newest message about mail (30 min),
  says "leave it as a draft / I will review", every mail send (mail_send_draft, send_email.py --real) is denied: it stays a draft.
@@ -234,6 +239,101 @@ def bash_sends(command: str) -> list:
     return out
 
 
+MAIL_TARGET = re.compile(r'(?i)(application|process)\s+(id\s+)?"(mail|com\.apple\.mail)"')
+MAIL_SEND = re.compile(r'(?im)((^|[;\n]|\bto)\s*send\s+[^\s"]|keystroke\s+"d"\s+using\s+\{[^}]*(command[^}]*shift|'
+                       r'shift[^}]*command)[^}]*\}|click\s+(menu\s+item|button)\s+"(send|' + i18n.pattern("patterns.sendguard.send_button")
+                       + r')")')
+GMAIL_SEND = re.compile(r'(?is)(smtplib|sendmail|msmtp|swaks|curl\b.*smtps?://).*smtp\.(gmail|googlemail)\.com|'
+                        r'curl\b.*gmail\.googleapis\.com\S*/send|messages\(\)\s*\.\s*send\(')
+
+
+def mail_sender() -> str:
+    """The one outward mailbox (config.local.json "mail_sender"), or a description of it."""
+    try:
+        cfg = json.loads(jvhome.config().read_text())
+        return str(cfg.get("mail_sender") or "") or i18n.t("server.sendguard.outlook")
+    except (OSError, ValueError):
+        return i18n.t("server.sendguard.outlook")
+
+
+def _script_texts(command: str) -> str:
+    """The command plus the text of every script file it hands to osascript (compiled.scpt via osadecompile)."""
+    import shlex
+    import subprocess
+    texts = [command]
+    try:
+        tokens = shlex.split(command, comments=False)
+    except ValueError:
+        tokens = command.split()
+    for tok in tokens:
+        p = Path(os.path.expanduser(tok))
+        if not re.search(r"\.(scpt|applescript|as|txt)$", tok, re.I) or not p.is_file() or p.stat().st_size > 1 << 20:
+            continue
+        try:
+            raw = p.read_bytes()
+            if raw.startswith(b"FasdUAS"):
+                raw = subprocess.run(["osadecompile", str(p)], capture_output=True, timeout=5).stdout
+            texts.append(raw.decode("utf-8", "ignore"))
+        except (OSError, subprocess.SubprocessError):
+            continue
+    return "\n".join(texts)
+
+
+def wrong_mail_channel(tool: str, inp: dict) -> str | None:
+    """Rule 7: the off-channel mail send this call makes ("Apple Mail" / "Gmail" /...), or None."""
+    if re.fullmatch(GMAIL_MATCHER, tool):
+        return i18n.t("server.sendguard.gmail_tool", tool=tool)
+    if tool != "Bash":
+        return None
+    command = re.sub(r"""(\bgit\b[^\n]*?\s(-m|--message)(=|\s+))('[^']*'|"(\\.|[^"\\])*")""", r"\1''",
+                     str(inp.get("command") or ""))      # a commit message naming a channel is not a send
+    if re.search(r"(?m)(^|[\s;&|(])(\S*/)?osascript(\s|$)", command):
+        text = _script_texts(command)
+        if MAIL_TARGET.search(text) and MAIL_SEND.search(text):
+            return i18n.t("server.sendguard.apple_mail")
+    if GMAIL_SEND.search(command):
+        return i18n.t("server.sendguard.gmail_smtp")
+    if "send_email.py" in command and any(_send_email_applescript(seg) for seg in _segments(command)):
+        return i18n.t("server.sendguard.outlook_as")
+    return None
+
+
+def _segments(command: str) -> list:
+    """The command's simple commands as token lists (shlex: quoted text is one token); [] when it cannot be split."""
+    import shlex
+    try:
+        lex = shlex.shlex(command, posix=True, punctuation_chars=";&|()")
+        lex.whitespace_split = True
+        tokens = list(lex)
+    except ValueError:
+        return []
+    out, seg = [], []
+    for tok in tokens + [";"]:
+        if tok and set(tok) <= set(";&|()"):
+            out, seg = out + [seg], []
+        else:
+            seg.append(tok)
+    return [s for s in out if s]
+
+
+def _send_email_applescript(seg: list) -> bool:
+    """A private project's send_email.py --real on its legacy applescript channel (Outlook automation, not Graph)."""
+    for i, tok in enumerate(seg):
+        if tok.endswith("send_email.py"):
+            args = seg[i + 1:]
+            chan = [args[j + 1] for j, a in enumerate(args[:-1]) if a == "--channel"] + \
+                   [a.split("=", 1)[1] for a in args if a.startswith("--channel=")]
+            return "--real" in args and "applescript" in chan
+    return False
+
+
+def mail_channel_deny(channel: str) -> str:
+    return (i18n.t("prompts.sendguard.mail_channel", mail_sender=mail_sender(), channel=channel))
+
+
+MAIL_RULE = i18n.t("prompts.sendguard.mail_rule")
+
+
 @contextmanager
 def ledger():
     p = state_path()
@@ -303,7 +403,10 @@ def _who(payload: dict, item: dict) -> str:
 
 
 def pre(payload: dict, now=time.time, sleep=time.sleep) -> str | None:
-    """Rules 1 + 2: the deny reason, or None to let the send(s) go out (recorded as sending, recipients claimed)."""
+    """Rules 7, 1, 2: the deny reason, or None to let the send(s) go out (recorded as sending, recipients claimed)."""
+    channel = wrong_mail_channel(str(payload.get("tool_name") or ""), payload.get("tool_input") or {})
+    if channel:
+        return mail_channel_deny(channel)
     items = identify(str(payload.get("tool_name") or ""), payload.get("tool_input") or {})
     if not items:
         return None

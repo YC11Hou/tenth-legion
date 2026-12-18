@@ -38,7 +38,6 @@ FOLDER = note_write.timeline_folder()   # TL_FOLDER in tests: a throwaway folder
 # (?!<bracket>): notes note_write.recreate retired (DEAD_PREFIX) keep their week title after the prefix.
 TITLE_RE = tl_line.AnyRx("patterns.timeline.svc.title", every=True)
 DAY_RE = re.compile(r"<div>((?:" + tl_line.every("patterns.timeline.line.weekday") + r") \(\d{1,2}/\d{1,2}\))(?:<br>)?</div>")
-WEEKDAYS = i18n.t("server.timeline.week.weekdays").split("\n")
 REVIEW_RE = tl_line.AnyRx("patterns.timeline.svc.review_gen", every=True)   # generated parts, regenerated every time
 
 
@@ -62,7 +61,7 @@ def _quiet(_line):
 def find_day(doc, day):
     hit = [d for d in doc.days if d.header == day] or [d for d in doc.days if tl_line.day_part(d.header) == tl_line.day_part(day)]
     if len(hit) != 1:
-        raise ActionError(f"day header {day!r} found {len(hit)} times (need exactly 1)")
+        raise ActionError(i18n.t("server.timeline.err.day", day=repr(day), n=len(hit)))
     return hit[0]
 
 
@@ -87,10 +86,10 @@ def start(doc, day_header, name, time, slot=None, log=_quiet):
         if len(running) == 1 and r.segs[-1][0] == time:
             log(f"start: already running since {time} → {r.name}")
             return
-        raise ActionError(f"already running since {r.segs[-1][0]}: {r.name} — close it first")
+        raise ActionError(i18n.t("server.timeline.err.running", at=r.segs[-1][0], name=r.name))
     hits = tl_line.find_rows(day, name, {"todo", "paused"})
     if len(hits) > 1:
-        raise ActionError("ambiguous: " + " | ".join(r.name for r in hits) + f" — ask {owner.ref()}")
+        raise ActionError(i18n.t("server.timeline.err.ambiguous", rows=" | ".join(r.name for r in hits), who=owner.ref()))
     if hits:
         r = hits[0]
         r.status, r.segs = "running", r.segs + [(time, None)]
@@ -141,7 +140,7 @@ def note_times(r, note, log=_quiet):
             log(f"note: no time correction recognised, kept as text only → {note}")
         return
     if not (prev_end or 0) <= new <= tl_line.hm(end):
-        raise ActionError(f"note correction {tl_line.fmt(new)} falls outside {tl_line.fmt(prev_end or 0)}–{end}: {note}")
+        raise ActionError(i18n.t("server.timeline.err.outside", at=tl_line.fmt(new), begin=tl_line.fmt(prev_end or 0), end=end, note=note))
     r.segs[-1] = (tl_line.fmt(new), end)
     log(f"note: segment start {begin} → {tl_line.fmt(new)}")
 
@@ -162,10 +161,10 @@ def close(doc, day_header, time, status, name=None, note=None, log=_quiet):
         if len(hits) == 1:
             return done_directly(doc, day, hits[0], time, note, log)
     if len(hits) != 1:
-        raise ActionError(f"need exactly one open row, found {len(hits)}: " + " | ".join(r.name for r in hits))
+        raise ActionError(i18n.t("server.timeline.err.one_open", n=len(hits), rows=" | ".join(r.name for r in hits)))
     r = hits[0]
     if tl_line.hm(time) < tl_line.hm(r.segs[-1][0]):
-        raise ActionError(f"end {time} is before start {r.segs[-1][0]}")
+        raise ActionError(i18n.t("server.timeline.err.end_before", end=time, start=r.segs[-1][0]))
     if status == "done" and r.segs == [(time, None)]:
         r.segs = []
         return done_directly(doc, day, r, time, note, log)
@@ -202,7 +201,7 @@ def reopen(doc, day_header, name, end, note, log=_quiet):
     hits = [r for r in day.rows if r.status == "paused" and r.name.endswith(tail) and r.segs and r.segs[-1][1] == end
             and plan_name(r.name[:-len(tail)]).strip() == plan_name(name).strip()]
     if len(hits) != 1:
-        raise ActionError(f"no single paused row ending {end} with {tail}: {name}")
+        raise ActionError(i18n.t("server.timeline.err.no_paused", end=end, tail=tail, name=name))
     r = hits[0]
     r.name, r.status, r.segs[-1] = r.name[:-len(tail)], "running", (r.segs[-1][0], None)
     log(f"reopen: {r.name} running again since {r.segs[-1][0]}")
@@ -227,9 +226,9 @@ def drop(doc, day_header, names, log=_quiet):
     for name in names:
         hits = tl_line.find_rows(day, name)
         if len(hits) != 1:
-            raise ActionError(f"need exactly one row for {name!r}, found {len(hits)}: " + " | ".join(r.name for r in hits))
+            raise ActionError(i18n.t("server.timeline.err.one_row", name=repr(name), n=len(hits), rows=" | ".join(r.name for r in hits)))
         if hits[0].status != "todo":
-            raise ActionError(f"refuse: {hits[0].name!r} is {hits[0].status}, only todo rows can be dropped")
+            raise ActionError(i18n.t("server.timeline.err.only_todo", name=repr(hits[0].name), status=i18n.t("server.timeline.status." + hits[0].status)))
         day.rows.remove(hits[0])
         log(f"drop: {hits[0].name}")
 
@@ -268,9 +267,9 @@ def move(doc, day_header, name, slot, log=_quiet):
     day = find_day(doc, day_header)
     hits = tl_line.find_rows(day, name, {"todo"})
     if len(hits) != 1:
-        raise ActionError(f"need exactly one todo row for {name!r}, found {len(hits)}: " + " | ".join(r.name for r in hits))
+        raise ActionError(i18n.t("server.timeline.err.one_todo", name=repr(name), n=len(hits), rows=" | ".join(r.name for r in hits)))
     if not tl_line.SLOT_RE.match(slot):
-        raise ActionError(f"bad slot {slot!r}, expected HH:MM-HH:MM")
+        raise ActionError(i18n.t("server.timeline.err.bad_slot", slot=repr(slot)))
     r = hits[0]
     tl_line.reslot(day, r, slot)
     day.rows.remove(r)
@@ -296,9 +295,9 @@ def add_todo(doc, day_header, name, slot=None, log=_quiet):
     """New ○ row (the planning entry the web page offers); the slot is optional, ✕ when absent."""
     day = find_day(doc, day_header)
     if slot and not tl_line.SLOT_RE.match(slot):
-        raise ActionError(f"bad slot {slot!r}, expected HH:MM-HH:MM")
+        raise ActionError(i18n.t("server.timeline.err.bad_slot", slot=repr(slot)))
     if any(r.status == "todo" and tl_line.norm(r.name) == tl_line.norm(name) for r in day.rows):
-        raise ActionError(f"a todo row named {name!r} already exists on {day_header}")
+        raise ActionError(i18n.t("server.timeline.err.exists", name=repr(name), day=day_header))
     tl_line.insert_row(day, tl_line.Row("todo", slot, [], name))
     log(f"add: {name}" + (f" [{slot}]" if slot else ""))
 
@@ -306,7 +305,7 @@ def add_todo(doc, day_header, name, slot=None, log=_quiet):
 def log_span(doc, day_header, name, begin, end, note=None, log=_quiet):
     """Record a finished stretch in one go ("X started 9:30 ended 10:15"): start at BEGIN, close as done at END."""
     if tl_line.hm(end) < tl_line.hm(begin):
-        raise ActionError(f"end {end} is before start {begin}")
+        raise ActionError(i18n.t("server.timeline.err.end_before", end=end, start=begin))
     start(doc, day_header, name, begin, log=log)
     close(doc, day_header, end, "done", name, note, log=log)
 
@@ -589,7 +588,7 @@ def track(doc, day_header, name, segs, status, prev=None, cover=None, plan=None,
  row shows afterwards, which is what PREV must carry next time. Returns 'written' / 'same' / 'edited' / 'gone' (he
  deleted it; never recreated) / 'covered' / 'started' / 'removed' / 'joined'."""
     if not tl_line.AUTO_RE.search(name):
-        raise ActionError(f"not an auto row name: {name!r}")
+        raise ActionError(i18n.t("server.timeline.err.not_auto", name=repr(name)))
     day = find_day(doc, day_header)
     key = row_stem(name)
     hits = [r for r in day.rows if tl_line.is_auto(r) and row_stem(r.name) == key]
@@ -607,7 +606,7 @@ def track(doc, day_header, name, segs, status, prev=None, cover=None, plan=None,
                                                or len(prev) > 2 and prev[2] and r.name != prev[2]):
         return "edited"
     hand = None if r is not None else next((h for h in day.rows if not tl_line.is_auto(h) and h.status != "todo"
-                                            and h.name != tl_line.PLACEHOLDER and row_stem(h.name) == key), None)
+                                            and h.name not in tl_line.PLACEHOLDERS and row_stem(h.name) == key), None)
     if hand is not None:
         if status is None:
             return "removed"
@@ -690,9 +689,9 @@ def add_summary(doc, day_header, text) -> str:
     """Append the summary line as the day's last line and regenerate the review line; returns the review line or ''."""
     if not text.startswith(SUMMARY):
         raise ActionError(i18n.t("server.timeline.ops.summary_must"))
-    d = next((x for x in doc.days if x.header == day_header), None)
+    d = tl_line.day_in(doc, day_header)
     if d is None:
-        raise ActionError(f"day {day_header!r} not found")
+        raise ActionError(i18n.t("server.timeline.err.no_day", day=repr(day_header)))
     if any(k in x for x in d.extras for k in SUMMARY_MARKS):
         raise ActionError(i18n.t("server.timeline.svc.summary_exists"))
     d.extras.append(f"<div>{text}</div>")   # last line of the day (after ○ rows, before the day separator)
@@ -700,9 +699,9 @@ def add_summary(doc, day_header, text) -> str:
 
 
 def rewrite_review(doc, day_header, dictation=None) -> str:
-    d = next((x for x in doc.days if x.header == day_header), None)
+    d = tl_line.day_in(doc, day_header)
     if d is None:
-        raise ActionError(f"day {day_header!r} not found")
+        raise ActionError(i18n.t("server.timeline.err.no_day", day=repr(day_header)))
     if not any(k in x for x in d.extras for k in SUMMARY_MARKS):
         raise ActionError(i18n.t("server.timeline.svc.summary_first"))
     return set_review(d, dictation)
@@ -713,7 +712,7 @@ def rewrite_review(doc, day_header, dictation=None) -> str:
 def _run(script, *argv) -> str:
     r = notes_store.run_script(script, *argv)
     if r.returncode:
-        raise ActionError(f"osascript failed: {r.stderr.strip()}")
+        raise ActionError(i18n.t("server.timeline.err.notes_app", why=r.stderr.strip()))
     return r.stdout
 
 
@@ -756,7 +755,7 @@ def note_for(notes, d: date):
 
 
 def header(d: date) -> str:
-    return f"{WEEKDAYS[d.weekday()]} ({d.month}/{d.day})"
+    return f"{i18n.t('server.timeline.week.weekdays').split(chr(10))[d.weekday()]} ({d.month}/{d.day})"
 
 
 def body_of(nid: str) -> str:
@@ -773,7 +772,7 @@ def stamp_of(nid: str) -> str:
 
 
 def day_of(nid: str, day: str):
-    return next((d for d in tl_line.parse_body(body_of(nid)).days if d.header == day), None)
+    return tl_line.day_in(tl_line.parse_body(body_of(nid)), day)
 
 
 def section_text(nid: str, day: str) -> str:
@@ -812,7 +811,7 @@ def transact(nid, fn):
             note_write.commit(nid, stamp, body, tl_line.render_body(doc))
             return result
     except note_write.Refused as err:
-        raise ActionError(f"WRITE FAILED, note unchanged: {err}")
+        raise ActionError(i18n.t("server.timeline.err.write", err=err))
 
 
 def write_summary(nid, day, text):
@@ -849,11 +848,11 @@ def create_week(now=None, day=None) -> str:
     now = now or tl_line.rec_now()
     today, notes = now.date(), list_notes()
     if not notes and any(TITLE_RE.match(n.strip()) for n in ensure_folder(FOLDER).split(", ")):   # the read above failed: never guess a number
-        raise ActionError("no Timeline notes to derive prefix/week number from")
+        raise ActionError(i18n.t("server.timeline.err.no_notes"))
     target = today + timedelta(days=1) if (today.weekday() == 6 and now.hour >= 23 and note_for(notes, today)) else today
     target = day or target
     if note_for(notes, target):
-        raise ActionError(f"note already exists for {target}: {note_for(notes, target)['name']}")
+        raise ActionError(i18n.t("server.timeline.err.note_exists", day=target, name=note_for(notes, target)["name"]))
     monday = target - timedelta(days=target.weekday())
     latest = notes[-1] if notes else {"week": 0, "start": monday, "prefix": i18n.t("server.timeline.week.first_prefix")}
     prefix = timeline_conf.get("week_prefix") or latest["prefix"]
@@ -865,7 +864,7 @@ def create_week(now=None, day=None) -> str:
     _in(FOLDER).create(FOLDER, r.stdout)
     made = note_for(list_notes(), monday)
     if not made:
-        raise ActionError("VERIFY FAILED: new week note not found after creation")
+        raise ActionError(i18n.t("server.timeline.err.not_created"))
     return f"{made['name']} | {made['id']}"
 
 
@@ -907,7 +906,7 @@ def perform(action: str, day: date, args: dict, retries: int = 1) -> list:
     """Apply one named action to the week note holding DAY; returns the report lines. A STALE write
  (someone else wrote in the same instant) is retried once on the fresh body, then reported."""
     if action not in ACTIONS:
-        raise ActionError(f"unknown action {action!r}")
+        raise ActionError(i18n.t("server.timeline.err.action", action=repr(action)))
     n = open_week(day)
     if not n:
         raise NoWeek()
@@ -1001,7 +1000,7 @@ def _extras_view(d):
 
 
 def day_view(d, day_date: date, now: datetime) -> dict:
-    rows = [_row_view(r, i) for i, r in enumerate(d.rows) if r.name != tl_line.PLACEHOLDER]
+    rows = [_row_view(r, i) for i, r in enumerate(d.rows) if r.name not in tl_line.PLACEHOLDERS]
     today = day_date == now.date()
     minute = now.hour * 60 + now.minute
     running = [r for r in rows if r["status"] == "running"]
@@ -1011,7 +1010,7 @@ def day_view(d, day_date: date, now: datetime) -> dict:
     upcoming = sorted((r for r in todo if r["slot"] and (not today or tl_line.hm(r["slot"][6:]) > minute)),
                       key=lambda r: r["slot"])
     return {
-        "date": day_date.isoformat(), "header": d.header, "today": today, "rows": rows,
+        "date": day_date.isoformat(), "header": header(day_date), "today": today, "rows": rows,
         "counts": {k: sum(r["status"] == k for r in rows) for k in ("todo", "running", "done", "paused")},
         "running": running, "next": upcoming[0] if upcoming else None, "remaining": len(todo) + len(running),
         "worked_minutes": sum(r["minutes"] for r in rows), **_extras_view(d),
@@ -1032,8 +1031,8 @@ def settled_read(day: date):
                     stamp, body = note_write.live(n["id"])
                     return n, stamp, body
         except note_write.Refused as err:
-            raise ActionError(f"Timeline note is busy, try again: {err}")
-    raise ActionError(f"the Timeline note for {day} keeps being replaced; try again")
+            raise ActionError(i18n.t("server.timeline.err.busy", err=err))
+    raise ActionError(i18n.t("server.timeline.err.replaced", day=day))
 
 
 def week_view(day: date, now=None) -> dict:
@@ -1045,7 +1044,7 @@ def week_view(day: date, now=None) -> dict:
     days = []
     for i in range(7):
         dd = n["start"] + timedelta(days=i)
-        d = next((x for x in doc.days if x.header == header(dd)), None)
+        d = tl_line.day_in(doc, header(dd))
         if d is not None:
             days.append(day_view(d, dd, now))
     return {"note": {"id": n["id"], "name": n["name"], "week": n["week"], "start": n["start"].isoformat(),
@@ -1068,7 +1067,7 @@ def rows_between(first: date, last: date) -> list:
             _, stamp, body = settled_read(n["start"])
             days = {tl_line.day_part(header(n["start"] + timedelta(days=i))): (n["start"] + timedelta(days=i)).isoformat() for i in range(7)}
             ROWS[n["id"]] = (stamp, [{"day": days[tl_line.day_part(d.header)], "name": tl_line.PAREN_RE.sub("", r.name).strip(), "minutes": r.minutes(), "state": r.status}
-                                     for d in tl_line.parse_body(body).days if tl_line.day_part(d.header) in days for r in d.rows if r.name != tl_line.PLACEHOLDER])
+                                     for d in tl_line.parse_body(body).days if tl_line.day_part(d.header) in days for r in d.rows if r.name not in tl_line.PLACEHOLDERS])
         out += ROWS[n["id"]][1]
     return [r for r in out if first.isoformat() <= r["day"] <= last.isoformat()]
 

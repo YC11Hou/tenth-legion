@@ -590,7 +590,7 @@ def rule_lines(item, n=2):
 def judge(item, cfg):
     """One small claude -p call; returns the schema dict, raises NetDown when the API is unreachable."""
     arrived = datetime.fromtimestamp(item["arrived"], localtz.resolve(zone_of(item)))
-    request = (f"Arrival: {arrived:%Y-%m-%d %H:%M} ({zone_of(item)}, {i18n.t('prompts.inboxwatch.week_prefix') + localtz.WEEK[arrived.weekday()]})\n"
+    request = (f"Arrival: {arrived:%Y-%m-%d %H:%M} ({zone_of(item)}, {i18n.t('prompts.inboxwatch.week_prefix') + localtz.weekday(arrived)})\n"
                f"Channel: {item['source']}\nFrom: {item.get('sender', '')}\nSubject: {item.get('subject', '')}\n"
                f"Text:\n{(item.get('text') or '')[:BODY_MAX]}")
     if item.get("media"):

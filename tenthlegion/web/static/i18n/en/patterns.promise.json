@@ -1,0 +1,9 @@
+{
+  "patterns.promise.clock": "(?<!\\d)\\d{1,2}:\\d{2}(?!\\d)|\\b(?:in|within)\\s+(?:about\\s+)?(?:an?|half an|\\d+)\\s*(?:minutes?|mins?|hours?)\\b|\\b\\d{1,2}\\s*(?:am|pm)\\b",
+  "patterns.promise.span": "minutes?|mins?|hours?",
+  "patterns.promise.hours": "hours?",
+  "patterns.promise.give": "\\b(?:send|sent|deliver|give you|get it|have it|here|ready|done|finished|out|post|upload|comes?|arrives?)\\b",
+  "patterns.promise.when": "\\b(?:when|how long|what time|ready yet|done yet|send me)\\b",
+  "patterns.promise.off": "\\b(?:cancel(?:led)?|called off|no longer|will not send|dropped)\\b",
+  "patterns.promise.text": "\\b(?:transcripts?|subtitles?|captions?|notes|minutes|write-?ups?|texts?|reports?|lists?)\\b"
+}

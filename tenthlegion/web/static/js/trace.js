@@ -33,15 +33,19 @@ const Trace = (() => {
     return [j.n ? t("ui.trace.calls", { n: j.n }) : "", el, j.cost ? `$${(+j.cost).toFixed(2)}` : ""].filter(Boolean).join(" · ");
   }
 
+  // Jobs whose steps are being drawn right now: one of them met again inside (a job that names itself, or two that name each
+  // other) is only its header, else the drawing never ends.
+  const inside = new Set();
+
   // mode: "inline" (inside Tenth Legion's live card), "pin" (one live line under a reply; its steps are in the task panel's
   // sheet), "nested" (inside a folded trace). The header opens the job's sheet (jobs.js).
   function job(j, mode) {
     const st = j.status || "queued", live = isLive(j), list = j.steps || [];
     let body = "";
-    if (mode === "pin") { /* header only */ }
+    if (mode === "pin" || inside.has(j.id)) { /* header only */ }
     else if (list.length) {
       const keep = live ? KEEP[mode] || Infinity : Infinity;
-      body = `<ol class="steps nested job-steps">${steps(list, { live: live && keep !== Infinity, ended: !live, keep, root: jobActor(j), hidden: j.omitted })}</ol>`;
+      body = `<ol class="steps nested job-steps">${steps(list, { live: live && keep !== Infinity, ended: !live, keep, root: jobActor(j), hidden: j.omitted, job: j.id })}</ol>`;
     } else if (live) body = `<div class="job-note">${t("ui.trace.waitAgent")}</div>`;
     else if (mode === "nested") body = `<div class="job-note">${t("ui.trace.fullInReport")}</div>`;
     return `<div class="job ${st}" data-job="${esc(j.id)}" data-mode="${mode}" data-t0="${j.t0 || 0}">
@@ -93,7 +97,7 @@ const Trace = (() => {
   // ⎿ texts arrive in Claude Code's English; only a Chinese interface rewrites them (the English one shows them as they are).
   const ZH_OUT = [[/^(\d+) lines?$/, "ui.trace.outLines"], [/^Read (\d+) lines?$/, "ui.trace.outReadLines"], [/^\(No content\)$/, "ui.trace.outNoContent"], [/^Read image$/, "ui.trace.outReadImage"],
     [/^Read file$/, "ui.trace.outReadFile"], [/^Wrote (\d+) lines? to .*$/s, "ui.trace.outWrote"], [/^Done$/, "ui.trace.outDone"], [/^Found (\d+) files?$/, "ui.trace.outFound"],
-    [/^Done \((\d+) tool uses?\)$/, "ui.trace.outDoneSteps"], [/^Interrupted( by user)?$/, "ui.trace.outInterrupted"], [/^Error$/, "ui.trace.outError"], [/^Running in background$/, "ui.trace.outBackground"]];
+    [/^Done \((\d+) tool uses?\)$/, "ui.trace.outDoneSteps"], [/^Interrupted( by user)?$/, "ui.trace.outInterrupted"], [/^Error$/, "ui.trace.outError"], [/^Error: (.*)$/s, "ui.trace.outErrorWhy"], [/^Running in background$/, "ui.trace.outBackground"]];
   const zhOut = () => !window.I18N || window.I18N.lang !== "en";
   function zh(v) {
     let { label, arg, out } = v, m;
@@ -101,6 +105,7 @@ const Trace = (() => {
     if (!zhOut()) { /* English interface: Claude Code's own ⎿ text */ }
     else if ((m = /^Updated .* with (.*)$/s.exec(out))) out = m[1].replace(/(\d+) additions?/, (_, n) => t("ui.trace.outAdded", { n })).replace(/(\d+) removals?/, (_, n) => t("ui.trace.outRemoved", { n })).replace(" and ", " · ");
     else { const hit = ZH_OUT.find(([re]) => re.test(out)); if (hit) out = out.replace(hit[0], (_, n) => t(hit[1], { n })); }
+    if (zhOut() && (m = /^pattern: (".*?")(?:, path: "(.*)")?$/s.exec(arg))) arg = m[2] ? t("ui.trace.argWhere", { what: m[1], where: m[2] }) : m[1];
     return { label, arg: arg === label ? "" : arg, out };   // a word with a duplicated parenthesized echo says it once
   }
 
@@ -118,7 +123,13 @@ const Trace = (() => {
 
   // The trace reads like Claude Code's own transcript: "● Name(argument)" per tool call with its ⎿ result, "● text"
   // for narration, "∴ Thinking…" for thinking that has text; a subagent's calls nest under it, a dispatch under its job.
+  // o.job: the job whose steps these are.
   function steps(list, o = {}) {
+    if (!o.job || inside.has(o.job)) return drawn(list, o);
+    inside.add(o.job);
+    try { return drawn(list, o); } finally { inside.delete(o.job); }
+  }
+  function drawn(list, o) {
     const live = !!o.live, keep = o.keep || 8, root = o.root || "Tenth Legion";
     // a step still "run" in an ended trace was cut off (timeout, abort): show it as interrupted, not as a live timer
     //...except a background subagent of Tenth Legion's own reply (o.bg): it outlives the turn and keeps reporting into it
@@ -176,14 +187,51 @@ const Trace = (() => {
   // elements, and every root style change restyled them all.
   const stepsOf = (m) => {
     const t = m.trace, j = m.job && norm(m.job, S.jobs[m.job.id]);
-    return steps(t.steps, { ended: !j || !isLive(j), bg: !j, root: j ? jobActor(j) : t.actor || "Tenth Legion" });
+    return steps(whole(m) || t.steps, { ended: !j || !isLive(j), bg: !j, root: j ? jobActor(j) : t.actor || "Tenth Legion", job: j && j.id });
   };
   // What the left-out steps would show, so a changed trace still replaces its block (app.js paintChat).
-  const sign = (t) => { let h = 0; for (const c of t.steps.map((s) => [s.id, s.state, (s.text || "").length, s.out, (s.jobs || []).map((id) => { const j = S.jobs[id] || {}; return [id, j.status, j.n, !!j.steps]; })].join()).join("|")) h = (h * 31 + c.charCodeAt(0)) | 0; return h; };
-  function fill(ol) {
+  const sign = (t) => { let h = t.lite || 0; for (const c of t.steps.map((s) => [s.id, s.state, (s.text || "").length, s.out, (s.jobs || []).map((id) => { const j = S.jobs[id] || {}; return [id, j.status, j.n, !!j.steps]; })].join()).join("|")) h = (h * 31 + c.charCodeAt(0)) | 0; return h; };
+  // A phone's list brings older traces folded (lean.py lite): the steps come when the card is read, and stay for this page.
+  const later = new Map(), asked = new Map(), laterKey = (m) => `${m.id} ${m.trace.lite} ${m.trace.n}`;
+  const whole = (m) => (m.trace.lite ? later.get(laterKey(m)) : m.trace.steps);
+  const note = (ol, k) => { ol.innerHTML = `<li class="st more"><i class="dot"></i><div class="body"><span class="lb">${window.t(k)}</span></div></li>`; };
+  // New messages go first, then one card at a time, so a slow link never carries steps nobody reads yet; NOW: he tapped it.
+  let turns = Promise.resolve();
+  const ready = async () => { for (let n = 0; n < 100 && (S.gap || !S.caught); n++) await new Promise((ok) => setTimeout(ok, 100)); };
+  const inReach = (el) => { const b = (el.closest(".msg") || el).getBoundingClientRect(); return el.isConnected && b.bottom > -innerHeight && b.top < 2 * innerHeight; };
+  async function bring(m, ol, now) {
+    const key = laterKey(m), conv = Convs.id, sel = `ol[data-box="${CSS.escape(String(m.id))}"][data-lazy]`;
+    note(ol, "ui.trace.stepsLoading");
+    if (now ? asked.get(key) === "sent" : asked.has(key)) return;
+    asked.set(key, now ? "sent" : "waits");
+    const get = async () => {
+      if (!now && asked.get(key) !== "waits") return;      // tapped meanwhile
+      if (!now && (conv !== Convs.id || ![...document.querySelectorAll(sel)].some(inReach))) {      // scrolled past: asked when near again
+        asked.delete(key);
+        document.querySelectorAll(sel).forEach((x) => near && near.observe(x.closest(".msg") || x));
+        return;
+      }
+      asked.set(key, "sent");
+      let off = false;
+      try { later.set(key, (await api(`/api/chat/trace?conv=${encodeURIComponent(conv)}&id=${encodeURIComponent(m.id)}`)).steps); } catch { off = true; }
+      asked.delete(key);
+      document.querySelectorAll(sel).forEach((x) => {
+        if (!off) { fill(x); settle(x); return; }
+        note(x, "ui.trace.stepsOff");      // out of reach: said in the card, a tap asks again
+        x.onclick = () => { x.onclick = null; fill(x, true); };
+      });
+    };
+    if (now) return get();
+    turns = turns.then(ready).then(get).catch(() => {});
+  }
+  // The same message again, folded this time: what the page already holds of it stays.
+  const kept = (m, old) => (m.trace && m.trace.lite && old && old.trace && !old.trace.lite && old.trace.n === m.trace.n && (old.trace.steps || []).length === m.trace.lite ? { ...m, trace: old.trace } : m);
+  function fill(ol, now) {
     const m = S.chat.find((x) => String(x.id) === ol.dataset.box);
     if (!m || !m.trace) return;
+    if (!whole(m)) return void bring(m, ol, now === true);
     ol.innerHTML = stepsOf(m);
+    ol.onclick = null;
     delete ol.dataset.lazy;
   }
   const near = typeof IntersectionObserver === "function" && new IntersectionObserver((es) => es.forEach(({ target, isIntersecting }) => {
@@ -192,17 +240,17 @@ const Trace = (() => {
     target.querySelectorAll(".tbox[data-lazy]").forEach(fill);
     settle(target);
   }), { root: document.body, rootMargin: "100% 0px" });
-  const unfold = (e) => { const d = e.target.closest && e.target.closest("details.trace"); if (d) d.querySelectorAll(":scope > ol[data-lazy]").forEach(fill); };
+  const unfold = (e) => { const d = e.target.closest && e.target.closest("details.trace"); if (d) d.querySelectorAll(":scope > ol[data-lazy]").forEach((ol) => fill(ol, true)); };
   document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest("summary")) unfold(e); }, true);
   document.addEventListener("toggle", unfold, true);
 
   function disclosure(m, open, lazy) {
     const t = m.trace, j = m.job && norm(m.job, S.jobs[m.job.id]);
-    const edits = Diff.total(t && t.steps), plus = edits ? ` · ${edits}` : "";
+    const edits = t && t.edits ? Diff.sum(...t.edits) : Diff.total(t && t.steps), plus = edits ? ` · ${edits}` : "";
     const head = j ? `${jobChip(j)}<span class="sum">${window.t("ui.trace.trace")} · ${STATUS[j.status] || j.status} · ${jobStats(j)}${plus}</span>`
-      : `${chip((t && t.actor) || "Tenth Legion", "tenthlegion")}<span class="sum"><b class="thought">${window.t(mulled(t) ? "ui.trace.thoughtFor" : "ui.trace.workedFor", { d: thought(mindSecs(t)) })}</b>${t && t.n ? ` · ${window.t("ui.trace.calls", { n: t.n })}` : ""}${plus}${t && t.steps && t.steps[0] && t.steps[0].none ? ` · ${window.t("ui.trace.noThinking")}` : ""}</span>`;
-    if (!t || !(t.steps || []).length) return j ? `<div class="trace-line">${head}</div>` : "";
-    const list = `<ol class="steps${j ? "" : " tbox"}" data-box="${esc(m.id)}"${lazy && near && !(j && open) ? ` data-lazy="${sign(t)}"></ol>` : `>${stepsOf(m)}</ol>`}`;
+      : `${chip((t && t.actor) || "Tenth Legion", "tenthlegion")}<span class="sum"><b class="thought">${window.t(mulled(t) ? "ui.trace.thoughtFor" : "ui.trace.workedFor", { d: thought(mindSecs(t)) })}</b>${t && t.n ? ` · ${window.t("ui.trace.calls", { n: t.n })}` : ""}${plus}${t && (t.lite ? t.none : t.steps && t.steps[0] && t.steps[0].none) ? ` · ${window.t("ui.trace.noThinking")}` : ""}</span>`;
+    if (!t || !(t.lite || (t.steps || []).length)) return j ? `<div class="trace-line">${head}</div>` : "";
+    const list = `<ol class="steps${j ? "" : " tbox"}" data-box="${esc(m.id)}"${near && (lazy && !(j && open) || t.lite) ? ` data-lazy="${sign(t)}"></ol>` : `>${stepsOf(m)}</ol>`}`;
     // Tenth Legion's own reasoning is the same fixed box as the live card, never folded, headed by a plain line 
     if (!j) return `<div class="trace mind" data-id="${m.id}" role="group" aria-label="${window.t("ui.trace.process")}"><div class="mind-sum">${head}</div>
       ${list}</div>`;
@@ -246,7 +294,8 @@ const Trace = (() => {
   function draw(els) {
     const fresh = els.filter((el) => el.isConnected && S.jobs[el.dataset.job]).map((el) => {
       const at = el.parentNode, i = [...at.children].indexOf(el);
-      el.outerHTML = job(S.jobs[el.dataset.job], el.dataset.mode);
+      for (let up = at.closest("[data-job]"); up; up = up.parentElement && up.parentElement.closest("[data-job]")) inside.add(up.dataset.job);      // where it stands now
+      try { el.outerHTML = job(S.jobs[el.dataset.job], el.dataset.mode); } finally { inside.clear(); }
       return at.children[i];
     });
     fresh.filter((el) => el && el.isConnected).forEach(settle);
@@ -266,7 +315,7 @@ const Trace = (() => {
   const mindSecs = (t) => (t && t.mind != null ? t.mind : (t && t.secs) || 0);
 
   // A trace with real thinking in it (not only the no-thinking marker).
-  const mulled = (t) => !!(t && (t.steps || []).some((s) => s.kind === "think" && !s.none));
+  const mulled = (t) => !!(t && (t.think || (t.steps || []).some((s) => s.kind === "think" && !s.none)));
 
   // thought for 12 s / 1 min 5 s, as ChatGPT / Grok fold a finished thought.
   const thought = (d) => { const n = Math.max(1, Math.round(+d || 0)); return n < 60 ? window.t("ui.trace.secs", { n }) : window.t("ui.trace.minSecs", { m: Math.floor(n / 60), s: n % 60 }); };
@@ -307,6 +356,7 @@ const Trace = (() => {
   function settle(root) {
     if (!root) return;
     settleBoxes(root);
+    root.querySelectorAll("details.trace[open] > ol[data-lazy]:empty").forEach(fill);
     root.querySelectorAll(".st.think .think-box").forEach((b) => {
       const li = b.closest("[data-sid]"), p = li && pos.get(li.dataset.sid);
       if (skipped(b) || !b.clientHeight) return;
@@ -314,5 +364,5 @@ const Trace = (() => {
     });
   }
 
-  return { norm, job, steps, disclosure, pins, apply, redraw, chip, linked, cc, toggle, foldable, settle, thought, mulled, adopt };
+  return { norm, kept, job, steps, disclosure, pins, apply, redraw, chip, linked, cc, toggle, foldable, settle, thought, mulled, adopt };
 })();

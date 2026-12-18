@@ -130,8 +130,6 @@ a.joblink { text-decoration: none; border-bottom: 1px dashed currentColor; curso
   :root:not([data-form="phone"]) .sheet-body { border-radius: var(--r-xl); padding: 24px; background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none;
     box-shadow: var(--sh-3);
     scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 22%, transparent) transparent; }
-  :root:not([data-form="phone"]) .sheet .ov-x { background: transparent; color: var(--text-2); border-radius: var(--r-m); }
-  :root:not([data-form="phone"]) .sheet .ov-x:hover { background: var(--track); color: var(--text); }
   @keyframes sheet-pop { from { opacity: 0; transform: scale(.97); } }
   @media (prefers-reduced-motion: reduce) { :root:not([data-form="phone"]) .sheet-card { animation: none; } }
 }

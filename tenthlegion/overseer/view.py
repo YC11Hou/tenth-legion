@@ -78,6 +78,18 @@ def job_state(d, job, table=None) -> str:
     return "broken" if sup.get("verdict") in ("unfinished", "continue") else "done"
 
 
+def entrusted(d, job) -> dict:
+    """The open matter of JOB in which he left the choices to Tenth Legion, {} when there is none. A job on several matters
+ needs his word in each of them."""
+    try:
+        job = d.read_job(job["id"])
+    except Exception:                               # noqa: BLE001 (a step of no job: the matter itself is named)
+        pass
+    ids = roots(d, job)
+    on = [it for it in ledger.items() if not it.get("closed") and (it["id"] in ids or ids & set(it["jobs"]))]
+    return on[0] if on and all(ledger.trusted(it) for it in on) else {}
+
+
 def uncompared(d, job, a) -> bool:
     """JOB came back with something to read that was not compared with his words yet; A = the keeper's notes on the matter.
  A job that broke off counts as well: what it says may be done already (the push had gone through)."""
@@ -90,7 +102,8 @@ def uncompared(d, job, a) -> bool:
 
 def held_ids(d) -> set:
     """Jobs with a step that dispatch/pending.py holds and brings back by itself."""
-    return {i for p in d.pending.items(d.STATE, None) if p.get("status") in ("open", "resumed") for i in [p["job"]] + list(p.get("from_jobs") or [])}
+    return {i for p in d.pending.items(d.STATE, None) if p.get("status") in ("open", "resumed", "duty", "doing")
+            and not (p["status"] == "resumed" and p.get("resumed_as") in (p.get("from_jobs") or [])) for i in [p["job"]] + list(p.get("from_jobs") or [])}
 
 
 def leaves(d, it) -> list:
@@ -118,19 +131,21 @@ def status(d, it, table=None, jobs=None) -> str:
         return "paused"
     if reqs <= set(ledger.SETTLED):
         return "done"
+    plan = (it.get("plans") or [{}])[-1]
+    if plan.get("action") == "told" and (it.get("next") or {}).get("who") == "him" and plan["words"] >= len(it["said"]):
+        return "him"                                # every way was tried and he was told: his word is next, also after a job that broke off
     last = max(jobs, key=lambda j: j.get("finished") or j["created"]) if jobs else None      # what an older chain left undone, a later one may have done
     held = "open" in reqs and bool({j["id"] for j in jobs} & held_ids(d))
     if last and "open" in reqs and job_state(d, last, table) == "broken":
         return "check" if last.get("notified") and uncompared(d, last, a) else "wait" if held else "broken"
-    plan = (it.get("plans") or [{}])[-1]
     if plan.get("action") == "own" and not plan.get("ran"):     # Tenth Legion itself is on it, or will be in its turn
         return "doing" if plan.get("began") else "paused" if "open" in reqs else "verify"
     who = (it.get("next") or {}).get("who")         # an agent that ended on him waits for him unless Tenth Legion took the step over
-    if "him" in reqs or ("him" in states and "open" in reqs and who != "tenthlegion") or (plan.get("action") in ("him", "told", "own") and who == "him"):
+    if "him" in reqs or ("him" in states and "open" in reqs and who != "tenthlegion" and not ledger.trusted(it)) or (plan.get("action") in ("him", "told", "own") and who == "him"):
         return "him"
     if ((it.get("next") or {}).get("until") or "") > ledger.now_iso():
         return "wait"                               # planned: nothing can be done before that time
-    if any(job_state(d, j, table) == "done" and j["id"] not in (a.get("judged") or []) for j in jobs):
+    if any(job_state(d, j, table) in (("done", "him") if ledger.trusted(it) else ("done",)) and j["id"] not in (a.get("judged") or []) for j in jobs):
         return "check"                              # just came back: the keeper compares it with his words next
     if held:
         return "wait"                               # a held step of its job comes back by itself (dispatch/pending.py)
@@ -148,6 +163,8 @@ def row(d, it, table=None) -> dict:
     nxt = it.get("next") or {}
     return {"id": it["id"], "title": it["title"], "status": status(d, it, table, jobs),
             "met": sum(r["state"] in ledger.SETTLED for r in it["reqs"]), "total": len(it["reqs"]),
+            **({} if it.get("closed") else {"open": sum(q["state"] == "open" for q in it["reqs"]),      # dispatch/lineup.py
+                                            "made": sum(q["state"] in ("met", "claimed") for q in it["reqs"])}),
             "left": left[0] if left and not it.get("closed") else "", "more": max(0, len(left) - 1),
             "him": next((r["text"] for r in it["reqs"] if r["state"] == "him"), "") if not it.get("closed") else "",
             "next": nxt.get("what") or "", "who": nxt.get("who") or "", "due": it.get("due"), "asks": len(it["said"]),
