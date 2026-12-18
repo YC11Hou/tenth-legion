@@ -490,14 +490,18 @@ function mdLists(s, own) {
       let html = "";
       while (i < run.length && run[i].ind >= ind) {
         const { ord, n } = run[i];
-        let lis = "";
+        let lis = "", count = 0;
         while (i < run.length && run[i].ind >= ind && run[i].ord === ord) {
           const it = run[i++];
           let sub = "";
           while (i < run.length && run[i].ind > it.ind + 1) sub += level(run[i].ind);
           lis += `<li>${it.text}${sub}</li>`;
+          count++;
         }
-        html += ord ? `<ol class="md-l"${n > 1 ? ` start="${n}" style="--md-s:${n - 1}"` : ""}>${lis}</ol>` : `<ul class="md-l">${lis}</ul>`;
+        // The marker column is as wide as the list's widest number (--md-d digits), so "10." never wraps inside it.
+        const start = Math.max(n, 1), digits = String(start + count - 1).length;
+        const vars = [start > 1 ? `--md-s:${start - 1}` : "", digits > 1 ? `--md-d:${digits}` : ""].filter(Boolean).join(";");
+        html += ord ? `<ol class="md-l"${start > 1 ? ` start="${start}"` : ""}${vars ? ` style="${vars}"` : ""}>${lis}</ol>` : `<ul class="md-l">${lis}</ul>`;
       }
       return html;
     };

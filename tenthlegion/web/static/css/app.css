@@ -273,6 +273,10 @@ a.btn { text-decoration: none; }
 .msg ul.md-l ul.md-l > li::before { background: radial-gradient(circle at 10px 50%, transparent 1.5px, var(--text-2) 2px 2.5px, transparent 3px); }
 .msg ol.md-l > li { counter-increment: md-n; }
 .msg ol.md-l > li::before { content: counter(md-n) "."; padding-right: 6px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-2); }
+/* Numbers of two or more digits widen the marker column by one digit each (--md-d set by mdLists on its own list only);
+ one digit keeps the 24px column, and the marker never wraps inside itself (12/18: "10." broke into "1" / "0."). */
+.msg ol.md-l { --md-d: 1; --md-mw: calc(24px + (var(--md-d) - 1) * 1ch); padding-left: var(--md-mw); }
+.msg ol.md-l > li::before { width: var(--md-mw); margin-left: calc(-1 * var(--md-mw)); white-space: nowrap; }
 .msg a { color: var(--accent); text-decoration: underline; text-decoration-color: var(--accent-line); text-decoration-thickness: 1px;
   text-underline-offset: 2.5px; overflow-wrap: anywhere; transition: text-decoration-color var(--t-fast); }
 .msg a:hover { text-decoration-color: currentColor; }

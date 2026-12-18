@@ -239,7 +239,8 @@
  whole first line in 13px, the task stays 14px, the line under it 13px; time used goes on its own foot line, right, named "Used" */
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row .actor { grid-column: 1 / -1; font: 500 var(--fs-sub)/18px var(--sans); color: var(--text-2); }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row > .jst:not(.running) { grid-column: 1; grid-row: 3; justify-self: start; align-self: end; margin-left: 16px; }   /* Starting / Failed: on the foot, the name keeps its line */
-  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row > .jst.waits { grid-column: 3; justify-self: end; }
+  /* Paused / Queued take the foot line, right, where Used stands on a running row: on line 3 they sat on the "Next up is this one…" words */
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row > .jst.waits { grid-column: 1 / -1; grid-row: 4; justify-self: end; align-self: start; margin-left: 0; }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row .actor { display: flex; align-items: baseline; min-width: 0; white-space: nowrap; }   /* one line: the whole width is the name's, so "jarvi..." is gone */
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row .actor .an { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row .actor .ax { display: block; flex: none; white-space: pre; }   /* "· No. 4's pending item" stays on the name's line; only a name too long for the rest is cut */
