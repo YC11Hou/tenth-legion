@@ -177,12 +177,18 @@ def untraced(text) -> str:
     return named.sub(lambda m: sep.replace("\u00b7", "\u2014\u2014" if "\u2014\u2014" in tail else "\u2014") if m[1] else "", text)
 
 
-def context(scopes) -> str:
-    """The block a decision step reads before acting: only active rules in its scopes, with ids to cite."""
+def context(scopes, known="") -> str:
+    """The block a decision step reads before acting: only active rules in its scopes, with ids to cite. A rule whose
+ line already stands word for word in KNOWN (the step's own system prompt) is named by its id only."""
     items = active(scopes)
     if not items:
         return ""
-    body = "\n".join(line(x) for x in sorted(items, key=lambda x: x["date"]))
+    have = {x.strip() for x in known.splitlines()} if known else set()
+    rows = [line(x) for x in sorted(items, key=lambda x: x["date"])]
+    body = "\n".join(r for r in rows if r not in have)
+    dup = [x["id"] for x in sorted(items, key=lambda x: x["date"]) if line(x) in have]
+    if dup:
+        body = (body + "\n" if body else "") + i18n.t("prompts.prefs.known", ids=", ".join(dup))
     return i18n.t("prompts.prefs.context", scopes=", ".join(scopes), body=body)
 
 

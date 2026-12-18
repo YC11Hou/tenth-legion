@@ -98,6 +98,7 @@ Python 3.9 compatible (imported by the Tenth Legion service).
 from __future__ import annotations
 
 import argparse
+import atexit
 import contextlib
 import fcntl
 import json
@@ -130,6 +131,7 @@ import toolset  # noqa: E402 (MCP scoping: a job starts only the MCP servers its
 import waitguard  # noqa: E402 
 import governor  # noqa: E402 (resource governor: agents are paused / held when this Mac is tight and resumed once it has room)
 import frontgate  # noqa: E402 
+import jobname  # noqa: E402 (short title: every job's short name, shown by every form instead of its prompt)
 import scheduled  # noqa: E402 (timed dispatch: run --at keeps the job on disk, the service starts it at that time)
 from scheduled import localtz  # noqa: E402 
 from core import home as jvhome  # noqa: E402 (the data root)
@@ -980,6 +982,7 @@ def submit(project_name, prompt, resume=None, cont=False, origin=None, new=None,
                    "started": None, "finished": None, "model": None, "result": None, "cost_usd": None, "turns": None,
                    "notified": False, "pid": None, "claude_pid": None, "key": inbox.new_key(), "followups": [],
                    "decision": decision, "confine": confine, "mcp_extra": [m for m in mcp if m] or None}
+            job.update(jobname.initial(prompt, before))
             if urgent:
                 job["urgent"] = True         # governor: starts even when tight, never auto-paused
             if pins:
@@ -1358,6 +1361,8 @@ def prepare(job_id, back) -> dict:
     if supervise.enabled():
         job = update_job(job_id, supervise=dict(supervise.begin(job, chain(job), supervise.judge_bin(claude_bin())),
                          base=supervise.baseline(job["cwd"], terminal.transcript_path(job["cwd"], job["session"]))))
+        better = jobname.refine(job, job["supervise"].pop("name", ""))    # the checklist call also named the job (no extra call)
+        job = update_job(job_id, supervise=job["supervise"], **better) if better else job
     try:     # visual work gets its three checkpoints; the checklist call above said whether it is
         checkpoint.begin(job, chain(job), (job.get("supervise") or {}).get("visual"))
     except Exception:                # noqa: BLE001 (a broken store never stops a dispatch)
@@ -2070,7 +2075,7 @@ def main():
         elif a.cmd == "run" and a.at:
             text = handed_brief(a)
             try:
-                r = scheduled.add(STATE, a.at, project(a.project)["name"], text, title=a.prompt.strip().splitlines()[0][:80], resume=a.resume,
+                r = scheduled.add(STATE, a.at, project(a.project)["name"], text, title=jobname.initial(a.prompt)["name"] or a.prompt.strip().splitlines()[0][:80], resume=a.resume,
                                   cont=a.cont, origin=parse_origin(a.origin), new=a.new, mcp=a.mcp,
                                   urgent=asked_now(a.urgent), pressing=a.urgent)
             except ValueError as e:

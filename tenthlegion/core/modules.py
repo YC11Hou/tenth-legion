@@ -757,7 +757,7 @@ def run(row, argv, stdin, secs, most) -> str:
         told = tempfile.TemporaryFile(dir=tmp)
         told.write(json.dumps(stdin, ensure_ascii=False).encode())
         told.seek(0)
-        p = subprocess.Popen(["/usr/bin/sandbox-exec", "-p", confined(d, tmp, net), *cmd], cwd=tmp, env=env, stdin=told,
+        p = subprocess.Popen([os.environ.get("TENTHLEGION_FENCE_SANDBOX") or "/usr/bin/sandbox-exec", "-p", confined(d, tmp, net), *cmd], cwd=tmp, env=env, stdin=told,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
         late = threading.Event()
 

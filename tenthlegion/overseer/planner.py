@@ -11,7 +11,10 @@ decides the next step and gives it to someone.
 3. No spinning, checked by code: a plan that moved no requirement counts as idle. PLAIN_MAX resumes as they were, then
  only a way of working not used yet is accepted; MAX_IDLE idle plans in a row -> he is told once what was tried, and
  nothing starts until he says something new about the matter.
-4. A step that sends to the outside or resumes a paused line is never carried out, it becomes a question to him.
+4. A step that sends to the outside or resumes a paused line is never started and never put to him: it becomes Tenth Legion's own step, told that the outward part is not sent (it records
+ why and hands on only the inside work); `him` stands only for
+ his own part (selfdo.his_part: a payment, a face check, a signature, a login only he approves, a fact only he knows,
+ his own avatar), any other `him` becomes `own`.
 """
 from __future__ import annotations
 
@@ -158,7 +161,7 @@ def request(d, it, jobs, facts, now=None) -> str:
 def outward(d, text) -> bool:
     """Whether TEXT sends or gives up something for good; a clause that forbids a thing, or words quoted
  from him, is no plan to do it, nor is trying out a chat of our own with nobody named at the other end."""
-    parts = re.split(i18n.heard("patterns.overseer.clause"), d.outward.QUOTED.sub("", text or ""))
+    parts = re.split(i18n.heard("patterns.overseer.clause"), d.outward.QUOTED.sub("", d.outward.ours(text)))
     mine = "|".join(i18n.heard(f"patterns.overseer.{k}") for k in ("forbids", "trial"))
     return bool(d.outward.gated("\n".join(c for c in parts if not re.match(mine, c.strip()))))
 
@@ -194,10 +197,13 @@ def plan(d, it, jobs, ask, facts, now) -> dict:
                until=ledger.now_iso(now + 3600))
         return {}
     p["reqs"] = [n for n in p.get("reqs") or [] if str(n) in states(it)]
-    if p["action"] in ("resume", "dispatch") and outward(d, p["text"]):
-        p.update(action="him", why="")
-    x = {"step": p["next"], "blocked_on": p["why"], "options": p.get("options") or []}
-    if p["action"] == "him" and (d.selfdo.agent_can(x) or ledger.trusted(it) and d.pending.choice(dict(x, step=f"{p['next']} {p['text']}"))):
+    if p["action"] in ("resume", "dispatch") and outward(d, p["text"]):      # rule 4: Tenth Legion decides, nothing goes out
+        what = i18n.t("prompts.overseer.join").join(d.outward.gated(p["text"]))
+        p.update(action="own", text=f"{p['text']}\n{i18n.t('prompts.overseer.outward_hold', what=what)}",
+                 why=ledger._clip(f" · {p['why']}", 120))
+    x = {"step": p["next"], "blocked_on": p["why"], "question": p["next"] if p.get("options") else "", "options": p.get("options") or []}
+    if p["action"] == "him" and (d.selfdo.agent_can(x) or ledger.trusted(it) and d.pending.choice(dict(x, step=f"{p['next']} {p['text']}"))
+                                 or not d.selfdo.his_part(x)):
         p["action"] = "own"
     if p["action"] == "resume" and not jobs:
         p["action"] = "dispatch"

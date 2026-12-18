@@ -47,6 +47,7 @@ PART, PARTS = 9_300, 8
 TASK_MAX, EARLIER_MAX, SAID_MAX, NOTE_MAX = 14_000, 6_000, 2_500, 4_000   # characters put back of one text of each kind, once the whole does not fit
 CHAT_KEEP, NOTES_ALL, FILES_KEEP = 12, 24_000, 60
 ENVELOPE = re.compile(r"^Conversation info \(untrusted metadata\):\n```json\n.*?\n```\n\n", re.S)
+HEADER = re.compile(r"Conversation info \(untrusted metadata\):\n```json\n(.*?)\n```\n\n", re.S)
 OWN = "## This session goes on with a new job,"
 WRITES = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 KEEP = """Keep all of this in the summary, in the language it was written in:
@@ -91,7 +92,7 @@ def _texts(message) -> str:
 
 def read(transcript) -> dict:
     """{"said": his typed messages, "notes": what the agent wrote, "files": paths it changed, "todo": its last list}."""
-    out = {"said": [], "notes": [], "files": [], "todo": []}
+    out = {"said": [], "came": [], "notes": [], "files": [], "todo": []}
     with open(transcript, encoding="utf-8", errors="ignore") as fh:
         for line in fh:
             if '"user"' not in line and '"assistant"' not in line:
@@ -105,6 +106,7 @@ def read(transcript) -> dict:
             text = _texts(r.get("message")).strip()
             if r.get("type") == "user" and text and not text.startswith(("<command-name>", "<local-command", "/compact")):
                 out["said"].append(ENVELOPE.sub("", text))
+                out["came"].append(text)
             elif r.get("type") == "assistant":
                 if text:
                     out["notes"].append(text)
@@ -118,6 +120,74 @@ def read(transcript) -> dict:
                     elif b.get("name") == "TodoWrite" and arg.get("todos"):
                         out["todo"] = [f"[{t.get('status')}] {t.get('content')}" for t in arg["todos"]]
     return out
+
+
+def _marks() -> tuple:
+    """How a chat message's envelope opens its ledger (whole / changes only) and its memory notes (chat.envelope)."""
+    from core import i18n
+    full = i18n.t("prompts.overseer.note_full", at="\x00").split("\x00")
+    delta = i18n.t("prompts.overseer.note_delta", at="\x00").split("\x00")
+    return full, delta, i18n.t("prompts.memsync.note_head").split("\n")[0][:12]
+
+
+def came_parts(text, marks=None) -> tuple:
+    """(when, [(kind, paragraph)]) of one chat message as it came in: its envelope header gone, but for its time, device
+ and spoken input; kind is 'full' / 'delta' (the ledger, whole or only its changes), 'shared' (memory notes) or
+ 'text' (his words and everything else)."""
+    (full, delta, shared) = marks or _marks()
+    when = ""
+    m = HEADER.search(text)
+    if m:
+        with contextlib.suppress(ValueError, AttributeError):
+            h = json.loads(m.group(1))
+            dev = h.get("device") if isinstance(h.get("device"), dict) else {}
+            tags = [h.get("timestamp"), dev.get("form") or h.get("channel"), h.get("input") if h.get("input") != "typed" else ""]
+            when = " · ".join(str(x) for x in tags if x)
+        text = text[:m.start()] + text[m.end():]
+    out, kind = [], "text"
+    for para in text.split("\n\n"):
+        if para.startswith(full[0]) and full[1] in para.split("\n")[0]:
+            kind = "full"
+        elif para.startswith(delta[0]) and delta[1] in para.split("\n")[0]:
+            kind = "delta"
+        elif para.startswith(shared):
+            kind = "shared"
+        elif para.startswith("[") or kind == "text":
+            kind = "text"
+        out.append((kind, para))
+    return when, out
+
+
+ROW = re.compile(r"^(M\d+) \[")
+
+
+def slim(came) -> tuple:
+    """His messages for the put-back, and the ledger as last given. Each message keeps his words and their time; memory
+ notes go (the system prompt is recorded anew at a compaction and holds them), and so do ledgers up to the newest
+ whole one, which is returned whole instead; when that one was cut at FULL_MAX, followed by the latest line of every
+ matter only an earlier ledger still showed (left out of a whole one otherwise means ended). A message is (its time, its words); the last one keeps its
+ envelope header whole, as an auto-compaction mid-turn leaves no later copy of it in the call."""
+    marks = _marks()
+    parts = [came_parts(t, marks) for t in came]
+    last = max((i for i, (_, ps) in enumerate(parts) if any(k == "full" for k, _ in ps)), default=-1)
+    said, older, whole = [], {}, []
+    for i, (when, ps) in enumerate(parts):
+        keep = []
+        for k, p in ps:
+            if k == "text" or (k == "delta" and i > last):
+                keep.append(p)
+            elif k == "full" and i == last:
+                whole.append(p)
+            elif k in ("full", "delta"):
+                older.update((m.group(1), x) for x in p.splitlines() for m in [ROW.match(x)] if m)
+        head = HEADER.search(came[i]) if i == len(came) - 1 else None
+        said.append((head.group(0) if head else f"({when}) " if when else "", "\n\n".join(keep).strip()))
+    from core import i18n
+    cut = i18n.t("server.overseer.cut", n="\x00").split("\x00")
+    if not any(x.startswith(cut[0]) and x.endswith(cut[-1]) for p in whole for x in p.splitlines()):
+        return said, whole                           # whole, not cut: a matter it leaves out has ended
+    shown = {m.group(1) for p in whole for x in p.splitlines() for m in [ROW.match(x)] if m}
+    return said, whole + [x for n, x in older.items() if n not in shown]
 
 
 def _job(j, title, n) -> list:
@@ -227,7 +297,7 @@ def gather(payload, environ, big=False) -> str:
     try:
         w = read(payload["transcript_path"])
     except OSError:                                  # a fork compacted before its file exists: the records still hold the task
-        w = {"said": [], "notes": [], "files": [], "todo": []}
+        w = {"said": [], "came": [], "notes": [], "files": [], "todo": []}
     if name:
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dispatch"))
         import dispatch                              # its reader: the record on disk holds codes
@@ -236,9 +306,13 @@ def gather(payload, environ, big=False) -> str:
         if not big and len("\n".join(body)) > PART * (PARTS - 2):     # only what cannot fit whole is shortened
             body = job_block(job, dispatch.chain(job))
     else:
-        said = w["said"] if big else w["said"][-CHAT_KEEP:]
+        said, ledger = slim(w["came"][-CHAT_KEEP:]) if not big and tokens.on("slim") else \
+            ([("", t) for t in (w["said"] if big else w["said"][-CHAT_KEEP:])], [])
         body = ["## The latest messages of this conversation as they came in, oldest first (ones already answered need no "
-                "second answer)"] + [f"{i}. {t if big else _cut(t, SAID_MAX)}" for i, t in enumerate(said, 1)]
+                "second answer)"] + [f"{i}. {when}{t if big else _cut(t, SAID_MAX)}" for i, (when, t) in enumerate(said, 1)]
+        if ledger:
+            body += ["## The overseer ledger as last given with those messages (newest whole one; after it, matters only "
+                     "an earlier one still showed); a later message's ledger wins"] + ledger
     if big:
         return "\n".join([f"# Session {payload.get('session_id')}"] + body + work_block(w, True) + ["## Every message received"] + w["said"])
     head = ["From the records, word for word; it wins over the summary. Go on with the step in progress: do not start over, do not redo what is done.",

@@ -95,6 +95,7 @@
   "prompts.prefs.cat.priority": "🎯 优先级（哪类事高、哪类事低，可以让位的是谁）",
   "prompts.prefs.cat.scope": "🧭 范围与做法（一件事做到什么程度、用什么方式）",
   "prompts.prefs.context": "## <NAME> 的长期倾向（{scopes}；来自 PREFERENCES 库，与默认做法冲突时以这里为准）\n{body}\n按其中某条做了决定时，在产出里注明依据的编号，例如「」。\n",
+  "prompts.prefs.known": "- 以下编号同样适用，全文已在本次系统提示的「长期倾向」里，按编号去读：{ids}",
   "prompts.prefs.impact_tail": " · 影响：{impact}",
   "prompts.prefs.md_head": "# PREFERENCES.md — <NAME> 的个人倾向（长期有效，每次规划都读）\n\n> **本文件由 `skills/preferences/pref_service.py render` 自动生成，不要手改**——改倾向用 `pref_service.py add / edit / retire`，历史和取代关系都在库里。\n> 这里放的是**倾向**——「我怎么看、想怎么做」，不是事实（事实归 USER.md / MEMORY.md）、不是待办（待办归 Timeline / 重要事项）。\n> 每条带编号，按它做了决定时在产出里注明依据的编号。新旧冲突时**新的取代旧的**，旧的留在库里标「已被取代」，这里只列有效的。规划与这里冲突时，**这里赢**。\n",
   "prompts.prefs.source_tail": " —— 来源：",

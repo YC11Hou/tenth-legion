@@ -77,7 +77,7 @@ const Phone = (() => {
         .map((e) => e.getBoundingClientRect()).find((r) => r.height && r.top < edge && r.bottom > edge - 12);
       list.style.setProperty("--md-fade", `${cut ? Math.max(0, Math.round(edge - cut.top) + 2) : 0}px`);
     };
-    const lay = () => { fit(); more(); };
+    const lay = () => { fit(); fitPj(); more(); };
     layDrawer = lay;
     list.addEventListener("scroll", more, { passive: true });
     new ResizeObserver(lay).observe(list);
@@ -121,9 +121,14 @@ const Phone = (() => {
   // No list yet reads "loading", never "none running"; an agent the resource governor froze is marked paused. A list that can
   // no longer be had: its rows stay under the time they are from, an empty one says nothing about now (2026-12-16, seen in the app).
   const clock = (ms) => new Intl.DateTimeFormat("en-GB", { timeZone: localTz(), hour: "2-digit", minute: "2-digit", hour12: false }).format(ms);
-  // A drawer row's age: minutes under an hour, then hours and minutes as the desktop rail writes it.
-  const elapsedText = (secs) => { const m = Number.isFinite(secs) ? Math.max(1, Math.round(secs / 60)) : 1, h = Math.floor(m / 60);
-    return m < 60 ? t("ui.phone.minutes", { n: m }) : m % 60 ? t("ui.jobs.hourMin", { h, m: m % 60 }) : t("ui.jobs.hour", { h }); };
+  // A drawer row's age in whole minutes down as the rail counts, '<1 min' under one (C109), hours past sixty.
+  const elapsedText = (secs) => { const m = Number.isFinite(secs) ? Math.floor(Math.max(0, secs) / 60) : 0, h = Math.floor(m / 60);
+    return m < 1 ? t("ui.phone.minutes", { n: "<1" }) : m < 60 ? t("ui.phone.minutes", { n: m }) : m % 60 ? t("ui.phone.hourMin", { h, m: m % 60 }) : t("ui.jobs.hour", { h }); };
+  // Another project's name shows only whole: cut to 'evo…' or 'pr…' in the App's larger text it says nothing, so it is left out (C110).
+  const fitPj = () => document.querySelectorAll("#md-agents .md-pj").forEach((e) => {
+    e.hidden = false;
+    if (e.clientWidth && e.scrollWidth > e.clientWidth + 1) e.hidden = true;
+  });
   let agentsHtml = "", layDrawer = () => {};
   function paintAgents() {
     const rows = (typeof Jobs !== "undefined" ? Jobs.rows || [] : []).filter((r) => r.status === "running" || r.status === "queued");
@@ -131,15 +136,24 @@ const Phone = (() => {
     $("#md-agents-h").innerHTML = `<span class="md-lt">${t("ui.jobs.agentsTitle")}</span>${count ? `<span class="md-n">${count}</span>` : ""}`;
     const lost = typeof Jobs !== "undefined" && Jobs.lost, none = typeof Jobs !== "undefined" && Jobs.at ? "noAgents" : "agentsLoading";
     const note = (key, v) => `<p class="md-none" data-said="${key}">${t("ui.phone." + key, v)}</p>`;
-    // One project on every row: its name says nothing between them and cut "tenthlegion-wor…", so a row names its number only.
-    const one = new Set(rows.map((r) => r.project)).size === 1;
+    // A row as the desktop rail has it (M0003): the job's short name large, then one small line 'N no. · state · time used' (· project last).
+    // The project most rows share goes unnamed; another one, or
+    // every one when none has more rows than the rest, keeps it.
+    const tally = [...rows.reduce((m, r) => m.set(r.project, (m.get(r.project) || 0) + 1), new Map())].sort((a, b) => b[1] - a[1]);
+    const main = tally.length === 1 || (tally[0] && tally[0][1] > tally[1][1]) ? tally[0][0] : null;
     const html = rows.length ? (lost ? note("agentsStale", { time: clock(Jobs.goodAt) }) : "") + rows.map((r) => {
       let who = (typeof Trace !== "undefined" ? Trace.shown(r.actor) : (r.actor || "").replace(/ agent$/, "")) || `${r.project} · ${r.seq ? t("ui.phone.seqNo", { n: r.seq }) : ""}`;
-      if (one && who.startsWith(`${r.project} \u00b7 `)) who = who.slice(r.project.length + 3);
-      const t0 = r.paused ? now - (r.secs || 0) : Jobs.t0(r);
-      return `<button type="button" class="md-job" data-job-open="${esc(r.id)}"><i class="md-live${frozen(r) ? " held" : ""}" aria-hidden="true"></i><span class="md-jt"><b>${who.includes(" \u00b7 ") ? `<span class="an">${esc(who.slice(0, who.indexOf(" \u00b7 ")))}</span><span class="ax">${esc(who.slice(who.indexOf(" \u00b7 ")))}</span>` : esc(who)}</b><small>${esc(r.task || "")}</small></span><span class="md-el">${frozen(r) ? `<b>${t(r.phase === "queued" ? "ui.jobs.stWaiting" : "ui.jobs.stPaused")}</b>${r.ahead ? t("ui.phone.ahead", { n: r.ahead }) : t("ui.phone.next")}` : elapsedText(now - t0)}</span></button>`;
+      if (r.project === main && who.startsWith(`${r.project} \u00b7 `)) who = who.slice(r.project.length + 3);
+      const t0 = r.paused ? now - (r.secs || 0) : Jobs.t0(r), state = !frozen(r) ? "doing" : r.phase === "queued" ? "queued" : "paused";
+      const word = t(state === "doing" ? "ui.jobs.stRunning" : state === "queued" ? "ui.jobs.stWaiting" : "ui.jobs.stPaused");
+      // A waiting row keeps its place in line (next / N ahead), only one at work shows time used (C109).
+      const tail = state !== "doing" ? (r.ahead ? t("ui.phone.ahead", { n: r.ahead }) : t("ui.phone.next")) : elapsedText(now - t0);
+      // Another project's name goes last, so on a narrow phone it is what gets cut, never the number, state or place (C109, real App).
+      const cut = who.indexOf(" \u00b7 "), no = cut > 0 ? who.slice(cut + 3) : who, pj = cut > 0 ? `<span class="md-pj">${esc(who.slice(0, cut))}</span>` : "";
+      return `<button type="button" class="md-job" data-job-open="${esc(r.id)}" data-state="${state}"><i class="md-live${frozen(r) ? " held" : ""}" aria-hidden="true"></i><span class="md-jt"><b>${esc(r.task || who)}</b><small class="md-meta"><span class="md-who">${esc(no)}</span><span class="md-st">${word}</span><span class="md-el">${tail}</span>${pj}</small></span></button>`;
     }).join("") : note(lost ? "agentsLost" : none);
     if (html !== agentsHtml) $("#md-agents").innerHTML = agentsHtml = html;   // unchanged: the row under his finger stays
+    fitPj();
     clearTimeout(receiptDue);
     receiptDue = setTimeout(receipt, 400);   // once the drawer has come to rest
   }
@@ -151,8 +165,7 @@ const Phone = (() => {
   let receiptDue = null, receiptKey = "", seenOpen = false, receipts = [], receiptOut = false;
   function receipt() {
     if (!isPhone() || ($("#app")?.hidden ?? true)) return;
-    const words = { [t("ui.jobs.stWaiting")]: "queued", [t("ui.jobs.stPaused")]: "paused" };
-    const agents = [...drawer.querySelectorAll("#md-agents .md-job")].map((b) => [b.dataset.jobOpen, words[b.querySelector(".md-el b")?.textContent] || "doing"]);
+    const agents = [...drawer.querySelectorAll("#md-agents .md-job")].map((b) => [b.dataset.jobOpen, b.dataset.state || "doing"]);
     const p = drawer.querySelector("#md-agents .md-none"), note = SAID[p?.dataset.said] || "", isOpen = open === 1 && !document.hidden;
     const head = ($("#md-agents-h").textContent.match(/\d+/g) || []).map(Number), key = JSON.stringify([agents, note, head]);
     if (key !== receiptKey || (isOpen && !seenOpen)) {

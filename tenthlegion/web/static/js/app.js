@@ -564,7 +564,8 @@ Object.assign(S, { atts: [], turn: null, jobs: {}, openTraces: new Set(), sseOpe
 const dur = (s) => { s = Math.max(0, Math.round(s)); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m${String(s % 60).padStart(2, "0")}s`; };
 const NEAR_BOTTOM = 80;
 const nearBottom = () => document.body.scrollHeight - document.body.scrollTop - document.body.clientHeight < NEAR_BOTTOM;
-const newTurn = (t = {}) => ({ started: Date.now() / 1000, now: Date.now() / 1000, n: 0, steps: [], ...t, skew: (t.now || Date.now() / 1000) - Date.now() / 1000 });
+// skew is fixed per turn (Live.skew): a poll bringing the same turn again with another latency never moves its clocks.
+const newTurn = (t = {}) => { const o = { started: Date.now() / 1000, now: Date.now() / 1000, n: 0, steps: [], ...t }; return { ...o, skew: t.now ? Live.skew(`turn:${o.started}`, t.now) : 0 }; };
 
 function attsHtml(atts) {
   if (!atts || !atts.length) return "";
@@ -631,7 +632,7 @@ function turnHtml() {
   const cur = t.pending ? window.t("ui.app.turnSent") : t.ending ? window.t("ui.app.turnEnding") : t.recheck && Object.keys(t.recheck).length && !run ? window.t("ui.app.turnRecheck") : !run ? window.t("ui.app.turnWorking")
     : run.kind === "think" ? window.t("ui.app.turnThinking") : run.kind === "text" ? window.t("ui.app.turnReplying") : ((v) => (v.arg ? `${v.label}(${v.arg})` : v.label))(Trace.cc(run));
   return `<div id="turn" class="msg tenthlegion turn" data-t0="${t.started - t.skew}"><div class="turn-head"><span class="pulse"></span>${Trace.chip(t.actor || "Tenth Legion", "tenthlegion")}<span class="cur">${esc(cur).replace(/\//g, "/<wbr>")}</span>
-    <span class="el">${t.n ? window.t("ui.app.turnCalls", { n: t.n }) : ""}<span class="mono" data-el>${dur(Date.now() / 1000 + t.skew - t.started)}</span></span></div>
+    <span class="el">${t.n ? window.t("ui.app.turnCalls", { n: t.n }) : ""}<span class="mono" data-el>${dur(Live.secs(t.started - t.skew))}</span></span></div>
     ${Mind.html(t, { stick: S.stick })}${ans.map((a) => answerHtml(a, ans.length > 1)).join("")}</div>`;
 }
 
@@ -974,12 +975,12 @@ const isClock = (n) => { const el = n.nodeType === 1 ? n : n.parentElement; retu
 // A clock inside a block content-visibility skips is not drawn: it is set when the block comes into view, not every second.
 const drawn = (x) => !x.checkVisibility || x.checkVisibility({ contentVisibilityAuto: true });
 function tickClocks(root, now, put) {
-  root.querySelectorAll("[data-jel]").forEach((x) => drawn(x) && put(x, dur(now - +x.dataset.jel)));
+  root.querySelectorAll("[data-jel]").forEach((x) => drawn(x) && put(x, dur(Live.secs(+x.dataset.jel, 1, now))));
   // a running step's timer counts from its trace's start (Tenth Legion's turn or the job it belongs to)
   root.querySelectorAll("[data-run]").forEach((x) => {
     const box = x.closest("[data-t0]");
     if (!box || !drawn(x)) return;
-    const t = now - +box.dataset.t0 - +x.dataset.run;
+    const t = Live.secs(+box.dataset.t0 + +x.dataset.run, 1, now);
     put(x, t >= 2 ? dur(t) : "");
   });
 }
@@ -1522,14 +1523,14 @@ function wireChat() {
     if (img) Lightbox.openFrom(img);
   });
   Lightbox.init();
-  setInterval(() => {
+  Live.every((now) => {
     if (S.page !== "chat") return;
-    const now = Date.now() / 1000, el = S.turn && $("#turn [data-el]");
+    const el = S.turn && $("#turn [data-el]");
     // Written only when the text changes: each write is a #chat mutation laidOut reacts to (2026-12-14 lag).
     const put = (x, t) => { if (x.textContent !== t) x.textContent = t; };
-    if (el) put(el, dur(now + S.turn.skew - S.turn.started));
+    if (el) put(el, dur(Live.secs(S.turn.started - S.turn.skew, 1, now)));
     tickClocks($("#chat"), now, put);
-  }, 1000);
+  });
   // A block scrolled into reach shows its clocks right away, not up to a second later.
   document.addEventListener("contentvisibilityautostatechange", (e) => {
     if (!e.skipped && e.target.parentElement === $("#chat")) tickClocks(e.target, Date.now() / 1000, (x, t) => { if (x.textContent !== t) x.textContent = t; });

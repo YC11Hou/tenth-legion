@@ -31,6 +31,7 @@ import progress                          # noqa: E402 (what each agent is doing 
 import eta                               # noqa: E402 (estimated remaining: remaining-time estimate from history + checklist)
 import replay                            # noqa: E402 (a round without a recording, drawn as terminal output from its log)
 import approval                          # noqa: E402 (an agent's permission dialog, answered from the page)
+import jobname                           # noqa: E402 (short title: the short name every form shows instead of the prompt)
 from core.stream import StreamMapper, without_pictures     # noqa: E402
 from core import i18n, localtz  # noqa: E402 record clock (config record_timezone)
 
@@ -61,26 +62,31 @@ JOB_ID = re.compile(r"J\d{8}-\d{6}-[0-9a-f]{4}")
 RESUMED = [tuple(re.sub(r"<NAME>.*", "", x).strip() for x in re.split(r"\{job_id\}|\{result\}", i18n.table(la)["prompts.dispatch.resume_head"]))
            for la in i18n.LANGS]
 # The overseer opens a step it gives out with a note naming the matter; up to that name, both languages.
-OVERSEEN = [re.compile(re.sub(r"<NAME>|\\{n\\}", ".{1,60}?", re.escape(i18n.table(la)[k].partition("{title}")[0])) + "(.+?)"
-                       + re.escape(i18n.table(la)[k].partition("{title}")[2].partition("{id}")[0]) + r"M\d")
-            for la in i18n.LANGS for k in ("prompts.overseer.push", "prompts.overseer.plan_task")]
+OVERSEEN = jobname.OVERSEEN
 
 
 def title(rec, depth=8) -> str:
     """What REC is about, on one line: its task without the opening note that only says which job it continues; one that
  merely goes on after a break (liveness, a restart) has the title of the job it continues, never the note's own words;
- a step the overseer gave out has the name of its matter."""
+ a step the overseer gave out has the name of its matter. Every form shows the job's short name (jobname.py, M0003
+ 12/18), never the opening words of a dispatch or a voice message: the one on its record, for a job from before it
+ the ledger matter it belongs to, else its own words tidied into one."""
     text = " ".join((rec.get("prompt") or "").split())
-    matter = next((m for m in (x.match(text) for x in OVERSEEN) if m), None)
+    matter = jobname.matter_in(text)
     if matter:
-        return matter[1]
+        return matter
+    if rec.get("name"):
+        return rec["name"]
+    ledger = jobname.matter_of(rec, dispatch.jobs_named)
+    if ledger:
+        return ledger
     before = (rec.get("decision") or {}).get("of")
     if not before:
-        return text
+        return jobname.tidy(text) or text
     if any(text.startswith(a + " " + before) or text.startswith(a + before) for a, _, _ in RESUMED):
         prev = dispatch.jobs_named([before]) if depth else []
         rest = next((text.rpartition(c)[2] for _, _, c in RESUMED if c and c in text), "")
-        return (title(prev[0], depth - 1) if prev else "") or rest or str(rec.get("project") or "")
+        return (title(prev[0], depth - 1) if prev else "") or jobname.tidy(rest) or str(rec.get("project") or "")
     own, close = text, {"(": ")", "\uff08": "\uff09"}.get(text[:1])
     if close:
         level = 0
@@ -89,13 +95,13 @@ def title(rec, depth=8) -> str:
             if not level:
                 own = text[i + 1:].strip() if JOB_ID.search(text[:i]) else text
                 break
-    inner = next((m for m in (x.match(own) for x in OVERSEEN) if m), None) if own else None
+    inner = jobname.matter_in(own) if own else ""
     if inner:                                   # a follow-up of an overseer step: the matter's name, never the note's own words
-        return inner[1]
+        return inner
     if own and not (rec.get("liveness") or {}).get("from"):
-        return own
+        return jobname.tidy(own) or own
     prev = dispatch.jobs_named([before]) if depth else []
-    return title(prev[0], depth - 1) if prev else own or text
+    return title(prev[0], depth - 1) if prev else jobname.tidy(own or text) or text
 
 
 def phase(rec, place) -> dict:

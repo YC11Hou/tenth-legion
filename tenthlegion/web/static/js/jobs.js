@@ -59,12 +59,11 @@ const Jobs = (() => {
 
   const label = (r) => r.actor || (r.seq ? t("ui.jobs.agentNo", { project: r.project, n: r.seq }) : t("ui.jobs.agent", { project: r.project }));   // same words as the chat's job chips
   // The server's clock minus this device's, read once as a row comes in: read again at a later redraw, every age fell back to what it was then.
-  const skews = new WeakMap();
-  const skew = (r) => { if (!skews.has(r)) skews.set(r, r.now ? r.now - Date.now() / 1000 : 0); return skews.get(r); };
+  const skew = (r) => Live.skew(`row:${r.kind || ""}:${r.id || r.job || ""}`, r.now);
   const t0 = (r) => r.started - skew(r);   // start on this device's clock
   // Time used in minutes, as a person reads it: "<1 min", "12 min", "1 h 5 min".
   const mins = (s) => { const m = Math.floor(Math.max(0, s) / 60); return m < 1 ? t("ui.jobs.minUnder1") : m < 60 ? t("ui.jobs.min", { n: m }) : m % 60 ? t("ui.jobs.hourMin", { h: Math.floor(m / 60), m: m % 60 }) : t("ui.jobs.hour", { h: Math.floor(m / 60) }); };
-  const elapsed = (r) => (live(r) && !r.paused ? `<span class="mono" data-jel="${t0(r)}">${mins(Date.now() / 1000 - t0(r))}</span>` : mins(r.secs || 0));
+  const elapsed = (r) => (live(r) && !r.paused ? `<span class="mono" data-jel="${t0(r)}">${mins(Live.secs(t0(r), 60))}</span>` : mins(r.secs || 0));
   const used = (r) => `<span class="jd-k">${live(r) ? t("ui.jobs.usedLive") : t("ui.jobs.usedDone")}</span>${elapsed(r)}`;
 
   // Remaining time: coarse on purpose (history errs by a factor of about two), so minutes round to 5 past ten and to 10
@@ -142,7 +141,7 @@ const Jobs = (() => {
   const HELD = { "pending-open": t("ui.jobs.held"), "pending-resumed": t("ui.jobs.heldResumed"), "pending-stuck": t("ui.jobs.heldStuck") };
   function heldRow(r) {
     const why = r.who === "user" ? t("ui.jobs.needsYou") : r.blocked ? t("ui.jobs.blockedOn", { what: esc(r.blocked) }) : r.status === "pending-resumed" ? t("ui.jobs.resumedBy", { job: esc(r.job) }) : t("ui.jobs.resumeSoon");
-    const heldEl = `<span class="jd-el" title="${t("ui.jobs.heldFor")}"><span class="mono" data-jel="${r.started}">${dur(Date.now() / 1000 - r.started)}</span></span>`;
+    const heldEl = `<span class="jd-el" title="${t("ui.jobs.heldFor")}"><span class="mono" data-jel="${r.started}">${mins(Live.secs(r.started, 60))}</span></span>`;
     const src = r.seq ? t("ui.jobs.heldSrcNo", { project: r.project, n: r.seq }) : t("ui.jobs.heldSrc", { project: r.project });
     return `<li class="jd-row held ${r.status} dot-${r.who === "user" ? "warn" : "idle"}" data-open-job="${esc(r.job)}" role="button" tabindex="0" title="${esc(r.task)}">
       ${rowName(src, t("ui.jobs.heldTitle", { id: r.id, job: r.job }))}<span class="jd-task"><span class="jd-held">${HELD[r.status] || t("ui.jobs.held")}</span>${esc(r.task)}</span>
@@ -174,9 +173,9 @@ const Jobs = (() => {
   }
   function standingRow(r) {
     const [tone, txt, tip] = standingState(r), go = r.job && (r.status === "standing-running" || r.status === "standing-held");
-    const off = r.status === "standing-off", beat = r.beat ? t("ui.jobs.beatAgo", { d: `<span class="mono" data-jago="${local(r.beat, r)}">${dur(Date.now() / 1000 - local(r.beat, r))}</span>` }) : t("ui.jobs.noBeat");
+    const off = r.status === "standing-off", beat = r.beat ? t("ui.jobs.beatAgo", { d: `<span class="mono" data-jago="${local(r.beat, r)}">${dur(Live.secs(local(r.beat, r)))}</span>` }) : t("ui.jobs.noBeat");
     const meta = off ? "" : [beat, t("ui.jobs.todayRound", { n: r.today || 0 }), r.hours ? t("ui.jobs.onDuty", { hours: esc(r.hours) }) : t("ui.jobs.allDay")].map((x) => `<span class="jd-seg">${x}</span>`).join(" ");
-    const el = r.since && go ? `<span class="mono" data-jel="${local(r.since, r)}">${dur(Date.now() / 1000 - local(r.since, r))}</span>` : "";
+    const el = r.since && go ? `<span class="mono" data-jel="${local(r.since, r)}">${mins(Live.secs(local(r.since, r), 60))}</span>` : "";
     return `<li class="jd-row standing ${r.status} dot-${tone}"${go ? ` data-open-job="${esc(r.job)}" role="button" tabindex="0"` : ""} title="${esc(t("ui.jobs.namedTip", { name: `${r.project} · ${r.line}`, tip }) + (r.task ? `\n${r.task}` : ""))}">
       ${rowName(`${r.project} · ${r.line}`, t("ui.jobs.standingId", { id: r.id }) + (r.job ? t("ui.jobs.taskSuffix", { id: r.job }) : ""))}<span class="jd-task"><span class="jd-sst ${tone}">${esc(txt)}</span></span>
       <span class="jd-el" title="${t("ui.jobs.roundRan")}">${el}</span><span class="jd-now"><span class="jd-doing"><span class="jd-segs">${meta}</span></span></span></li>`;
@@ -210,7 +209,7 @@ const Jobs = (() => {
     return `<span class="jd-now">${b.of ? bar(b.done, b.of) : ""}<span class="jd-doing">${text}</span>${usedEl}${rem}</span>`;
   }
   const bar = (n, of) => `<span class="jb-bar" title="${t("ui.jobs.checklist", { n, of })}"><i style="width:${Math.round((100 * n) / of)}%"></i></span><span class="jb-n">${n}/${of}</span>`;
-  const ago = (t) => window.t("ui.jobs.ago", { d: `<span data-jago="${t}">${dur(Date.now() / 1000 - t)}</span>` });
+  const ago = (t) => window.t("ui.jobs.ago", { d: `<span data-jago="${t}">${dur(Live.secs(t))}</span>` });
 
   // The bar a held permission dialog puts at the top of the sheet: what it wants to run and the two answers.
   function askHtml(j) {
@@ -470,13 +469,14 @@ const Jobs = (() => {
     document.addEventListener("keydown", (e) => {
       if ((e.key === "Enter" || e.key === " ") && e.target.closest && e.target.closest(".jd-head, [data-open-job]")) toggle(e) && e.preventDefault();
     });
-    setInterval(() => {
-      const now = Date.now() / 1000;
+    Live.every((now) => {   // the panel's clocks on the shared live timer: each step shown at its own whole minute / second
       // Written only when the text changes: an unchanged write still dirties layout every second.
       const put = (x, t) => { if (x.textContent !== t) x.textContent = t; };
-      $$("#jobs-dock [data-jel], .jsheet [data-jel]").forEach((x) => put(x, mins(now - +x.dataset.jel)));
-      $$("#jobs-dock [data-jago], .jsheet [data-jago]").forEach((x) => put(x, dur(now - +x.dataset.jago)));
+      $$("#jobs-dock [data-jel], .jsheet [data-jel]").forEach((x) => put(x, mins(Live.secs(+x.dataset.jel, 60, now))));
+      $$("#jobs-dock [data-jago], .jsheet [data-jago]").forEach((x) => put(x, dur(Live.secs(+x.dataset.jago, 1, now))));
       $$("#jobs-dock [data-jeta], .jsheet [data-jeta]").forEach((x) => put(x, left(+x.dataset.jeta - now)));
+    });
+    setInterval(() => {
       Term.warm($$("#jobs-dock [data-open-job], [data-job-open]"), (e) => rows.find((r) => r.tty && r.id === (e.dataset.openJob || e.dataset.jobOpen)));
     }, 1000);
   }

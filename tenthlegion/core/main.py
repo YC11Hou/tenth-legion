@@ -32,6 +32,11 @@ from .timeline_voice import VoiceRecord
 from .timeline_watch import SENDER, DetailWatch
 
 
+def inbox_on(cfg) -> bool:
+    """Inbox watch runs when turned on, and never before setup is done: a new install reads no message unasked (2026-12-18)."""
+    return bool((cfg.get("inbox_watch") or {}).get("enabled", True) and (cfg.get("onboarding") or {}).get("done", True))
+
+
 def details_sink(channels, workers, tag="timeline", sender=SENDER):
     """Where messages of the service itself (Timeline details, a page error) go: the web chat if it is on (it shares Discord's session), else the first channel."""
     target = next((c for c in channels if c.name == "web"), channels[0])
@@ -213,7 +218,7 @@ def main():
     if cfg.get("timeline_details_watch", True):
         DetailWatch(cfg, details_sink(channels, workers)).start()
     watch_page_errors(channels, details_sink(channels, workers, "page-error", i18n.t("server.crashlog.sender")))
-    if (cfg.get("inbox_watch") or {}).get("enabled", True):
+    if inbox_on(cfg):
         InboxWatch(cfg, channels, note=session_note(channels, workers)).start()   # new SMS / mail pushed in minutes
     if cfg.get("timeline_auto", True):
         AutoRecord(cfg).start()     # matters that pop up and get dispatched land in the Timeline by themselves

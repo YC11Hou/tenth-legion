@@ -179,6 +179,33 @@ def tcc_granted(service: str) -> str:
     return "unknown" if who is None else "yes" if who else "no"
 
 
+def own_clients() -> set:
+    """The programs of this install macOS asks about: the interpreter the service runs on (every name macOS may record
+ for it) and the Claude Code it starts. Another app's grant is not ours (2026-12-18: any python counted as on)."""
+    ver, base = f"{sys.version_info[0]}.{sys.version_info[1]}", sys.base_prefix
+    paths = {sys.executable, os.path.realpath(sys.executable), getattr(sys, "_base_executable", sys.executable),
+             f"{base}/bin/python{ver}", f"{base}/bin/python3", f"{base}/Resources/Python.app/Contents/MacOS/Python",
+             str(Path(__file__).resolve().parents[1] / "bin" / "claude")}
+    claude = claude_path()
+    return {os.path.realpath(x) for x in paths | ({claude} if claude else set())} | paths
+
+
+def tcc_own(service: str) -> list:
+    """Which of own_clients hold SERVICE (full client paths), or None when the database that decides it cannot be read."""
+    db = TCC_SYSTEM if service in TCC_IN_SYSTEM else tcc_user()
+    if not can_read(str(db)):
+        return None
+    mine = own_clients()
+    rows = sh("sqlite3", "-readonly", str(db), f"select client from access where service='{service}' and auth_value=2").split("\n")
+    return sorted(x for x in rows if x and (x in mine or os.path.realpath(x) in mine))
+
+
+def tcc_on(service: str) -> str:
+    """'yes' / 'no' / 'unknown': is SERVICE granted to this install's own programs."""
+    got = tcc_own(service)
+    return "unknown" if got is None else "yes" if got else "no"
+
+
 def claude_path() -> str:
     path = shutil.which("claude") or str(Path.home() / ".local/bin/claude")
     return path if os.path.exists(path) else ""
@@ -312,15 +339,15 @@ QUESTIONS = [
       used_by=["tenthlegionctl install steps, permission repair, Spotlight exclusions"]),
     Q("system.full_disk", "system", "check", check=lambda: "yes" if can_read("~/Library/Messages/chat.db") else "no",
       used_by=["core/inboxwatch.py (Messages, Mail), skills/daily-check"]),
-    Q("system.accessibility", "system", "check", check=lambda: tcc_granted("kTCCServiceAccessibility"),
+    Q("system.accessibility", "system", "check", check=lambda: tcc_on("kTCCServiceAccessibility"),
       used_by=["tools/wincap.py text of windows, voice push-to-talk hot key, app automation"]),
-    Q("system.screen", "system", "check", check=lambda: tcc_granted("kTCCServiceScreenCapture"),
+    Q("system.screen", "system", "check", check=lambda: tcc_on("kTCCServiceScreenCapture"),
       used_by=["tools/wincap.py window screenshots (proof screenshots of errands)"]),
-    Q("system.automation", "system", "check", check=lambda: tcc_granted("kTCCServiceAppleEvents"),
+    Q("system.automation", "system", "check", check=lambda: tcc_on("kTCCServiceAppleEvents"),
       used_by=["Notes (Timeline), Reminders, Mail read through AppleScript"]),
-    Q("system.microphone", "system", "check", check=lambda: tcc_granted("kTCCServiceMicrophone"),
+    Q("system.microphone", "system", "check", check=lambda: tcc_on("kTCCServiceMicrophone"),
       used_by=["voicechat/: talking to Tenth Legion on the Mac"]),
-    Q("system.reminders", "system", "check", check=lambda: tcc_granted("kTCCServiceReminders"),
+    Q("system.reminders", "system", "check", check=lambda: tcc_on("kTCCServiceReminders"),
       used_by=["skills/reminders-date: EventKit reminders with an explicit time zone"]),
     Q("mcp.connectors", "mcp", "check", check=lambda: _connectors(),
       used_by=["dispatch/toolset.py: which MCP servers a dispatched job may start (from ~/.claude.json)"]),
@@ -571,7 +598,9 @@ def bootstrap() -> bool:
         return False
     save({"workspace": tilde(WORKSPACE), "channels": ["web"], "language": i18n.DEFAULT,
           "timezone": system_zone(), "web": {"port": 8787}, "evidence_home": BY_KEY["evidence_home"]["default"],
-          "timeline": {"store": "local"}, "onboarding": {"done": False, "version": VERSION}})
+          "timeline": {"store": "local"}, "onboarding": {"done": False, "version": VERSION},
+          # Developer upkeep stays off on a new install: pushing its repos to GitHub is outward, nightly test runs cost the Mac.
+          "autopush": {"enabled": False}, "nightly_tests": {"enabled": False}})
     if not REGISTRY.exists():
         registry_put("scan_roots", ["~/Projects"])
     return True

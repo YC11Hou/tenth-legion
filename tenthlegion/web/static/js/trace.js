@@ -21,7 +21,7 @@ const Trace = (() => {
 
   // A job view as received (header + optional steps); `t0` is its start on this device's clock, for live timers.
   function norm(j, old) {
-    const skew = (j.now || Date.now() / 1000) - Date.now() / 1000;
+    const skew = j.now ? Live.skew(`job:${j.id}:${j.started}`, j.now) : 0;   // fixed per job: a later update never moves its clock
     const out = { ...(old || {}), ...j, t0: j.started - skew };
     if (!j.steps && old && old.steps) out.steps = old.steps;
     if (j.tail && j.steps && old && (old.steps || []).length) {      // only the newest steps came: added to those held here
@@ -33,7 +33,7 @@ const Trace = (() => {
   }
 
   function jobStats(j) {
-    const el = isLive(j) && !j.paused ? `<span class="mono" data-jel="${j.t0}">${dur(Date.now() / 1000 - j.t0)}</span>` : dur(j.secs || 0);
+    const el = isLive(j) && !j.paused ? `<span class="mono" data-jel="${j.t0}">${dur(Live.secs(j.t0))}</span>` : dur(j.secs || 0);
     return [j.n ? t("ui.trace.calls", { n: j.n }) : "", el, j.cost ? `$${(+j.cost).toFixed(2)}` : ""].filter(Boolean).join(" · ");
   }
 
@@ -156,7 +156,7 @@ const Trace = (() => {
       if (s.kind === "think" && s.none) return `<li class="st think none" ${sid} data-by="${who}"><i class="dot"></i><div class="body"><div class="hd"><span class="lb">${t("ui.trace.noThinking")}</span><span class="why">${t("ui.trace.noThinkingWhy")}</span></div></div></li>`;
       if (s.kind === "think") {
         const run = s.state === "run";
-        const el = run && o.t0 ? Date.now() / 1000 - o.t0 - s.t : 0;   // drawn with its value: a live card redraws faster than the 1 s ticker
+        const el = run && o.t0 ? Live.secs(o.t0 + s.t) : 0;   // drawn with its value: a live card redraws faster than the 1 s ticker
         const lb = run ? `${t("ui.trace.thinking")}<span class="dur" data-run="${s.t}">${el >= 2 ? dur(el) : ""}</span>` : s.dur != null ? t("ui.trace.thoughtFor", { d: thought(s.dur) }) : t("ui.trace.process");
         const body = s.text ? `<div class="think-box"><div class="tx md">${md(s.text)}</div></div>` : "";
         return `<li class="st think ${s.state}${wide}" ${sid} data-by="${who}"><i class="dot"></i><div class="body"><div class="hd"><span class="lb">${lb}</span>${run ? "" : `<span class="chev" aria-hidden="true"></span>`}</div>${body}</div></li>`;

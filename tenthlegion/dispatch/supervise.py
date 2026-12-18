@@ -111,7 +111,8 @@ IDLE_WAIT_SEC = 30 * 60      # waiting on background work with no transcript act
 FINAL_CHARS = 4000
 
 CRITERIA_SCHEMA = {"type": "object", "properties": {"criteria": {"type": "array", "items": {"type": "string"}},
-                                                    "visual": {"type": "boolean"}}, "required": ["criteria", "visual"]}
+                                                    "visual": {"type": "boolean"}, "name": {"type": "string"}},
+                   "required": ["criteria", "visual", "name"]}
 VERDICT_SCHEMA = {
     "type": "object",
     "properties": {
@@ -164,6 +165,7 @@ CRITERIA_SYSTEM += "\n\nOver every screenshot rule: " + proofshot.MAIL_RULE
 VERDICT_SYSTEM += "\n\nOver every screenshot rule above and in the requirements list: " + proofshot.MAIL_RULE
 CRITERIA_SYSTEM += (i18n.t("prompts.supervise.criteria_reqs"))
 CRITERIA_SYSTEM += checkpoint.ASK
+CRITERIA_SYSTEM += i18n.t("prompts.supervise.name_rule")
 VERDICT_SYSTEM += (i18n.t("prompts.supervise.verdict_reqs"))
 PROOF_ITEM = i18n.t("prompts.supervise.proof_item", store=proofshot.shown())
 HELD_ITEM = (i18n.t("prompts.supervise.held_item"))
@@ -274,6 +276,7 @@ def begin(job, chain, claude) -> dict:
         rec["criteria"] = [" ".join(c.split()) for c in out.get("criteria") or [] if c.strip()][:6] or inherited
         rec["cost"] += out.get("cost") or 0
         rec["visual"] = out.get("visual")
+        rec["name"] = " ".join(str(out.get("name") or "").split())
     except Exception as e:                       # noqa: BLE001 (supervision must never stop the job itself)
         rec["error"] = f"criteria: {e!r}"[:300]
     rec["criteria"] = no_live_codes(proof_criteria(gate_criteria(rec["criteria"], job.get("prompt")), job.get("prompt")), job)

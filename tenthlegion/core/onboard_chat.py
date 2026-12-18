@@ -61,6 +61,7 @@ SECRET = re.compile(r"\b(sk-[\w-]{12,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|xox[
 SAID = re.compile(r"(?:pass(?:word|code)|api key|token|\u5bc6\u7801|\u53e3\u4ee4|\u5bc6\u94a5)\s*(?:is|:|=|\uff1a|\u662f)\s*[!-~]{4,}", re.I)
 OPEN_IT = re.compile(r"\bopen\b|(?<!\u600e\u4e48)\u6253\u5f00", re.I)     # asks for the pane itself, not only how
 FIRST_USE = ("system.automation", "system.microphone", "system.reminders")   # listed by macOS only once asked for
+ADD_BY_PATH = ("system.full_disk", "system.accessibility", "system.screen")
 PYTHON = os.environ.get("TENTHLEGION_PYTHON") or "/Library/Developer/CommandLineTools/usr/bin/python3"   # as tenthlegionctl runs it
 HIDDEN = "\u2022\u2022\u2022\u2022\u2022\u2022"
 _lock = threading.RLock()
@@ -255,9 +256,8 @@ def permission(key) -> dict:
         return {"on": onboard.sudo_ok(), "who": []}
     if key == "system.full_disk":
         return {"on": onboard.can_read("~/Library/Messages/chat.db"), "who": []}
-    who = onboard.tcc_clients(SERVICES[key])
-    mine = [w for w in who or [] if re.search(r"python|claude|tenthlegion", w, re.I)]
-    return {"on": None if who is None else bool(mine), "who": mine or who or []}
+    mine = onboard.tcc_own(SERVICES[key])
+    return {"on": None if mine is None else bool(mine), "who": [os.path.basename(x) for x in mine or []]}
 
 
 def open_pane(key) -> bool:
@@ -900,11 +900,11 @@ class Talk:
         if key == "mcp.connectors":
             have = self.connectors()
             cmd = "\n".join(c for n, c in onboard.RECOMMENDED_MCP if not have[n])
-        elif key == "system.full_disk":
+        elif key in ADD_BY_PATH:    # the very programs to add: "python3" alone left the choice among every python of the Mac
             cmd = "\n".join(onboard.tilde(p) for p in (PYTHON, onboard.ROOT / "bin/claude") if os.path.exists(p))
         listed = key in PANES and (key not in FIRST_USE or bool(self.now.get("tries")))
         opened = pane and listed and open_pane(key)
-        how = self.t(f"q.{key}.how") + ("\n" + self.t("both_paths") if key == "system.full_disk" and "\n" in cmd else "")
+        how = self.t(f"q.{key}.how") + ("\n" + self.t("both_paths") if key in ADD_BY_PATH and "\n" in cmd else "")
         self.say((self.t("pane_open") + "\n" if opened else "") + how, cmd=cmd)
         more = [(self.t("open_pane"), "open")] if listed and not opened else []
         self.offer((self.t("check"), "check"), *more, self.out())
@@ -1154,14 +1154,18 @@ class Talk:
             return self.say(self.maybe(f"q.{key}.pick") or self.t("pick_first", value=self.st["chips"][0]["label"] if self.st["chips"] else ""))
         if says("what", text) or says("pick", text):
             return self.say(own)
-        if faq:
+        # A common question asked beside another one ("what is a relay? does it cost?"): the model answers both, the common answer as a fact.
+        rest = [c for c in re.split(r"[?\uff1f\u3002\uff01!\uff1b;\uff0c,\n]+", text) if c.strip() and not _rx(f"faq.{faq}", False).search(c)] if faq else []
+        if faq and not (rest and model_ready()):
             return self.say(self.t(f"faq.{faq}", n=self.left(), path=onboard.tilde(onboard.CONFIG)))
-        got = self.model(text)
+        got = self.model(text, faq)
         if got and got.get("answer"):
             return self.say(str(got["answer"])[:600])
+        if faq:
+            return self.say(self.t(f"faq.{faq}", n=self.left(), path=onboard.tilde(onboard.CONFIG)))
         self.say(own + "\n" + self.t("know_more" if not model_ready() else "know_this"))
 
-    def model(self, text):
+    def model(self, text, faq=None):
         """ask_model with this step's facts; never for a secret, never when no AI is signed in."""
         if self.now.get("kind") in ("secret", "aikey") or has_secret(text) or not model_ready():
             return None
@@ -1169,7 +1173,7 @@ class Talk:
         last = next((m for m in reversed(self.st["msgs"]) if m["who"] == "tenthlegion"), {})
         facts = {"lang": self.lang, "question": last.get("text", ""), "why": self.why(key) if key != "summary" else "",
                  "more": self.maybe(f"q.{key}.what"), "suggestions": [c["label"] for c in self.st["chips"]],
-                 "general": [self.t(f"faq.{f}", n=self.left(), path=onboard.tilde(onboard.CONFIG)) for f in ("change_later", "private")]}
+                 "general": [self.t(f"faq.{f}", n=self.left(), path=onboard.tilde(onboard.CONFIG)) for f in dict.fromkeys(("change_later", "private", *([faq] if faq else [])))]}
         return ask_model(facts, text)
 
     def jump(self, text):

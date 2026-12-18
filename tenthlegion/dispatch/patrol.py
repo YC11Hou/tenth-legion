@@ -39,9 +39,11 @@ supervise / liveness / pending each watch one moment of one job; this module is 
  recovery) instead of a push (rule 7 would loop the agent on it) or the digest.
 10. Only his word starts a send or a paused line: a held step
  that is a real outward send or resumes a line he paused, or one waiting for his answer to a question on the same
- matter, is not surveyed (pending.hold_back asks him / keeps it until he answers); an ended job whose push would make
- the agent send or resume such a line, without his explicit words in its request (outward.authorized), is put to him
- in the digest instead of pushed, and every push text carries the same rule.
+ matter, is not surveyed (pending.hold_back keeps it until Tenth Legion has decided it, pending rule 24); an ended job whose
+ push would make the agent send or resume such a line, without his explicit words in its request
+ (outward.authorized), is still pushed but told that the outward part is not sent (Tenth Legion decides it by,
+ a dead job's push had become "decide whether to let it actually send outward" in his reminders), never put to him; every push
+ text carries the same rule.
 11. A wait on someone outside is not patrolled: a held step waiting on a
  reply or an act from HR, a company, a landlord or support (pending.external_wait) is released by pending.migrate at
  the start of every round and never surveyed; an ended job that only waits on such a reply is judged "wait" (SYSTEM),
@@ -345,8 +347,10 @@ def tick(d, judge=None, force=False, dry=False, now=None) -> list:
             rec["todo"] = ""
         if act in ("push", "user_and_push") and c["kind"] == "job" and not outward.authorized(c.get("prompt")):
             what = i18n.t("server.patrol.join").join(outward.gated(i18n.t("server.patrol.join3", stopped=c['stopped'], blocked=c['blocked'], message=rec.get('message') or '')))
-            if what:                                 # rule 10: a send / a paused line is his decision
-                act, rec["todo"] = "user", i18n.t("server.patrol.decide_gated", what=what, step=c['blocked'] or c['stopped'])[:200]
+            hold = i18n.t("prompts.patrol.outward_hold", what=what) if what else ""
+            if hold and hold not in (rec.get("message") or ""):     # rule 10: Tenth Legion decides, pushed without the send
+                rec["outward_held"] = what
+                rec["message"] = f"{_one(rec.get('message'), 400)} {hold}"
         if act in ("push", "user_and_push"):
             if rec.get("pushes", 0) >= MAX_PUSH:
                 act, base = "user", rec.get("todo") or rec.get("selfdo") or i18n.t("server.patrol.decide",
@@ -369,7 +373,9 @@ def tick(d, judge=None, force=False, dry=False, now=None) -> list:
             d.pending.save(d.STATE, it)
             out.append((c.get("origin"), i18n.t("server.patrol.done", label=_label(c), step=c['stopped'], why=rec.get('why'))))
         if act == "user" and c["kind"] == "pending":
-            ask_held(d, c, rec)
+            line = ask_held(d, c, rec)
+            if line:
+                out.append((c.get("origin"), line))
             act = None
         elif act == "user" and c["kind"] == "job" and c["job"] in asked:
             act = None                               # its step for him was already asked
@@ -377,7 +383,9 @@ def tick(d, judge=None, force=False, dry=False, now=None) -> list:
             todo_text = rec.get("todo") or (i18n.t("server.patrol.answer_ask", what=c['blocked']) if c["kind"] == "ask"
                                             else c["blocked"] or c["stopped"])
             if c["kind"] == "job" and i18n.t("server.patrol.pushed_marker") not in todo_text:
-                remind_job_step(d, c, todo_text)         # rule 7: one reminder of his, sent with take_asks below
+                line = remind_job_step(d, c, todo_text)  # rule 7: one reminder of his, sent with take_asks below
+                if line.startswith(d.pending.TRUST_MARK):
+                    out.append((c.get("origin"), line))
                 continue
             users.append((c, todo_text))
     if pushed and any(c["kind"] == "pending" for c in cands):
@@ -413,18 +421,23 @@ def remind_job_step(d, c, todo_text) -> str:
                                         "options": []})
 
 
-def ask_held(d, c, rec):
+def ask_held(d, c, rec) -> str:
     """A held step judged his alone: asked in the chat instead of held; the question goes out in this round's
- digest (pending.take_asks)."""
+ digest (pending.take_asks). One Tenth Legion takes over instead leaves the hold as Tenth Legion's: its line is returned."""
     it = d.pending.load(d.STATE, c["item"])
     try:
         job = d.read_job(c["job"])
     except (OSError, ValueError, KeyError):
         job = {"id": c["job"], "project": c["project"], "seq": c.get("seq"), "origin": c.get("origin")}
-    d.pending.ask(d.STATE, job, {"step": it["step"], "blocked_on": rec.get("todo") or it.get("blocked_on") or "",
-                                 "question": it.get("question") or "", "options": it.get("options") or []})
+    line = d.pending.ask(d.STATE, job, {"step": it["step"], "blocked_on": rec.get("todo") or it.get("blocked_on") or "",
+                                        "question": it.get("question") or "", "options": it.get("options") or []})
+    if line.startswith(d.pending.TRUST_MARK):
+        it.update(status="dropped", who="tenthlegion", closed=d.now_iso(), closed_by="", closed_why=line)
+        d.pending.save(d.STATE, it)
+        return line
     it.update(status="asked", who="user", closed=d.now_iso(), closed_by="patrol", closed_why=rec.get("why") or "")
     d.pending.save(d.STATE, it)
+    return ""
 
 
 def act_push(d, c, rec) -> str:

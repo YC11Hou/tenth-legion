@@ -53,3 +53,36 @@ const Clock = (() => {
   }
   return { zone, parse, now, label };
 })();
+
+// Live elapsed clocks (Thinking · N sec, the turn head, a running step, an agent's time): whole seconds floored from a base
+// fixed per turn / job, drawn by ONE timer woken just past the next whole-second step of any clock, never a free 1 s
+// interval with rounding (2026-12-18: a late tick or a redraw skipped or repeated a second, a poll's latency moved it back).
+const Live = (() => {
+  const skews = new Map(), painters = [];
+  const now = () => Date.now() / 1000;
+  let soon = Infinity, timer = 0;
+  // The server's clock minus this device's for KEY: the largest seen (latency and a stored answer only make it smaller),
+  // so a later poll never moves a running clock back.
+  function skew(key, serverNow) {
+    const s = serverNow ? serverNow - now() : 0, old = skews.get(key);
+    if (old === undefined || s > old) { if (skews.size > 2000) skews.clear(); skews.set(key, s); }
+    return skews.get(key);
+  }
+  // Whole STEP-second units since T0 (on this device's clock); notes when it next changes for the timer.
+  function secs(t0, step = 1, at = now()) {
+    const n = Math.max(0, Math.floor((at - t0) / step + 1e-6));
+    soon = Math.min(soon, t0 + (n + 1) * step);
+    return n * step;
+  }
+  function wake() {
+    soon = Infinity;
+    const at = now();
+    painters.forEach((p) => { try { p(at); } catch (e) { setTimeout(() => { throw e; }); } });
+    // the soonest step of a clock on screen, at most a second away, never closer than 50 ms to the last wake
+    const wait = Math.min(Math.max(soon - now(), 0.05), 1);
+    timer = setTimeout(wake, wait * 1000 + 3);
+  }
+  // PAINT(at) redraws its clocks through secs; every painter runs on the one timer.
+  function every(paint) { painters.push(paint); clearTimeout(timer); timer = setTimeout(wake, 0); }
+  return { skew, secs, every, now };
+})();

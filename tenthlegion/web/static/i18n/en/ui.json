@@ -686,6 +686,7 @@
   "ui.phone.initiative": "Initiative",
   "ui.phone.memory": "Memory",
   "ui.phone.minutes": "{n}m",
+  "ui.phone.hourMin": "{h}h {m}m",
   "ui.phone.nav": "Navigation",
   "ui.phone.newChat": "New chat",
   "ui.phone.next": "next",

@@ -149,6 +149,18 @@ job on its own turn; the step one job could not finish and another job unblocked
  agent's advice and the standing rules and goes on in the same session by follow; the outward gate stays, whether his
  words cover such a step is Tenth Legion's call, never the agent's. Still his: a payment, a face check, a signature, a fact only
  he knows, a paused line, what Tenth Legion hands back (`decided`), and the same question a third time (TRUST_MAX).
+24. Only his own part reaches him; his
+ held six "needs you personally" reminders, five of them a choice, an internal step or a dead job's empty result).
+ takeover, run by ask and capture before anything is recorded for him: a step that is the empty result of a
+ process that broke off is carried on by liveness / the patrol (one line, nothing for him); a promotion step that
+ would send something other than the Bilibili / X video is dropped, never sent nor asked (outward.promo_never); every
+ step selfdo.his_part does not name his (payment, face check, signature, a login only he approves, a fact only he
+ knows, his own avatar) becomes a duty item of kind `decide` (or `entrusted`, rule 23): Tenth Legion decides it by the
+ standing rules, hands it back by follow and writes the reason into the ledger. What Tenth Legion itself hands back
+ (`decided`) is his only when it is no outward choice. remind_all makes no reminder for a record that is not his
+ (`not_his`), whatever path stored it. The Bilibili / X video itself (posting, which one, editing its description;
+ outward.promo_video) is a `decide` item with `release` platforms: Tenth Legion decides and sends it through the release gate
+ (release.py check / register / go), never with --no-outward and never asks him (rule 24 d, same words).
 
 Python 3.9 compatible (imported by the Tenth Legion service).
 """
@@ -487,6 +499,85 @@ def entrust(state, job, x) -> str:
     return line
 
 
+P223_WORDS = "server.pending.p223_words"
+
+
+def _text(x) -> str:
+    return "\n".join(str(x.get(k) or "") for k in ("step", "question", "blocked_on")) + "\n" + "\n".join(map(str, x.get("options") or []))
+
+
+def _matter_of(job) -> str:
+    """Rule 24: the open ledger matter JOB (or the chain it came from) belongs to, "" when none."""
+    try:
+        import dispatch
+        from overseer import ledger, view
+        ids = view.roots(dispatch, dispatch.read_job(job["id"]))
+        return next((it["id"] for it in ledger.items() if not it.get("closed") and (it["id"] in ids or ids & set(it["jobs"]))), "")
+    except Exception:                                # noqa: BLE001 (no job record, no ledger: the decision is logged by worklog)
+        return ""
+
+
+def decide(state, job, x, release=None) -> str:
+    """Rule 24: X as Tenth Legion's own duty of kind `decide`; the chat line. RELEASE: the platforms of the Bilibili / X
+ video he allowed, sent by Tenth Legion through the release gate (rule 24 d)."""
+    what = (x.get("question") or x["step"])[:120]
+    line = i18n.t("server.pending.release", mark=TRUST_MARK, what=what, places=" / ".join(release)) if release else \
+        i18n.t("server.pending.decide", mark=TRUST_MARK, what=what)
+    key = norm(x.get("question") or x["step"])
+    was = [it for it in items(state, None) if it.get("kind") in ("entrusted", "decide") and norm(it.get("question") or it["step"]) == key]
+    if any(job.get("id") in (w.get("from_jobs") or []) for w in was):
+        return line
+    if len(was) >= TRUST_MAX:
+        return i18n.t("server.pending.decide_again", mark=TRUST_MARK, what=what, n=len(was))
+    new_item(state, {"project": "tenthlegion-workspace", **job}, dict({k: x.get(k) for k in ("step", "question", "blocked_on", "after")},
+             options=list(x.get("options") or []), who="tenthlegion", kind="decide", matter=_matter_of(job),
+             his_words=[i18n.t("server.pending.p223_video_words" if release else P223_WORDS)], **({"release": list(release)} if release else {})), "duty")
+    return line
+
+
+def asked_back(job) -> bool:
+    """Rule 24: whether his latest word on the matter of JOB takes its choices back, so they stay his."""
+    mid = _matter_of(job)
+    if not mid:
+        return False
+    try:
+        from overseer import ledger
+        said = ledger.load(mid).get("said") or []
+    except Exception:                                # noqa: BLE001 (no ledger: nothing taken back)
+        return False
+    for s in sorted(said, key=lambda s: s["at"], reverse=True):
+        if re.search(i18n.pattern("patterns.overseer.trusts_not"), s["words"]):
+            return True
+        if re.search(i18n.pattern("patterns.overseer.trusts"), s["words"]):
+            return False
+    return False
+
+
+def takeover(state, job, x) -> str:
+    """Rule 24: the chat line when step X does not go to the user (carried on, dropped, or decided by Tenth Legion); '' when it is his."""
+    text, what = _text(x), (x.get("question") or x.get("step") or "")[:120]
+    if i18n.t("server.dispatch.gone") in text:
+        return i18n.t("server.pending.gone", mark=TRUST_MARK, what=what)
+    if outward.promo_never(text) and not selfdo.PERSONAL.search(text):
+        return i18n.t("server.pending.promo_never", mark=TRUST_MARK, what=what)
+    if selfdo.his_part(x) or asked_back(job):
+        return ""
+    places = outward.promo_video(text)
+    if places:
+        return decide(state, job, x, release=places)
+    if x.get("decided"):
+        return i18n.t("server.pending.decide_held", mark=TRUST_MARK, what=what, why=(x.get("blocked_on") or "")[:80]) \
+            if outward.gated(text) else ""
+    return entrust(state, job, x) or decide(state, job, x)
+
+
+def his_record(r) -> bool:
+    """Rule 24: whether ask record R may become a reminder (his own part, or Tenth Legion's own verdict that is no outward choice)."""
+    if r.get("his") or selfdo.his_part(r):              # "his" = what ask judged when it stored R
+        return True
+    return bool(r.get("decided")) and not outward.gated(_text(r)) and not outward.promo_never(_text(r))
+
+
 def lead(lines) -> tuple:
     """(the lines that go above a report, because they say who answers its question; the rest)."""
     return [l for l in lines if l.startswith(TRUST_MARK)], [l for l in lines if not l.startswith(TRUST_MARK)]
@@ -530,6 +621,8 @@ def leftovers(job) -> list:
               "question": " ".join(str(x.get("question") or "").split())[:300], "options": opts}
         if selfdo.test_wait(it):            # rule 21: a test he would run is the agent's own
             it.update(self_test(it))
+        elif selfdo.OPTIONAL.search(it["step"]) and (it["who"] == "user" or waits_on_him(it)):
+            it["who"] = "user"              # rule 24: whether to do an optional step at all is Tenth Legion's (takeover)
         elif blocked.needs_him(i18n.t("server.pending.step_dot", step=it['step'], blocked_on=it['blocked_on'])) or blocked.not_his(
                 {"subject": it["step"], "reason": it["blocked_on"]}):     # rule 13; blocked rule 14 drops a native-push ask
             it["who"] = "block"
@@ -595,9 +688,11 @@ def gate(state, it, job=None) -> str:
                             "question": i18n.t("server.pending.gate_question", step=it['step'][:80], what=what,
                                                project=it['project']),
                             "options": [], "gate": True})
-    it.update(status="asked", who="user", closed=now_iso(), closed_by="", gated=labels)
+    mine = line.startswith(TRUST_MARK)          # rule 24: Tenth Legion decides it (or drops it), he is not asked
+    it.update(status="dropped" if mine else "asked", who="tenthlegion" if mine else "user", closed=now_iso(),
+              closed_by="" if mine else "", gated=labels)
     save(state, it)
-    return line if line.startswith(TRUST_MARK) else i18n.t("server.pending.gate_line", project=it['project'], step=it['step'][:80], what=what)
+    return line if mine else i18n.t("server.pending.gate_line", project=it['project'], step=it['step'][:80], what=what)
 
 
 def hold_back(state) -> list:
@@ -720,7 +815,7 @@ def capture(state, job) -> tuple:
     if approve and any(x["who"] == "user" for x in left):       # rule 13: one reminder for the job, the approval named in it
         left = [dict(x, approve=approve) if x["who"] == "user" else x for x in left if x["who"] != "block"]
     for x in [x for x in left if x["who"] == "user" and not x.get("follows")]:       # rule 23: what only waited for this answer goes on with it
-        mine = entrust(state, job, dict(x, after=[y["step"] for y in left if y.get("follows")]))
+        mine = takeover(state, job, dict(x, after=[y["step"] for y in left if y.get("follows")]))
         if mine:
             lines.append(mine)
             left = [y for y in left if y is not x and (not y.get("follows") or selfdo.personal(y))]
@@ -818,6 +913,16 @@ def duty_request(it, job=None) -> str:
     job = job or {}
     if it.get("kind") == "authorized":
         return authorized_request(it, job)
+    if it.get("kind") == "decide" and it.get("release"):
+        return i18n.t("prompts.pending.release_request", project=it["project"], job=it["job"], matter=it.get("matter") or "-",
+                      question=it.get("question") or it["step"], options=" / ".join(it.get("options") or []) or "-", step=it["step"],
+                      blocked=it.get("blocked_on") or "-", said=it["his_words"][0], places=" / ".join(it["release"]),
+                      prompt=(job.get("prompt") or "")[:2000], result=(job.get("result") or "")[:6000])
+    if it.get("kind") == "decide":
+        return i18n.t("prompts.pending.decide_request", project=it["project"], job=it["job"], matter=it.get("matter") or "-",
+                      question=it.get("question") or it["step"], options=" / ".join(it.get("options") or []) or "-", step=it["step"],
+                      blocked=it.get("blocked_on") or "-", after="\n".join(f"- {s}" for s in it.get("after") or []) or "-",
+                      said=it["his_words"][0], prompt=(job.get("prompt") or "")[:2000], result=(job.get("result") or "")[:6000])
     if it.get("kind") == "entrusted":
         return i18n.t("prompts.pending.entrusted_request", project=it["project"], job=it["job"], matter=it["matter"], question=it.get("question") or it["step"],
                       options=" / ".join(it.get("options") or []) or "-", step=it["step"], after="\n".join(f"- {s}" for s in it.get("after") or []) or "-",
@@ -842,13 +947,15 @@ def finish_duty(state, it, ans, job=None):
     if ans.get("outcome") == "done":
         it.update(status="done", closed=now_iso(), closed_by="tenthlegion", result=res,
                   notice=i18n.t("server.pending.duty_done", project=it['project'], result=res or it['step']))
-    elif it.get("kind") == "entrusted" and ans.get("outcome") == "failed" and it.get("tries", 0) < MAX_TRIES:
+    elif it.get("kind") in ("entrusted", "decide") and ans.get("outcome") == "failed" and it.get("tries", 0) < MAX_TRIES:
         it.update(status="doing", started=now_iso(), result=res)        # claim_duties runs it again after DUTY_STALE_SEC
     elif ans.get("outcome") == "needs_him":
         it.update(status="asked", who="user", closed=now_iso(), closed_by="tenthlegion", result=res, notice="")
-        ask(state, job or {"id": it["job"], "project": it["project"], "seq": it.get("seq"), "origin": it.get("origin")},
-            {"step": it["step"], "blocked_on": res, "question": ans.get("question") or "",
-             "options": ans.get("options") or [], "decided": True})
+        line = ask(state, job or {"id": it["job"], "project": it["project"], "seq": it.get("seq"), "origin": it.get("origin")},
+                   {"step": it["step"], "blocked_on": res, "question": ans.get("question") or "",
+                    "options": ans.get("options") or [], "decided": True})
+        if line.startswith(TRUST_MARK):             # rule 24: not his after all, it stops here with one line
+            it.update(status="stuck", who="tenthlegion", blocked_on=res, notice=line)
     else:
         it.update(status="stuck", blocked_on=res, result=res,
                   notice=i18n.t("server.pending.duty_failed", project=it['project'], step=it['step'], result=res))
@@ -1039,7 +1146,7 @@ def ask(state, job, x, schedule=True) -> str:
     recs = ask_records(state)
     if _asked_before(state, job, x, recs):
         return ""
-    line = entrust(state, job, x)
+    line = takeover(state, job, x)          # rule 24: what is not his never becomes his question or reminder
     if line:
         return line
     recs.append({"job": job.get("id"), "session": job.get("session") or job.get("resume"), "project": job.get("project"),
@@ -1047,7 +1154,8 @@ def ask(state, job, x, schedule=True) -> str:
                  "blocked_on": x.get("blocked_on") or "", "question": x.get("question") or "",
                  "options": list(x.get("options") or []), "created": now_iso(), "since": job.get("created") or "",
                  "asked": "", "gate": bool(x.get("gate")),
-                 "approve": list(x.get("approve") or []), "remind": True})
+                 "approve": list(x.get("approve") or []), "remind": True, "decided": bool(x.get("decided")),
+                 "his": selfdo.his_part(x) or ("asked_back" if not x.get("decided") else "")})
     _save_asks(state, recs)
     return i18n.t("server.pending.ask_you", step=x['step'])
 
@@ -1131,17 +1239,21 @@ def remind_him(recs, group) -> None:
 @_asks_writer
 def remind_all(state) -> None:
     """Every record of his not yet in "Zhongyao Shixiang" (Important Items) gets its reminder; a failed write is tried again after RETRY_SEC."""
-    recs, now, groups = ask_records(state), blocked.now_ts(), {}
+    recs, now, groups, dirty = ask_records(state), blocked.now_ts(), {}, False
     for r in recs:
         rem = r.get("reminder") or {}
         if r.get("remind") and not r.get("settled") and not r.get("answered") and not rem.get("id") \
                 and not rem.get("refused") and now - rem.get("tried_at", 0) >= RETRY_SEC:
             for k, v in (("question", ""), ("options", []), ("blocked_on", "")):     # a record of an older version
                 r.setdefault(k, v)
+            if not his_record(r):           # rule 24: whatever path stored it, no reminder for what is not his
+                r.update(remind=False, not_his="")
+                dirty = True
+                continue
             groups.setdefault(r.get("job"), []).append(r)
     for g in groups.values():
         remind_him(recs, g)
-    if groups:
+    if groups or dirty:
         _save_asks(state, recs)
 
 
@@ -1236,7 +1348,7 @@ def take_asks(state) -> list:
         r["asked"] = now_iso()
     if new:
         _save_asks(state, recs)
-    return [r for r in new if selfdo.decision(r) or not (r.get("reminder") or {}).get("shared")]
+    return [r for r in new if his_record(r) and (selfdo.decision(r) or not (r.get("reminder") or {}).get("shared"))]
 
 
 def by_chat(recs) -> dict:

@@ -430,7 +430,7 @@ def _round(rows, rec, say, deploy, free=lambda: None) -> bool:
         for row in list(good):                                 # every batch, never an old result
             why = secrets_of(row)
             if why:
-                back(rec, row, "secrets check: " + why)
+                back(rec, row, why if why.startswith("fence") else "secrets check: " + why)
                 good.remove(row)
         hit = overlapping(base, good, overlay(base, git("rev-parse", "HEAD", cwd=root), kept(good))[1])      # told before any test runs, not after
         for row in [r for r in good if r["id"] in hit]:

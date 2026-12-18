@@ -133,7 +133,7 @@ def preflight(c, job_state) -> str:
     probe, target = r / ".sandbox-probe", Path(PROTECTED[0]).expanduser() / ".initiative-sandbox-probe"
     script = f"touch {_q(probe)} && ! touch {_q(target)}"
     try:
-        p = subprocess.run(["/usr/bin/sandbox-exec", "-p", profile(c, job_state), "/bin/sh", "-c", script], capture_output=True,
+        p = subprocess.run([os.environ.get("TENTHLEGION_FENCE_SANDBOX") or "/usr/bin/sandbox-exec", "-p", profile(c, job_state), "/bin/sh", "-c", script], capture_output=True,
                            text=True, timeout=20)
     except (OSError, subprocess.SubprocessError) as e:
         return f"sandbox unavailable: {e}"

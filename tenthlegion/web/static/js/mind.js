@@ -91,7 +91,7 @@ const Mind = (() => {
   // The header, the tab bar (two or more chains) and the selected chain's steps in one fixed box.
   // Seconds as the header counts them while it works: "thinking . 3 s".
   const secs = (s) => { const n = Math.max(0, Math.round(s)); return n < 1 ? "" : n < 60 ? window.t("ui.mind.secs", { n }) : window.t("ui.mind.minSecs", { m: Math.floor(n / 60), s: n % 60 }); };
-  const clock = (t) => `<span class="mind-n mind-el" data-since="${t.started - t.skew}">${secs(Date.now() / 1000 + t.skew - t.started)}</span>`;
+  const clock = (t) => `<span class="mind-n mind-el" data-since="${t.started - t.skew}">${secs(Live.secs(t.started - t.skew))}</span>`;
   // An empty thought (no text yet) says nothing a header does not; the box appears with the first real step (P-01).
   const says = (s) => !(s.kind === "think" && !s.text && !s.none);
 
@@ -138,11 +138,11 @@ const Mind = (() => {
     return Object.keys(t.left || {}).find((l) => t.left[l] === "reply") || null;
   }
 
-  // The header's own clock, once a second (app.js's ticker keeps the hidden turn head's).
-  setInterval(() => document.querySelectorAll("#turn [data-since]").forEach((x) => {
-    const t = secs(Date.now() / 1000 - +x.dataset.since);
+  // The header's own clock on the shared live timer (app.js's painter keeps the hidden turn head's).
+  Live.every((now) => document.querySelectorAll("#turn [data-since]").forEach((x) => {
+    const t = secs(Live.secs(+x.dataset.since, 1, now));
     if (x.textContent !== t) x.textContent = t;
-  }), 1000);
+  }));
 
   return { answers, isAnswer, chains, html, isOpen, leave, drop, replyLane, hasJob, lanes };
 })();

@@ -54,6 +54,8 @@ NIGHT = (23, 8)                 # from the second slip on, nobody is told new ti
 JOBS_MAX, FILES_MAX = 8, 14
 BIG = 20 * 1024 * 1024          # core/rich.py and the channels take no larger file
 OPEN = ("open", "landed", "sending")
+LIVE_STATES = ("queued", "running")   # dispatch.LIVE: ready runs without the dispatch module at hand
+MORE_S = 2 * 86400              # a kept promise's folder is watched this long for pieces that come later
 FILM, EXTS = ("mp4", "mov", "m4v", "webm"), "mp4|mov|m4v|webm|pdf|png|jpe?g|webp|gif|mp3|m4a|wav|pptx|docx|xlsx|zip|md|txt|srt|vtt"
 TEXT = (".md", ".txt", ".srt", ".vtt")      # a transcript, notes, subtitles: whole once steady, no end marker to read
 FIT = 0.3                                   # share of the promise's words a job's task must have to be the work behind it
@@ -431,13 +433,30 @@ def folder(r) -> Path:
 
 
 def places(r, job=None) -> list:
-    """Files that would be this piece, existing ones only: the ones agreed, else what stands in the promise's folder."""
+    """Files that would be this piece, existing ones only: the ones agreed and what stands in the promise's folder."""
     out = []
     for f in r["files"]:
         out += [p for p in expand(f, job or {}, told_files(job) if job else ()) if p.is_file()]
-    if not r["files"] and folder(r).is_dir():
-        out += [p for p in sorted(folder(r).iterdir()) if p.is_file() and not p.name.startswith(".")]
-    return list(dict.fromkeys(out))
+    return list(dict.fromkeys(out + inbox(r)))
+
+
+def inbox(r) -> list:
+    """What an agent put into the promise's own folder, finished names only."""
+    if not folder(r).is_dir():
+        return []
+    return [p for p in sorted(folder(r).iterdir()) if p.is_file() and not p.name.startswith(".")]
+
+
+def fresh(p, since) -> bool:
+    st = p.stat()
+    return max(st.st_mtime, st.st_ctime) >= since
+
+
+def pieces(r, job) -> list:
+    """The candidates, newest word first (sent the B-site film agreed long before, while the web page
+ report and screenshots were being put into its folder): what is new in the folder wins over an agreed file."""
+    new = [p for p in inbox(r) if fresh(p, r["said"])]
+    return new or places(r, job)
 
 
 def agree(d, r, job):
@@ -583,15 +602,41 @@ def shown() -> dict:
 
 def ready(r, job, now) -> list:
     """The pieces that can go out: whole, and newer than the promise (an older one only once its time has come)."""
-    out = {}
-    for p in places(r, job):
+    out, working = {}, bool(job) and job["status"] in LIVE_STATES
+    for p in pieces(r, job):
         st = p.stat()
-        if max(st.st_mtime, st.st_ctime) < r["said"] and now < r["at"] - LEAD_S or not whole(p, now):
+        if not fresh(p, r["said"]) and (now < r["at"] - LEAD_S or working) or not whole(p, now):
             continue
         name = p.name if r["files"] else str(p)      # one agreed name found in two folders is one piece: the newest
         if name not in out or st.st_mtime > out[name].stat().st_mtime:
             out[name] = p
     return list(out.values())
+
+
+def unsettled(r, job, files, now) -> bool:
+    """Part of the batch is still settling: a text piece needs longer than a picture (55 went out with
+ its two screenshots, the report.md written 8 s before was left behind)."""
+    for p in pieces(r, job):
+        seen = _steady.get(str(p))
+        if p not in files and fresh(p, r["said"]) and (not seen or now - seen[1] < PLAIN_S + 30):
+            return True
+    return False
+
+
+def more(d, r, tell, now):
+    """Pieces put into the folder after the promise was kept (or put to him): sent once each, by the program, never
+ left to an agent's report."""
+    since = ledger.ts_of(r["sent"]["at"])
+    had = set(r.get("shas") or ()) | set(r["sent"].get("shas") or ()) | set(r.get("more") or ())
+    new = [p for p in inbox(r) if fresh(p, since) and sha(p) not in had]
+    new = [p for p in new if whole(p, now)]           # lsof only for what has not gone out yet
+    if not new or unsettled(dict(r, said=since), None, new, now):
+        return None
+    old = " ".join(shown())
+    send_ = [p for p in new if sha(p) not in old]
+    if send_:
+        tell(r["chan"], i18n.t("server.promise.more", what=r["what"]) + "".join(f"\n\n![{p.stem}](<{p}>)" for p in send_[:6]))
+    put(r["id"], more=[*(r.get("more") or []), *[sha(p) for p in new]])
 
 
 def land(d, r, job, files, tell, busy, now):
@@ -667,7 +712,7 @@ def send(d, r, files, c, tell, now):
     when = i18n.t("server.promise.later", at=clock(r["first"]), min=round(late / 60)) if late >= 60 else ""
     with tempfile.TemporaryDirectory(prefix="tenthlegion-promise-") as tmp:
         show, left = [], []
-        for p in files[:4]:
+        for p in files[:6]:
             try:
                 q = fit(p, tmp)
             except (OSError, ValueError, subprocess.SubprocessError):
@@ -716,7 +761,7 @@ def unsent(text, chat=None) -> str:
     def sub(m):
         f = Path((m.group(2) or m.group(3) or "").replace("file://", ""))
         at = gone.get(sha(f)) if gone and f.is_absolute() else None
-        return i18n.t("server.promise.already", what=m.group(1), at=at[11:16]) if at else m.group(0)
+        return i18n.t("server.promise.already", what=m.group(1), at=clock(ledger.ts_of(at))) if at else m.group(0)
     return re.sub(r"!\[([^\]\n]*)\]\(\s*(?:<([^>\n]+)>|([^)\s]+))\s*\)", sub, text) if gone else text
 
 
@@ -797,9 +842,9 @@ def resume(d, r, job) -> tuple:
             return None, i18n.t("server.promise.why_unplaced")
         if job["status"] in d.LIVE:
             put(r["id"], job=job["id"])
-            return job, ""
+            return dict(job, bound=True), ""
     if job["status"] in d.LIVE:
-        return job, ""
+        return dict(job, bound=True), ""
     try:
         folder(r).mkdir(parents=True, exist_ok=True)
         got = d.follow(job["id"], i18n.t("prompts.promise.resume", what=r["what"], at=clock(r["first"]), folder=folder(r)))
@@ -812,7 +857,7 @@ def resume(d, r, job) -> tuple:
 
 def stuck(d, r, job, why, tell, now):
     """Moved twice already, or nobody can be sent: one plain question to him, then only watched for the piece."""
-    on = i18n.t("server.promise.stuck_on", id=job["id"], project=job["project"]) if job else ""
+    on = i18n.t("server.promise.stuck_on", id=job["id"], project=job["project"]) if job and job["id"] not in why else ""
     tell(r["chan"], i18n.t("server.promise.stuck" if r["slips"] else "server.promise.stuck_now", what=r["what"], was=clock(r["first"]), n=r["slips"], why=why, on=on))
     put(r["id"], stuck=ledger.now_iso(now), stuck_why=why)
 
@@ -828,7 +873,7 @@ def late(d, r, job, tell, now):
     if a["state"] in ("ended", "nobody"):          # "picking it up now" while nobody was sent
         job, refused = resume(d, r, job)
         if job:
-            a = dict(a, state="resumed", why=i18n.t("server.promise.why_resumed", project=job["project"], id=job["id"]))
+            a = dict(a, state="resumed", why=i18n.t("server.promise.why_bound" if job.get("bound") else "server.promise.why_resumed", project=job["project"], id=job["id"]))
     if refused or r["slips"] >= SLIPS_MAX:
         return stuck(d, r, job, refused or a["why"], tell, now)
     at = round_up(max(a["at"], now + STEP_MIN * 60))
@@ -909,6 +954,8 @@ def one_step(d, r, tell, busy, ask, now):
         r = found(d, r, now)
         job = leaf(d, r)
     files = [p for p in ready(r, job, now) if sha(p) != r.get("held")]
+    if files and unsettled(r, job, files, now):
+        files = []
     if files:
         land(d, r, job, files, tell, busy, now)
         r = next((x for x in load()["rows"] if x["id"] == r["id"]), r)
@@ -961,6 +1008,8 @@ def tick(d, tell, busy=lambda chan: False, ask=None, now=None):
             continue
     for r in [r for r in data["rows"] if r["state"] == "sent" and r.get("look")]:
         once(r["id"], lambda r=r: followup(d, r, tell, now))
+    for r in [r for r in data["rows"] if r["state"] == "sent" and now - ledger.ts_of(r["sent"]["at"]) < MORE_S]:
+        once(r["id"] + "+", lambda r=r: more(d, r, tell, now))
     if data["links"]:
         paid()
 

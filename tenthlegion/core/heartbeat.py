@@ -14,7 +14,7 @@ import pref_service  # long-term preferences: context for decisions
 import tripjob  # noqa: E402 
 
 from . import home as jvhome
-from . import backlog
+from . import backlog, tokens
 from . import hb_report, inboxwatch
 from . import i18n, owner, localtz
 from .claude import clean_reply
@@ -219,7 +219,7 @@ class Heartbeat(threading.Thread):
                 "ask questions; decide by the rules in the skill, finish, and end with the skill's standard "
                 f"report. Your final reply is sent verbatim to {owner.ref()} in the chat.\n" + i18n.reply_rule())
         if step.get("pref_scope"):
-            prompt = pref_service.context(step["pref_scope"]) + "\n" + prompt
+            prompt = pref_service.context(step["pref_scope"], known=(sys_prompt or "") if tokens.on("slim") else "") + "\n" + prompt
         trip = tripjob.note()       #: job-radar / timeline-plan put trip interviews to the user
         if trip:
             prompt += "\n\n" + trip

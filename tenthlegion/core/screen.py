@@ -49,13 +49,29 @@ def real_cache(env) -> Path:
     return home / ("Library/Caches/ms-playwright" if sys.platform == "darwin" else ".cache/ms-playwright")
 
 
-def _wrapper(path, real, before=""):
+# inside the agent fence (dispatch/fence.py) a Chromium reaches the web only through the egress proxy it names
+PROXIED = '${TENTHLEGION_EGRESS_PROXY:+--proxy-server=$TENTHLEGION_EGRESS_PROXY}'     # loopback stays direct (Chrome's default)
+
+
+def _wrapper(path, real, before="", proxied=False):
     """PATH: a script that starts REAL when a headless flag is among its arguments, else refuses."""
     path.parent.mkdir(parents=True, exist_ok=True)
+    more = f" {PROXIED}" if proxied else ""
     path.write_text('#!/bin/bash\nfor a in "$@"; do\n  case "$a" in --headless|--headless=*|-headless)\n'
-                    f'    {before}exec {shlex.quote(str(real))} "$@" ;;\n  esac\ndone\n'
+                    f'    {before}exec {shlex.quote(str(real))} "$@"{more} ;;\n  esac\ndone\n'
                     f'echo {shlex.quote(REFUSAL)} >&2\nexit 1\n')
     path.chmod(0o755)
+
+
+def _shell(src, dst):
+    """The headless shell (no windows) as links, its program a script adding the fence's proxy flags."""
+    progs = [p for p in src.glob("*/chrome-headless-shell") if p.is_file()]
+    _links(src, dst, {p.parent.name for p in progs})
+    for p in progs:
+        _links(p.parent, dst / p.parent.name, {p.name})
+        w = dst / p.parent.name / p.name
+        w.write_text(f'#!/bin/bash\nexec {shlex.quote(str(p))} "$@" {PROXIED}\n')
+        w.chmod(0o755)
 
 
 def _links(src, dst, skip=()):
@@ -78,7 +94,7 @@ def _stand_in(src, dst, cloak):
     programs = [p for p in src.glob("*/*.app/Contents/MacOS/*") if p.is_file()]
     _links(src, dst, {p.relative_to(src).parts[0] for p in programs})
     for p in programs:
-        _wrapper(dst / p.relative_to(src), p)
+        _wrapper(dst / p.relative_to(src), p, proxied=src.name.startswith("chromium"))
 
 
 def _compile(out):
@@ -107,7 +123,9 @@ def build(real, out) -> Path:
         if mac and any(n.startswith("webkit") for n in names):
             _compile(tmp / cloak.name)
         for n in names:
-            if n.startswith(WINDOWLESS) or not (real / n).is_dir() or n == "b":
+            if n.startswith("chromium_headless_shell") and (real / n).is_dir():
+                _shell(real / n, tmp / n)
+            elif n.startswith(WINDOWLESS) or not (real / n).is_dir() or n == "b":
                 (tmp / n).symlink_to(real / n)
             else:
                 _stand_in(real / n, tmp / n, cloak)

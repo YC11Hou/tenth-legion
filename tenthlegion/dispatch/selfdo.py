@@ -45,6 +45,14 @@ requires of him personally goes to him: face verification, a payment, signing.
  live_login: GovID, a bank app, a scan or approval on his phone; agent_can never calls it an agent's and
  handoffs never sends an agent back for naming it. live_demand: a wish to open, refresh, watch or hand over such a
  code, dropped by supervise and refused by waitguard unless at_hand: he said within two hours that he does it now.
+12. What may still reach him at all;
+ his held six "needs you personally" reminders: a choice of Bilibili bio, an internal UI fix read as outward, a dead
+ process's empty result, whether to build comment / DM sending, what to do with his own browsers' logins, an optional
+ GitHub picture; only the avatar he wanted to see). his_part(x) names why a step is his: a payment, a face check or a
+ signature (PERSONAL / HIS_OWN), a login only his live approval passes, a fact only he knows (pending HIS_FACT), or
+ what he said he looks at himself (HIS_LOOK: his own avatar / portrait); "" for everything else (a choice, whether to
+ do it, whether it goes outward, and whether to do an optional step at all), which pending.ask hands to Tenth Legion to
+ decide (pending rule 24), never to him; only Tenth Legion's own verdict on such a step (`decided`) may come back as his.
 Python 3.9 compatible (imported by the Tenth Legion service and by dispatch.py).
 """
 from __future__ import annotations
@@ -130,6 +138,12 @@ RECRUIT = re.compile(i18n.pattern("patterns.selfdo.recruit"), re.I)
 HIS_STEP = re.compile(i18n.pattern("patterns.selfdo.his_step"))
 # Steps on the user's own identity (e.g. an e-business-license face check + screenshot): only the user can, even inside a background check.
 HIS_OWN = re.compile(i18n.pattern("patterns.selfdo.his_own"), re.I)
+# Rule 12: a fact only he knows, and what he said he looks at himself (his own avatar / portrait).
+HIS_FACT = re.compile(i18n.pattern("patterns.pending.his_fact"), re.I)
+HIS_LOOK = re.compile(i18n.pattern("patterns.selfdo.his_look"), re.I)
+HIS_DEVICE = re.compile(i18n.pattern("patterns.selfdo.his_device"), re.I)   # his own hands: his phone, a call, in person
+HIS_VALUE = re.compile(i18n.pattern("patterns.selfdo.his_value"), re.I)   # a value about him only he can give
+OPTIONAL = re.compile(i18n.pattern("patterns.selfdo.optional"), re.I)   # whether to do an optional step at all is Tenth Legion's
 
 
 # A login or authorization only his live approval passes (GovID, a bank app, a scan with his phone; rule 11), and a
@@ -225,6 +239,26 @@ def decision(x) -> bool:
     """A step that needs an answer of his: options, or a question that does not merely ask him to pay / sign / scan."""
     q = x.get("question") or ""
     return bool(x.get("options") or q and not (MERE_ASK.search(q) and PERSONAL.search(f"{_step_text(x)} {q}")))
+
+
+def his_part(x) -> str:
+    """Rule 12: why step X (step, blocked_on, question, options) is the user's own ("personal", "login", "fact", "look", "device"),
+ "" when Tenth Legion decides it."""
+    x = x or {}
+    asked = "\n".join(str(x.get(k) or "") for k in ("step", "question"))
+    text = asked + "\n" + str(x.get("blocked_on") or "") + "\n" + "\n".join(map(str, x.get("options") or []))
+    if OPTIONAL.search(asked) and not x.get("decided"):
+        return ""
+    if PERSONAL.search(text) or HIS_OWN.search(text):
+        return "personal"
+    if live_login(text) or blocked.needs_him(text):
+        return "login"
+    if HIS_LOOK.search(asked):
+        return "look"
+    if HIS_DEVICE.search(text):
+        return "device"
+    said = asked + "\n" + str(x.get("blocked_on") or "")      # options name what Tenth Legion may pick, never what he knows
+    return "fact" if HIS_FACT.search(said) or HIS_VALUE.search(said) else ""
 
 
 def at_hand(job, now=None) -> bool:

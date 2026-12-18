@@ -33,6 +33,17 @@ only changes internal arrangements (ledger, reminders, Timeline) and he is asked
 8. A mail he asked for: his words asking for a mail to be written / sent /
  replied are the user's instruction for that one mail, sent directly; an explicit "leave it as a draft / I will review" lets a mail
  task go out as drafting only. lines hands the agent the line, which the send hook (sendguard) enforces.
+9. The dispatch's own waiver line is no outward ask ("4054 fix the remaining UI issues and
+ re-shoot", an internal UI fix, became "This step goes outward and cannot be taken back; it is done only if you say so explicitly" in his reminders, and a dead job's push became
+ "decide whether to let it actually send outward", because the "Outward action: the dispatch states this task contains no outward irreversible action... send message to HR / company... do not send"
+ line lines writes into every prompt was read as asking for those very sends). ours strips it before actions /
+ gated read a text.
+10. Where the promotion stops:
+ promo_never(text) is a Tenth Legion / Bilibili / X outward step that is not the video itself (a comment, a direct
+ message, a post on another platform): it is never sent and never put to him; pending.ask drops it with one line.
+11. The video itself is allowed (same words): promo_video(text) names the platforms of a step about posting or editing
+ the Bilibili / X video; pending.ask hands it to Tenth Legion to decide and send through the release gate, never with
+ --no-outward and never to him.
 Python 3.9 compatible (imported by dispatch.py).
 """
 from __future__ import annotations
@@ -119,8 +130,47 @@ def _hits(rx, text) -> bool:
     return False
 
 
+def _waiver_rx():
+    """Rule 9: the waiver line lines writes, in every language, whatever reason it carries."""
+    parts = []
+    for code in i18n.LANGS:
+        head, _, tail = i18n.t("prompts.outward.waived", code).partition("{join}")
+        parts.append(re.escape(head) + r"[^\n]*?" + re.escape(tail) if tail else re.escape(head) + r"[^\n]*")
+    return re.compile("|".join(parts))
+
+
+WAIVER = _waiver_rx()
+PROMO = re.compile(i18n.heard("patterns.outward.promo"), re.I)
+PROMO_OTHER = re.compile(i18n.heard("patterns.outward.promo_other"), re.I)
+FORBIDS = re.compile(i18n.heard("patterns.overseer.forbids"), re.I)
+VIDEO_AT = {"bilibili": re.compile(i18n.heard("patterns.outward.video_bili"), re.I), "x": re.compile(i18n.heard("patterns.outward.video_x"), re.I)}
+VIDEO_WORK = re.compile(i18n.heard("patterns.outward.video_work"), re.I)
+
+
+def ours(text) -> str:
+    """Rule 9: TEXT without the dispatch's own waiver line."""
+    return WAIVER.sub("", str(text or ""))
+
+
+def promo_never(text) -> bool:
+    """Rule 10: TEXT is a promotion step that would send something other than the Bilibili / X video."""
+    t = QUOTED.sub("", ours(text))
+    said = [c for c in CLAUSE.findall(t) if not FORBIDS.match(c.strip())]     # "Do not write comments" is no step to drop
+    return bool(PROMO.search(t)) and any(_hits(PROMO_OTHER, c) for c in said)
+
+
+def promo_video(text) -> list:
+    """Rule 11: the platforms ("bilibili", "x") of a step about posting or editing the video there, which the user allowed
+; [] for anything rule 10 drops or another place."""
+    t = QUOTED.sub("", ours(text))
+    if promo_never(t) or not VIDEO_WORK.search(t):
+        return []
+    return [p for p, rx in VIDEO_AT.items() if rx.search(t)]
+
+
 def gated(text) -> list:
     """Rule 6: what in TEXT (a held step, a checklist item, a push) only the user's explicit words may start: labels."""
+    text = ours(text)
     out = actions(text)
     if _hits(SEND, text):
         out.append(SEND_LABEL)
@@ -146,7 +196,7 @@ def authorized(prompt) -> bool:
 def actions(task) -> list:
     """Labels of the irreversible outward actions TASK asks for, in ACTION order, each once."""
     found = []
-    for s in SENTENCE.findall(QUOTED.sub("", str(task or ""))):
+    for s in SENTENCE.findall(QUOTED.sub("", ours(task))):
         for label, rx in ACTION:
             if label in found or not rx.search(s):
                 continue
