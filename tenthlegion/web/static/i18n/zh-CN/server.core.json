@@ -169,7 +169,7 @@
   "server.discord.cmd_heartbeat": "立即跑一次心跳",
   "server.discord.cmd_help": "命令说明",
   "server.discord.cmd_new": "开新会话",
-  "server.discord.cmd_restart": "重启 Tenth Legion 进程，接续当前会话；选 compact 则先压缩会话",
+  "server.discord.cmd_restart": "重启进程并接续会话；加 compact 先压缩",
   "server.discord.cmd_status": "运行状态",
   "server.discord.cmd_stop": "停止当前任务（相当于 CLI 里按 Esc）",
   "server.discord.reroute_button": "改派 → {v1}",

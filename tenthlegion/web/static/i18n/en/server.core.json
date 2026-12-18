@@ -169,7 +169,7 @@
   "server.discord.cmd_heartbeat": "Run a heartbeat now",
   "server.discord.cmd_help": "Command help",
   "server.discord.cmd_new": "Start a new session",
-  "server.discord.cmd_restart": "Restart the Tenth Legion process and resume the current session; compact compacts the session first",
+  "server.discord.cmd_restart": "Restart and resume the session; add compact to compact first",
   "server.discord.cmd_status": "Runtime status",
   "server.discord.cmd_stop": "Stop the current task (like pressing Esc in the CLI)",
   "server.discord.reroute_button": "Reroute → {v1}",

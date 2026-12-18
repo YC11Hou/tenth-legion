@@ -382,7 +382,7 @@ class Brain:
             if not s.busy() or s.compacting:
                 ch.progress(chat_id, self.own_ids({"type": "start"}))
             self.active = time.time()
-            s.send(note + "\n\n" + w.prompts.mainlines_news(s) + prompt)
+            s.send(note + "\n\n" + w.prompts.mainlines_news(s) + w.prompts.techview_news(s, said) + prompt)
         log.info("brain lane %s: message handed over at once (main session %s)", self.lane, "busy" if busy_on else "idle")
 
     def resubmit(self, text):
@@ -894,7 +894,7 @@ class ChatWorker(threading.Thread):
             self.turn_msgs.append({"prompt": prompt, "said": said, "channel": ch.name, "chat_id": chat_id,
                                    "session_key": msg.get("session_key", chat_id), **meta})
             backlog.intake(dict(self.turn_msgs[-1], owner=self.owner()), "main")
-            self.submit(chat_id, prompt, msg.get("session_key", chat_id), ch=ch)
+            self.submit(chat_id, prompt, msg.get("session_key", chat_id), ch=ch, said=said)
 
     def route(self, msg, text, attachments):
         """Intent routing before the chat session: project parts are dispatched here and announced; returns the part
@@ -944,7 +944,7 @@ class ChatWorker(threading.Thread):
             self.handle({**orig, "text": f"[{owner.ref()} rerouted this message to you: it is your own duty, not project "
                                          "work. Handle it yourself.]\n" + rec["text"]})
 
-    def submit(self, chat_id, prompt, session_key=None, ch=None):
+    def submit(self, chat_id, prompt, session_key=None, ch=None, said=None):
         session_key = session_key or chat_id
         with self.lock:
             self.ch = ch or self.ch     # replies go to the channel of the message submitted last
@@ -962,7 +962,7 @@ class ChatWorker(threading.Thread):
             if not self.stream.busy():
                 self.turn_by = self.ch.name     # who opened this turn: a spoken follow-up joins a voice-opened one
                 self.progress({"type": "start"})
-            self.stream.send(self.prompts.mainlines_news(self.stream) + prompt)
+            self.stream.send(self.prompts.mainlines_news(self.stream) + self.prompts.techview_news(self.stream, said) + prompt)
         self.ch.typing(chat_id)
 
     def own_session(self, key, sid, existed, s=None):

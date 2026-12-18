@@ -220,7 +220,9 @@
 /* 11. A time field is a text field: the same box, never wider than its column (iOS gives it a width of its own and draws it blank when empty), its name above */
 /* 24-hour HH:MM typed in (app.js timeIn), in the ink of every other field, not the system's grey (M0003, 12/18) */
 :root body input.hhmm { -webkit-appearance: none; appearance: none; min-width: 0; min-height: 48px; text-align: left; color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: .02em; }
-:root body #sheet-body :is(input, textarea)::placeholder, :root body #sheet-body p.muted.small, :root body #sheet-body .tfield > span { color: var(--text-sheet); opacity: 1; }   /* the sheet's examples and its note: the second ink, readable in dark too (was --text-3 on the raised sheet; M0003, 12/18) */
+:root body #sheet-body :is(input, textarea)::placeholder, :root body #sheet-body p.muted.small, :root body #sheet-body .tfield > span { color: var(--text-sheet); opacity: 1; }
+:root body #sheet-body :is(input, textarea)::placeholder { color: var(--text-hint); }   /* an example reads quieter than a value typed in (dark: 5.2:1 against the value's 12:1; M0003 round 3) */
+/* (above) the sheet's examples and its note: the second ink, readable in dark too (was --text-3 on the raised sheet; M0003, 12/18) */
 :root body .sheet-body .two > * { min-width: 0; }
 .tfield { display: grid; gap: 4px; font: 400 var(--fs-sub)/1.5 var(--sans); color: var(--text-2); }
 /* 12. Where a tint already lies under the small grey words (a chosen row, a key cap, the agent strip) they take a step up, so they stay at 4.5: 1 there too */

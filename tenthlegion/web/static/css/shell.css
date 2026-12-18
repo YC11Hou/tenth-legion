@@ -246,8 +246,19 @@
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row .actor .ax { display: block; flex: none; white-space: pre; }   /* "· No. 4's pending item" stays on the name's line; only a name too long for the rest is cut */
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row .actor::before { flex: none; align-self: center; }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-now { grid-column: 1 / -1; grid-row: 3; font-size: var(--fs-sub); }   /* "In progress…" keeps the whole width, as before */
-  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row > .jd-el { grid-column: 1 / -1; grid-row: 4; justify-self: end; font-size: var(--fs-sub); white-space: nowrap; }
-  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row > .jd-el:empty { display: none; }
+  /* time used and time left share one left-aligned line under the bar, each kept whole; "In progress…" below in up to two lines, so the
+ rail no longer ends half its lines in "…" */
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-now .jd-el { white-space: nowrap; }
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row:not(.standing) .jd-now { column-gap: 12px; }   /* pieces wrap whole, no dot to start a line */
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row:not(.standing) .jd-now .jb-bar { margin-right: -6px; }   /* the bar keeps its count close */
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row > .jst:not(.running) { grid-row: 4; }   /* Starting / Failed under the time line, never on it */
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-now .jd-eta { white-space: nowrap; }
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row:not(.standing) .jd-doing { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-task { -webkit-line-clamp: 2; text-spacing-trim: trim-start; hanging-punctuation: first; }   /* every task two lines; an opening full-width parenthesis does not push it right */
+  /* time: the bar, its count and "left" on one line, "used" always on the next at the text column, "In progress…" below (so "left" never ends up alone on a wrapped line) */
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row:not(.standing) .jd-now :is(.jb-bar, .jb-n) { order: 0; }
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row:not(.standing) .jd-now .jd-eta { order: 1; }
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row:not(.standing) .jd-now > .jd-el { order: 2; flex: 1 0 100%; text-align: left; justify-content: flex-start; }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-el .jd-k { display: inline; margin-right: 4px; }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-now .jd-eta { margin-left: 0; padding-left: 0; font-size: inherit; }
   :root:not([data-native="ios"]) .jobs-dock.rail :is(.jd-eta, .jd-el) .jd-k { font-size: inherit; color: var(--text-3); }

@@ -136,6 +136,35 @@ class PromptBuilder:
             return news and news + "\n\n"
         return ""
 
+    def _techview(self):
+        """skills/techview/techview_service.py, the technical cognition cards; None where that skill is not installed."""
+        here = self.ws / "skills" / "techview"
+        if not (here / "techview_service.py").is_file():
+            return None
+        if str(here) not in sys.path:
+            sys.path.insert(0, str(here))
+        import techview_service
+        return techview_service
+
+    def _techview_block(self):
+        """The index of every direction (one line each), written again from the cards; a failure never blocks a turn."""
+        with contextlib.suppress(Exception):
+            tv = self._techview()
+            return f"## {tv.index_path()}\n{tv.write_index().rstrip()}\n\n"
+        return self._file_block("context/TECH.md")
+
+    def techview_news(self, stream, said) -> str:
+        """The cards of the directions his words touch that this session has not heard in their current version."""
+        if stream is None or not said:
+            return ""
+        with contextlib.suppress(Exception):
+            seen = getattr(stream, "techview", None)
+            if seen is None:
+                seen = stream.techview = {}
+            got = self._techview().note(said, seen)
+            return got and got + "\n\n"
+        return ""
+
     @staticmethod
     def _recent_block():
         return (i18n.t("prompts.prompts.recent"))
@@ -249,6 +278,7 @@ class PromptBuilder:
         body = "".join(self._file_block(n) for n in BOOTSTRAP_FILES)
         if main_session:
             body += self._file_block(MEMORY_FILE) + self._recent_file_block() + self._mainlines_block(self.mainlines() if lines is None else lines)
+            body += self._techview_block()
         body += "# Dynamic Project Context\n" + self._file_block(HEARTBEAT_MD)
         body += self._skills_block()
         if main_session:

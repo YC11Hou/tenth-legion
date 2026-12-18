@@ -142,6 +142,7 @@
 .md-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 8px 32px; -webkit-overflow-scrolling: touch; }
 .md-scroll[data-more] { -webkit-mask-image: linear-gradient(to bottom, var(--white) calc(100% - var(--md-fade, 0px) - 12px), transparent calc(100% - var(--md-fade, 0px))); mask-image: linear-gradient(to bottom, var(--white) calc(100% - var(--md-fade, 0px) - 12px), transparent calc(100% - var(--md-fade, 0px))); }   /* only while rows lie below: the one the footer would cut fades out; at the end nothing is greyed (M0003, 12/18) */
 .md-label { display: flex; align-items: baseline; gap: 8px; margin: 16px 10px 6px; font: 500 var(--fs-sub)/18px var(--sans); color: var(--text-3); }
+.md-label > .md-lt { flex: none; white-space: nowrap; }   /* the group's name stays one line beside its total */
 .md-n { display: block; font-weight: 400; line-height: 1.5; color: var(--text-3); }   /* its own line: the total is a sentence */
 .md-group { display: grid; gap: 2px; }
 .md-item, .md-job, .md-hit { -webkit-appearance: none; appearance: none; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 10px;
@@ -313,3 +314,13 @@
 :root[data-form="phone"] .dk-set b { font-size: var(--fs-body); }
 .m-new { display: none; }
 :root[data-form="phone"] .m-new svg { width: var(--icon-m); height: var(--icon-m); fill: none; stroke: currentColor; stroke-width: var(--line-m); stroke-linecap: round; stroke-linejoin: round; }
+
+/* One focus look on the phone, web and App alike: the field's own thin line darkens, no second ring (the App's WebView never showed
+ the ring, so the two forms read as two designs; M0003 round 3, 12/18) */
+:root[data-form="phone"] body :is(input, textarea, select):focus { box-shadow: none; border-color: color-mix(in srgb, var(--text) 30%, transparent); }
+:root[data-form="phone"] body .dk-field input:focus { border: 0; }
+/* a module's note never leaves one or two characters alone on its last line */
+:root[data-form="phone"] .mo-what small:not(.mo-state), :root[data-form="phone"] .mo-first p.muted { text-wrap: balance; text-wrap: pretty; }
+/* the status strip shows whole items only: one that does not fit goes to a hidden second line, never cut to "…" mid-sentence */
+:root[data-form="phone"] .jd-head b { display: flex; flex-wrap: wrap; align-items: center; height: 20px; line-height: 20px; overflow: hidden; text-overflow: clip; }
+:root[data-form="phone"] .jd-head b .jd-part { white-space: pre; }

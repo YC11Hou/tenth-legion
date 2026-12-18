@@ -53,7 +53,7 @@ const Jobs = (() => {
       if (cut) { void document.body.offsetWidth; requestAnimationFrame(() => root.classList.remove("rail-cut")); }
     }
     const b = $("#rail-open");
-    if (b) b.innerHTML = `${on ? '<span class="pulse"></span>' : ""}<span>Agent</span><b>${on || standing.length || held.length || sched.length}</b>`;
+    if (b) b.innerHTML = `${on ? '<span class="pulse"></span>' : ""}<span>${t("ui.jobs.agentsTitle")}</span><b>${on || standing.length || held.length || sched.length}</b>`;
   }
   function foldRail(open) { railMan = open; syncRail(); }
 
@@ -100,8 +100,10 @@ const Jobs = (() => {
   const ahead = (r) => (r.ahead ? t("ui.jobs.ahead", { n: r.ahead }) : t("ui.jobs.nextUp"));
   const waits = (r) => r.phase === "paused" || r.phase === "queued";
   // What is left, over every live row: closed processes count, so the sum never shrinks because memory was freed.
-  function total() {
-    const on = rows.filter(live), wait = on.filter(waits).length;
+  // SHORT: the phone's one-line status strip, which always says just how many are left, light or dark; the drawer, the rail
+  // and the desktop panel, with room, add how many are under way and how many wait (M0003 round 3, 12/18: two wordings, one cut).
+  function total(SHORT = false) {
+    const on = rows.filter(live), wait = SHORT ? 0 : on.filter(waits).length;
     const half = (x) => `<span class="jd-half">${x}</span>`;       // a narrow panel breaks between the halves only
     const head = t("ui.jobs.totalHead", { n: on.length });         // its space stays outside: a half drops one at its end
     return on.length ? wait ? half(head.trimEnd()) + head.slice(head.trimEnd().length) + half(t("ui.jobs.totalSplit", { doing: on.length - wait, wait })) : half(t("ui.jobs.total", { n: on.length })) : "";
@@ -119,13 +121,19 @@ const Jobs = (() => {
   }
   // A row's name in two parts, so a long project name gives way and the number stays in view.
   function rowName(name, title) {
+    name = typeof Trace !== "undefined" ? Trace.shown(name) : name;
     const i = name.indexOf(" \u00b7 "), [head, tail] = i < 0 ? [name, ""] : [name.slice(0, i), name.slice(i)];
     return `<span class="actor" title="${esc(title)}"><span class="an">${esc(head)}</span><span class="ax">${esc(tail)}</span></span>`;
   }
+  // A task as a row shows it: whitespace folded, one spelling of Token; the rail clamps every task to the same two lines and
+  // the browser ends the second with one "…".
+  function brief(s) {
+    return String(s || "").replace(/\s+/g, " ").replace(/(?<![A-Za-z])tokens?(?![A-Za-z])/gi, "Token").trim();
+  }
   function row(r) {
     return `<li class="jd-row ${r.status} dot-${r.ask ? "warn" : r.status === "failed" ? "bad" : waits(r) || r.status !== "running" ? "idle" : "run"}${r.ask ? " asking" : ""}" data-open-job="${esc(r.id)}" role="button" tabindex="0" title="${esc(r.task)}">
-      ${rowName(label(r), t("ui.jobs.chipTitle", { label: label(r), id: r.id }))}<span class="jd-task">${r.ask ? `<span class="jd-ask">${t("ui.jobs.awaitApproval")}</span>` : ""}${stTag(r)}${(r.followups || []).length ? `<span class="jd-fu">${t("ui.jobs.followupsN", { n: r.followups.length })}</span>` : ""}${esc(r.task)}</span>
-      ${stateOf(r)}${waits(r) ? "" : `<span class="jd-el" title="${t("ui.jobs.usedTime")}">${used(r)}</span>`}${nowLine(r)}</li>`;
+      ${rowName(label(r), t("ui.jobs.chipTitle", { label: label(r), id: r.id }))}<span class="jd-task">${r.ask ? `<span class="jd-ask">${t("ui.jobs.awaitApproval")}</span>` : ""}${stTag(r)}${(r.followups || []).length ? `<span class="jd-fu">${t("ui.jobs.followupsN", { n: r.followups.length })}</span>` : ""}${esc(brief(r.task))}</span>
+      ${stateOf(r)}${waits(r) || inRail ? "" : `<span class="jd-el" title="${t("ui.jobs.usedTime")}">${used(r)}</span>`}${nowLine(r, inRail && !waits(r) ? `<span class="jd-el" title="${t("ui.jobs.usedTime")}">${used(r)}</span>` : "")}</li>`;
   }
 
   // A held tail step (pending item, dispatch/pending.py): what is left, what it waits on; opening it opens the job it came from.
@@ -134,10 +142,11 @@ const Jobs = (() => {
   const HELD = { "pending-open": t("ui.jobs.held"), "pending-resumed": t("ui.jobs.heldResumed"), "pending-stuck": t("ui.jobs.heldStuck") };
   function heldRow(r) {
     const why = r.who === "user" ? t("ui.jobs.needsYou") : r.blocked ? t("ui.jobs.blockedOn", { what: esc(r.blocked) }) : r.status === "pending-resumed" ? t("ui.jobs.resumedBy", { job: esc(r.job) }) : t("ui.jobs.resumeSoon");
+    const heldEl = `<span class="jd-el" title="${t("ui.jobs.heldFor")}"><span class="mono" data-jel="${r.started}">${dur(Date.now() / 1000 - r.started)}</span></span>`;
     const src = r.seq ? t("ui.jobs.heldSrcNo", { project: r.project, n: r.seq }) : t("ui.jobs.heldSrc", { project: r.project });
     return `<li class="jd-row held ${r.status} dot-${r.who === "user" ? "warn" : "idle"}" data-open-job="${esc(r.job)}" role="button" tabindex="0" title="${esc(r.task)}">
       ${rowName(src, t("ui.jobs.heldTitle", { id: r.id, job: r.job }))}<span class="jd-task"><span class="jd-held">${HELD[r.status] || t("ui.jobs.held")}</span>${esc(r.task)}</span>
-      <span class="jd-el" title="${t("ui.jobs.heldFor")}"><span class="mono" data-jel="${r.started}">${dur(Date.now() / 1000 - r.started)}</span></span><span class="jd-now"><span class="jd-doing">${why}</span></span></li>`;
+      ${inRail ? "" : heldEl}<span class="jd-now"><span class="jd-doing">${why}</span>${inRail ? heldEl : ""}</span></li>`;
   }
 
   // A standing line: its state in words, a dot (green pulse = running, grey = idle, amber / red = needs a look) and
@@ -185,18 +194,20 @@ const Jobs = (() => {
 
   // The row's second line: the brief's now-doing (before the first brief, the agent's own latest words), n/m, and the
   // remaining time at its right end, under the time used.
-  function nowLine(r) {
+  // The rail (INRAIL) puts time used beside time left on one left-aligned line (used no longer sits alone at the right).
+  let inRail = false;
+  function nowLine(r, usedEl = "") {
     if (waits(r)) {
       const n = r.brief || {};
       return `<span class="jd-now" title="${esc(n.doing || "")}">${n.of ? bar(n.done, n.of) : ""}<span class="jd-doing">${ahead(r)}${t(r.phase === "paused" ? "ui.jobs.notePaused" : "ui.jobs.noteWaiting")}</span></span>`;
     }
     const b = r.brief || {}, rem = eta(r);
-    if (!(b.doing || b.said) && !rem) return "";
+    if (!(b.doing || b.said) && !rem && !usedEl) return "";
     // An agent's own latest words stand in until the brief comes, but only in the page's language: an English sentence in the
     // Chinese page read as a slip (M0003, 12/18), so there the row says it is at work until the Chinese brief catches up.
     const said = b.said && (!/^zh/.test((window.I18N && window.I18N.lang) || "zh") || /[\u3400-\u9fff]/.test(b.said)) ? `<i>${esc(b.said)}</i>` : b.said ? t("ui.jobs.atWork") : "";
     const text = b.doing ? Icon.marks(esc(b.doing)) : said;   // the Chinese brief once there is one; it catches up within a minute
-    return `<span class="jd-now">${b.of ? bar(b.done, b.of) : ""}<span class="jd-doing">${text}</span>${rem}</span>`;
+    return `<span class="jd-now">${b.of ? bar(b.done, b.of) : ""}<span class="jd-doing">${text}</span>${usedEl}${rem}</span>`;
   }
   const bar = (n, of) => `<span class="jb-bar" title="${t("ui.jobs.checklist", { n, of })}"><i style="width:${Math.round((100 * n) / of)}%"></i></span><span class="jb-n">${n}/${of}</span>`;
   const ago = (t) => window.t("ui.jobs.ago", { d: `<span data-jago="${t}">${dur(Date.now() / 1000 - t)}</span>` });
@@ -246,15 +257,16 @@ const Jobs = (() => {
     el.hidden = !on.length && !held.length && !standing.length && !sched.length && !(typeof Ledger !== "undefined" && Ledger.n);   // an offline line alone does not open the dock
     if (el.hidden) { el.innerHTML = ""; lastDock = ""; syncRail(first); return; }
     const side = rail(), unfold = open || side;
+    inRail = side;
     const ids = new Set(on.map((r) => r.id)), idle = standing.filter((s) => !(s.job && ids.has(s.job) && lineOf({ id: s.job })));   // a live round is listed once, as its job
     const sec = (name, n) => ((side || standing.length || offline.length || sched.length) && n ? `<li class="jd-sec" aria-hidden="true">${name}<span>${n}</span></li>` : "");
     const list = unfold ? `<ol class="jd-list">${side && on.length ? `<li class="jd-sec jd-total">${total()}</li>` : sec(t("ui.jobs.secLive"), on.length)}${on.map(row).join("")}${sec(t("ui.jobs.secStandby"), idle.length)}${idle.map(standingRow).join("")}${sec(t("ui.jobs.held"), held.length)}${held.map(heldRow).join("")}${sec(t("ui.jobs.secSched"), sched.length)}${sched.map(schedRow).join("")}${sec(t("ui.jobs.secOff"), offline.length)}${offline.map(standingRow).join("")}</ol>` : "", old = $(".jd-list", el), top = old ? old.scrollTop : 0;
     const ledger = typeof Ledger !== "undefined" ? Ledger.bar() : "";   // what he handed over (js/overseer.js)
     const asks = on.filter((r) => r.ask).length;
-    const head = [asks ? `<span class="jd-ask">${t("ui.jobs.nAsk", { n: asks })}</span>` : "", total(), idle.length ? t("ui.jobs.nStandby", { n: idle.length }) : "", held.length ? t("ui.jobs.nHeld", { n: held.length }) : "", sched.length ? t("ui.jobs.nSched", { n: sched.length }) : ""].filter(Boolean).join(" · ")
+    const head = [asks ? `<span class="jd-ask">${t("ui.jobs.nAsk", { n: asks })}</span>` : "", total(document.documentElement.dataset.form === "phone"), idle.length ? t("ui.jobs.nStandby", { n: idle.length }) : "", held.length ? t("ui.jobs.nHeld", { n: held.length }) : "", sched.length ? t("ui.jobs.nSched", { n: sched.length }) : ""].filter(Boolean).map((p, i) => `<span class="jd-part">${i ? " · " : ""}${p}</span>`).join("")
       || (typeof Ledger !== "undefined" && Ledger.n ? `${t("ui.overseer.title")} · ${t("ui.overseer.nOpen", { n: Ledger.n })}` : "");   // matters on the ledger and no agent: the strip says so instead of standing empty
     const html = side
-      ? `<div class="jd-head jd-rail-head" title="${head.replace(/<[^>]*>/g, "")}"><span class="jd-title">Agent</span>${run ? '<span class="pulse"></span>' : ""}<button type="button" class="rail-toggle" id="rail-close" aria-label="${t("ui.jobs.foldRail")}" title="${t("ui.jobs.foldRail")}">${Icon("rail")}</button></div>${ledger}${list}`
+      ? `<div class="jd-head jd-rail-head" title="${head.replace(/<[^>]*>/g, "")}"><span class="jd-title">${t("ui.jobs.agentsTitle")}</span>${run ? '<span class="pulse"></span>' : ""}<button type="button" class="rail-toggle" id="rail-close" aria-label="${t("ui.jobs.foldRail")}" title="${t("ui.jobs.foldRail")}">${Icon("rail")}</button></div>${ledger}${list}`
       : `<div class="jd-head" role="button" tabindex="0" aria-expanded="${open}">${run ? '<span class="pulse"></span>' : ""}<b>${head}</b><i class="jd-chev"></i></div>${unfold ? ledger : ""}${list}`;
     // Unchanged apart from the clocks the 1 s ticker rewrites anyway: keep the DOM (no re-blur of the glass, no layout).
     const key = html.replace(/(data-(?:jel|jeta)="[^"]*">)[^<]*/g, "$1");
@@ -475,5 +487,5 @@ const Jobs = (() => {
     if (cur && id === cur.id && live(cur)) reload();
   }
 
-  return { t0, total, waits, nowLine, setRows, patched, render, openJob, linkify, names, wire, onJob, closed, get rows() { return rows; }, lose, get goodAt() { return goodAt; }, get at() { return listAt; }, get lost() { return !!lostAt && Date.now() - lostAt >= LOST_MS; } };
+  return { t0, total, waits, nowLine, brief, setRows, patched, render, openJob, linkify, names, wire, onJob, closed, get rows() { return rows; }, lose, get goodAt() { return goodAt; }, get at() { return listAt; }, get lost() { return !!lostAt && Date.now() - lostAt >= LOST_MS; } };
 })();

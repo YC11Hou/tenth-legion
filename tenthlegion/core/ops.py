@@ -80,6 +80,7 @@ def dispatch_watcher(channels, stop_after=None):
                         dispatch.patrol.kick(dispatch.STATE)    # resumes used up: Tenth Legion's patrol takes it up now
                     remindcheck.poke()     # a job ended: the reminder keeper reads it at once
                     overseer.poke()
+                    text += techview_ingest(job)
                     try:
                         first, rest = dispatch.pending.lead(dispatch.pending_capture(job))
                         text = "".join(l + "\n" for l in first) + text + "".join("\n" + l for l in rest)
@@ -229,6 +230,20 @@ def start_net_backlog(cfg, channels, workers, heartbeat):
                             busy=busy, audit=backlog_audit.audit)
     keeper.start()
     return keeper
+
+
+def techview_ingest(job) -> str:
+    """A finished job's research output in techview blocks lands in the technical cognition cards (skills/techview)."""
+    try:
+        here = str(Path(__file__).resolve().parents[2] / "skills" / "techview")
+        if here not in sys.path:
+            sys.path.insert(0, here)
+        import techview_service
+        note = techview_service.ingest_note(str(job.get("result") or ""), job.get("id", ""))
+        return "\n\n" + note if note else ""
+    except Exception:
+        log.exception("techview ingest of %s failed", job.get("id"))
+        return ""
 
 
 def pending_tick(channels, by_name, ended):

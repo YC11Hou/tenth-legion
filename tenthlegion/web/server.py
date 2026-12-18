@@ -331,7 +331,7 @@ class Room:
         self.bg_save_due = False
         self.burst, self.burst_timer = [], None
         self.deltas, self.delta_due = {}, False
-        self.titled = conv == convs.HOME   # an automatic title was asked for, see post_reply
+        self.titled = conv == convs.HOME   # a naming call is running for this conversation, see conv_added
 
     SHARED = ("loop", "jobs", "cfg", "media_path", "media_kind")
 
@@ -709,28 +709,47 @@ class WebApp:
             return self.home
 
     def conv_added(self, conv, item):
-        """A new message in CONV: it moves to the top of Recent; its first reply names it (one small model call, off the
- loop); every open page is told the list changed."""
-        row = self.convs.touch(conv, item.get("ts"))
+        """A new message in CONV: it moves to the top of Recent; a reply names it when convs.title_due says so (the first
+ reply, a conversation grown well past its last naming, a new stretch after a pause, a failed naming retried),
+ from the whole conversation by one model call in a thread, never on the loop; every open page is told."""
+        row = self.convs.touch(conv, item.get("ts"), talk=not convs.notice(item), his=item.get("role") == "user")
         r = self.rooms.get(conv)
-        if row and r and not r.titled and item.get("role") == "tenthlegion" and row.get("title_auto"):
+        why = convs.title_due(row) if row and r and item.get("role") == "tenthlegion" and not convs.notice(item) else ""
+        if why and not r.titled:
             r.titled = True
-            said = next((m.get("text") or "" for m in r.chat.items if m.get("role") == "user"), "")
-            threading.Thread(target=self.name_conv, args=(conv, said, item.get("text") or ""),
-                             name=f"conv-title-{conv}", daemon=True).start()
+            threading.Thread(target=self.name_conv, args=(conv, why), name=f"conv-title-{conv}", daemon=True).start()
         self.publish({"type": "convs"})
 
-    def name_conv(self, conv, said, reply):
-        title = convs.model_title(said, reply, self.cfg.get("claude_bin") or "claude") or convs.fallback_title(said)
+    def name_conv(self, conv, why=""):
         try:
-            self.convs.rename(conv, title, auto=True)
-        except (KeyError, ValueError):
-            return
+            before, after, _ = self.convs.name(conv, self.cfg.get("claude_bin") or "claude", reason=why,
+                                               model=self.cfg.get("conv_title_model") or convs.TITLE_MODEL)
+        except Exception:
+            log.exception("conversation %s naming failed", conv)
+            before = after = None
+        finally:
+            r = self.rooms.get(conv)
+            if r is not None and conv != convs.HOME:
+                r.titled = False
+        if after != before:
+            self.publish({"type": "convs"})
+
+    def title_sweep(self):
+        """Once at start, off the loop: rows never written in are dropped, a conversation with messages still called
+ New chat (its naming never ran, or failed before a restart) is named now."""
+        try:
+            self.convs.prune_empty()
+            for c in self.convs.all():
+                if c["id"] != convs.HOME and int(c.get("n") or 0) and c.get("title_auto", True) \
+                        and convs.placeholder(c.get("title")):
+                    self.name_conv(c["id"], "sweep")
+        except Exception:
+            log.exception("conversation title sweep failed")
         self.publish({"type": "convs"})
 
     def conv_view(self, c):
         live = self.rooms.get(c["id"])
-        return {**c, "busy": bool(live and live.turn is not None)}
+        return {**c, "title": convs.shown_title(c), "busy": bool(live and live.turn is not None)}
 
     async def conv_list(self, request):
         archived = request.query.get("archived") in ("1", "true")
@@ -2008,6 +2027,7 @@ class WebApp:
     def serve_forever(self):
         """Blocking: run the server on its own event loop (called from the channel's receiver thread)."""
         self.adopt_main_chat()
+        threading.Thread(target=self.title_sweep, name="conv-title-sweep", daemon=True).start()
         self.loop = asyncio.new_event_loop()
         asyncio.set_event_loop(self.loop)
         runner = web.AppRunner(self.app(), access_log=None)

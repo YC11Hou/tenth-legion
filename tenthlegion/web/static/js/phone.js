@@ -46,7 +46,7 @@ const Phone = (() => {
         <hr class="md-rule" aria-hidden="true">
         <div class="md-group" data-sec="pages">${Pages.ENTRIES.map((e) => `<button type="button" class="md-item" data-entry="${e.id}">${Icon(e.id)}<span>${e.name}</span>${e.id === "chat" ? '<em class="md-dot" hidden></em>' : ""}</button>`).join("")}</div>
         <div class="md-recent" id="md-recent"></div>
-        <div class="md-label" id="md-agents-h">Agent</div>
+        <div class="md-label" id="md-agents-h"><span class="md-lt">${t("ui.jobs.agentsTitle")}</span></div>
         <div class="md-group md-agents" id="md-agents"></div>
       </div>
       <div class="md-foot"><span class="md-state" id="md-state"></span>
@@ -121,17 +121,23 @@ const Phone = (() => {
   // No list yet reads "loading", never "none running"; an agent the resource governor froze is marked paused. A list that can
   // no longer be had: its rows stay under the time they are from, an empty one says nothing about now (2026-12-16, seen in the app).
   const clock = (ms) => new Intl.DateTimeFormat("en-GB", { timeZone: localTz(), hour: "2-digit", minute: "2-digit", hour12: false }).format(ms);
+  // A drawer row's age: minutes under an hour, then hours and minutes as the desktop rail writes it.
+  const elapsedText = (secs) => { const m = Number.isFinite(secs) ? Math.max(1, Math.round(secs / 60)) : 1, h = Math.floor(m / 60);
+    return m < 60 ? t("ui.phone.minutes", { n: m }) : m % 60 ? t("ui.jobs.hourMin", { h, m: m % 60 }) : t("ui.jobs.hour", { h }); };
   let agentsHtml = "", layDrawer = () => {};
   function paintAgents() {
     const rows = (typeof Jobs !== "undefined" ? Jobs.rows || [] : []).filter((r) => r.status === "running" || r.status === "queued");
     const now = Date.now() / 1000, frozen = (r) => Jobs.waits(r), count = rows.length ? Jobs.total() : "";
-    $("#md-agents-h").innerHTML = `Agent${count ? `<span class="md-n">${count}</span>` : ""}`;
+    $("#md-agents-h").innerHTML = `<span class="md-lt">${t("ui.jobs.agentsTitle")}</span>${count ? `<span class="md-n">${count}</span>` : ""}`;
     const lost = typeof Jobs !== "undefined" && Jobs.lost, none = typeof Jobs !== "undefined" && Jobs.at ? "noAgents" : "agentsLoading";
     const note = (key, v) => `<p class="md-none" data-said="${key}">${t("ui.phone." + key, v)}</p>`;
+    // One project on every row: its name says nothing between them and cut "tenthlegion-wor…", so a row names its number only.
+    const one = new Set(rows.map((r) => r.project)).size === 1;
     const html = rows.length ? (lost ? note("agentsStale", { time: clock(Jobs.goodAt) }) : "") + rows.map((r) => {
-      const who = (r.actor || "").replace(/ agent$/, "") || `${r.project} · ${r.seq ? t("ui.phone.seqNo", { n: r.seq }) : ""}`;
+      let who = (typeof Trace !== "undefined" ? Trace.shown(r.actor) : (r.actor || "").replace(/ agent$/, "")) || `${r.project} · ${r.seq ? t("ui.phone.seqNo", { n: r.seq }) : ""}`;
+      if (one && who.startsWith(`${r.project} \u00b7 `)) who = who.slice(r.project.length + 3);
       const t0 = r.paused ? now - (r.secs || 0) : Jobs.t0(r);
-      return `<button type="button" class="md-job" data-job-open="${esc(r.id)}"><i class="md-live${frozen(r) ? " held" : ""}" aria-hidden="true"></i><span class="md-jt"><b>${who.includes(" \u00b7 ") ? `<span class="an">${esc(who.slice(0, who.indexOf(" \u00b7 ")))}</span><span class="ax">${esc(who.slice(who.indexOf(" \u00b7 ")))}</span>` : esc(who)}</b><small>${esc(r.task || "")}</small></span><span class="md-el">${frozen(r) ? `<b>${t(r.phase === "queued" ? "ui.jobs.stWaiting" : "ui.jobs.stPaused")}</b>${r.ahead ? t("ui.phone.ahead", { n: r.ahead }) : t("ui.phone.next")}` : t("ui.phone.minutes", { n: Math.max(1, Math.round((now - t0) / 60)) })}</span></button>`;
+      return `<button type="button" class="md-job" data-job-open="${esc(r.id)}"><i class="md-live${frozen(r) ? " held" : ""}" aria-hidden="true"></i><span class="md-jt"><b>${who.includes(" \u00b7 ") ? `<span class="an">${esc(who.slice(0, who.indexOf(" \u00b7 ")))}</span><span class="ax">${esc(who.slice(who.indexOf(" \u00b7 ")))}</span>` : esc(who)}</b><small>${esc(r.task || "")}</small></span><span class="md-el">${frozen(r) ? `<b>${t(r.phase === "queued" ? "ui.jobs.stWaiting" : "ui.jobs.stPaused")}</b>${r.ahead ? t("ui.phone.ahead", { n: r.ahead }) : t("ui.phone.next")}` : elapsedText(now - t0)}</span></button>`;
     }).join("") : note(lost ? "agentsLost" : none);
     if (html !== agentsHtml) $("#md-agents").innerHTML = agentsHtml = html;   // unchanged: the row under his finger stays
     clearTimeout(receiptDue);

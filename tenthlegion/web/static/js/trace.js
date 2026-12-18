@@ -11,7 +11,11 @@ const Trace = (() => {
   const KEEP = { inline: 3 };
   const full = new Set();   // ids of thinking / narration steps the reader opened in full; kept across every redraw
   const isLive = (j) => j && (j.status === "running" || j.status === "queued");
-  const chip = (text, cls, title) => `<span class="actor ${cls}" title="${esc(title || text)}">${esc(text)}</span>`;
+  // An agent's name as the page shows it: the Chinese page drops the English "agent" tail;
+  // the full name stays the trace's key and the tooltip (M0003, 12/18).
+  const TAIL = (() => { try { return new RegExp(t("ui.pat.actorTail")); } catch { return /(?!)/; } })();
+  const shown = (s) => String(s || "").replace(TAIL, "");
+  const chip = (text, cls, title) => `<span class="actor ${cls}" title="${esc(title || text)}">${esc(shown(text))}</span>`;
   const jobActor = (j) => j.actor || (j.seq ? t("ui.trace.jobAgentNo", { project: j.project || t("ui.trace.project"), n: j.seq }) : t("ui.trace.jobAgent", { project: j.project || t("ui.trace.project") }));
   const jobChip = (j) => chip(jobActor(j), "", t("ui.trace.jobTitle", { actor: jobActor(j), id: j.id }));
 
@@ -364,5 +368,5 @@ const Trace = (() => {
     });
   }
 
-  return { norm, kept, job, steps, disclosure, pins, apply, redraw, chip, linked, cc, toggle, foldable, settle, thought, mulled, adopt };
+  return { norm, kept, job, steps, disclosure, pins, apply, redraw, chip, shown, linked, cc, toggle, foldable, settle, thought, mulled, adopt };
 })();

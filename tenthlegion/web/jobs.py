@@ -89,6 +89,9 @@ def title(rec, depth=8) -> str:
             if not level:
                 own = text[i + 1:].strip() if JOB_ID.search(text[:i]) else text
                 break
+    inner = next((m for m in (x.match(own) for x in OVERSEEN) if m), None) if own else None
+    if inner:                                   # a follow-up of an overseer step: the matter's name, never the note's own words
+        return inner[1]
     if own and not (rec.get("liveness") or {}).get("from"):
         return own
     prev = dispatch.jobs_named([before]) if depth else []
