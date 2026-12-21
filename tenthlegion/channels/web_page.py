@@ -52,10 +52,10 @@ class Web(Channel):
             return
         self.room(chat_id).post_reply(text, **mark(voice))
 
-    def send_quiet(self, chat_id, text):
+    def send_quiet(self, chat_id, text, voice=False):
         """Shown in the chat, never pushed to a device (link/base.py reply_item skips `nopush`)."""
         if chat_id is not None:
-            self.room(chat_id).post_reply(text, nopush=True)
+            self.room(chat_id).post_reply(text, nopush=True, **mark(voice))
 
     def said(self, text):
         """A spoken request (channels.voice_channel): the user's own message on the page, marked as voice."""

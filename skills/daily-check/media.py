@@ -588,8 +588,10 @@ def serve():
         with tempfile.TemporaryDirectory(prefix="media-voice-") as tmp:
             wav = Path(tmp) / "clip.wav"
             try:
-                to_wav(json.loads(line)["path"], wav)
-                text = mlx_whisper.transcribe(str(wav), path_or_hf_repo=WHISPER_MODEL, language="zh", initial_prompt=WHISPER_PROMPT,
+                req = json.loads(line)
+                to_wav(req["path"], wav)
+                text = mlx_whisper.transcribe(str(wav), path_or_hf_repo=WHISPER_MODEL, language="zh",
+                                              initial_prompt=WHISPER_PROMPT + str(req.get("words") or ""),
                                               condition_on_previous_text=False, verbose=None)["text"].strip()
             except (subprocess.CalledProcessError, ValueError, RuntimeError):
                 pass      # a clip cut mid-frame or still empty: the next pass has more

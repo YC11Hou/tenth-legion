@@ -147,7 +147,7 @@ const Voice = (() => {
     if (typeof s.next === "number") r.acked = Math.min(s.next, r.pieces.length);
     if (!r.again || textOf(s).length >= textOf(r).length) { r.finals = s.finals || []; r.partial = s.partial || ""; }
     r.err = s.error || "";
-    if (s.done) r.text = s.text || "";
+    if (s.done) { r.text = s.text || ""; r.send = !!s.send; }     // send: the words are a command, not a draft
   }
 
   // Sends what the Mac lacks, then (once released) asks for the last words; stops at the first failure, retried later.
@@ -449,6 +449,13 @@ const Voice = (() => {
     if (!text && r.err) return failed(r);
     forget(r);
     report(r, r.again || r.fails ? "retried" : "ok");
+    // A spoken command goes out by itself, but only fresh (a held recording's never does, see landed) and alone in the box.
+    if (r.send && !r.sent && !r.base && say.value === r.shown && r.owner === draftOwner && !S.atts.length) {
+      setSay(text, r.owner);
+      after = null;
+      sendBox(true);
+      return sync();
+    }
     if (r.sent) unsent(r, text);
     else if (text && (!r.shown || say.value === r.shown)) setSay(join(r.base, text), r.owner);
     else if (text && r.heardShown && say.value.includes(r.heardShown)) setSay(say.value.replace(r.heardShown, text), r.owner);

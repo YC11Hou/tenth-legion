@@ -42,6 +42,7 @@ class Voice(Channel):
 
     def __init__(self, cfg, state_dir):
         vc = cfg.get("voice") or {}
+        self.cfg = cfg
         self.share_with = vc.get("share_session_with", "discord")
         self.session_key = "voice"           # replaced by main with the shared channel's chat id
         self.mirror = None                   # set by build_channels: the channel that shows the full text

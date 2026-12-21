@@ -495,6 +495,11 @@ class PushToTalk(Listener):
         if self.clock() - self.t0 > self.s["max_hold_s"]:
             self.on_release()                       # a stuck key never keeps the mic open
 
+    def on_link(self, msg):
+        if msg.get("hush") and self.quiet_now():    # a recorder command's line: no banner on a screen he may be sharing
+            msg = {"type": "idle"}
+        super().on_link(msg)
+
     def speak_next(self):
         if self.held or not self.pending or self.speaking:
             return

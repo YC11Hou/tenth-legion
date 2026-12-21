@@ -31,6 +31,7 @@ log = logging.getLogger("tenthlegion.web.voice")
 WORKSPACE = Path(__file__).resolve().parents[2]
 PARSER = Path(os.environ.get("TENTHLEGION_VOICE_PARSER") or WORKSPACE / "skills" / "daily-check" / "media.py")
 IDLE_S = 300
+SHORT_BYTES = int(3.5 * 32000)             # 16 kHz int16: a command of a second, its lead-in and the pause that ends it
 PASS_S = 30                                # one pass, the model load included
 ONCE_S = 150                               # a one-shot run of the parser (60 s clip + model load + proofreading call)
 ONCE_HINT = f"{owner.ref()} speaking to his personal assistant Tenth Legion (a voice turn: questions, tasks, names of his projects)."
@@ -40,6 +41,12 @@ class VoiceWorker:
     def __init__(self):
         self.proc, self.timer = None, None
         self.lock = threading.Lock()
+        self.words = ""                    # commands added to Whisper's prompt for a clip as short as one of them
+
+    def request(self, clip) -> dict:
+        """A longer clip keeps the plain prompt: with the commands in it "mingtian qu kailu" (going to clear the way tomorrow) came back as the identical-sounding "mingtian qu kailu" (going to start recording tomorrow)."""
+        short = self.words and Path(clip).stat().st_size <= SHORT_BYTES
+        return {"path": str(clip), **({"words": self.words} if short else {})}
 
     def stop(self):
         with self.lock:
@@ -57,7 +64,7 @@ class VoiceWorker:
                                              stderr=subprocess.DEVNULL)
             p = self.proc
             try:
-                p.stdin.write(json.dumps({"path": str(clip)}).encode() + b"\n")
+                p.stdin.write(json.dumps(self.request(clip)).encode() + b"\n")
                 p.stdin.flush()
                 if not select.select([p.stdout], [], [], PASS_S)[0]:
                     raise OSError("whisper pass timed out")

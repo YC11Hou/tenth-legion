@@ -1543,9 +1543,9 @@ function submitDock(e) {
   if (!Voice.thenSend(() => { if (epoch === draftEpoch) sendBox(); })) sendBox();
 }
 
-function sendBox() {
+function sendBox(command) {
   const tap = Date.now();
-  const text = $("#say").value.trim(), slash = S.page !== "chat" && text.startsWith("/");   // commands always go to the chat
+  const text = $("#say").value.trim(), slash = S.page !== "chat" && (command === true || text.startsWith("/"));   // commands always go to the chat
   const chat = S.page === "chat" || slash, atts = chat ? S.atts.slice() : [];
   if (S.page === "chat" && draftOwner !== Convs.id) return;
   if (!text && !atts.length) return;
