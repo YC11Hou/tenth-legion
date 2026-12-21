@@ -25,6 +25,10 @@ A session-only cron dies with the session. So the schedule lives in the service,
 7. Back from a trip: an entry about his return (`on_return`, set by later.py) registered while he was away (zone not
  HOME, or a travel window of skills/timeline/tl_travel.py over that day) fires at the first tick after he is back (zone
  switched home and no window over today; or `dispatch.py scheduled returned` when he says so and nothing changed).
+8. Never a wait for an AI (and sat until Codex's 12/27 reset): `add`, the only writer of a new entry,
+ refuses one whose reason is an AI backend's quota, rate limit or free slot (`backend_wait`; the "Background" line, a story of
+ what happened, is not read). The caller gets the reason and does it now on the AI in use; pending.py rule 26 clears
+ such a wait from a held step before it gets here. An outside event, a fixed date or the night window passes.
 
 State: STATE/scheduled.json {"<id>": {...}}. Python 3.9 compatible (imported by the Tenth Legion service).
 """
@@ -34,6 +38,7 @@ import contextlib
 import fcntl
 import json
 import os
+import re
 import sys
 import uuid
 from datetime import datetime, timedelta
@@ -54,6 +59,44 @@ RETRY_SEC = 60
 TRIES = 3
 LATE_SEC = 120          # fired this much after its time: the chat line says it was a catch-up
 SHOWN = ("pending", "firing", "failed")
+
+
+class BackendWait(ValueError):
+    """Rule 8: the entry only waits for an AI backend; do it now instead."""
+
+
+def _words(name) -> str:
+    return i18n.heard("patterns.scheduled." + name)
+
+
+def backend_wait(text) -> str:
+    """Rule 8: the sentence of TEXT that waits for an AI backend's quota, rate limit or free slot, "" when none does."""
+    ai, quota, back, wait, then, idle, have, only = (f"(?:{_words(k)})" for k in (
+        "backend", "quota", "back", "wait", "then", "idle", "have", "only"))
+    gap = r"[^\uff0c,]{0,30}?(?:[\uff0c,][\d\s:/~.A-Za-z\u7ea6\u5e74\u6708\u65e5\u53f7-]{0,25}?)?"      # past a comma only a date may follow
+    shapes = [f"{wait}.{{0,40}}?{quota}{gap}{back}", f"{quota}{gap}{back}.{{0,6}}?{then}",
+              f"{quota}{gap}{only}.{{0,3}}?{back}", f"{wait}.{{0,20}}?{have}.{{0,4}}?{quota}", f"{have}{quota}.{{0,3}}?{then}"]
+    slots = [f"{wait}.{{0,12}}?{ai}.{{0,12}}?(?:{idle}|{back})", f"{ai}.{{0,12}}?{idle}.{{0,4}}?{then}",
+             f"{ai}\\s*{back}.{{0,4}}?{then}"]
+    for line in str(text or "").splitlines():
+        if re.match(rf"\s*(?:{_words('story')})", line, re.I):
+            continue
+        for part in re.split(r"[\u3002\uff1b\uff01\uff1f;!?]", line):
+            named = re.search(ai, part, re.I)
+            if not named and (re.search(_words("foreign"), line, re.I) or not re.search(_words("bare"), part, re.I)):
+                continue        # another platform's limit is an outside wait
+            if any(re.search(s, part, re.I) for s in (shapes + slots if named else shapes)):
+                return part.strip()[:120]
+    return ""
+
+
+def _ai() -> str:
+    """The name of the AI that runs dispatched agents now."""
+    try:
+        from ai import catalog, store
+        return catalog.PROVIDERS[(store.settings().get("roles") or {}).get("dispatch", {}).get("provider") or "claude"]["name"]
+    except Exception:       # noqa: BLE001 the name is only shown
+        return "AI"
 
 
 def now() -> datetime:
@@ -141,6 +184,9 @@ def add(state, at, project, prompt, *, title="", resume=None, cont=False, origin
     wall = None if fixed else iso(given if given else localtz.from_store(iso(at)).replace(tzinfo=None))
     if at < t - timedelta(minutes=1):
         raise ValueError(f"--at {shown(iso(at))} is already past (now {shown(iso(t))})")
+    why = backend_wait(f"{title}\n{prompt}")
+    if why:
+        raise BackendWait(i18n.t("server.scheduled.backend_wait", why=why, ai=_ai()))
     sid = "S" + t.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:4]
     rec = {"id": sid, "at": iso(at), "project": project, "prompt": prompt, "title": title or (prompt.strip().splitlines() or [""])[0][:80],
            "resume": resume, "cont": bool(cont), "origin": origin, "new": (new or "").strip() or i18n.t("server.scheduled.new", sid=sid),

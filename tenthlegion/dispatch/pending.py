@@ -165,6 +165,9 @@ job on its own turn; the step one job could not finish and another job unblocked
  ledger.notyet, `cli.py next ID notyet`) is no held step: capture keeps none for it (one line says so), ready brings
  none back, the panel and `pending list` do not count it, the patrol leaves it. His own part (payment, face, signature)
  still goes to him as before.
+26. No wait for an AI: a step of an
+ agent or Tenth Legion that waits for a backend's quota, rate limit or free slot has nothing to wait on. leftovers and
+ migrate clear its blocked_on and prefix it with NOW_ON, so it goes back at once on the AI in use, never timed or held.
 
 Python 3.9 compatible (imported by the Tenth Legion service).
 """
@@ -618,6 +621,7 @@ def deadline_duty(x):
 
 
 SELF_TEST = i18n.t("server.pending.self_test")
+NOW_ON = i18n.t("server.pending.no_backend_wait")
 
 
 def self_test(x) -> dict:
@@ -625,6 +629,17 @@ def self_test(x) -> dict:
     step = x.get("step") or ""
     return {"who": "agent", "blocked_on": "", "question": "", "options": [],
             "step": step if step.startswith(SELF_TEST) else (SELF_TEST + step)[:300]}
+
+
+def now_on(x) -> dict:
+    """Rule 26: the fields that send a step waiting for an AI backend back at once; {} when it waits for no backend."""
+    step, b = x.get("step") or "", x.get("blocked_on") or ""
+    if x.get("who") not in ("agent", "tenthlegion") or step.startswith(NOW_ON):
+        return {}
+    if not later.scheduled.backend_wait(b):         # a blocker of its own (another side, another agent) still counts
+        if not later.scheduled.backend_wait(step) or b and (agent_wait(x) or external_wait(x) or OTHER_SIDE.search(b)):
+            return {}
+    return {"blocked_on": "", "step": (NOW_ON + step)[:300]}
 
 
 def leftovers(job) -> list:
@@ -660,6 +675,7 @@ def leftovers(job) -> list:
             it["who"] = "tenthlegion"
         if it["who"] == "tenthlegion" and not waits_outside(it) and it.get("kind") != "authorized":
             it["blocked_on"] = ""           # "an agent cannot edit a reminder" is why it is Tenth Legion's, not a wait
+        it.update(now_on(it))               # rule 26
         out.append(it)
     return out
 
@@ -1526,6 +1542,10 @@ def migrate(state) -> list:
             ask(state, {"id": it["job"], "project": it["project"], "seq": it.get("seq"), "origin": it.get("origin")},
                 {"step": it.get("personal_step") or it["step"], "blocked_on": it.get("personal_why") or ""})
             it.update(status="asked", who="user", closed=now_iso(), closed_by="")
+            save(state, it)
+    for it in items(state, ("open",)):
+        if it.get("blocked_on") and now_on(it):               # rule 26
+            it.update(now_on(it), cleared_from=it["blocked_on"], cleared_by="backend", tries=0)
             save(state, it)
     for it in items(state, ("open", "stuck", "resumed")):
         if it.get("who") != "user" and external_wait(it):     # rule 15: the project's own line follows it
