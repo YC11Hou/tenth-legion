@@ -52,6 +52,8 @@ EVERY_S = float(os.environ.get("OVERSEER_EVERY_S") or 300)
 PUSH_ROUND, PLAN_ROUND = 2, 2        # agents started, next steps decided per round
 EXT_S, MAX_THAW = 600, 2
 OWN_TIGHT_S, OWN_DAY = 1800, 60      # 24 a day let one more start every 80 min once behind: 14 checks waited 1 to 6 h (12/16)
+CHECK_WIDE = 3                  # read-only checks at once while the Mac has room; one while tight (none)
+INTERVIEW_S = 90 * 60           # quiet his words asked for an interview pauses checks this long at most
 WAIT_S = 40 * 60
 PROBE_EVERY_S = 6 * 3600
 LATE_H = 24
@@ -74,7 +76,30 @@ TL_EVERY_S, TL_TIMEOUT_S = 600, 30      # his plan rows: read at most this often
 BATCH_QOS = ["/usr/sbin/taskpolicy", "-c", "utility", "/usr/bin/nice", "-n", "10"] if os.path.exists("/usr/sbin/taskpolicy") else []
 TIMELINE = ledger.ROOT / "skills" / "timeline"
 _plan = {"at": 0.0, "want": "", "hits": {}}
-_own = threading.Lock()         # one own step at a time
+
+
+class Slots:
+    """Tenth Legion's own steps running now: a step that works one at a time, read-only checks beside it by the room."""
+
+    def __init__(self):
+        self._lock, self.n = threading.Lock(), {"own": 0, "check": 0}
+
+    def locked(self) -> bool:
+        return sum(self.n.values()) > 0
+
+    def take(self, kind, width) -> bool:
+        with self._lock:
+            if self.n[kind] >= width:
+                return False
+            self.n[kind] += 1
+            return True
+
+    def give(self, kind):
+        with self._lock:
+            self.n[kind] = max(0, self.n[kind] - 1)
+
+
+_own = Slots()
 WAITING = re.compile(i18n.pattern("patterns.overseer.waiting"), re.I)
 PATHS = re.compile(r"(?:~|/Users/[^/\s]+)/[^\s`'\"()<>\u3001\u3002\uff0c\uff1b\uff09]+")
 OPEN_MAX = 12000                # characters of one opened result
@@ -120,15 +145,17 @@ def share(cap, now) -> float:
     return cap * (0.25 + 0.75 * (t.hour * 60 + t.minute) / 1440)
 
 
-def budget(now, kind="judge") -> bool:
-    """Take one model call from today's allowance for KIND: "judge", "intake", "done" or "read"."""
+def budget(now, kind="judge", free=False) -> bool:
+    """Take one model call from today's allowance for KIND: "judge", "intake", "done" or "read". FREE: only counted, never
+ refused (comparing a job that came back with his words: 12/21 the day's calls were gone by and 13 results
+ waited over 2 h to be checked)."""
     day, cap = ledger.now_iso(now)[:10], share(JUDGE_DAY, now) if kind == "judge" else {"done": DONE_DAY, "read": READ_DAY}.get(kind, INTAKE_DAY)
 
     def go(m):
         j = m.get(kind) or {}
         if j.get("day") != day:
             j = {"day": day, "n": 0}
-        ok = j["n"] < cap
+        ok = free or j["n"] < cap
         m[kind] = {"day": day, "n": j["n"] + ok}
         _round["charged"] = kind if ok else ""
         return ok
@@ -314,7 +341,7 @@ def probe_reqs(it, now, force=False) -> bool:
     """Run the probes of IT's requirements; True when any answer changed the record."""
     changed = False
     for r in it["reqs"]:
-        if intake.chat_requirement(r) or r["state"] == "void" or (r["state"] == "met" and not force):
+        if intake.chat_requirement(r) or not probes.usable(r.get("probe")) or r["state"] == "void" or (r["state"] == "met" and not force):
             continue
         ok, said, ref = probes.run(r["probe"])
         if ok is None:
@@ -343,14 +370,15 @@ def settle(d, it, jobs, ask, now) -> dict:
     judged = a.get("judged") or []
     ended = [j for j in sorted(jobs, key=planner.ended) if j["status"] not in d.LIVE and j.get("notified")
              and (j["id"] not in judged or view.uncompared(d, j, a))]
-    if any(r.get("probe") for r in it["reqs"]) and (ended or now - a.get("probed", 0) >= PROBE_EVERY_S):
+    if any(probes.usable(r.get("probe")) for r in it["reqs"]) and (ended or now - a.get("probed", 0) >= PROBE_EVERY_S):
         if probe_reqs(it, now):
             it = ledger.load(mid)
     for j in ended:
-        todo = [r for r in it["reqs"] if r["state"] in ("open", "claimed", "him") and not r.get("probe")]
+        todo = [r for r in it["reqs"] if r["state"] in ("open", "claimed", "him") and not probes.usable(r.get("probe"))]
         if todo and (view.job_state(d, j) in ("done", "him") or view.uncompared(d, j, a)):
-            if getattr(ask, "spent", bool)() or not budget(now, "done"):      # nobody answers this round: the facts are not read for nothing
+            if getattr(ask, "spent", bool)():       # nobody answers this round: the facts are not read for nothing
                 break
+            budget(now, "done", free=True)          # a result is compared whatever is left of the day: each job once
             try:
                 ans = ask(i18n.t("prompts.overseer.judge_system"), judge_request(it, j, todo), SCHEMA)
             except Exception as e:                  # noqa: BLE001 (asked again at the next ticks; left to Tenth Legion only when others do get answers)
@@ -361,7 +389,13 @@ def settle(d, it, jobs, ask, now) -> dict:
                 ans = None
                 act(mid, unjudged=((a.get("unjudged") or []) + [j["id"]])[-20:])
             if ans:
-                apply(it, j, todo, ans, ask, now)
+                if j["id"] in (a.get("unjudged") or []):    # judged now: no longer counted as an unread return
+                    a = dict(a, unjudged=[x for x in a["unjudged"] if x != j["id"]])
+                    act(mid, unjudged=a["unjudged"])
+                try:
+                    apply(it, j, todo, ans, ask, now)
+                except Exception as e:              # noqa: BLE001 (an answer that cannot be written is asked once, never every round)
+                    act(mid, error=f"{ledger.now_iso(now)} judge answer {type(e).__name__}"[:120])
                 it = ledger.load(mid)
         judged = ([x for x in judged if x != j["id"]] + [j["id"]])[-20:]
         a = dict(a, judged=judged, compared=([x for x in a.get("compared") or [] if x != j["id"]] + [j["id"]])[-20:])
@@ -461,7 +495,7 @@ def stale(it, cwd, now, ln) -> list:
  (a page at most every PROBE_EVERY_S, or before the brief)."""
     was, out, marks = acts(it["id"]).get("read") or {}, [], {}
     for r in it["reqs"]:
-        if r["state"] in ledger.SETTLED or r.get("probe") or not r.get("proof"):
+        if r["state"] in ledger.SETTLED or probes.usable(r.get("probe")) or not r.get("proof"):
             continue
         ref, old = r["proof"].get("ref") or "", was.get(str(r["n"])) or {}
         if ref not in marks:
@@ -836,9 +870,10 @@ def own_since(it) -> str:
     return p["at"] if p.get("action") == "own" and not p.get("ran") and not it.get("closed") else "9"
 
 
-def own_step(d, it, now, jobs, run=None) -> bool:
-    """The plan is Tenth Legion's own step: run Tenth Legion on it, one at a time, only while this Mac has room and he is not engaged;
- OWN_DAY a day by the hour, checking what is produced CHECK_DAY a day at any hour. The run writes what it
+def own_step(d, it, now, jobs, run=None, checks_only=False) -> bool:
+    """The plan is Tenth Legion's own step: a step that works runs one at a time while this Mac has room and he is not engaged,
+ OWN_DAY a day by the hour; checking what came back (read-only) runs up to CHECK_WIDE at once, one while tight, paused
+ only by an interview going on, CHECK_DAY a day at any hour and past that cap once it waited OWN_TIGHT_S. The run writes what it
  found into the ledger itself (cli.py); True when started."""
     mid, p = it["id"], (it.get("plans") or [{}])[-1]
     if it.get("closed") or all(r["state"] in ledger.SETTLED for r in it["reqs"]) or p.get("action") != "own" or p.get("ran") or (p.get("began") and not planner.lost(p, now, _own.locked())):
@@ -849,13 +884,20 @@ def own_step(d, it, now, jobs, run=None) -> bool:
         if any(j["status"] in d.LIVE or not j.get("notified") or view.uncompared(d, j, notes) for j in jobs):
             return False
     kind, cap = ("own", share(OWN_DAY, now)) if any(r["state"] == "open" for r in it["reqs"]) else ("check", CHECK_DAY)
+    if checks_only and kind == "own":
+        return False
     day, m = ledger.now_iso(now)[:10], ledger.meta().get(kind) or {}
     n = m.get("n", 0) if m.get("day") == day else 0
-    if n >= cap or engaged():
-        return False
+    late = now - ledger.ts_of(p["at"]) >= OWN_TIGHT_S or mid in _round["late"]
+    if n >= cap and kind == "own" or (interviewing(now) if kind == "check" else engaged()):
+        return False                                # a check only reads what came back: only an interview going on stops it
     snap = d.governor.snapshot()
-    if d.governor.severe_why(snap) or (d.governor.judge(snap)[0] == "tight" and now - ledger.ts_of(p["at"]) < OWN_TIGHT_S and mid not in _round["late"]) \
-            or not _own.acquire(blocking=False):
+    severe, tight = d.governor.severe_why(snap), d.governor.judge(snap)[0] == "tight"
+    if kind == "own":
+        width = 0 if severe or tight and not late else 1
+    else:                                           # tight all afternoon, gate closed, not one checked
+        width = (1 if late else 0) if severe else 1 if tight else CHECK_WIDE
+    if not _own.take(kind, width):
         return False
     planner.mark(mid, began=now, pid=os.getpid())
     ledger.edit_meta(lambda x: x.update({kind: {"day": day, "n": n + 1}}))
@@ -877,7 +919,7 @@ def own_step(d, it, now, jobs, run=None) -> bool:
             planner.mark(mid, ran=ledger.now_iso(), back=type(e).__name__)
             act(mid, error=f"{ledger.now_iso()} own step {type(e).__name__}"[:120])
         finally:
-            _own.release()
+            _own.give(kind)
             poke()
     threading.Thread(target=go, name=f"overseer-{mid}", daemon=True).start()
     return True
@@ -892,6 +934,20 @@ def engaged() -> bool:
     gate = frontgate.status()
     return bool(gate.get("closed") and (gate.get("source") == "words"
                                         or any(tripjob.JOB_RE.search(str(r)) for r in frontgate.cached_rows())))
+
+
+def interviewing(now=None) -> bool:
+    """An interview / a test is going on: its ◐ row, or quiet his words asked for one, for INTERVIEW_S after he asked
+ (12/21 he closed the gate 16:25 to 20:24 for an interview over at 17:05). Read-only checks pause only for this."""
+    import frontgate
+    import tripjob
+    now = time.time() if now is None else now
+    if not frontgate.status(now, rows=frontgate.cached_rows()).get("closed"):      # never waits on the Timeline
+        return False
+    if any(tripjob.JOB_RE.search(str(r)) for r in frontgate.cached_rows()):
+        return True
+    q = frontgate.read().get("quiet") or {}
+    return bool(tripjob.JOB_RE.search(str(q.get("why") or ""))) and now - (q.get("since_ts") or 0) < INTERVIEW_S
 
 
 def speaking(now) -> bool:
@@ -1022,7 +1078,7 @@ def urge(now) -> set:
     """Matters whose check Tenth Legion has owed for over view.VERIFY_LATE_S (read from the last index): taken first this round,
  each noted once per result it waits on."""
     rows = (ledger.read_json(ledger.home() / "index.json") or {}).get("rows") or []
-    late = {r["id"]: r["since"] for r in rows if not r.get("closed") and view.late(r, now)}
+    late = {r["id"]: r.get("since") or r["back"] for r in rows if not r.get("closed") and view.late(r, now)}
     for mid, since in late.items():
         if acts(mid).get("urged") != since:
             act(mid, urged=since)
@@ -1086,6 +1142,9 @@ def tick(d, ask=None, now=None) -> list:
                     if not on and len(ready) == len(jobs):
                         lines, on = replan(d, it, jobs, ask, now, room)
                         own_step(d, ledger.load(it["id"]), now, jobs)
+                elif not any(view.uncompared(d, j, acts(it["id"])) for j in jobs):     # held: nothing new starts on its own
+                    verify(d, it, jobs, acts(it["id"]), now)                             # code, what came back is still checked
+                    own_step(d, ledger.load(it["id"]), now, jobs, checks_only=True)
                 room -= on
                 reach_him(d, it, jobs, now)
                 out += lines

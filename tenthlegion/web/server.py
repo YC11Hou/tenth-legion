@@ -327,6 +327,59 @@ class ChatLog:
         self._write()
         return found
 
+    def recode(self, stamp):
+        """Phrases the codebook gained since this log's lines were written, coded from memory: the cached disk lines
+ dropped so every line is coded again, then the file rewritten (sealed first); writer thread only."""
+        try:
+            data = self.path.read_bytes()
+        except OSError:
+            return "missing"
+        b = veil.load()
+        if b is None or not veil.patches(data, b):
+            return "clean"
+        veil.seal_copy(self.path, stamp, data)
+        with self.lock:
+            self.lines.clear()
+        self._write()
+        return "coded"
+
+    def unveil(self, rows, stamp):
+        """Queued veil reversals (core/veil.py unveil) in this log: memory first, then the file rewritten from it, so a
+ later rewrite never writes the old codes back; writer thread only. Returns the rows with their verdicts."""
+        out, b = [], veil.load()
+        with self.lock:
+            try:
+                data = self.path.read_bytes()
+            except OSError:
+                return [{**r, "verdict": "missing"} for r in rows]
+            new, fresh = bytearray(data), {}
+            for r in rows:
+                off, old, put = int(r["off"]), r["old"].encode(), r["new"].encode()
+                why = veil.check_row(data, off, old, put, b) if b is not None else "no-codebook"
+                if not why:
+                    new[off:off + len(old)] = put
+                    a, z = data.rfind(b"\n", 0, off) + 1, data.find(b"\n", off)
+                    fresh[(a, z if z >= 0 else len(data))] = None
+                out.append({**r, "verdict": why or "done"})
+            if not fresh:
+                return out
+            veil.seal_copy(self.path, stamp, data)
+            by_id = {}
+            for a, z in fresh:
+                try:
+                    x = json.loads(bytes(new[a:z]).decode("utf-8"))
+                except ValueError:
+                    continue
+                by_id[x.get("id")] = x
+            self.items = [by_id.get(x.get("id"), x) for x in self.items]
+            for k in by_id:
+                self.lines.pop(k, None)
+        if self.mirror is not None:
+            self.mirror.adopt(list(by_id.values()))
+            self.mirror._write()
+        self._write()
+        return out
+
     def adopt(self, items):
         """Items loaded from a conversation log replace their copies here, so a change in place reaches both files."""
         by_id = {x.get("id"): x for x in items}
@@ -434,12 +487,12 @@ class Room:
         item = self.chat.add("user", secretgate.inbound(text, self.conv, remember=False), voice=True)
         self.publish({"type": "chat", "item": item})
 
-    def post_reply(self, text, rich=None, source=None, voice=False):
+    def post_reply(self, text, rich=None, source=None, voice=False, nopush=False):
         """A Tenth Legion message; the reply that ends a turn carries that turn's trace (any thread). RICH lists its media
  (core.rich, rendered by static/js/rich.js); TEXT then holds `![caption](rich:N)` placeholders. VOICE: said in
- a voice turn, marked as voice; it never takes a typed turn's trace."""
+ a voice turn, marked 'voice'; it never takes a typed turn's trace. NOPUSH: no device notification."""
         trace = turn = None
-        if not voice:
+        if not voice and not nopush:
             with self.turn_lock:
                 trace, self.done_trace = self.done_trace, None
                 turn, self.done_turn = self.done_turn, None
@@ -450,7 +503,7 @@ class Room:
                 trace["mind"] = gone["t"]   # when the answer began: "thought for N s" counts up to it, as ChatGPT does
             if turn:
                 turn["steps"] = [x for x in turn["steps"] if x["id"] != gone["id"]]
-        item = self.chat.add("tenthlegion", text, trace=trace, rich=rich, voice=voice)
+        item = self.chat.add("tenthlegion", text, trace=trace, rich=rich, voice=voice, nopush=nopush)
         if turn and trace:
             with self.turn_lock:
                 self._hold_bg(item, turn)
@@ -1979,14 +2032,40 @@ class WebApp:
                 found |= got
         return found
 
+    def unveil_records(self):
+        """Veil reversals an agent queued for the chat logs it may not write (core/veil.py queue): each through the log
+ that holds it in memory (ChatLog.unveil), or in place when none of this service has it loaded; writer thread only."""
+        rows = veil.queued()
+        if not rows:
+            return []
+        owners = {os.path.realpath(log_.path): log_ for log_ in [*[r.chat for r in list(self.rooms.values())], self.mirror]}
+        stamp, done = datetime.now().strftime("%Y%m%d-%H%M%S") + "-unveil", []
+        for path in sorted({r["path"] for r in rows}):
+            owner = owners.get(os.path.realpath(path))
+            if any(r.get("recode") for r in rows if r["path"] == path):
+                v = owner.recode(stamp) if owner else dict(veil.recode([path]))[path]
+                done.append({"path": path, "recode": True, "verdict": v})
+            mine = [r for r in rows if r["path"] == path and not r.get("recode")]
+            if mine:
+                done += owner.unveil(mine, stamp) if owner else veil.unveil(mine, stamp)["rows"]
+        veil.settle(rows, done)
+        n = sum(r["verdict"] == "done" for r in done)
+        log.info("veil: %d of %d queued phrases put back in the chat records", n, len(done))
+        return done
+
     async def watch_secrets(self, every=SECRET_SWEEP_S):
-        """Every EVERY seconds, the chat records are checked for known secrets (core.secretgate) on the writer thread."""
+        """Every EVERY seconds, the chat records are checked for known secrets (core.secretgate) on the writer thread, and
+ veil reversals queued for them are put back (unveil_records)."""
         while True:
             await asyncio.sleep(every)
             try:
                 await asyncio.get_running_loop().run_in_executor(_CHAT_IO, self.scrub_secrets)
             except Exception:
                 log.exception("secretgate: chat record pass failed")
+            try:
+                await asyncio.get_running_loop().run_in_executor(_CHAT_IO, self.unveil_records)
+            except Exception:
+                log.exception("veil: queued reversals failed")
 
     async def watch_tunnel(self):
         """Keep the upload Quick Tunnel up: started at once, then checked every minute (dead child, new link address)."""

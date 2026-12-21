@@ -24,7 +24,7 @@ TICK_S = 30
 class ConvChannel:
     """The web channel as one conversation sees it: every send and progress event goes to conversation CONV, whatever
  chat id the worker holds (it is None before the first message; the main room must never get those)."""
-    BOUND = ("send", "send_rich", "send_report", "send_route", "typing", "progress", "routed", "settle")
+    BOUND = ("send", "send_quiet", "send_rich", "send_report", "send_route", "typing", "progress", "routed", "settle")
 
     def __init__(self, web, conv):
         self.web, self.conv = web, conv

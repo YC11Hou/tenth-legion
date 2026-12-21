@@ -250,9 +250,12 @@ PARALLEL = re.compile(r"Parallel subagents:.*?(?=\n\n|\Z)", re.S)
 
 def system_note(parallel=True) -> str:
     """SYSTEM_NOTE with the relay language following the interface language (core/i18n.py), plus its reply rule.
- PARALLEL false: the AI behind the job has no parallel helpers Tenth Legion lets through (Codex's spawn_agent is refused by
- the gate), so the fan-out paragraph becomes one telling it to work alone instead of trying again and again."""
+ PARALLEL false: the AI behind the job has no parallel helpers Tenth Legion lets through, so the fan-out paragraph becomes one
+ telling it to work alone instead of trying again and again; "codex": Codex's own helpers (spawn_agent), not Agent."""
     note = SYSTEM_NOTE if i18n.is_zh() else SYSTEM_NOTE.replace("write it in Chinese,", f"write it in {lang_word()},")
+    if parallel == "codex":
+        from ai import gate as ai_gate
+        note = PARALLEL.sub(lambda _: ai_gate.HELPERS_ON, note, count=1)
     note = note if parallel else PARALLEL.sub(lambda _: i18n.t("prompts.dispatch.no_parallel"), note, count=1)
     return "\n\n".join((note, i18n.t("prompts.dispatch.screen_note"), proofshot.MAIL_RULE, i18n.reply_rule()))
 
@@ -1031,7 +1034,7 @@ def _twin(project_name, prompt) -> tuple:
 
 
 def submit(project_name, prompt, resume=None, cont=False, origin=None, new=None, follows=None, confine=None,
-           mcp=(), urgent=False, hold=None, pins=None, also=None) -> dict:
+           mcp=(), urgent=False, hold=None, pins=None, also=None, asked=False) -> dict:
     """Create a job and start its detached worker; returns the job record immediately. A project that already has
  live jobs takes a new one only with NEW (why it is unrelated to them); a supplement goes to follow instead.
  Standing rounds do not count: separate work beside them needs no NEW (topic_jobs).
@@ -1077,6 +1080,8 @@ def submit(project_name, prompt, resume=None, cont=False, origin=None, new=None,
             job.update(jobname.initial(prompt, before))
             if urgent:
                 job["urgent"] = True         # governor: starts even when tight, never auto-paused
+            if asked:
+                job["asked"] = now_iso()     # he handed this over himself just now: governor.fresh starts it first
             if pins:
                 job.update(pins, urgent=True)   # governor.pin: never held or frozen (urgent / the user waits at hand / relief)
             prio = p.get("priority") or ("low" if Path(p["path"]).resolve() == WORKSPACE.resolve() else "normal")
@@ -1190,6 +1195,7 @@ def follow(job_id, text, origin=None, mcp=(), urgent=False, also=None) -> dict:
     registry.check_job(job)
     reconcile(job)
     urgent, also, words, had = bool(urgent) and not line_of(job), (also or "").strip(), text, None
+    asked = urgent                                   # his own words now, before a continuation inherits the mark
     with contextlib.suppress(Exception):             # these words turn a running job into visual work
         text += checkpoint.joined(job, text) if job["status"] in LIVE else ""
     with locked():
@@ -1230,7 +1236,7 @@ def follow(job_id, text, origin=None, mcp=(), urgent=False, also=None) -> dict:
         if top else None
     nxt = submit(job["project"], body, resume=resume, origin=origin or job.get("origin"), follows=job_id, also=also,
                  new=None if resume else i18n.t("server.dispatch.reopen", job_id=job_id), mcp=mcp, urgent=urgent,
-                 hold=hold, pins=carry)
+                 hold=hold, pins=carry, asked=asked)
     with locked():
         job = read_job(job_id)
         item = inbox.add(job, text, origin, now_iso())
@@ -1251,7 +1257,8 @@ def inbox_hook():
     with locked():
         job = read_job(jid)
         items = inbox.take(job, "hook", now_iso()) if job["status"] in LIVE else []
-        nudge = supervise.pace(job, payload.get("tool_name"), time.time()) if job["status"] in LIVE and fans_out(job) else ""
+        nudge = (supervise.pace(job, payload.get("tool_name"), time.time())          # the nudge names Opus subagents: Claude Code only
+                 if job["status"] in LIVE and fans_out(job) and ai.runtime_of("dispatch", job.get("resume")) != "codex" else "")
         write_job(job)              # pace keeps its tool-call counters on the record
     if items or nudge:
         text = "\n\n".join(x for x in (inbox.render(job, items) if items else "", nudge) if x)
@@ -1494,7 +1501,8 @@ def worker_note(job) -> str:
         from_prefs = pref_service.untraced(from_prefs) if ctxbudget.tokens.on("prefs_once") else from_prefs
     with contextlib.suppress(Exception):
         reqs = requirements.for_job(job, full=from_prefs if ctxbudget.tokens.on("prefs_once") else "")["block"]
-    return "\n\n".join(x for x in (system_note(fans_out(job)), testskip.system_note(job), deploy_note(job), inbox.system_note(job), supervise.system_note(job) if job.get("supervise")
+    helpers = fans_out(job) and ("codex" if ai.runtime_of("dispatch", job.get("resume")) == "codex" else True)
+    return "\n\n".join(x for x in (system_note(helpers), testskip.system_note(job), deploy_note(job), inbox.system_note(job), supervise.system_note(job) if job.get("supervise")
                                    else "", checkpoint.system_note(job), longrun.system_note(Path(__file__).resolve()),
                                    blocked.system_note(Path(blocked.__file__).resolve()), sibling_note(job),
                                    toolset.system_note(job["mcp"]), localtz.note(), reqs, from_prefs) if x)
@@ -2254,7 +2262,7 @@ def main():
         elif a.cmd == "run":
             text = handed_brief(a)
             j = submit(a.project, text, a.resume, a.cont, parse_origin(a.origin), new=a.new, mcp=a.mcp, urgent=asked_now(a.urgent),
-                       also=a.also)
+                       also=a.also, asked=asked_now(a.urgent))
             if a.urgent:      # an explicit --urgent: the user said it is urgent, never frozen for room (governor.pin)
                 j = governor.prioritize(sys.modules[__name__], j["id"], pressing=True)
             print(f"dispatched {j['id']} → {j['project']} ({j['cwd']}), session {j['session']}; "

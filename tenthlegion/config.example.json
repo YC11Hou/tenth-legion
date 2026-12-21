@@ -42,6 +42,8 @@
   "_travel_doc": "trips away from work: [{\"from\": \"YYYY-MM-DD\", \"back\": \"YYYY-MM-DD\", \"where\": \"...\"}]; timeline-plan plans and carries no ○ rows on days from..back-1 except travel rows (skills/timeline/tl_travel.py set / clear / show)",
   "open_system_settings": true,
   "_open_system_settings_doc": "false = the setup guide never opens System Settings on this Mac, it lists the steps instead (core/privacy.py); for a Mac that grants permissions from the command line: ./tenthlegionctl fda --grant",
+  "ccwatch": {"enabled": false},
+  "_ccwatch_doc": "core/ccwatch.py: true = restart Control Center by itself when its menu-bar panel hangs while closing",
   "session_reset_hour": 4,
   "chat_timeout_min": 60,
   "chat_effort": "medium",

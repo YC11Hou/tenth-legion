@@ -90,6 +90,21 @@ def blind(route, args: list):
         raise store.NotReady(f"{catalog.PROVIDERS[route.provider]['name']} cannot read pictures")
 
 
+
+def unloaded(ai, req, role, cwd, route):
+    """A runtime without MCP names the connectors it was asked for, to the model and in the job log, never drops them silently."""
+    try:
+        names = sorted(runtime.scope(req, role, cwd, req.prompt))
+    except Exception:       # a broken toolset must not stop the turn
+        names = []
+    for each in (ai, getattr(ai, "box", None)):
+        if each is not None and hasattr(each, "missing"):
+            each.missing = names
+    if names:
+        print(f"Connectors not available with {catalog.PROVIDERS[route.provider]['name']}: {', '.join(names)}", file=sys.stderr)
+    return names
+
+
 def with_guards(req):
     """A run with tools but no settings of its own still gets the ledger that stops double and unasked sends."""
     if req.settings or (req.tools is not None and not set(req.tools) - {"Read"}):
@@ -284,6 +299,8 @@ def main(argv: list) -> int:
             return 1
         ai = adapter(route)(route, req, emit, sid, history, cwd)
         ai.role = role
+        if "mcp" not in route.caps or "gates" not in route.caps:      # connectors are only ever run behind the gate
+            unloaded(ai, req, role, cwd, route)
     except (store.NotReady, request.Unsupported, OSError, ValueError, TypeError) as e:
         why = store.redact(e)
         print(why, file=sys.stderr)

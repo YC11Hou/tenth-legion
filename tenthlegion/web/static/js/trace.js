@@ -8,7 +8,6 @@
 
 const Trace = (() => {
   const STATUS = { queued: t("ui.trace.stQueued"), running: t("ui.trace.stRunning"), done: t("ui.trace.stDone"), failed: t("ui.trace.stFailed"), aborted: t("ui.trace.stAborted") };
-  const KEEP = { inline: 3 };
   const full = new Set();   // ids of thinking / narration steps the reader opened in full; kept across every redraw
   const isLive = (j) => j && (j.status === "running" || j.status === "queued");
   // An agent's name as the page shows it: the Chinese page drops the English "agent" tail;
@@ -17,7 +16,7 @@ const Trace = (() => {
   const shown = (s) => String(s || "").replace(TAIL, "");
   const chip = (text, cls, title) => `<span class="actor ${cls}" title="${esc(title || text)}">${esc(shown(text))}</span>`;
   const jobActor = (j) => j.actor || (j.seq ? t("ui.trace.jobAgentNo", { project: j.project || t("ui.trace.project"), n: j.seq }) : t("ui.trace.jobAgent", { project: j.project || t("ui.trace.project") }));
-  const jobChip = (j) => chip(jobActor(j), "", t("ui.trace.jobTitle", { actor: jobActor(j), id: j.id }));
+  const jobChip = (j) => chip(jobActor(j), "");   // the job id stays out of the chat, tooltip too (M0003 12/21); its sheet shows it
 
   // A job view as received (header + optional steps); `t0` is its start on this device's clock, for live timers.
   function norm(j, old) {
@@ -41,20 +40,13 @@ const Trace = (() => {
   // other) is only its header, else the drawing never ends.
   const inside = new Set();
 
-  // mode: "inline" (inside Tenth Legion's live card), "pin" (one live line under a reply; its steps are in the task panel's
-  // sheet), "nested" (inside a folded trace). The header opens the job's sheet (jobs.js).
+  // One kind of task card in the chat: the header alone, its steps in its sheet (jobs.js) and in
+  // its own tab of the live card. mode "pin": the card under a reply while it runs; "line": the same header as one flat
+  // 20 px row of a step inside the reasoning box or a folded trace, so the box keeps its line grid and holds no card.
   function job(j, mode) {
-    const st = j.status || "queued", live = isLive(j), list = j.steps || [];
-    let body = "";
-    if (mode === "pin" || inside.has(j.id)) { /* header only */ }
-    else if (list.length) {
-      const keep = live ? KEEP[mode] || Infinity : Infinity;
-      body = `<ol class="steps nested job-steps">${steps(list, { live: live && keep !== Infinity, ended: !live, keep, root: jobActor(j), hidden: j.omitted, job: j.id })}</ol>`;
-    } else if (live) body = `<div class="job-note">${t("ui.trace.waitAgent")}</div>`;
-    else if (mode === "nested") body = `<div class="job-note">${t("ui.trace.fullInReport")}</div>`;
-    return `<div class="job ${st}" data-job="${esc(j.id)}" data-mode="${mode}" data-t0="${j.t0 || 0}">
-      <div class="job-hd" data-open-job="${esc(j.id)}" role="button" tabindex="0">${jobChip(j)}<span class="jst ${st}">${STATUS[st] || st}</span><span class="dur">${jobStats(j)}</span></div>
-      ${mode === "nested" ? `<div class="jid">${esc(j.id)}</div>` : ""}${body}</div>`;
+    const st = j.status || "queued", m = mode === "pin" ? "pin" : "line";
+    return `<div class="job ${st}${m === "line" ? " line" : ""}" data-job="${esc(j.id)}" data-mode="${m}" data-t0="${j.t0 || 0}">
+      <div class="job-hd" data-open-job="${esc(j.id)}" role="button" tabindex="0">${jobChip(j)}<span class="jst ${st}">${STATUS[st] || st}</span><span class="dur">${jobStats(j)}</span></div></div>`;
   }
 
   // Traces stored before 2026-10-29 carry Chinese labels / outcomes; read them as Claude Code's names and ⎿ texts.
@@ -175,7 +167,7 @@ const Trace = (() => {
         return `<li class="st agent ${s.state}" ${sid} data-by="${who}" data-as="${esc(as)}"><i class="dot"></i><div class="body"><div class="hd">${head(v.label, v.arg)}${chip(as, "sub")}</div>
           ${sub}${out}</div></li>`;
       }
-      const jobs = (s.jobs || []).map((id) => job(S.jobs[id] || { id, status: "queued", project: "", t0: 0 }, live ? "inline" : "nested")).join("");
+      const jobs = (s.jobs || []).map((id) => job(S.jobs[id] || { id, status: "queued", project: "", t0: 0 }, "line")).join("");
       return `<li class="st ${s.kind} ${s.state}${s.dispatch || jobs ? " dispatch" : ""}" ${sid} data-by="${who}"><i class="dot"></i><div class="body"><div class="hd">${head(v.label, v.arg)}</div>
         ${out}${s.todos ? todos(s.todos) : ""}${s.diff ? Diff.html(s.diff, s.id) : ""}${jobs}</div></li>`;
     };
@@ -331,7 +323,7 @@ const Trace = (() => {
     const b = e.target;
     if (!b.classList || !b.isConnected) return;
     const key = b.classList.contains("tbox") ? "box:" + b.dataset.box : b.classList.contains("think-box") && b.closest("[data-sid]") ? b.closest("[data-sid]").dataset.sid : null;
-    if (key) pos.set(key, { top: b.scrollTop, end: b.scrollHeight - b.clientHeight - b.scrollTop <= 4 });
+    if (key) pos.set(key, { top: b.scrollTop, end: b.scrollHeight - b.clientHeight - b.scrollTop <= 4 + (b.backed || 0) });   // its own stop on a whole line (halfLine) still counts as the end
   }, true);
   // An off-screen (content-visibility skipped) box is not measured, which would resize its message above the reader.
   const skipped = (b) => !!b.checkVisibility && !b.checkVisibility({ contentVisibilityAuto: true });
@@ -353,7 +345,27 @@ const Trace = (() => {
       const to = !p || (p.end && b.classList.contains("following")) ? b.scrollHeight : p.top, g = parseFloat(getComputedStyle(b).lineHeight) || 0;
       // following the end stops on a line (P-03); the reader's own place is restored exactly, so nothing moves under his finger
       b.scrollTop = g && to === b.scrollHeight ? Math.min(b.scrollHeight - b.clientHeight, Math.round(to / g) * g) : to;
+      b.backed = to === b.scrollHeight && !b.classList.contains("following") ? Math.min(halfLine(b), g || Infinity) : 0;
+      b.scrollTop -= b.backed;   // a live box keeps its newest line flush with the bottom under its 2em fade
     });
+  }
+  // At its end a finished box whose steps are not whole lines high (a step's padding) can stop with a line across the top of
+  // its text area, the top padding band (hidden by the mask) cutting off its upper half: back up
+  // until that line starts at the text area's top, as far as the room under the last line allows, so nothing at the bottom is cut.
+  function halfLine(b) {
+    const bt = b.getBoundingClientRect().top + b.clientTop, edge = bt + (parseFloat(getComputedStyle(b).paddingTop) || 0), end = bt + b.clientHeight;
+    const w = document.createTreeWalker(b, NodeFilter.SHOW_TEXT), r = document.createRange();
+    let up = 0, low = -Infinity, n;
+    while ((n = w.nextNode())) {
+      if (!n.data.trim()) continue;
+      r.selectNodeContents(n);
+      for (const f of r.getClientRects()) {
+        if (!f.height || f.height >= 40) continue;
+        low = Math.max(low, f.bottom);
+        if (f.top < edge - 0.5 && f.bottom > edge + 0.5) up = Math.max(up, Math.ceil(edge - f.top));
+      }
+    }
+    return Math.max(0, Math.min(up, Math.floor(end - low)));
   }
   // The reply that replaces the live card takes over the card's box position, so the line read stays in view.
   const adopt = (from, to) => { const p = pos.get("box:" + from); if (p && !pos.has("box:" + to)) pos.set("box:" + to, p); };

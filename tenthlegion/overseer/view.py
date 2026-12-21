@@ -185,6 +185,7 @@ def row(d, it, table=None) -> dict:
             "next": nxt.get("what") or "", "who": nxt.get("who") or "", "due": it.get("due"), "asks": len(it["said"]),
             "created": it["created"], "updated": it["updated"], "closed": it.get("closed"),
             **({"since": owed_since(it, jobs, st)} if st in OWED else {}),
+            **({"back": b} if (b := unread_since(d, it, jobs)) else {}),
             "jobs": [{"id": j["id"], "project": j["project"], "seq": j.get("seq")} for j in jobs
                      if j["status"] in d.LIVE]}
 
@@ -197,9 +198,23 @@ def owed_since(it, jobs, st) -> str:
     return max(back if st == "check" and back else claims or back or [""])     # '': index carries it over
 
 
+def unread_since(d, it, jobs) -> str:
+    """When the oldest job of IT came back that nobody really judged (not compared yet, or marked judged after the judge
+ failed: `unjudged`), whatever the matter's status; '' when none. M0176 f7fd sat unread under 'idle'."""
+    if it.get("closed") or {r["state"] for r in it["reqs"]} <= set(ledger.SETTLED):
+        return ""
+    a = (ledger.meta().get("acts") or {}).get(it["id"]) or {}
+    blind = set(a.get("unjudged") or [])
+    back = [j["finished"] for j in jobs if j["status"] not in d.LIVE and j.get("notified") and j.get("finished")
+            and str(j.get("result") or "").strip() and (j["id"] in blind or uncompared(d, j, a))]
+    return min(back) if back else ""
+
+
 def late(r, now=None) -> bool:
-    """R waits for Tenth Legion's check longer than VERIFY_LATE_S."""
-    return r["status"] in OWED and bool(r.get("since")) and (now or time.time()) - ledger.ts_of(r["since"]) >= VERIFY_LATE_S
+    """R waits for Tenth Legion's check longer than VERIFY_LATE_S: the matter owes a check, or a job of it came back unread."""
+    now = now or time.time()
+    return (r["status"] in OWED and bool(r.get("since")) and now - ledger.ts_of(r["since"]) >= VERIFY_LATE_S) \
+        or (r["status"] != "done" and bool(r.get("back")) and now - ledger.ts_of(r["back"]) >= VERIFY_LATE_S)
 
 
 def tier(r, now=None) -> str:
@@ -215,8 +230,8 @@ def tally(rows, now=None) -> dict:
  stuck; checks Tenth Legion owes and his own future plans are counted apart, never in it."""
     tiers = [tier(r, now) for r in rows]
     n = {k: tiers.count(k) for k in ("backlog", "doing", "paused", "wait", "him", "verify", "notyet")}
-    n["stuck"] = sum(r["status"] in STUCK for r in rows)
-    n["late"] = n["backlog"] - n["stuck"]
+    n["late"] = sum(late(r, now) for r in rows)                 # an overdue check counts as one whatever the status
+    n["stuck"] = n["backlog"] - n["late"]
     n["owed"] = n["verify"] + n["late"]
     n["open"] = n["backlog"] + n["doing"] + n["paused"] + n["wait"] + n["him"]
     return n

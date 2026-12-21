@@ -11,7 +11,9 @@ and 12/18, the Codex week on each found only once jobs failed).
  session row whenever /usage prints one); Codex from the rate_limits Codex writes into its own rollouts
  (~/.codex/sessions), read incrementally into STATE/tokens/codex_quota.jsonl with its tokens per hour and project.
 2. One rule for live and replay (judge): the week at 50 / 75 / 90 %, and once the burn of the last RATE_H hours says it
- fills before it resets; the 5-hour window at 90 %. Each level once per window (backend + window + reset time).
+ fills before it resets; the 5-hour window at 90 %. Each level once per window (backend + window + reset time); the
+ projection again every REPEAT_S while it still holds (
+ told once at 01:24 at 10 %, then nothing while it ran on at about 2 %/h).
 3. The backends in use are the providers of the roles chat / dispatch / judge (ai.store). A switch is said at once with
  the new backend's reading; one whose usage cannot be read is said so and estimated from local token counts (tokens
  per percent learned from a window that could be read), and the estimate goes through the same rules, marked as an estimate.
@@ -37,6 +39,7 @@ from core import home, i18n, localtz  # noqa: E402
 LEVELS, FIVE_LEVELS = (50, 75, 90), (90,)
 RATE_H, RATE_MIN_H = 6, 1.0          # burn over the last 6 h, at least 1 h of readings
 FLOOR, MARGIN_S = 10, 3600           # a projection says nothing under 10 % used; full must come 1 h before the reset
+REPEAT_S = 12 * 3600                 # a projection still saying it fills before the reset is told again after this
 STALE_S = 1800                       # a reading older than this is topped up by an estimate when tokens went since
 GAP_S = 2 * 3600                     # replay: readings that stop this long after 95 % mean it was spent
 KEEP_S = 9 * 86400                   # Codex rollouts and readings looked at
@@ -247,7 +250,7 @@ def judge(series, now, fired) -> dict | None:
     new = [lv for lv in levels if cur["used"] >= lv and lv not in done]
     o = outlook(series, now)
     soon = (cur["window"] == "week" and cur["used"] >= FLOOR and o["full"] and o["full"] < cur["resets"] - MARGIN_S
-            and not fired.get("full"))
+            and now - (fired.get("full") or float("-inf")) >= REPEAT_S)
     if not new and not soon:
         return None
     fired["levels"] = sorted(set(fired["levels"]) | {lv for lv in levels if cur["used"] >= lv})

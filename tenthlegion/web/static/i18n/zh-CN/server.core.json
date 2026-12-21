@@ -361,6 +361,7 @@
   "server.veil.code_first": "甲",
   "server.veil.code_other": "某",
   "server.veil.keep_meaning": "已有文件名，保持原样以免链接失效",
+  "server.veil.unrelated_meaning": "与他所在地和网络无关的用法，保持原样",
   "server.veil.lookup_line": "{code_} = {plain}（{meaning}）",
   "server.veil.place_meaning": "他手机定位地名",
   "server.voice.ctl.check_failed": "新收听进程自检没过，没有切换，旧进程 {old} 继续听（见 state/voicechat/handover-check.log）",

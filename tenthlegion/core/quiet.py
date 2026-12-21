@@ -75,15 +75,17 @@ CAUSE_WINDOW_H = float(os.environ.get("TENTHLEGION_QUIET_WINDOW_H") or 12)
 HELD_MAX = 2_000_000          # bytes of held.jsonl kept before the older half is dropped
 TECH = re.compile(r"[\uff08(][\x00-\x7f]{3,}?[\uff09)]|`[^`]*`|(?:~|/Users|/private|/tmp|/opt)/[^\s\uff0c\u3002\uff1b\uff09)]+"
                   r"|(?:\B\.claude/|\b(?:tenthlegion|tests|dev|skills|context|reference)/)[\w./-]+"
-                  r"|\b[QPRS]\d{8}-\d{4,6}(?:-[0-9a-f]{4})?\b"            # merge / pending / round / scheduled receipts
+                  r"|\b[QPRS]\d{8}-\d{1,6}(?:-[0-9a-f]{0,4})?(?![0-9a-f])"            # merge / pending / round / scheduled receipts
                   r"|\b(?:fix|feat|hotfix|chore|refactor|docs|release|wip-backup)/[A-Za-z0-9_./-]+"  # a branch such as fix/fence-anchor-ac67
                   r"|\b\d{6}-[0-9a-f]{4}\b"                                   # a job's short number such as 010024-4ebc
                   r"|\b[a-z][a-z0-9]*-[0-9a-f]{6}\b"                             # a branch such as daily-231b27
                   r"|\b\d{1,2}\.[a-z][a-z_]*(?::[A-Za-z0-9_]+)?(?![A-Za-z0-9_.])"             # a test unit such as 7.fence_cases
-                  r"|\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b"  # a commit such as b3691efe
-                  r"|\bC\d{3,4}\b"                                            # a review checkpoint such as C207
+                  r"|(?<![0-9A-Za-z])(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}(?![0-9A-Za-z])"  # a commit, also glued to Chinese
+                  r"|(?<![0-9A-Za-z])C\d{3,4}(?![0-9A-Za-z])"                 # a review checkpoint such as C207, C213 (glued too)
+                  r"|(?<![\w-])--[a-z][\w-]*"
+                  r"|\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b"                            # a code name such as hb_doctor # a command-line flag such as --also
                   r"|\b[\w-]+(?:\.[\w-]+)*\.(?:py|jsonl?|md|js|css|swift|sh|txt|log|png|jpe?g|pdf)\b"  # a file name
-                  r"|\bJ\d{8}-\d{6}-[0-9a-f]{4}\b|\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b|\bclaude\s+--resume\s+\S+")
+                  r"|\bJ\d{8}-(?:\d{6}-[0-9a-f]{4}\b)?|\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b|\bclaude\s+--resume\s+\S+")
 RESUME = re.compile(r"\n[^\n]*--resume\b[^\n]*")
 _lock = threading.Lock()
 
@@ -142,9 +144,10 @@ def untech(text: str) -> str:
  without what pointed at them (a 'results in' left with nothing after it, an empty bracket, a doubled separator)."""
     out = re.sub(i18n.heard("patterns.quiet.dangling"), "", TECH.sub("", text or ""))
     out = re.sub(r"(?<=[\s\uff08(])@\s*(?=[\s\uff09)\uff0c,\u3002]|$)", "", out)     # 'branch @ commit' with both gone
-    out = re.sub(r"[\uff08(]\s*[\uff09)]", "", out)
+    out = re.sub(r"[\uff08(][\s.\u2026\u3001,\uff0c]*[\uff09)]", "", out)
     out = re.sub(r"(?<=[\uff08(\u3001\uff0c])\s+|[ \t]+(?=[\uff0c\u3002\uff1b\uff1a\uff09)])", "", out)     # space left before a mark
     out = re.sub(r"\s*([\uff1b;\uff0c,])\s*(?=[\uff1b;\uff0c,\u3002]|$)", "", out, flags=re.M)
+    out = re.sub(r"\u3002{2,}", "\u3002", out)                     # a reason ending on its own full stop
     return re.sub(r"[ \t]{2,}", " ", out).strip()
 
 
@@ -198,6 +201,10 @@ def first_time(sig: str, now: float | None = None) -> bool:
 MOVED_WINDOW_S = 300           # one later time per finished piece within this window (34: three in one second)
 _moved: dict = {}               # (title, stage) -> when its later time was last told
 _unasked: dict = {}             # channel of a block whose own words say he is not needed -> when it was held
+REVIEW_ID = re.compile(r"(?<![0-9A-Za-z])C\d{3,4}(?![0-9A-Za-z])|\b[QPRS]\d{8}-\d{1,6}(?:-[0-9a-f]{0,4})?(?![0-9a-f])"
+                       r"|\bJ\d{8}-(?:\d{6}-[0-9a-f]{4}\b)?|(?<![0-9A-Za-z])P\d{1,3}(?![0-9A-Za-z])|\bK-[a-z]+-\d+\b")     # labels (review, receipt, job, rule): go alone
+RULE_ID = re.compile(r"(?<![0-9A-Za-z])(?:P\d{1,3}|K-[a-z]+-\d+|R\d{1,3})(?![0-9A-Za-z])")     # a rule's number: Tenth Legion's
+LONG_ID = re.compile(r"(?<![\d.,:/\-])\d{7,}(?![\d.,:/\-])")     # a bare catalogue / photo id (40360320)
 SENTENCE = re.compile(r"[^\u3002\uff1b\uff1f\uff01;\n]*(?:[\u3002\uff1b\uff1f\uff01;\n]|$)")
 
 
@@ -217,23 +224,42 @@ def _not_needed():
     return re.compile(i18n.heard("patterns.blocked.not_needed"), re.I)
 
 
-def smooth(text: str) -> str:
+@functools.cache
+def _heard(key):
+    return re.compile(i18n.heard(key))
+
+
+def smooth(text: str, inner: bool = False) -> str:
     """TEXT without technical detail that still reads: an id in brackets is a side note and goes alone (untech); a
  clause leaning on a bare id, path or file goes, and its whole sentence when that is the sentence's first clause,
  keeping the line's lead-in up to a colon (54: "fixed <> merged by <> into main; the live service
  runs <>," read as nonsense)."""
     out, cut_short = [], False
+    text = _heard("patterns.quiet.label_lead").sub("", text or "")      # "per,..." loses the pointer with its rule
+    cut = re.search(r"[\uff08(][^\uff08\uff09()\n]*$", text or "")
+    if cut:                         # a side note cut off at the end (47, 14:37:47)
+        text = text[:cut.start()].rstrip(" \uff0c,\u3001") + "\u3002"
+    cut_short = bool(cut or REVIEW_ID.search(re.sub(r"[\uff08(][^\uff08\uff09()]*[\uff09)]", "", text or "")))
     for sent in SENTENCE.findall(text or ""):
         kept = []
         for n, part in enumerate(clauses(sent)):
-            bare = re.sub(r"[\uff08(][^\uff08\uff09()]*[\uff09)]", "", part)
-            hit = TECH.search(bare)
+            bare = REVIEW_ID.sub("", re.sub(r"[\uff08(][^\uff08\uff09()]*[\uff09)]", "", part))
+            if inner and _heard("patterns.quiet.for_tenthlegion").search(part):    # Tenth Legion's own to-do 
+                kept, cut_short = [], True
+                break
+            hit = TECH.search(bare) or LONG_ID.search(bare)
+            if inner and not hit:       # a folder or rule number used as a word, an internal command (00:40)
+                plain = re.sub(r"[\uff08(][^\uff08\uff09()]*[\uff09)]", "", part)
+                hit = RULE_ID.search(plain) or _heard("patterns.quiet.internal").search(plain)
             if not hit:
                 kept.append(part)
                 continue
             cut_short = True
+            if hit.group(0).startswith("--"):          # a sentence telling someone to pass a flag is not for him
+                kept = []
+                break
             lead = bare[:hit.start()]
-            head = max(lead.rfind("\uff1a"), lead.rfind(":"))
+            head = max(lead.rfind("\uff1a"), max((m.start() for m in re.finditer(r"(?<!\d):|:(?!\d)", lead)), default=-1))
             if head >= 0 and not out and (n == 0 or kept):     # the line's own lead-in ("...done:") stays
                 kept.append(part[:part.find(lead[head:]) + 1])
                 break
@@ -241,8 +267,11 @@ def smooth(text: str) -> str:
                 kept = []
                 break
         if kept:
-            out.append("".join(kept))
-    line = untech("".join(out))
+            said = "".join(kept)
+            if said != sent and sent.rstrip()[-1:] in "\u3002\uff01\uff1f!?" and said.rstrip()[-1:] in "\uff0c,\u3001\uff1b;":
+                said = said.rstrip()[:-1] + sent.rstrip()[-1]      # a dropped last clause keeps its full stop
+            out.append(said)
+    line = untech(RULE_ID.sub("", "".join(out)) if inner else "".join(out))
     if not cut_short:
         return line or untech(text)
     line = re.sub(r"[\uff0c,\uff1a:]\s*(?=[\u3002\uff1b;]|$)", "\u3002", line, flags=re.M)   # left with nothing after it
@@ -273,8 +302,8 @@ def told(key: str, fields: dict, text: str, source: str, now: float):
     if key.startswith("server.pending.") and re.search(i18n.heard("patterns.quiet.his_command"), text):
         keep(text, source, "process", key, why="asks him to run a command: Tenth Legion decides")
         return None
-    if key == "server.looks.moved":
-        piece = (fields.get("title", "").strip(), fields.get("stage", "").strip())
+    if key in ("server.looks.moved", "server.promise.late", "server.promise.late_nobody"):
+        piece = (key[:13], fields.get("title", fields.get("what", "")).strip(), fields.get("stage", "").strip())
         if past(fields.get("at", ""), now) or now - _moved.get(piece, -1e9) < MOVED_WINDOW_S:
             keep(text, source, "process", key, why="a later time already gone or already told for this piece")
             return None
@@ -298,8 +327,14 @@ def gate(text: str, source: str = "", now: float | None = None):
     if kind == "result" and any(c and c in text for c in _unasked):     # the close of a block he never heard of
         keep(text, source, "process", key, why="closes a block that was never his")
         return None
+    if kind == "result" and key == "server.pending.duty_done":     # one whole sentence to him (a cut-off stub)
+        body = text.split("\uff1a", 1)[-1]
+        if all(_heard("patterns.quiet.for_tenthlegion").search(x) for x in [y for y in SENTENCE.findall(body) if y.strip()] or [body]):
+            keep(text, source, "process", key, why="only Tenth Legion's own work in it")      # 
+            return None
+        text = _heard("patterns.quiet.him").sub(lambda m: "you" if m.group(0).isascii() else "\u4f60", whole(text))
     if kind == "result":                    # a result goes out, without the paths and ids the panel keeps
-        out = smooth(text)
+        out = smooth(text, inner=True)
         if out != text:
             log.info("quiet: result told without detail (%s): %s", source, (text or "")[:300])
         return out or text
@@ -309,6 +344,19 @@ def gate(text: str, source: str = "", now: float | None = None):
     first_time(cause(key, fields, text), now)        # its cause stays on record for `list`
     keep(text, source, kind, key, why="Tenth Legion handles it; only a step of his own is told")
     return None
+
+
+def whole(text: str, limit: int = 0) -> str:
+    """TEXT up to its last full sentence within LIMIT characters (0: no limit); a cut-off tail goes, never the head."""
+    text = (text or "").rstrip()
+    if limit and len(text) > limit:
+        text = text[:limit]
+    elif text.endswith(tuple("\u3002\uff01\uff1f!?.\u2026\u300d)\uff09")) or "\n" in text:
+        return text
+    ends = [m.end() for m in re.finditer(r"[\u3002\uff01\uff1f!?\uff1b;]", text)]
+    if not ends:
+        return text
+    return text[:ends[-1]].rstrip("\uff1b;") + ("" if text[ends[-1] - 1] in "\u3002\uff01\uff1f!?" else "\u3002")
 
 
 def tidy(text: str) -> str:
@@ -326,7 +374,16 @@ def report(job: dict, text: str, now: float | None = None):
     import liveness             # tenthlegion/dispatch on sys.path (ops imports dispatch first)
     why = liveness.end_reason(job)
     if not why:
-        return RESUME.sub("", text) if job.get("status") in ("failed", "aborted") else text
+        if job.get("status") in ("failed", "aborted"):
+            return RESUME.sub("", text)
+        out = digest(text)
+        why_kept = idle(out, text)
+        if why_kept:
+            keep(text, "dispatch", "process", "report", why=why_kept)
+            return None
+        if out != text:
+            log.info("quiet: report told as its conclusion (%s): %s", job.get("id"), (text or "")[:300])
+        return out
     if why[0] == "account":
         keep(text, "dispatch", "process", "account", why="goes on by itself on the account signed in now")
         return None
@@ -336,6 +393,66 @@ def report(job: dict, text: str, now: float | None = None):
         return None
     keep(text, "dispatch", "process", why[0], why="the patrol takes it up")
     return None
+
+
+def idle(out: str, text: str) -> str:
+    """Why a finished report's digest OUT is not for him, or "": no conclusion in it at all,
+ or a step not done yet whose next move the report gives to Tenth Legion alone."""
+    body = [l for l in out.splitlines()[1:] if l.strip() and not l.lstrip().startswith(("![", "["))]
+    words = re.sub(r"[\uff08(][^\uff08\uff09()]*[\uff09)]|\W", "", "".join(body))
+    if body and len(words) <= 4:        # a heading alone still says what it is
+        return "no conclusion in it"
+    his = _heard("patterns.quiet.his_step")
+    if (_heard("patterns.quiet.unfinished").search(" ".join(body)) and not his.search(re.sub(r"\u300c[^\u300d]*\u300d?", "", out))
+            and any(_heard("patterns.quiet.for_tenthlegion").search(l) for l in text.splitlines() if l.lstrip().startswith(("#", "*")))):
+        return "not done yet and Tenth Legion's own to take on"
+    return ""
+
+
+def digest(text: str) -> str:
+    """A finished job's report as it reaches him (/ 18:47: whole reports with receipts, commits, test
+ names, script names and Tenth Legion's own to-dos): its heading, its opening conclusion without detail, any line that
+ asks him himself, and its pictures and files; the Agent panel and the job record keep the whole report."""
+    lines = (text or "").splitlines()
+    head = next((i for i, l in enumerate(lines) if l.strip()), None)
+    if head is None:
+        return text
+    media = re.compile(r"^\s*!?\[[^\]]*\]\((?:rich:|file:|https?:|/)[^()\s]*\)\s*$")
+    paras, cur = [], []
+    for l in lines[head + 1:]:
+        if l.strip():
+            cur.append(l)
+        elif cur:
+            paras.append(cur)
+            cur = []
+    paras += [cur] if cur else []
+    gist, took = "", ""
+    for para in paras:
+        words = ""
+        for l in para:
+            l = re.sub(r"^\s*(?:[-*]|\d+[.)])\s+", "", l.strip())
+            if l and not media.match(l):
+                words += ("" if not words or re.search(r"[\u3002\uff1b\uff1a:\uff01\uff1f.!?]$", words) else "\uff1b") + l
+        words = re.sub(r"\*+|__|`", "", words.split("\U0001f50e")[0]).strip()      # the supervisor's note is Tenth Legion's
+        if (not words or para[0].lstrip().startswith(("#", "|", "-", "\U0001f50e")) or re.match(r"^\d+[.)]\s", para[0].strip())
+                or _heard("patterns.quiet.preamble").match(words)):
+            continue
+        took += words
+        if len(took) < 30:              # "Research done. Conclusion first." says nothing yet: read on
+            continue
+        if took:
+            gist = smooth(took, inner=True)
+            if gist and not re.search(r"[\u3002\uff01\uff1f.!?]$", gist):
+                gist = gist.rstrip("\uff0c,\uff1b;\uff1a: ") + "\u3002"
+            break
+    if not gist and took:
+        gist = smooth(took, inner=True)
+    his = [smooth(re.sub(r"^\s*(?:[-*]|\d+[.)])\s*|\*+", "", l), inner=True) for l in lines[head + 1:]
+           if _heard("patterns.quiet.his_step").search(re.sub(r"\u300c[^\u300d]*\u300d?", "", l)) and not media.match(l)
+           and not _heard("patterns.quiet.for_tenthlegion").search(l) and not _not_needed().search(l)]
+    pics = [l.strip() for l in lines[head + 1:] if media.match(l)]
+    body = [x for x in [gist] + [h for h in his if h != gist] if x]
+    return "\n".join([lines[head].strip()] + list(dict.fromkeys(body)) + ([""] + pics if pics else []))
 
 
 def owner(job: dict) -> str:

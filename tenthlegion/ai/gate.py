@@ -30,6 +30,17 @@ NO_GATE = "Tenth Legion's safety checks cannot run on this AI, so it may only re
 # Codex's own parallel helpers (multi-agent tools): refused, and the model is told plainly so it stops asking again
 # (12/19-12/21: 1049 refused spawn_agent calls in 54 sessions, up to 202 in one).
 HELPER = re.compile(r"spawn_agent|wait_agent|send_input|close_agent|interrupt_agent|followup_task|list_agents|collaboration", re.I)
+# With helpers on (state "helpers", multi_agent v1 only): a new child is Claude Code's Agent call (deny rules, load gate),
+# the rest only manage children whose every own call comes back through this gate.
+SPAWN, MANAGE = "spawn_agent", ("wait_agent", "send_input", "close_agent", "resume_agent")
+# What a dispatched or chat agent on Codex is told in place of Claude Code's Agent-tool paragraph.
+HELPERS_ON = ("Parallel subagents: when the task holds independent pieces of work (several files, documents, form sections, "
+              "searches, modules, checks), do not do them one after another. Load spawn_agent with tool_search if it is not "
+              "listed, then start up to 3 helpers with spawn_agent, each with a self-contained message (goal, files, what to "
+              "return); keep working on your own part, then call wait_agent on them and integrate and verify their results "
+              "before your final answer, and close_agent the ones you no longer need. Their commands, edits and connector "
+              "calls pass the same safety checks as yours; your turn ends only after all of them have finished. Do small or "
+              "strictly sequential work yourself.")
 HELPERS_OFF = (". Parallel helpers are not available in Tenth Legion on this AI; every such call is refused. Do not call it again: "
                "do the work yourself in this thread.")
 
@@ -172,10 +183,16 @@ def codex_name(server: str) -> str:
     return re.sub(r"[^A-Za-z0-9_]", "_", server)
 
 
-def codex_calls(d: dict, cwd: str, servers=()) -> list:
+def codex_calls(d: dict, cwd: str, servers=(), helpers=False) -> list:
     """The tool call in a Codex hook payload under Claude Code's names; None when it must not run at all."""
     name, inp = d.get("tool_name") or "", d.get("tool_input")
     inp = inp if isinstance(inp, dict) else {"input": inp}
+    if helpers and re.fullmatch(r"(?:multi_agent_v1)?" + SPAWN, name):
+        told = str(inp.get("message") or "") or "\n".join(str(i.get("text") or i.get("path") or "") for i in inp.get("items") or [] if isinstance(i, dict))
+        return [("Agent", {"description": told[:80], "prompt": told,
+                           "subagent_type": "codex", **({"model": inp["model"]} if inp.get("model") else {})})]
+    if helpers and re.fullmatch(r"(?:multi_agent_v1)?(" + "|".join(MANAGE) + ")", name):
+        return [(re.sub(r"^multi_agent_v1", "", name), inp)]
     if name == "apply_patch":
         return patch_calls(inp.get("command") or inp.get("input") or "", cwd) or None
     if name.startswith("mcp__"):
@@ -221,7 +238,7 @@ def codex_hook(state: Path) -> int:
         d, conf = json.load(sys.stdin), json.loads(state.read_text(encoding="utf-8"))
         event, cwd = d.get("hook_event_name") or event, d.get("cwd") or conf["cwd"]
         gate = Gate(conf["settings"], cwd, conf["session"])
-        calls = codex_calls(d, cwd, conf.get("servers") or ())
+        calls = codex_calls(d, cwd, conf.get("servers") or (), conf.get("helpers") is True)
         if event == "PostToolUse":
             note = "\n\n".join(x for x in (gate.after(n, i, d.get("tool_response"), d.get("tool_use_id") or "") for n, i in calls or []) if x)
             reason = ""
@@ -231,7 +248,7 @@ def codex_hook(state: Path) -> int:
             reason = "the Tenth Legion run this belongs to has ended"     # Codex left over after its adapter was killed
         else:
             allowed = conf.get("tools")
-            off = [n for n, _ in calls if allowed is not None and n not in allowed]
+            off = [n for n, _ in calls if allowed is not None and n not in allowed and n not in MANAGE]
             reason = NO_GATE.format(tool=off[0]) if off else next(
                 (w for w in (gate.before(n, i, d.get("tool_use_id") or "") for n, i in calls) if w), "")
         if event == "PreToolUse":

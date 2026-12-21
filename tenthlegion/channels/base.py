@@ -82,6 +82,10 @@ class Channel:
     def send(self, chat_id, text):
         raise NotImplementedError
 
+    def send_quiet(self, chat_id, text):
+        """A reply that must raise no notification banner; channels without the choice send it."""
+        self.send(chat_id, text)
+
     def send_rich(self, chat_id, reply):
         """A reply with media (core.rich.Reply); channels that cannot attach files name the stored paths instead."""
         self.send(chat_id, reply.plain(refs=True))

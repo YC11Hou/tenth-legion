@@ -72,9 +72,9 @@ def capability_view(route, lang=None, signed=None, tested=False):
     notes = []
     for name in catalog.lost(route.caps):
         key = "ai.lose." + name
-        if route.runtime == "codex" and name in ("subagents", "terminal", "background"):
+        if route.runtime == "codex" and name in ("terminal", "search"):
             key = "ai.codex." + name
-            states[name] = "policy" if name != "terminal" else "unconnected"
+            states[name] = "policy" if name == "search" else "unconnected"
         elif name == "background" and "tools" in route.caps and route.runtime in ("builtin", "acp"):
             key = "ai.foreground"
         elif route.runtime == "codex" and name == "usage":

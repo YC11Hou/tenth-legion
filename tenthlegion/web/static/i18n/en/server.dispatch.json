@@ -240,6 +240,7 @@
   "server.inbox.notice": "📨 Addition #{n} · <NAME> {at}: {words}",
   "server.later.date": "a date",
   "server.later.dup": "↷ Not held: \"{step}\" waits on something outside ({blocked_on}); timed dispatch {id} ({shown}) already exists, not created again",
+  "server.later.own": "↷ No timed dispatch: \"{step}\" is Tenth Legion's own recheck or background task, watched by its own background task; only a fixed outside date becomes a timed dispatch",
   "server.later.join_step": "{step}. {blocked_on}",
   "server.later.later": "📌 Not held: \"{step}\" waits on something outside ({blocked_on}) with no date; recorded as [{proj}] start condition {id} for later, which Initiative reads on every survey, done once the condition is met",
   "server.later.no_date": "no date given",

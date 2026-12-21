@@ -254,7 +254,19 @@ class Discord(Channel):
                     log.warning("discord: cannot log in (%s: %s), again in %d s; every other channel goes on", type(e).__name__, e, wait)
                     await asyncio.sleep(wait)
                     wait = min(wait * 2, 60)
-            await client.connect(reconnect=True)
+            # gateway.discord.gg was unreachable while discord.com was not: the first handshake failing
+            # leaves client.ws None and connect dies on it, which ended the whole service every 20 s; wait it out instead.
+            wait = 5
+            while True:
+                try:
+                    await client.connect(reconnect=True)
+                    return
+                except (aiohttp.ClientError, OSError, asyncio.TimeoutError, AttributeError) as e:
+                    if self._down_since is None:
+                        self._down_since = time.monotonic()
+                    log.warning("discord: gateway unreachable (%s: %s), again in %d s; every other channel goes on", type(e).__name__, e, wait)
+                    await asyncio.sleep(wait)
+                    wait = min(wait * 2, 60)
 
     def run(self, on_message):
         import discord

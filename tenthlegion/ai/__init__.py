@@ -44,6 +44,14 @@ def has(role: str, capability: str, session: str | None = None) -> bool:
         return False
 
 
+def runtime_of(role: str, session: str | None = None) -> str:
+    """The runtime of the AI chosen for ROLE ("claude-code", "codex",...), "" when none is ready."""
+    try:
+        return store.route(role, session).runtime
+    except store.NotReady:
+        return ""
+
+
 def native_summaries(role, session=None):
     """Only the first-party Claude route supplies the historical public summary stream."""
     try:

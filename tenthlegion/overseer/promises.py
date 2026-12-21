@@ -59,6 +59,9 @@ MORE_S = 2 * 86400              # a kept promise's folder is watched this long f
 FILM, EXTS = ("mp4", "mov", "m4v", "webm"), "mp4|mov|m4v|webm|pdf|png|jpe?g|webp|gif|mp3|m4a|wav|pptx|docx|xlsx|zip|md|txt|srt|vtt"
 TEXT = (".md", ".txt", ".srt", ".vtt")      # a transcript, notes, subtitles: whole once steady, no end marker to read
 FIT = 0.3                                   # share of the promise's words a job's task must have to be the work behind it
+LISTS = ("index.md", "readme.md")           # an index names every piece and is none of them
+PICS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".heic")
+READ_MAX = 16000                            # characters of a file's own words compared with the promise
 NAME = re.compile(r"[^\s`'\"()<>\[\]|\u3000-\u303f\uff0c\uff1b\uff1a\uff08\uff09\u300c\u300d]+?\.(?:" + EXTS + r")(?![A-Za-z0-9])", re.I)
 _p = lambda name: re.compile(i18n.pattern("patterns.promise." + name), re.I)        # noqa: E731
 HM = re.compile(r"(?<!\d)(\d{1,2})\s*[:\uff1a]\s*(\d{2})(?!\d)")
@@ -70,7 +73,7 @@ HEARD = {"type": "object", "properties": {
     "delivered": {"type": "array", "items": STR}, "dropped": {"type": "array", "items": STR}}, "required": ["promises", "delivered", "dropped"]}
 AHEAD = {"type": "object", "properties": {"on_time": {"type": "boolean"}, "ready_at": STR, "why": STR}, "required": ["on_time", "ready_at", "why"]}
 
-_busy, _steady, _shas, _tail = set(), {}, {}, {"at": 0, "ino": 0}
+_busy, _steady, _shas, _tail, _reads = set(), {}, {}, {"at": 0, "ino": 0}, {}
 _guard, _line = threading.Lock(), threading.Semaphore(2)
 
 
@@ -234,6 +237,8 @@ def arrived(line, rows):
     """LINE shows files: a promise whose piece is among them is kept, whoever sent it."""
     got = " ".join(names(line))
     for r in rows:
+        if ledger.ts_of(line["ts"]) < r["said"]:    # what he had before the word is not the piece promised (as in land)
+            continue
         hit = next((p for p in places(r) if sha(p) and sha(p) in got), None)
         sent = next((x for x in r.get("shas") or [r.get("sha")] if x and x in got), "")
         if hit or sent:
@@ -411,7 +416,7 @@ def told_files(job) -> list:
         found = NAME.findall(text)
         full = [x for x in found if "/" in x]
         for x in full + [x for x in found if "/" not in x]:
-            out += [str(p) for p in expand(x, job, full)]
+            out += [str(p) for p in expand(x, job, full) if "/" in x or full or p.is_file()]     # a guessed place only once it exists
     return list(dict.fromkeys(out))[:FILES_MAX]
 
 
@@ -517,8 +522,10 @@ def found(d, r, now):
 def settling(r, job, now) -> bool:
     """The work has ended and a piece of this promise is there, newer than the word, waiting out its steady time."""
     for p in places(r, job):
-        st, seen = p.stat(), _steady.get(str(p))
-        if max(st.st_mtime, st.st_ctime) >= r["said"] and (not seen or now - seen[1] < PLAIN_S + 30):
+        st = p.stat()
+        if (_steady.get(str(p)) or (None,))[0] != (st.st_size, st.st_mtime_ns):    # 12/21: a file ready never looks at
+            _steady[str(p)] = ((st.st_size, st.st_mtime_ns), now)                  # was "settling" for ever, nothing said at 09:20
+        if max(st.st_mtime, st.st_ctime) >= r["said"] and now - _steady[str(p)][1] < PLAIN_S + 30:
             return True
     return False
 
@@ -547,20 +554,70 @@ def task(job) -> str:
 
 def owns(r, f, job=None, others=None, now=None) -> bool:
     """File F is R's own piece (bound to the B-site page of another matter, 22:30 sent's
- storyboard inherited it): anything in R's own folder; elsewhere never a file that plainly fits another piece of
- the conversation better; then one whose name says it is R, a text piece when R is one, or a file R's own work (its
- task fits R) was told to make or made after the word."""
-    p = Path(str(f))
+ storyboard inherited it): anything in R's own folder; elsewhere never an index, never a file that plainly fits
+ another piece of the conversation better. A file that can be read is judged by its content (12/21 'front-end polish finished product'
+ took the 'settings-about' readback because both names start with 'front-end'): its own words must carry the promise's words,
+ whatever its name says, unless R's own work was told to make that very path. One that cannot be read (a film, not made yet): its
+ name says it is R, or R's own work was told to make it or made it after the word."""
+    p, what = Path(str(f)), base(r["what"])
     if r.get("id") and p.parent == folder(r):
         return True
-    mine = like(r["what"], p.stem)
+    if p.name.lower() in LISTS:
+        return False
+    mine = like(what, p.stem)
     if any(like(x["what"], p.stem) > max(mine, FIT - 0.01) for x in (rivals(r, now) if others is None else others)):
         return False
-    if mine > 0 or p.suffix.lower() in TEXT and _p("text").search(r["what"] or ""):
+    ours = bool(job) and like(what, task(job)) >= FIT
+    if ours and str(p) in told_files(job):          # the place agreed with the work behind it
         return True
-    if not job or like(r["what"], task(job)) < FIT:
-        return False
-    return str(p) in told_files(job) or not p.exists() or fresh(p, r["said"])       # a place agreed before it is made
+    said = p.suffix.lower() in TEXT and _p("text").search(what)     # a transcript's words are what was said, not R's
+    body = None if said else reads(p)
+    if body is not None and len(ledger.norm(body)) >= 12:          # a picture with a few words says nothing either way
+        return like(what, body) >= FIT
+    if mine >= FIT or said:
+        return True
+    return ours and (not p.exists() or fresh(p, r["said"]))       # a place agreed before it is made
+
+
+def reads(p) -> str | None:
+    """P's own words: a text file its text, a picture what on-device OCR reads, a PDF its text; None when nothing can be
+ read (missing, a film, a sound, the reader away). Cached by size and time; runs beside the beat, never on the loop."""
+    try:
+        st = p.stat()
+    except OSError:
+        return None
+    key = (str(p), st.st_size, st.st_mtime_ns)
+    if key not in _reads:
+        _reads[key] = read_now(p)
+        if len(_reads) > 2000:
+            _reads.pop(next(iter(_reads)))
+    return _reads[key]
+
+
+def read_now(p) -> str | None:
+    ext = p.suffix.lower()
+    try:
+        if ext in TEXT:
+            with open(p, encoding="utf-8", errors="ignore") as fh:
+                return fh.read(READ_MAX)
+        if ext in PICS:
+            import donecheck
+            return " ".join(str(x.get("t") or "") for x in donecheck.READ(str(p)).get("lines") or [])[:READ_MAX]
+        if ext == ".pdf":
+            tool = shutil.which("pdftotext") or "/opt/homebrew/bin/pdftotext"
+            out = subprocess.run([tool, "-l", "6", "-q", str(p), "-"], capture_output=True, text=True, timeout=30)
+            return out.stdout[:READ_MAX] if out.returncode == 0 else None
+    except Exception as e:                          # noqa: BLE001 (unreadable: judged by its name as before)
+        print(f"promises: cannot read {p.name}: {type(e).__name__}", file=sys.stderr)
+    return None
+
+
+def base(what) -> str:
+    """WHAT without the corrected-version marks again put on it."""
+    tail, what = i18n.t("server.promise.fixed", what="").strip(), str(what or "").rstrip()
+    while tail and what.endswith(tail) and len(what) > len(tail):
+        what = what[:-len(tail)].rstrip()
+    return what
 
 
 def one_clock(d, r):
@@ -619,13 +676,27 @@ def ended(p) -> bool:
     return {"pdf": b"%%EOF" in tail, "png": b"IEND" in tail, "jpg": b"\xff\xd9" in tail, "jpeg": b"\xff\xd9" in tail}.get(ext, True)
 
 
+_written = {}     # path -> (size, mtime_ns) of a look that found no writer
+
+
 def written(p) -> bool:
-    """Some process holds the file open for writing."""
+    """Some process holds the file open for writing. lsof walks every process (~1.6 s, 0.8 s CPU): a file unchanged
+ since a look that found no writer is not asked again; one found open is asked every time (four
+ finished pictures were asked every few seconds, the service's own load)."""
+    st = p.stat()
+    key, mark = str(p), (st.st_size, st.st_mtime_ns)
+    if _written.get(key) == mark:
+        return False
     try:
         r = subprocess.run(["/usr/sbin/lsof", "-w", "-Fa", "--", str(p)], capture_output=True, text=True, timeout=15)
-        return any(x in ("aw", "au") for x in r.stdout.split())
+        hit = any(x in ("aw", "au") for x in r.stdout.split())
     except (OSError, subprocess.SubprocessError):
         return False
+    if hit:
+        _written.pop(key, None)
+    else:
+        _written[key] = mark
+    return hit
 
 
 def whole(p, now) -> bool:
@@ -774,7 +845,7 @@ def send(d, r, files, c, tell, now):
 def again(d, r, c, tell, now):
     """The look found faults in a piece he already has: the corrected one is promised too, and he is told when."""
     at = round_up(now + 45 * 60)
-    what = i18n.t("server.promise.fixed", what=r["what"])
+    what = i18n.t("server.promise.fixed", what=base(r["what"]))     # replaced, never stacked
     me = dict(r, id="", fixes=r["id"], what=what, said=now)
     keep = [f for f in r["files"] if owns(me, f, leaf(d, r), now=now)]
 
@@ -891,6 +962,10 @@ def resume(d, r, job) -> tuple:
             return dict(job, bound=True), ""
     if job["status"] in d.LIVE:
         return dict(job, bound=True), ""
+    other = sibling(d, job)
+    if other:                                       # 459d re-took while M0003's 4d2d stood queued
+        put(r["id"], job=other["id"])
+        return dict(other, bound=True), ""
     try:
         folder(r).mkdir(parents=True, exist_ok=True)
         got = d.follow(job["id"], i18n.t("prompts.promise.resume", what=r["what"], at=clock(r["first"]), folder=folder(r)))
@@ -899,6 +974,15 @@ def resume(d, r, job) -> tuple:
     nxt = got.get("continued") or got.get("job") or job
     put(r["id"], job=nxt["id"])
     return nxt, ""
+
+
+def sibling(d, job):
+    """A live job of the open ledger matter JOB's chain belongs to: the matter's work goes on there, never twice."""
+    ids = view.roots(d, job)
+    held = [set(it["jobs"]) for it in ledger.items() if not it.get("closed") and ids & set(it["jobs"])]
+    if not held:
+        return None
+    return next((j for j in d.live_jobs() if not j.get("standing") and any(view.roots(d, j) & h for h in held)), None)
 
 
 def stuck(d, r, job, why, tell, now):

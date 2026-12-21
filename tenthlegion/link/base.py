@@ -280,14 +280,13 @@ class Base:
         return out
 
     def device_relays(self) -> list:
-        """The list devices get: the ingress the Base reached last first, and only ingresses that answer
- their status probe: a stopped one (a parked ingress) cost the phone its 6 s connect timeout whenever
- the first try failed. All down: the whole list."""
+        """The list devices get: the configured order (`relay` first), only ingresses that answer their status probe
+. Never the Base's own current ingress
+ first: what this Mac reaches says nothing of the phone's network; one lost connect at left the
+ Base on workers.dev and every phone cold start from 21:35 waited 6 s on it (7.2-7.8 s). All down: the whole list."""
         urls = self.relays()
-        i = self.relay_at % len(urls) if urls else 0
-        ordered = urls[i:] + urls[:i]
-        live = [u for u in ordered if u not in self.down]
-        return live or ordered
+        live = [u for u in urls if u not in self.down]
+        return live or urls
 
     @staticmethod
     def status_url(relay: str, hid: str) -> str:
@@ -790,6 +789,8 @@ def reply_item(line: bytes):
         return None
     item = ev.get("item") or {}
     if ev.get("type") != "chat" or item.get("role") != "tenthlegion" or not str(item.get("text") or "").strip():
+        return None
+    if item.get("nopush"):          # a command's own line: no banner on any device
         return None
     return {"id": str(item.get("id") or ""), "conv": item.get("conv") or ev.get("conv") or "home",
             "text": str(item["text"])}

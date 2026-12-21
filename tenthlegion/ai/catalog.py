@@ -26,9 +26,10 @@ _FULL = frozenset(CAPABILITIES)
 RUNTIMES = {
     "claude-code": _FULL,
     # Codex exposes webrun, but Tenth Legion's PreToolUse gate rejects it even for a read-only open.
-    "codex": frozenset({"tools", "gates", "resume", "stream", "steer", "mcp", "images"}),
-    "builtin": frozenset({"tools", "gates", "resume", "stream", "steer"}),
-    "acp": frozenset({"tools", "gates", "resume", "stream"}),
+    # Parallel helpers: Codex's own (multi_agent v1), each child's calls behind the same gate, the turn waiting for them.
+    "codex": frozenset({"tools", "gates", "resume", "stream", "steer", "mcp", "images", "background", "subagents"}),
+    "builtin": frozenset({"tools", "gates", "resume", "stream", "steer", "mcp"}),
+    "acp": frozenset({"tools", "gates", "resume", "stream", "mcp"}),     # connectors only behind the gated tenthlegion connector (acp.py)
 }
 GROUPS = ("plan", "cloud", "key", "host", "local", "custom")
 

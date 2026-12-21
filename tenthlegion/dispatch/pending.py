@@ -1091,7 +1091,8 @@ def finish_duty(state, it, ans, job=None):
     """Store what Tenth Legion did on a duty item (ANS: DUTY_SCHEMA, None when the run itself failed) and the one chat line
  duty_notices posts."""
     ans = ans or {"outcome": "failed", "result": i18n.t("server.pending.duty_no_result")}
-    res = " ".join(str(ans.get("result") or "").split())[:200]
+    from core import quiet      # same path as core.i18n above
+    res = quiet.whole(" ".join(str(ans.get("result") or "").split()), 200)       # whole sentences, never a stub
     it["history"] = (it.get("history") or []) + [{"at": now_iso(), "state": ans.get("outcome"), "why": res}]
     if ans.get("outcome") == "done":
         it.update(status="done", closed=now_iso(), closed_by="tenthlegion", result=res,

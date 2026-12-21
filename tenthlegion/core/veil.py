@@ -18,9 +18,8 @@ records never state them plainly.
  last pass (core/ops.py veil_keeper). Never blocks a writer: until the codebook is loaded, text passes unchanged
  and the next sweep catches it.
 
-CLI: veil.py status | init | lookup CODE | rules | add (JSON lines on stdin) | keep (names on stdin) | scan [PATH..]
- | apply [--all] [PATH..]
- | verify STAMP | restore STAMP PATH
+CLI: veil.py status | init | lookup CODE | rules | add (JSON lines on stdin) | keep [--unrelated] (names on stdin)
+ | scan [PATH..] | apply [--all] [PATH..] | unveil (JSON lines on stdin) | verify STAMP | restore STAMP PATH
 """
 import base64
 import hashlib
@@ -195,11 +194,12 @@ def gen_code(name: str) -> str:
     return "".join(out)
 
 
-def _bounded(plain: str) -> str:
+def _bounded(plain: str, keep: bool = False) -> str:
     """Regex for PLAIN; an ASCII word edge must not touch another word character (ids, base64 and sealed blobs hold
- letter runs like the ASCII phrases)."""
+ letter runs like the ASCII phrases). A KEEP phrase holds from its first letter on, whatever comes before it (a
+ terminal's cursor code ends in a letter: ESC[103G glued to "Bilibili's firewall" in a.tty)."""
     word = re.compile(r"[A-Za-z0-9]")
-    pre = r"(?<![A-Za-z0-9_+/=-])" if word.match(plain[0]) else ""
+    pre = r"(?<![A-Za-z0-9_+/=-])" if word.match(plain[0]) and not keep else ""
     post = r"(?![A-Za-z0-9_])" if word.match(plain[-1]) else ""
     return pre + re.escape(plain) + post
 
@@ -217,7 +217,7 @@ class Book:
         self.keeps = sorted({r["plain"] for r in data.get("rules", []) if r.get("kind") == "keep" and r.get("plain")})
         self.table.update({k: k for k in self.keeps})
         plains = sorted(self.table, key=len, reverse=True)
-        self.rx = re.compile("|".join(map(_bounded, plains))) if plains else None
+        self.rx = re.compile("|".join(_bounded(p, self.table[p] == p) for p in plains)) if plains else None
         btab = {}
         for p, c in self.table.items():
             btab[p.encode()] = c.encode()
@@ -227,7 +227,7 @@ class Book:
         self.btab = btab
         bp = sorted(btab, key=len, reverse=True)
         raw = {p.encode() for p in self.table}       # JSON-escaped variants end in hex digits: never word-bounded
-        self.brx = re.compile(b"|".join(_bounded(x.decode()).encode() if x in raw else re.escape(x) for x in bp)) if bp else None
+        self.brx = re.compile(b"|".join(_bounded(x.decode(), btab[x] == x).encode() if x in raw else re.escape(x) for x in bp)) if bp else None
         self.hunt = [p for p, c in self.table.items() if p != c]      # what a text must hold before rx is worth running
         self.bhunt = [p for p, c in btab.items() if p != c]
 
@@ -434,17 +434,19 @@ def patches(data: bytes, b: Book):
     return sorted(out)
 
 
-def keep_names(names) -> int:
+def keep_names(names, unrelated=False) -> int:
     """Record existing file / folder names (stems) that hold a phrase as keep rules, so records naming them still
- point at them; returns how many were new."""
+ point at them; with UNRELATED, whole phrases where a word means something else (a continent, a company, a site's
+ own firewall: 2026-12-18 a reply on Napoleon was coded) are kept as written. Returns how many were new."""
     b = load()
     if b is None or b.rx is None:
         return 0
     have, new = set(b.table), []
+    meaning = i18n.t("server.veil.unrelated_meaning" if unrelated else "server.veil.keep_meaning")
     for n in names:
-        stem = n.rsplit(".", 1)[0] if "." in n[1:] else n
+        stem = n.rsplit(".", 1)[0] if "." in n[1:] and not unrelated else n
         if stem and stem not in have and any(p in stem for p in b.hunt) and any(b.table.get(m.group(0)) != m.group(0) for m in b.rx.finditer(stem)):
-            new.append({"plain": stem, "code": stem, "kind": "keep", "meaning": i18n.t("server.veil.keep_meaning"), "added": time.time()})
+            new.append({"plain": stem, "code": stem, "kind": "keep", "meaning": meaning, "added": time.time()})
             have.add(stem)
     if new:
         save_rules(b.data.get("rules", []) + new, b.data)
@@ -688,6 +690,144 @@ def sweep_out(since=0.0, pace=PACE_MB_S, timeout=1800, mark: Path = None) -> dic
     return json.loads(r.stdout.strip().splitlines()[-1] or "{}")
 
 
+_UESC = re.compile(r"\\u([0-9a-fA-F]{4})")
+
+
+def _plain_of(s: str) -> str:
+    return _UESC.sub(lambda m: chr(int(m.group(1), 16)), s)
+
+
+def check_row(ctx: bytes, at: int, old: bytes, new: bytes, b: "Book") -> "str | None":
+    """Why the row OLD -> NEW at AT of CTX may not be written, or None. NEW must be what the codebook's own phrases made
+ OLD from (a reversal, never other text) and a keep rule must now cover it (else the next sweep codes it again)."""
+    if len(old) != len(new) or old == new:
+        return "shape"
+    if ctx[at:at + len(old)] != old:
+        return "changed"
+    bare = Book({"rules": [r for r in b.data.get("rules", []) if r.get("kind") != "keep"]})
+    try:
+        po, pn = _plain_of(old.decode()), _plain_of(new.decode())
+    except UnicodeDecodeError:
+        return "shape"
+    if bare.coded(pn) != po or (b"\\u" in old) != (b"\\u" in new):
+        return "not-a-code"
+    ctx = ctx[:at] + new + ctx[at + len(old):]
+    if any(a < at + len(new) and a + len(o) > at for a, o, _ in patches(ctx, b)):
+        return "not-kept"
+    return None
+
+
+def seal_copy(path: Path, stamp: str, data: bytes = None):
+    """PATH (or DATA, its bytes now) sealed into backups/STAMP before it is changed; `restore STAMP REL` reads it back."""
+    dst = home() / "backups" / stamp / (_rel(path) + ".veil")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(seal_bytes(path.read_bytes() if data is None else data, "veil-backup"))
+
+
+def queue_file() -> Path:
+    return home() / "unveil-queue.jsonl"
+
+
+def queue(rows):
+    """Rows this process may not write (an agent's fence keeps the chat logs read-only), handed to the service: its web
+ side puts them back in memory and on disk (WebApp.unveil_records), checked again there."""
+    q = queue_file()
+    q.parent.mkdir(parents=True, exist_ok=True)
+    with open(q, "a", encoding="utf-8") as f:
+        for r in rows:
+            f.write(json.dumps({k: r[k] for k in ("path", "off", "old", "new")}, ensure_ascii=False) + "\n")
+
+
+def queued() -> list:
+    try:
+        return [json.loads(l) for l in queue_file().read_text(encoding="utf-8").splitlines() if l.strip()]
+    except (OSError, ValueError):
+        return []
+
+
+def settle(rows, results):
+    """Queue rows now answered are taken out; what was done or refused is kept beside it (unveil-done.jsonl)."""
+    key = lambda r: (r["path"], int(r.get("off", -1)))
+    q, gone = queue_file(), {key(r) for r in rows}
+    left = [r for r in queued() if key(r) not in gone]
+    tmp = q.with_suffix(".tmp")
+    tmp.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in left), encoding="utf-8")
+    tmp.replace(q)
+    with open(home() / "unveil-done.jsonl", "a", encoding="utf-8") as f:
+        for r in results:
+            f.write(json.dumps({**r, "at": time.time()}, ensure_ascii=False) + "\n")
+
+
+def recode(paths) -> list:
+    """Records still holding phrases the codebook has gained since they were last swept (2026-12-21: 4485 in 112
+ files), coded now: in place with a sealed backup where this process may write, else queued for the service
+ ({"path", "recode": true}), whose chat logs code them from memory (ChatLog.recode). Returns (path, verdict)."""
+    stamp, out, later = datetime.now().strftime(REC_TZ) + "-recode", [], []
+    b = load()
+    for p in (Path(x).absolute() for x in paths):      # queued rows are read by the service in its own folder
+        try:
+            data = p.read_bytes()
+        except OSError:
+            out.append((str(p), "missing"))
+            continue
+        if not patches(data, b):
+            out.append((str(p), "clean"))
+            continue
+        if not os.access(p, os.W_OK):
+            later.append({"path": str(p), "recode": True})
+            out.append((str(p), "queued"))
+            continue
+        done = sweep([p], backup=home() / "backups" / stamp)
+        out.append((str(p), f"coded {sum(done.values())}"))
+    if later:
+        q = queue_file()
+        q.parent.mkdir(parents=True, exist_ok=True)
+        with open(q, "a", encoding="utf-8") as f:
+            for r in later:
+                f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    return out
+
+
+def unveil(rows, stamp: str) -> dict:
+    """Put back phrases a sweep coded where they meant something unrelated. ROWS:
+ {path, off, old, new}, OLD the bytes on disk now, NEW the same length (check_row). Each file is sealed into
+ backups/STAMP first; a file this process may not write is queued for the service (verdict "queued").
+ Returns {"done": n, "<why>": n} and the per-row verdicts in "rows"."""
+    b, out, sealed, later = load(), {"done": 0, "rows": []}, set(), []
+    for r in rows:
+        path, off, old, new = Path(r["path"]), int(r["off"]), r["old"].encode(), r["new"].encode()
+        lo = max(0, off - 64)
+        try:
+            with open(path, "rb") as f:
+                f.seek(lo)
+                ctx = f.read(off - lo + len(old) + 64)
+            why = check_row(ctx, off - lo, old, new, b)
+        except OSError:
+            why = "missing"
+        if not why:
+            try:
+                with open(path, "r+b") as f:
+                    if path not in sealed:
+                        seal_copy(path, stamp)
+                        sealed.add(path)
+                    f.seek(off)
+                    if f.read(len(old)) == old:
+                        f.seek(off)
+                        f.write(new)
+                    else:
+                        why = "changed"
+            except PermissionError:
+                why = "queued"
+                later.append(r)
+        out[why or "done"] = out.get(why or "done", 0) + 1
+        out["rows"].append({**r, "verdict": why or "done"})
+    if later:
+        queue(later)
+    return out
+
+
 def count(data: bytes, b: Book) -> int:
     return len(patches(data, b))
 
@@ -746,8 +886,17 @@ def main(argv):
         for r in load().rules:
             if q in r["code"]:
                 print(i18n.t("server.veil.lookup_line", code_=r['code'], plain=r['plain'], meaning=r.get('meaning', '')))
-    elif cmd == "keep":        # names (one per line on stdin) kept as they are: existing files, institutions
-        print(f"new keep rules: {keep_names(l.strip() for l in sys.stdin if l.strip())}")
+    elif cmd == "keep":        # names (one per line on stdin) kept as they are: existing files, institutions; --unrelated: phrases
+        print(f"new keep rules: {keep_names((l.strip() for l in sys.stdin if l.strip()), unrelated='--unrelated' in argv)}")
+    elif cmd == "recode":      # paths: code what the codebook gained since their last sweep (queued when read-only)
+        for p, v in recode(argv[1:]):
+            print(f"{v}\t{_rel(Path(p))}")
+    elif cmd == "unveil":      # JSON lines {path, off, old, new} on stdin: unrelated phrases a sweep coded, put back
+        stamp = datetime.now().strftime(REC_TZ) + "-unveil"
+        res = unveil([json.loads(l) for l in sys.stdin.read().splitlines() if l.strip()], stamp)
+        for r in res.pop("rows"):
+            print(json.dumps(r, ensure_ascii=False))
+        print(f"stamp\t{stamp}\t" + "\t".join(f"{k}\t{v}" for k, v in sorted(res.items())))
     elif cmd == "add":         # JSON lines {plain, code, kind, meaning} on stdin, so phrases never sit in argv
         b = load()
         rules, have, bad = list(b.data.get("rules", [])), set(b.table), 0

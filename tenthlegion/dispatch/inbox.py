@@ -104,6 +104,7 @@ def hook_settings(python, script, turn_hook=False) -> str:
             "command": f"{json.dumps(python)} {json.dumps(str(Path(__file__).with_name('frontgate.py')))} hook"}
     hooks = {"PostToolUse": [{"matcher": "", "hooks": [cmd("_inbox")]}],
              "PreToolUse": [{"matcher": "Bash", "hooks": [guard, wait]}, {"matcher": LIVE_MATCHER, "hooks": [wait]},
+                            {"matcher": "Agent|Task", "hooks": [wait]},     # loadgate: no subagent past the Mac's line
                             {"matcher": FRONT_MATCHER, "hooks": [gate]}]}
     if turn_hook:
         hooks.update(UserPromptSubmit=[{"hooks": [cmd("_turn")]}], Stop=[{"hooks": [cmd("_turn")]}],

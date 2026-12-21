@@ -48,6 +48,7 @@ WORKSPACE = "tenthlegion-workspace"   # registry name of this repo: where Tenth 
 SAME_RUN = 10           # normalized characters shared with a pending timed dispatch = the same matter
 SOON_MIN = 2            # the event is today and FIRE_HOUR has passed: fire this many minutes from now
 RETURN = re.compile(i18n.pattern("patterns.later.return"))
+OWN = re.compile(i18n.pattern("patterns.later.own"), re.I)      # Tenth Legion's own recheck / background run: no outside date
 FULL = re.compile(r"(?<!\d)(20\d{2})\s*[-/.\u5e74]\s*(\d{1,2})\s*[-/.\u6708]\s*(\d{1,2})\s*[\u65e5\u53f7]?")
 MONTH = re.compile(r"(?<!\d)(20\d{2})\s*\u5e74\s*(\d{1,2})\s*\u6708(?!\s*\d)")
 SHORT = re.compile(r"(?<![\d/-])(\d{2})-(\d{2})(?![\d/-])|(?<![\d/-])(\d{1,2})/(\d{1,2})(?![\d/-])|(?<!\d)(\d{1,2})\s*\u6708\s*(\d{1,2})\s*[\u65e5\u53f7]")
@@ -171,8 +172,11 @@ def remember(state, x, job, pid="") -> dict:
 
 
 def route(state, x, job, pid="", today=None) -> tuple:
-    """Rule 18 of pending.py: step X waits on the outside world. ("scheduled" | "same" | "later", record, chat line).
+    """Rule 18 of pending.py: step X waits on the outside world. ("scheduled" | "same" | "later" | "own", record, chat line);
+ Tenth Legion's own recheck or background run is no outside world: nothing is scheduled ("own"), its own task watches it.
  Tenth Legion's own duty (a Timeline row, a reminder) is dispatched into the workspace, never into the source project."""
+    if OWN.search(f"{x.get('step') or ''} {x.get('blocked_on') or ''}"):     # 12/21 7df6: a nightly self-recheck made a timed job
+        return "own", None, i18n.t("server.later.own", step=x['step'][:120])
     day = when(x, today)
     proj = WORKSPACE if x.get("who") == "tenthlegion" else (job.get("project") or x.get("project") or "")
     if day:

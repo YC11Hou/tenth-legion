@@ -361,6 +361,7 @@
   "server.veil.code_first": "Ａ",
   "server.veil.code_other": "Ｘ",
   "server.veil.keep_meaning": "existing file name, kept as is so links keep working",
+  "server.veil.unrelated_meaning": "an unrelated use of the word, kept as written",
   "server.veil.lookup_line": "{code_} = {plain} ({meaning})",
   "server.veil.place_meaning": "place name from his phone's location",
   "server.voice.ctl.check_failed": "The new listener process failed its self-test; not switched, the old process {old} keeps listening (see state/voicechat/handover-check.log)",

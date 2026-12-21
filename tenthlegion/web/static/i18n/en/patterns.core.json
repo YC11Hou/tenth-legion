@@ -1,5 +1,12 @@
 {
-  "patterns.quiet.dangling": "(?i:results? (?:are )?in|status file|log|see|each round's record|record)\\s*:?\\s*(?=[;,.)]|$)",
+  "patterns.quiet.unfinished": "\\b(?:not (?:live|done|merged) yet|could not (?:ship|finish)|not in main)\\b",
+  "patterns.quiet.internal": "(?<![A-Za-z])(?:prio|redeploy|mergeq|governor|resume|follow|pending|patrol)(?![A-Za-z])",
+  "patterns.quiet.him": "\\b(?:the user|he|him)\\b(?! (?:said|says))",
+  "patterns.quiet.preamble": "^(?i:his\\s+(?:goal\\s+|own\\s+)?words\\s*:)",
+  "patterns.quiet.for_tenthlegion": "(?i:Tenth ?Legion(?:'s)?\\s+main\\s+session|nightly\\s+(?:full\\s+)?(?:run|pass)|(?:outside|inside)\\s+the\\s+fence|merge\\s+queue|(?:needs?|wait\\s+for|left\\s+to)\\s+Tenth ?Legion)",
+  "patterns.quiet.his_step": "(?i:(?<!no )(?:needs?|asks?)\\s+you(?:\\s+yourself)?\\s+to|only\\s+you\\s+can)",
+  "patterns.quiet.label_lead": "(?i:(?:per|under|according\\s+to|via|into)\\s+P\\d{1,3}(?![0-9A-Za-z])\\s*,?\\s*)",
+  "patterns.quiet.dangling": "(?i:results? (?:are )?in|status file|log|see|each round's record|record|receipt|commit|branch)\\s*:?\\s*(?=[;,.)]|$)",
   "patterns.quiet.his_command": "run\\s+(?:this|a|one)\\s+(?:line|command)\\s+(?:yourself|in\\s+(?:the\\s+)?terminal)|in\\s+(?:the|a)\\s+terminal\\s+yourself|I(?:'ll| will)?\\s+run\\s+it\\s+myself",
   "patterns.backlog_audit.last_output": "Last output:",
   "patterns.backlog_audit.net_back": "✅ The network",

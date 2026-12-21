@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Adapter: Tenth Legion's own tool loop over an OpenAI-compatible chat/completions address.
 
-Four tools (Bash, Read, Write, Edit) under Claude Code's names, each call through gate.Gate first. History is one
+Four tools (Bash, Read, Write, Edit) under Claude Code's names, plus the task's connectors as mcp__<server>__<tool> (mcp.py),
+each call through gate.Gate first. History is one
 private file per session; past CONTEXT_CHARS it is summarized by the same model.
 """
 from __future__ import annotations
@@ -20,7 +21,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-from . import effort, faults, gate, responses, store
+from . import effort, faults, gate, mcp, responses, store
 from .request import images_in, in_parts, structured
 
 CONTEXT_CHARS = 360_000         # about 100k tokens
@@ -171,6 +172,8 @@ class Builtin:
         self.tools = [n for n in TOOLS if self.allowed is None or n in self.allowed]
         self.proc, self.stopping, self.incoming = None, False, lambda: []
         self.images = "images" in route.caps
+        self.missing: list = []             # connectors the task asked for that this AI cannot load (shim.py sets it)
+        self.hub = None                     # the task's connectors, opened at the first turn that needs them
 
     # ---------------------------------------------------------------- conversation
 
@@ -181,6 +184,13 @@ class Builtin:
         if self.tools:
             parts.append(f"Working folder: {self.cwd}. Use the tools to do the work yourself; a tool call that is denied was "
                          "stopped by the user's safety rules: do not try to get around it.")
+        if self.missing:
+            parts.append(f"The connectors this task would use ({', '.join(self.missing)}) are not available with this AI. Do not pretend to "
+                         "use them; where a step needs one, say so in your answer and name the connector.")
+        broken = getattr(self, "hub", None) and self.hub.broken
+        if broken:
+            parts.append(f"The connectors {', '.join(sorted(broken))} failed to start for this task. Do not pretend to use them; where a "
+                         "step needs one, say so in your answer and name the connector.")
         return "\n\n".join(p for p in parts if p)
 
     def rules(self) -> list:
@@ -253,6 +263,7 @@ class Builtin:
         wanted = set(self.req.tools or ()) - set(TOOLS)
         if wanted:
             return "", f"{', '.join(sorted(wanted))} is not available with {self.route.provider}", None, {}
+        self.connect(prompt)
         mark, usage, text = len(self.messages), {}, ""
         try:
             if sum(len(plain(m)) for m in self.messages) > CONTEXT_CHARS:
@@ -304,6 +315,8 @@ class Builtin:
         if self.tools:
             body["tools"] = [{"type": "function", "function": {"name": n, "description": TOOLS[n][0], "parameters": {
                 "type": "object", "properties": TOOLS[n][1], "required": TOOLS[n][2]}}} for n in self.tools]
+        if self.hub and self.hub.tools:
+            body["tools"] = body.get("tools", []) + self.hub.functions()
         text, think, calls, usage, open_, ended, sealed, got = "", "", {}, {}, {}, False, [], False
         self.emit.message_start()
 
@@ -366,7 +379,7 @@ class Builtin:
         except ValueError:
             inp, why = {}, "the arguments are not a JSON object"
         else:
-            why = "" if name in self.tools else gate.NO_GATE.format(tool=name) if "gates" not in self.route.caps else f"no tool named {name}"
+            why = "" if name in self.tools or name in self.connected() else gate.NO_GATE.format(tool=name) if "gates" not in self.route.caps else f"no tool named {name}"
         self.emit.tool(tid, name, inp)
         if not why and name == "Bash":
             if not isinstance(inp.get("command"), str) or not inp["command"].strip():
@@ -378,7 +391,7 @@ class Builtin:
             out, bad = why, True
         else:
             try:
-                out, bad, detail_ = getattr(self, "do_" + name.lower())(inp)
+                out, bad, detail_ = self.do_mcp(name, inp) if name in self.connected() else getattr(self, "do_" + name.lower())(inp)
             except (OSError, KeyError, ValueError, TypeError) as e:
                 out, bad = f"{type(e).__name__}: {e}", True
             extra = self.gate.after(name, inp, detail_ or out, tid)
@@ -390,6 +403,33 @@ class Builtin:
         if pic:
             pics.append({"role": "user", "content": [{"type": "text", "text": f"The image from {inp.get('file_path')}:"}, pic]})
         return {"role": "tool", "tool_call_id": tid, "content": content or "(no output)"}
+
+    def connected(self) -> dict:
+        return self.hub.tools if self.hub else {}
+
+    def connect(self, prompt: str):
+        """Open the connectors this turn is scoped to (runtime.scope); one that fails is named to the model and the job log."""
+        if "mcp" not in self.route.caps or "gates" not in self.route.caps or self.allowed is not None:
+            return
+        try:
+            from .runtime import scope
+            want = scope(self.req, getattr(self, "role", "dispatch"), self.cwd, prompt, tuple(self.hub.conns) if self.hub else ())
+        except Exception:           # noqa: BLE001 (a broken toolset must not stop the turn)
+            want = {}
+        if not want:
+            return
+        if self.hub is None:
+            self.hub = mcp.Hub({v.get("key_env") for v in store.catalog.PROVIDERS.values()}, self.cwd)
+        failed = self.hub.open(want)
+        if failed:
+            import sys
+            print(f"Connectors that failed to start: {', '.join(f'{n} ({self.hub.broken[n]})' for n in failed)}", file=sys.stderr)
+
+    def do_mcp(self, name, inp):
+        out, bad = self.hub.call(name, inp)
+        if len(out) > OUTPUT_CHARS:
+            out = out[:OUTPUT_CHARS] + f"\n[... {len(out) - OUTPUT_CHARS} characters left out ...]"
+        return out, bad, None
 
     def path(self, inp) -> Path:
         return Path(self.cwd, os.path.expanduser(inp["file_path"]))
@@ -447,6 +487,8 @@ class Builtin:
     def stop(self):
         self.stopping = True
         self.kill()
+        if self.hub:
+            self.hub.close()
 
 
 def picture(path: str) -> dict:

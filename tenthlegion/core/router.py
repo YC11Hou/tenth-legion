@@ -961,11 +961,11 @@ class Router:
     @staticmethod
     def start(project, text, origin, why, also=None):
         try:
-            return dispatch.submit(project, text, origin=origin, new=why if dispatch.live_in(project) else None, urgent=True, also=also)
+            return dispatch.submit(project, text, origin=origin, new=why if dispatch.live_in(project) else None, urgent=True, also=also, asked=True)
         except dispatch.DispatchError as e:
             if "already has live jobs" not in str(e):
                 raise
-            return dispatch.submit(project, text, origin=origin, new=why, urgent=True, also=also)
+            return dispatch.submit(project, text, origin=origin, new=why, urgent=True, also=also, asked=True)
 
     @staticmethod
     def kept(part, dup):

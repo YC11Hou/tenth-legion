@@ -19,8 +19,11 @@ details.trace summary { flex-wrap: wrap; row-gap: var(--sp-1); }
 .jst.running { color: var(--live); background: var(--live-wash); }
 .jst.failed { color: var(--bad); background: color-mix(in srgb, var(--bad) 13%, transparent); }
 .jid { margin-top: var(--sp-1); font: var(--fs-s)/1.4 var(--mono); color: var(--text-3); overflow-wrap: anywhere; }
-.job-note { margin-top: var(--sp-1); font-size: var(--fs-s); color: var(--text-3); }
-.job > .job-steps { margin: var(--sp-2) 0 0; padding-left: 0; }
+/* a job inside a step (reasoning box, folded trace): the card's header as one flat 20 px row, no frame of its own */
+.job.line { margin: var(--sp-2) 0 var(--sp-1); padding: 0; border-radius: 0; background: none; box-shadow: none; }
+.job.line > .job-hd { flex-wrap: nowrap; min-width: 0; line-height: var(--lh-m); }
+.job.line > .job-hd .actor { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job.line > .job-hd .dur { flex: none; }   /* right-aligned, as on the card under the reply */
 .pins { margin: var(--sp-2) 0 var(--sp-1); }
 .pins .job { margin: var(--sp-2) 0 0; }
 .job-hd[data-open-job] { cursor: pointer; }

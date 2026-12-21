@@ -208,7 +208,7 @@ class PromptBuilder:
 
     @staticmethod
     def _fans_out() -> bool:
-        """Whether the chat's AI has parallel helpers Tenth Legion lets through (Claude Code's Agent tool; not Codex)."""
+        """Whether the chat's AI has parallel helpers Tenth Legion lets through (Claude Code's Agent tool, Codex's spawn_agent)."""
         try:
             import ai
             return ai.has("chat", "subagents")
@@ -217,6 +217,14 @@ class PromptBuilder:
 
     @staticmethod
     def _parallel_block():
+        try:
+            import ai
+            if ai.runtime_of("chat") == "codex":       # Codex's own helpers (spawn_agent / wait_agent), not the Agent tool
+                from ai import gate
+                return "## Parallel subagents for independent work\n" + gate.HELPERS_ON.split(": ", 1)[1] + \
+                    " Project work still goes through dispatch.py, never a subagent.\n\n"
+        except Exception:       # no ai package (tests importing prompts standalone): Claude Code, as before
+            pass
         return (
             "## Parallel subagents for independent work\n"
             "When one message, or a burst of messages sent together, contains several independent pieces of work "

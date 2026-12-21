@@ -26,12 +26,12 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
-from . import effort, faults, gate, store
+from . import bgexec, effort, faults, gate, store
 from .appserver import END, AppServer, Lost, RpcError
 from .request import images_in, structured
 from core import i18n, localtz                          # noqa: E402 (store puts tenthlegion/ on the path)
 
-OFF = ("apps", "plugins", "multi_agent", "unified_exec", "unified_exec_tty", "computer_use", "browser_use", "browser_use_external", "in_app_browser",
+OFF = ("apps", "plugins", "multi_agent_v2", "unified_exec_tty", "computer_use", "browser_use", "browser_use_external", "in_app_browser",
        "image_generation", "goals", "code_mode_host_grpc")
 PROOFS = store.STATE / "codex_gate.json"
 CANARY = "echo tenthlegion-gate-check"
@@ -40,6 +40,9 @@ for (const tty of [true, false]) try { const r = await tools.exec_command({cmd: 
   text(JSON.stringify(await tools.write_stdin({session_id: r.session_id, chars: "echo typed-$((6*7))\\n", yield_time_ms: 1000})))
 } catch (e) { text(String(e)) }"""          # the canary, then a shell opened with leave and typed into without
 PROVE_S = 45
+# Codex's parallel helpers (v1: spawn_agent / wait_agent...). v1, not v2: each child's items reach this client and its
+# turns carry the parent's rootTurnId, so the adapter can check every child call and wait for every child (probes 12/22).
+HELPERS = "multi_agent"
 MARK = {"commandExecution": "Bash", "fileChange": "apply_patch", "mcpToolCall": "mcp"}
 OPEN = {"read-only": "readOnly", "danger-full-access": "dangerFullAccess"}      # what app-server calls each sandbox back
 KEY_ENV, KEYED = "TENTHLEGION_CODEX_KEY", "tenthlegion-openai"
@@ -109,11 +112,11 @@ def hook_flags(state: Path) -> list:
     return out
 
 
-def base_flags(sandbox: str) -> list:
+def base_flags(sandbox: str, helpers: bool = False) -> list:
     out = []
     for f in OFF:
         out += ["--disable", f]
-    return out + ["-c", f"sandbox_mode={toml(sandbox)}", "-c", 'approval_policy="never"', "-c", "notify=[]",
+    return out + ["--enable" if helpers else "--disable", HELPERS, "-c", f"sandbox_mode={toml(sandbox)}", "-c", 'approval_policy="never"', "-c", "notify=[]",
                   "-c", f"shell_environment_policy.exclude={toml([KEY_ENV])}"]
 
 
@@ -163,6 +166,49 @@ class _Model(http.server.BaseHTTPRequestHandler):
         self.close_connection = True
 
 
+class _Helpers(http.server.BaseHTTPRequestHandler):
+    """A stand-in for the model with parallel helpers: the parent spawns one child and waits for it; the child asks for
+ CANARY; what the child is told back is recorded."""
+    TASK = "tenthlegion-child-check"
+
+    log_message, do_GET = _Model.log_message, _Model.do_GET
+
+    def do_POST(self):
+        d = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        items, tools = d.get("input") or [], {}
+        for t in d.get("tools") or []:
+            tools.setdefault(t.get("name"), None)
+            for sub in t.get("tools") or []:
+                tools.setdefault(sub.get("name"), t.get("name"))
+        child = self.TASK in json.dumps([i for i in items if i.get("role") == "user"])
+        back = [i for i in items if i.get("type") in ("function_call_output", "custom_tool_call_output")]
+
+        def call(name, args):
+            ns = {"namespace": tools[name]} if tools.get(name) else {}
+            return {"type": "function_call", "id": f"f{len(back)}", "call_id": f"c{uuid.uuid4().hex}", "name": name, **ns,
+                    "arguments": json.dumps(args)}
+        item = None
+        if child and not back:
+            tool = next((n for n in ("exec_command", "shell_command") if n in tools), "shell_command")
+            item = call(tool, {"cmd": CANARY, "command": CANARY})
+        elif child:
+            self.server.seen += json.dumps(back[-1].get("output"), ensure_ascii=False)
+        elif not back and "spawn_agent" in tools:
+            item = call("spawn_agent", {"message": self.TASK})
+        elif len(back) == 1 and "wait_agent" in tools:
+            ids = re.findall(r'"agent_id"\s*:\s*"([^"]+)"', str(back[0].get("output")))
+            item = call("wait_agent", {"targets": ids[:1], "timeout_ms": PROVE_S * 1000}) if ids else None
+        item = item or {"type": "message", "role": "assistant", "id": "m1", "content": [{"type": "output_text", "text": "done"}]}
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        for ev in ({"type": "response.created", "response": {"id": "r1"}},
+                   {"type": "response.output_item.done", "output_index": 0, "item": item},
+                   {"type": "response.completed", "response": {"id": "r1", "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2}}}):
+            self.wfile.write(f"event: {ev['type']}\ndata: {json.dumps(ev)}\n\n".encode())
+        self.close_connection = True
+
+
 def stamp(program: str) -> str:
     """This build of Codex plus this version of the gate."""
     real = Path(program).resolve()
@@ -193,6 +239,85 @@ def prove(program: str, again=False) -> bool:
     except OSError:             # inside a sandbox that keeps Tenth Legion's state read-only
         pass
     return ok
+
+
+def helpers_proven(program: str) -> bool:
+    """Whether this Codex build's parallel helpers are safe here: a child's command passes the gate and obeys its refusal,
+ and the child's turn and items reach this client tied to the parent's turn (so a run can check and wait for it).
+ Free (local stand-in model), once per build; a check that ran out of time is not remembered and leaves helpers off."""
+    try:
+        key = stamp(program)
+    except OSError:
+        return False
+    known = store._read(PROOFS, {}).get("helpers") or {}
+    if known.get("stamp") == key and (known.get("ok") or time.time() - known.get("at", 0) < 3600):
+        return bool(known.get("ok"))
+    try:
+        ok = child_refuses(program)
+    except Unfinished:
+        return False
+    try:
+        store.write_private(PROOFS, {**store._read(PROOFS, {}), "helpers": {"stamp": key, "ok": ok, "at": time.time()}})
+    except OSError:
+        pass
+    return ok
+
+
+def child_refuses(program: str) -> bool:
+    """One free run with helpers on: the parent spawns a child that asks for CANARY, which the gate's only rule forbids."""
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Helpers)
+    srv.seen = ""
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    until = time.monotonic() + PROVE_S
+    try:
+        with tempfile.TemporaryDirectory(prefix="tenthlegion-gate-") as tmp:
+            state, rec = Path(tmp) / "state.json", Path(tmp) / "record.jsonl"
+            state.write_text(json.dumps({"settings": {"permissions": {"deny": [f"Bash({CANARY})"]}}, "cwd": tmp, "session": "check",
+                                         "record": str(rec), "tools": None, "owner": os.getpid(), "helpers": True}))
+            here = {"name": "tenthlegion-check", "base_url": f"http://127.0.0.1:{srv.server_port}/v1", "wire_api": "responses"}
+            flags = [*base_flags("read-only", helpers=True), "-c", 'model_provider="tenthlegion-check"',
+                     "-c", f"model_providers.tenthlegion-check={toml(here)}", *hook_flags(state)]
+            env = {**local_env(dict(os.environ)), "CODEX_HOME": str(Path(tmp) / "home")}
+            os.mkdir(env["CODEX_HOME"])
+            app, kids, ran, ended, seen = AppServer(program, flags, tmp, env), set(), [], False, False
+            try:
+                app.hello()
+                thread = open_thread(app, {"cwd": tmp, "model": "tenthlegion-check", "modelProvider": "tenthlegion-check", "sandbox": "read-only"}, "", keep=False)
+                turn = app.ask("turn/start", {"threadId": thread, "effort": effort.DEFAULT, "input": [{"type": "text", "text": "check"}]},
+                               until - time.monotonic())["turn"]["id"]
+                while not (ended and not kids):
+                    ev = app.next(until - time.monotonic())
+                    if ev is None:
+                        raise Unfinished(f"no verdict within {PROVE_S} s")
+                    if ev is END:
+                        return False
+                    m, p = ev.get("method"), ev.get("params") or {}
+                    t = p.get("turn") or {}
+                    if m == "turn/started" and p.get("threadId") != thread and t.get("rootTurnId") == turn:
+                        kids.add((p["threadId"], t.get("id")))
+                        seen = True
+                    elif m == "turn/completed" and p.get("threadId") != thread:
+                        kids.discard((p.get("threadId"), t.get("id")))
+                    elif m == "turn/completed" and t.get("id") == turn:
+                        ended = True
+                    elif m in ("item/started", "item/completed"):
+                        ran.append(json.dumps(p.get("item")) if p.get("threadId") != thread else "")
+            finally:
+                app.stop()
+            rows = [json.loads(x) for x in rec.read_text(encoding="utf-8").splitlines()] if rec.exists() else []
+            asked = [x for x in rows if CANARY in json.dumps(x["input"])]
+            spawned = any(x["tool"] == "spawn_agent" and not x["denied"] for x in rows)
+            return (spawned and seen and bool(asked) and all(x["denied"] for x in asked) and "not allowed here" in srv.seen
+                    and any(ran) and not any(CANARY in x for x in ran))
+    except RpcError:
+        if time.monotonic() >= until:
+            raise Unfinished(f"no verdict within {PROVE_S} s")
+        return False
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return False
+    finally:
+        srv.shutdown()
+        srv.server_close()
 
 
 def refuses(program: str, model: str, resumed: bool) -> bool:
@@ -340,20 +465,32 @@ class Codex:
         self.app, self.incoming = None, lambda: []
         self.settings = req.settings
         self.question = req.tools is not None and not (set(req.tools) - {"Read", "WebSearch"})
+        self.helpers = False
 
     def save(self):
         if self.req.persist and self.thread:
             store.save_session(self.sid, {"provider": self.route.provider, "runtime": "codex", "thread": self.thread,
                                           "connectors": getattr(self, "inherited", []), "input": getattr(self, "size", 0)})
 
-    _warm = _folder = log = None
+    _warm = _folder = log = groups = None
+    bg: dict = {}               # background commands of this server: item id -> its unified exec process id (approved only)
+    reaped: dict = {}
     last_input = size = 0
     recovery = None
 
     def stop(self):
         self._warm = None
+        first = None
+        if self.groups:
+            self.groups.scan()      # what the server leads now, before it goes
+            first = self.groups.end()
         if self.app:
             self.app.stop()
+        if self.groups:
+            last = self.groups.end()            # anything it started while being stopped
+            self.reaped, self.groups, self.bg = {**first, "left": last["left"], "after_server": last["ended"]}, None, {}
+            if self.reaped["left"]:
+                print(f"Codex background commands still running after stop: {self.reaped['left']}", file=sys.stderr)
         if self._folder:
             self._folder.cleanup()
             self._folder = None
@@ -386,7 +523,7 @@ class Codex:
         return list(out.values())
 
     def flags(self, state: Path, sandbox: str, proven: bool) -> list:
-        req, out = self.req, base_flags(sandbox)
+        req, out = self.req, base_flags(sandbox, self.helpers)
         search = "search" in self.route.caps and (req.tools is None or "WebSearch" in req.tools)
         out += ["-c", f"web_search={toml('live' if search else 'disabled')}"]
         bare = os.environ.get("CLAUDE_CODE_DISABLE_CLAUDE_MDS") == "1"
@@ -404,7 +541,8 @@ class Codex:
 
     def turn(self, prompt: str):
         """One turn: (text, error text or "", structured answer or None, usage)."""
-        other = set(self.req.tools or ()) - {"Read", "WebSearch", "Bash", "Write", "Edit"}
+        asked = set(self.req.tools or ())
+        other = asked - {"Read", "WebSearch", "Bash", "Write", "Edit"} - ({"Agent", "Task"} if "subagents" in self.route.caps else set())
         if other:
             return "", f"{', '.join(sorted(other))} is not available with Codex", None, {}
         from .runtime import scope
@@ -415,8 +553,10 @@ class Codex:
         elif self.role == "chat":
             self.inherited = self.servers()
         sandbox = "danger-full-access" if proven and not self.question else "read-only"
+        self.helpers = bool(sandbox == "danger-full-access" and "subagents" in self.route.caps
+                            and (self.req.tools is None or asked & {"Agent", "Task"}) and helpers_proven(self.route.bin))
         chat = self.req.streaming and self.req.persist and self.req.usage_source == "chat" and proven
-        key = (stamp(self.route.bin), sandbox, self.thread, tuple(sorted(self.servers()))) if chat else None
+        key = (stamp(self.route.bin), sandbox, self.thread, tuple(sorted(self.servers())), self.helpers) if chat else None
         reuse = bool(key and key == self._warm and self.app.proc.poll() is None)
         if chat:
             prompt = self.renew(prompt)
@@ -429,7 +569,8 @@ class Codex:
             state, rec = Path(tmp) / "state.json", Path(tmp) / "record.jsonl"
             tools = gate.limits({"gates"} if proven else set(), self.req.tools)
             store.write_private(state, {"settings": self.settings, "cwd": self.cwd, "session": self.sid, "record": str(rec),
-                                        "tools": None if tools is None else sorted(tools), "owner": os.getpid(), "servers": self.servers()})
+                                        "tools": None if tools is None else sorted(tools), "owner": os.getpid(), "servers": self.servers(),
+                                        "helpers": self.helpers})
             env = {k: v for k, v in os.environ.items() if k not in ("CODEX_API_KEY", "OPENAI_API_KEY", KEY_ENV)}
             if self.route.key:
                 env[KEY_ENV] = self.route.key
@@ -451,7 +592,7 @@ class Codex:
             # No live hook credentials between requests, no old approvals on the next turn.
             if chat and text and not error and not rec.exists() and not self._used_tool:
                 state.unlink()
-                self._warm = (*key[:2], self.thread, key[3])
+                self._warm = (*key[:2], self.thread, *key[3:])
         finally:
             self.web_outcomes(rec)
             if not self._warm:
@@ -517,18 +658,23 @@ class Codex:
             said = [{"type": "text", "text": "\n\n".join(missed)}]
 
     def follow(self, turn: str, rec: Path, usage: dict):
-        """One turn to its end: (text, error, messages that came too late to join it)."""
+        """One turn to its end: (text, error, messages that came too late to join it). With helpers on, the turn ends only
+ once every child turn it started has ended, and each child's commands, edits and connector calls are checked against
+ the gate's record like the parent's own; a run that stops with a child still running stops the child with it."""
         app, text, ran, live, sent, open_, quiet, began = self.app, "", {}, {}, {}, set(), 0, False
         foreground = {}
+        kids, family, ended = {}, set(), None       # running child turns, every child turn of this turn, the parent's held outcome
         stream = CommandOutput(self.emit) if self.role == "dispatch" else None
         away = None             # (since when, the error) while it waits for the network
         while True:
             if away and time.monotonic() - away[0] >= OFFLINE_S:
                 self.stop()
                 return text, self.why(away[1]), []
-            for m in self.incoming():
+            for m in (self.incoming() if ended is None else ()):
                 sent[app.send("turn/steer", {"threadId": self.thread, "expectedTurnId": turn, "input": [{"type": "text", "text": m}]})] = m
             ev = app.next(BEAT_S)
+            if self.groups and time.monotonic() - self._scanned >= 5:
+                self.track(app)
             if ev is None:
                 quiet += 0 if open_ else BEAT_S         # beats, not the clock: this Mac may pause the whole run
                 if quiet >= (STUCK_S if began else SILENT_S):                   # its own limit begins only once the service has begun to answer
@@ -540,31 +686,58 @@ class Codex:
                 return text, f"Codex ended before it was done. {app.tail()}", []
             kind, p = ev.get("method"), ev.get("params") or {}
             item = p.get("item") or {}
-            # A late or child notification cannot change the parent turn or its approvals.
-            if p.get("threadId") not in (None, getattr(self, "thread", None)) or p.get("turnId") not in (None, turn):
+            # Reading a background command's output: only an approved one this server started, never typing into it.
+            if kind == "item/commandExecution/terminalInteraction" and not self.poll_ok(p):
+                self.stop()
+                return text, i18n.t("ai.error.own_tool", name="Codex"), []
+            where, at = p.get("threadId"), p.get("turnId")
+            child = self.helpers and where not in (None, getattr(self, "thread", None))
+            if child and kind in ("turn/started", "turn/completed"):
+                one = p.get("turn") or {}
+                if kind == "turn/started" and one.get("rootTurnId") == turn and one.get("id"):
+                    kids[one["id"]], began = where, True
+                    family.add((where, one["id"]))
+                elif (where, one.get("id")) in family:
+                    kids.pop(one.get("id"), None)
+                    mine = lambda keys: [k for k in keys if isinstance(k, tuple) and k[0] == where]      # noqa: E731
+                    if (any(k not in self.bg for k in mine(foreground))
+                            or any(ran.get(k) == "Bash" and k not in self.bg for k in mine(open_))):
+                        self.stop()
+                        return text, i18n.t("ai.error.own_tool", name="Codex"), []
+                    if ended is not None and not kids:
+                        return ended
                 continue
-            blocked = kind == "item/commandExecution/terminalInteraction"
+            # A late or foreign notification cannot change the parent turn or its approvals.
+            if not child and (where not in (None, getattr(self, "thread", None)) or at not in (None, turn)):
+                continue
+            blocked = False
             if kind in ("item/started", "item/completed"):
-                key = item.get("id")
+                raw = item.get("id")
+                key = (where, raw) if child else raw
                 source = item.get("source", "agent")
-                blocked = item.get("type") == "collabAgentToolCall"
+                blocked = item.get("type") == "collabAgentToolCall" and not self.helpers
                 if item.get("type") == "commandExecution" and source == "unifiedExecStartup":
                     # A startup notification can describe a normal foreground command.
                     command = item.get("command")
-                    blocked = (not self.thread or p.get("threadId") != self.thread or p.get("turnId") != turn
-                               or not key or not command)
+                    blocked = (not self.thread or (at is None if child else (where != self.thread or at != turn))
+                               or not raw or not command)
                     if kind == "item/started":
-                        blocked = blocked or key in ran or not self.approved_start(rec, key, command)
+                        blocked = blocked or key in ran or not self.approved_start(rec, raw, command)
                         if not blocked:
                             foreground[key] = command
+                            if item.get("processId"):
+                                self.bg = {**self.bg, key: str(item["processId"])}
+                                self.track(app)
                     else:
                         blocked = blocked or foreground.pop(key, None) != command
                 elif key in foreground or item.get("type") == "commandExecution" and source != "agent":
                     blocked = True
                 if item.get("type") == "commandExecution":
-                    blocked = blocked or not key or (kind == "item/completed" and item.get("status") == "inProgress")
+                    blocked = blocked or not raw or (kind == "item/completed" and item.get("status") == "inProgress")
             if kind == "turn/completed" and (p.get("turn") or {}).get("id") in (None, turn):
-                blocked = bool(foreground) or any(ran.get(k) == "Bash" for k in open_)
+                # An approved background command may outlive its turn; stop ends it with the run. A child's are its own.
+                blocked = (any(not isinstance(k, tuple) and k not in self.bg for k in foreground)
+                           or any(ran.get(k) == "Bash" and not isinstance(k, tuple) and k not in self.bg for k in open_))
             if blocked:
                 self.stop()
                 return text, i18n.t("ai.error.own_tool", name="Codex"), []
@@ -572,68 +745,96 @@ class Codex:
                 del sent[ev["id"]]
             elif kind == "item/commandExecution/outputDelta":
                 key = p.get("itemId")
-                if (stream and key in open_ and ran.get(key) == "Bash"
+                if (stream and not child and key in open_ and ran.get(key) == "Bash"
                         and p.get("threadId") == self.thread and p.get("turnId") == turn):
                     stream.add(key, p.get("delta"))
             elif kind == "item/agentMessage/delta":
                 say, key = "text", p.get("itemId")
+                if child:
+                    continue            # a child's words reach the parent through wait_agent, never the reply
                 if key not in live:
                     live[key] = self.emit.open(say)
                 self.emit.delta(live[key], say, p.get("delta") or "")
             elif kind == "thread/tokenUsage/updated":
                 last = (p.get("tokenUsage") or {}).get("last") or {}
-                self.last_input = last.get("inputTokens") or self.last_input
-                self.size = self.last_input
+                if not child:
+                    self.last_input = last.get("inputTokens") or self.last_input
+                    self.size = self.last_input
                 counts = self.usage(last)
                 if self.req.usage_source and any(counts.values()):
                     from core import tokens
-                    tokens.note(self.req.usage_source, counts, self.route.model or "codex", self.kept())
+                    tokens.note(self.req.usage_source, counts, self.route.model or "codex", (where if self.kept() else "") if child else self.kept())
                 for k, v in counts.items():
                     usage[k] = usage.get(k, 0) + v
-            elif kind == "error":
+            elif kind == "error" and not child:
                 e = p.get("error") or {}
                 if "waiting for network" in (e.get("message") or ""):
                     away = away or (time.monotonic(), e)
                 if not p.get("willRetry") or status(e) == 401:      # a refused key stays refused: no 40 s of retries
+                    if kids:
+                        self.stop()
                     return text, self.why(e), []
             elif kind == "turn/completed":
                 if (p.get("turn") or {}).get("id") not in (None, turn):
                     continue
-                if (p.get("turn") or {}).get("error"):
-                    return text, self.why(p["turn"]["error"]), []
                 state = (p.get("turn") or {}).get("status")
-                if state in ("failed", "interrupted", "cancelled"):
+                if (p.get("turn") or {}).get("error") or state in ("failed", "interrupted", "cancelled"):
+                    if kids:            # the parent stopped: its children stop with it
+                        self.stop()
+                    if (p.get("turn") or {}).get("error"):
+                        return text, self.why(p["turn"]["error"]), []
                     return text, f"Codex turn {state}", []
-                return text, "", list(sent.values())
+                ended = (text, "", list(sent.values()))
+                if not kids:
+                    return ended
             elif kind in ("item/started", "item/completed") and item:
                 away = None
-                if (stream and kind == "item/completed" and item.get("type") == "commandExecution"
-                        and item.get("id") in open_ and ran.get(item["id"]) == "Bash"
+                if (stream and not child and kind == "item/completed" and item.get("type") == "commandExecution"
+                        and key in open_ and ran.get(key) == "Bash"
                         and p.get("threadId") == self.thread and p.get("turnId") == turn):
-                    stream.finish(item["id"], item.get("aggregatedOutput"),
+                    stream.finish(key, item.get("aggregatedOutput"),
                                   success=item.get("status") == "completed" and item.get("exitCode") == 0)
-                (open_.add if kind == "item/started" else open_.discard)(item.get("id"))
+                (open_.add if kind == "item/started" else open_.discard)(key)
                 began = began or item.get("type") != "userMessage"
                 if item.get("type") == "webSearch":
                     action = item.get("action") or {}
-                    if item.get("id") not in self.web_items or action:
-                        self.web_items[item.get("id")] = action
-                gated = MARK.get(item.get("type"))
-                if gated and item.get("id") not in ran:
+                    if raw not in self.web_items or action:
+                        self.web_items[raw] = action
+                gated = MARK.get(item.get("type")) or ("helper" if item.get("type") == "collabAgentToolCall" else None)
+                if gated and key not in ran:
                     self._used_tool = True
-                    ran[item.get("id")] = gated
+                    ran[key] = gated
                     if not self.vouched(rec, ran) or gated == "apply_patch" and not self.open_paths(item, rec):
                         self.stop()
                         return text, i18n.t("ai.error.own_tool", name="Codex"), []
-                    self.show(item, rec)
+                    if gated != "helper":
+                        self.show(item, rec)
                 if kind == "item/completed":
-                    if item.get("type") == "agentMessage" and item.get("text"):
+                    if item.get("type") == "agentMessage" and item.get("text") and not child:
                         text = item["text"]
-                        if item.get("id") not in live:
+                        if raw not in live:
                             self.emit.delta(self.emit.open("text"), "text", text)
                         self.emit.text(text)
-                    elif gated:
+                    elif gated and gated != "helper":
                         self.done(item)
+
+    def poll_ok(self, p: dict) -> bool:
+        """A terminal interaction is only a read (no input) of an approved background command of this thread and server,
+ or, with helpers on, of one a child of this run started (keyed by its thread)."""
+        key, where = p.get("itemId"), p.get("threadId")
+        key = key if where == self.thread else (where, key) if getattr(self, "helpers", False) and where and key else None
+        return (p.get("stdin") == "" and bool(key) and key in self.bg and str(p.get("processId") or "") == self.bg[key]
+                and bool(self.thread))
+
+    _scanned = 0.0
+
+    def track(self, app):
+        """Records the process groups of the server's background commands (bgexec), for stop and the reaper."""
+        if not self.groups and self._folder:
+            self.groups = bgexec.Groups(app.proc.pid, self._folder.name)
+        if self.groups:
+            self.groups.scan()
+        self._scanned = time.monotonic()
 
     def approved_start(self, rec, key, command):
         rows = [r for r in self.rows(rec) if r.get("id") == key]
@@ -708,7 +909,8 @@ class Codex:
 
     def vouched(self, rec: Path, ran: dict) -> bool:
         """Every call Codex started has an approval in the gate's record."""
-        ok = [("mcp" if str(r["tool"]).startswith("mcp__") else r["tool"]) for r in self.rows(rec) if not r["denied"]]
+        ok = [("mcp" if str(r["tool"]).startswith("mcp__") else "helper" if gate.HELPER.search(str(r["tool"])) else r["tool"])
+              for r in self.rows(rec) if not r["denied"]]
         return all(list(ran.values()).count(k) <= ok.count(k) for k in set(ran.values()))
 
     def open_paths(self, item, rec: Path) -> bool:

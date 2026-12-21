@@ -20,6 +20,7 @@ from .nightly import Nightly
 from .autopush import AutoPush
 from . import mergeq
 from .starve import Starve, freeze_agents
+from .ccwatch import CCWatch
 from .ops import (announce_restart, code_reloader, mainlines_keeper, token_keeper, veil_keeper, dispatch_watcher, grant_permissions, looks_keeper, overseer_keeper, reminder_keeper, standing_keeper,
                   start_net_backlog)
 from . import backlog
@@ -229,6 +230,7 @@ def main():
     heartbeat.initiative_wake = initiative.wake
     heartbeat.start()
     Starve(cfg, channels, freeze=freeze_agents, watch_disk=True).start()   # starvation and a full disk (core/starve.py, core/disk.py)
+    CCWatch(cfg).start()                # a menu-bar Control Center panel stuck closing is freed in seconds (core/ccwatch.py)
     every = AllWorkers(workers, hub)
     start_net_backlog(cfg, channels, every, heartbeat)   # Network backlog: collect, audit, finish
     initiative.start()

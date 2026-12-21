@@ -4,6 +4,8 @@
 the line went by priority and age only, so a job one
 requirement short of closing its matter waited behind new work. The order now:
  1. Ahead of all, as before: he waits on it at hand, never-freeze jobs, what he handed over himself, projects marked high.
+ He waits on it at hand first, then what he handed over in the last half hour and has not begun (governor.fresh,
+ M0195: mcps stood ninth behind urgent work from 01:00-10:33), then the rest.
  2. The rest by stage of the matter: closing (nothing open, only checking left; or one requirement open with three
  made) -> half (something made, or this job has begun) -> new. Tenth Legion's own work stands half a stage lower.
  3. Waiting counts: a stage is worth STEP_S of it. The key is `created + stages x STEP_S`, a fixed moment, so nobody

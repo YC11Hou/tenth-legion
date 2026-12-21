@@ -240,6 +240,7 @@
   "server.inbox.notice": "📨 补充 #{n} · <NAME> {at}：{words}",
   "server.later.date": "日期",
   "server.later.dup": "↷ 不挂起：「{step}」等的是外界的事（{blocked_on}），已有定时派单 {id}（{shown}），不重复建",
+  "server.later.own": "↷ 不另排定时：「{step}」是 Tenth Legion 自己的复核或后台任务，由它自己的后台任务盯着，只有外界的固定日程才转定时派单",
   "server.later.join_step": "{step}。{blocked_on}",
   "server.later.later": "📌 不挂起：「{step}」等的是外界的事（{blocked_on}），没有日期，记为 [{proj}] 以后的启动条件 {id}，Initiative 每次盘点都会看，条件满足再做",
   "server.later.no_date": "没写日期",

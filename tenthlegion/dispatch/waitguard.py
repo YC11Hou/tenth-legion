@@ -39,6 +39,10 @@ exit), when:
  (2026-12-15: 1,651 looks at ~311K tokens each, 13% of the day).
  11. it sleeps in the foreground to look at the merge queue, or runs `mergeq.py wait` there, in such a job: one background
  `mergeq.py wait ID` ends when the branch is live or came back (12/15-12/18: 700 looks at the queue for 258 hand-ins).
+ 12. it starts heavy compute (transcription, training / batch inference, rendering, video encoding) or a fan-out
+ (`xargs -P N`, `parallel`, `make -jN`) the Mac cannot take now, by the governor's live measures (loadgate.py; a job's mlx-whisper ran at load 55.7, swap 6.84 / 8 GB): denied in the background
+ too, the reason names the width that fits or heavylock.py's queue. A new subagent (Agent / Task) is denied the
+ same way while the Mac is past its line.
 Quoted strings and heredoc bodies are ignored (a commit message saying "until" is not a loop). Calls already in the
 background pass. Any internal error allows the call (never wedge an agent). Every denial is appended to
 tenthlegion/state/waitguard.log. Python 3.9 compatible.
@@ -61,6 +65,7 @@ LOG = jvhome.own_state("waitguard.log")
 LIMIT_S = 120
 LIMIT_MS = LIMIT_S * 1000
 WAIT_S, ROW, TAIL = 15, 2, 400_000      # rule 10: what counts as a wait, how many may stand in a row, transcript bytes read
+DENSE_N, DENSE_MAX = 10, 3             # rule 10 too: at most this many waits among the last DENSE_N calls, work between or not
 # The rule every dispatched agent gets in its system prompt (dispatch.SYSTEM_NOTE); the hook enforces it.
 RULE = (
     "Long commands: never sit idle on one foreground command. Any command expected to take more than about "
@@ -71,7 +76,11 @@ RULE = (
     "tenthlegion-workspace `python3 tests/gate.py`: the cases your change touches, 60 s at most, no queue), "
     "never the whole suite unless the selector names it. Pass all those numbers to ONE `tests/run.py` call: it runs "
     "them in parallel, as many at once as this Mac's live headroom allows; never one by one (a for loop over "
-    "numbers, several run.py calls in a row) and never `-j 1`. A Tenth Legion hook denies calls that break this.")
+    "numbers, several run.py calls in a row) and never `-j 1`. A Tenth Legion hook denies calls that break this. "
+    "Load: before starting heavy compute (transcription, rendering, training, batch inference, video encoding) "
+    f"or parallel work (xargs -P, parallel, make -j, several subagents) inside the job, check this Mac's headroom with "
+    f"`python3 {HERE / 'loadgate.py'} check -- CMD` and plan the parallelism under the width it gives; a Tenth Legion hook "
+    "denies starts the Mac cannot take.")
 
 SEP = r"(?:^|[;&|\n(`]|\$\(|\bdo\b|\bthen\b|\belse\b)\s*"
 LOOP = re.compile(SEP + r"(?:until|while)\s.*?\bdo\b(.*?)\bdone\b", re.S)
@@ -220,12 +229,14 @@ def waits(tool_input) -> bool:
         [sleeps(text)] + [loop_items(w) * sleeps(b) for w, b in FOR.findall(text)]) >= WAIT_S
 
 
-def waited(transcript) -> int:
-    """Waits in a row at the end of the main conversation; anything else the agent did or was told ends the row."""
+def waited(transcript, dense=False) -> int:
+    """Waits in a row at the end of the main conversation; anything else the agent did or was told ends the row.
+ DENSE: waits among its last DENSE_N tool calls instead (a look between bits of work is a poll all the same:
+ 12/21, 820 of 990 idle looks stood alone between other calls); a message to the agent still ends the count."""
     with open(transcript, "rb") as fh:
         fh.seek(max(0, os.fstat(fh.fileno()).st_size - TAIL))
         lines = fh.read().decode("utf-8", "ignore").splitlines()
-    n = 0
+    n = seen = 0
     for line in reversed(lines):
         if '"tool_use"' not in line and '"user"' not in line:
             continue
@@ -242,9 +253,13 @@ def waited(transcript) -> int:
             continue
         for b in content or []:
             if b.get("type") == "tool_use":
-                if b.get("name") != "Bash" or not waits(b.get("input") or {}):
+                seen += 1
+                is_wait = b.get("name") == "Bash" and waits(b.get("input") or {}) and not (dense and (b.get("input") or {}).get("run_in_background"))
+                if not dense and not is_wait:
                     return n
-                n += 1
+                n += is_wait
+                if dense and seen >= DENSE_N:
+                    return n
     return n
 
 
@@ -263,7 +278,10 @@ def idle_row(event) -> str | None:
     if queue or QUEUE_LOOK.search(command) and not PEEK.match(command):
         return i18n.t("prompts.waitguard.queue_look")
     n = waited(event["transcript_path"])            # this very call may already stand at the end of it
-    return i18n.t("prompts.waitguard.idle_row", n=n) if n >= ROW + 1 else None
+    if n >= ROW + 1:
+        return i18n.t("prompts.waitguard.idle_row", n=n)
+    n = waited(event["transcript_path"], dense=True)
+    return i18n.t("prompts.waitguard.idle_dense", n=n, of=DENSE_N) if n >= DENSE_MAX else None
 
 
 def follows(command) -> bool:
@@ -306,6 +324,13 @@ def verdict(tool_input) -> str | None:
     live = live_code(command)
     if live:
         return i18n.t("prompts.waitguard.live_code", what=live)
+    try:
+        import loadgate                          # rule 12: measures only when the command starts heavy work
+        load = loadgate.verdict(tool_input)
+    except Exception:                            # noqa: BLE001 (fail open)
+        load = None
+    if load:
+        return load
     if tool_input.get("run_in_background"):
         return None
     why = None
@@ -353,6 +378,10 @@ def main():
         elif str(event.get("tool_name") or "").startswith("mcp__") and tool_input.get("url"):
             live = live_code(url=str(tool_input["url"]))
             reason = i18n.t("prompts.waitguard.live_code", what=live) if live else None
+        elif event.get("tool_name") in ("Agent", "Task"):
+            import loadgate
+            reason = loadgate.subagent_verdict(tool_input)
+            tool_input = {"command": "subagent: " + str(tool_input.get("description") or "")}
     except Exception as e:                      # noqa: BLE001 (fail open: never wedge an agent)
         print(f"tenthlegion waitguard error (allowing): {e!r}", file=sys.stderr)
         return 0

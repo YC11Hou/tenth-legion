@@ -33,7 +33,8 @@ from .request import structured
 from core import i18n                                   # noqa: E402 (store puts tenthlegion/ on the path)
 
 BRIDGE = Path(__file__).with_name("bridge.py")
-OURS = re.compile(r"(?:mcp__)?tenthlegion[-_]+(" + "|".join(TOOLS) + ")")
+OURS = re.compile(r"(?:mcp__)?tenthlegion[-_]+(" + "|".join(TOOLS) + r"|mcp__[\w.-]+?__[\w.-]+)")
+EXPOSED: set = set()      # connector tools this run put behind the tenthlegion connector (mcp__<server>__<tool>)
 INIT = {"protocolVersion": 1, "clientInfo": {"name": "tenthlegion", "title": "Tenth Legion", "version": "1"},
         "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}}
 BILLED = ("XAI_API_KEY", "META_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")        # a plan row never falls back to a key billed by use
@@ -72,7 +73,10 @@ def ours(call: dict) -> str:
     """The Tenth Legion tool behind a tool call, "" for any other."""
     inp = call.get("rawInput") if isinstance(call.get("rawInput"), dict) else {}
     m = OURS.fullmatch(str(inp.get("tool_name") or "")) or OURS.fullmatch(str(call.get("title") or "").strip())
-    return m.group(1) if m else call["title"] if call.get("title") in TOOLS else ""
+    if m:
+        return m.group(1) if m.group(1) in TOOLS or m.group(1) in EXPOSED else ""
+    title = call.get("title")
+    return title if title in TOOLS or title in EXPOSED else ""
 
 
 def flags(agent: str, tmp: Path, model: str, tools: list) -> list:
@@ -165,8 +169,9 @@ def prove(agent: str, program: str, again=False) -> bool:
 class Tools:
     """The connector named tenthlegion: the program starts bridge.py, which brings each request here. Calls wait in the run's inbox."""
 
-    def __init__(self, names: list, tmp: Path):
+    def __init__(self, names: list, tmp: Path, specs=None):
         self.names, self.path, self.inbox = names, str(tmp / "s"), None
+        self.specs = specs or {}            # mcp__<server>__<tool> -> (server, tool, description, input schema)
         self.sock = socket.socket(socket.AF_UNIX)
         self.sock.bind(self.path)
         os.chmod(self.path, 0o600)
@@ -204,8 +209,7 @@ class Tools:
             return {"result": {"protocolVersion": p.get("protocolVersion") or "2025-06-18", "capabilities": {"tools": {}},
                                "serverInfo": {"name": "tenthlegion", "version": "1"}}}
         if how == "tools/list":
-            return {"result": {"tools": [{"name": n, "description": TOOLS[n][0], "inputSchema": {
-                "type": "object", "properties": TOOLS[n][1], "required": TOOLS[n][2]}} for n in self.names]}}
+            return {"result": {"tools": [self.listed(n) for n in self.names if n in TOOLS or n in self.specs]}}
         if how == "ping":
             return {"result": {}}
         if how != "tools/call":
@@ -213,6 +217,12 @@ class Tools:
         back: queue.Queue = queue.Queue()
         self.inbox.put({"method": "tenthlegion/tool", "name": p.get("name"), "input": p.get("arguments") or {}, "back": back})
         return {"result": {"content": [{"type": "text", "text": back.get()}]}}
+
+    def listed(self, n: str) -> dict:
+        if n in TOOLS:
+            return {"name": n, "description": TOOLS[n][0], "inputSchema": {"type": "object", "properties": TOOLS[n][1], "required": TOOLS[n][2]}}
+        _, _, about, schema = self.specs[n]
+        return {"name": n, "description": about or n, "inputSchema": schema if isinstance(schema, dict) else {"type": "object"}}
 
     def close(self):
         self.sock.close()
@@ -253,10 +263,11 @@ class Acp:
         ask = "\n\nReply with one JSON object only, no other text, matching this JSON schema:\n" + json.dumps(schema, ensure_ascii=False) if schema else ""
         rules, usage, text, error, server = self.box.system(), {}, "", "", None
         self.box.messages = []
+        names = self.tools + self.connectors(prompt)
         with tempfile.TemporaryDirectory(prefix="tenthlegion-acp-") as tmp:
             try:
-                server = Tools(self.tools, Path(tmp)) if self.tools else None
-                self.app = start(self.agent, self.route.bin, self.cwd, Path(tmp), self.route.pick(self.req.model), self.tools,
+                server = Tools(names, Path(tmp), self.box.connected()) if names else None
+                self.app = start(self.agent, self.route.bin, self.cwd, Path(tmp), self.route.pick(self.req.model), names,
                                  **(self.stand or {}))
                 if server:
                     server.inbox = self.app.inbox
@@ -284,6 +295,20 @@ class Acp:
             error = i18n.t("ai.error.empty", name=name)
         self.save()
         return text, store.redact(error), structured(text, schema) if schema and not error else None, usage
+
+    def connectors(self, prompt: str) -> list:
+        """The task's connectors, opened by Tenth Legion and offered only behind the tenthlegion connector, so every call passes the gate first."""
+        if not self.tools:          # a program run without Tenth Legion's tools (Muse Code) gets none: it names them instead
+            from . import runtime
+            try:
+                self.box.missing = sorted(runtime.scope(self.req, getattr(self, "role", "dispatch"), self.cwd, prompt))
+            except Exception:       # noqa: BLE001 (a broken toolset must not stop the turn)
+                self.box.missing = []
+            return []
+        self.box.role = getattr(self, "role", "dispatch")
+        self.box.connect(prompt)
+        EXPOSED.update(self.box.connected())
+        return sorted(self.box.connected())
 
     def open(self, servers: list):
         """Continues the conversation, or begins one; what a continued one replays is not shown again."""

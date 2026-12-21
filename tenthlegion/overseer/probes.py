@@ -144,6 +144,15 @@ def implied(req) -> dict:
 
 
 KINDS = {"visibility": visibility, "http": http, "file": file, "check": check, "autopush": autopush}
+NEEDS = {"visibility": "repo", "http": "url", "file": "path", "check": "script", "autopush": "path"}
+
+
+def usable(p) -> bool:
+    """P can read something: a known kind with the field it needs filled. The intake can write every field empty
+; such a probe proves nothing and must not hide a requirement from
+ the judge."""
+    kind = (p or {}).get("kind") if isinstance(p, dict) else None
+    return kind in NEEDS and bool(str(p.get(NEEDS[kind]) or "").strip())
 
 
 def run(p) -> tuple:

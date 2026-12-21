@@ -58,15 +58,18 @@ def _chars(key, plain):
 
 
 def preview(text: str, cap: int = PREVIEW) -> str:
-    """The first one or two sentences of a message as plain text (markdown, links and code marks dropped)."""
+    """The one-sentence conclusion a reply opens with, as plain text: markdown, links and code marks dropped; a
+ line that ends no sentence takes the next part, up to the
+ first sentence end (M0176: one line of this matter only, never another conversation's title)."""
     t = re.sub(r"```.*?```", " ", str(text or ""), flags=re.S)
     t = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", t)
     t = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", t)
     t = re.sub(r"[*_`#>|]+", "", t)
     parts = [p.strip() for p in re.split(r"(?<=[" + _chars("patterns.notify.sentence_end", "!?;") + r"])|\n+", t) if p and p.strip()]
     out = ""
-    for p in parts[:2]:
-        if out and len(out) + len(p) > cap:
+    ends = tuple(_chars("patterns.notify.sentence_end", "!?;").replace("\\", ""))
+    for p in parts[:3]:
+        if out and (out.endswith(ends) or len(out) + len(p) > cap):
             break
         out += p if not out or out.endswith(tuple(_chars("patterns.notify.joined_end", "!?;:"))) else " " + p
     out = " ".join(out.split()) or " ".join(t.split())

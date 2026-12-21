@@ -84,6 +84,7 @@
   "patterns.later.bound_after": "^\\s*(?:before|until|expir)",
   "patterns.later.bound_before": "(DDL|deadline|due|no later than)\\s*[:\\uff1a]?\\s*$",
   "patterns.later.return": "\\b(?:back home|return(?:ed|ing)?|landed|(?:trip|travel) (?:ends|ended|over))\\b",
+  "patterns.later.own": "observe\\.py|longrun|(?<![A-Za-z0-9])L\\d{8}-\\d{6}|nightly|night run|(?:Tenth ?Legion|our own)\\s+(?:re-?checks?|re-?verification|review|background task)",
   "patterns.livecheck.asks": "\\bplease\\b|\\byou\\b|\\?",
   "patterns.livecheck.asks_more": "\\bneeds? you\\b|\\bwaiting for you\\b|\\bplease\\b|\\?\\s*$",
   "patterns.livecheck.filler": "\\b(?:i|i'?ve|have|has|is|it|that|this|the|just|already|now|ok|okay|yes|all|done|my|on|phone|and|tenth ?legion)\\b",

@@ -176,7 +176,9 @@ details.trace.mind > summary .actor[title="Tenth Legion"] { display: none; }   /
 :root body .chat .turn-head .el::before { content: "·"; margin-right: var(--sp-2); }
 /* P-03 / D-24: every row in the box is a 20 px line and a step's padding adds one line, so a box of 5 lines + 10 px padding
  scrolled to its end (or its start) always stops on a line boundary; the top fade stays. */
-:root body .chat :is(.turn .mind, .trace.mind) :is(.steps.tbox, .mind-empty) { box-sizing: content-box; height: 100px; padding: var(--sp-2) var(--sp-3); }
+:root body .chat :is(.turn .mind, .trace.mind) :is(.steps.tbox, .mind-empty) { box-sizing: content-box; height: 100px; padding: var(--sp-2) var(--sp-3);
+  -webkit-mask-image: linear-gradient(to bottom, transparent var(--sp-2), var(--white) calc(var(--sp-2) + 1px)); mask-image: linear-gradient(to bottom, transparent var(--sp-2), var(--white) calc(var(--sp-2) + 1px)); }   /* a settled box stops on a line (halfLine): its top padding band shows nothing, the line under it shows whole (C226) */
+:root body .chat :is(.turn .mind, .trace.mind) .steps.tbox.following { -webkit-mask-image: linear-gradient(to bottom, transparent 0, var(--white) var(--sp-4)); mask-image: linear-gradient(to bottom, transparent 0, var(--white) var(--sp-4)); }   /* streaming: lines pass the top, the soft fade stays */
 :root body .chat .steps.tbox > .st { padding: var(--sp-2) 0; }
 :root body .chat .steps.tbox .nested { margin: 0; }
 :root body .chat .steps.tbox .nested > .st { padding: 0; }
