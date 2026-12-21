@@ -11,6 +11,7 @@ restart) logging to tests/private/logs/nightly-<time>.log; state in state/nightl
 once, after quiet hours end; a green pass only logs a line. A failed night is followed, still inside its window, by the
 search for the commit that broke each benchmark and one repair job per such commit (core/nightfix.py); the report waits for it.
 """
+import fcntl
 import os
 import re
 import subprocess
@@ -50,6 +51,11 @@ def outcome(text):
     return not failed, failed, lines
 
 
+RETRIES = 3                     # re-runs of groups that left no result, per pass and night
+NATIVE = {"33"}                 # simulator benchmarks: re-run only once runlock.native_hold says there is room
+NATIVE_LEFT_S = 45 * 60         # a re-run with the simulators (33) starts only this long before the window ends: never into his morning
+
+
 def benchmarks():
     return sorted((p.name.split("-", 1)[0] for p in TESTS.iterdir() if p.is_dir() and p.name[:1].isdigit()
                    and (p / "run.py").exists()), key=int)
@@ -84,46 +90,119 @@ class Nightly(threading.Thread):
             out.append(("day", self.conf["day_at"], self.conf["day_until"], [k for k in keys if k in loud]))
         return out
 
+    def native_hold(self):
+        """Why the simulators may not start now ('' = they may), the same judge tests/run.py defers them by."""
+        where = str(WORKSPACE / "tenthlegion" / "dispatch")
+        try:
+            if where not in sys.path:
+                sys.path.insert(0, where)
+            import runlock
+            return runlock.native_hold()
+        except Exception:                        # noqa: BLE001 (no judge: try, tests/run.py still defers)
+            return ""
+
     def tick(self, now=None):
         now = now or datetime.now(self.tz)
+        STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        with STATE_FILE.with_suffix(".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self._tick(now)
+
+    def _tick(self, now):
         state = read_json(STATE_FILE, {})
         if "pid" in state:                       # the one-pass format of the first version
             state = {"night": state}
         for name, start, end, keys in self.passes():
             st = state.get(name) or {}
-            st = self.follow(st, now, state, end)
+            window = self.conf.get("enabled") and start <= now.strftime("%H:%M") < end
+            st = self.follow(st, now, state, end, window, keys)
             today = now.strftime("%Y-%m-%d")
-            if self.conf.get("enabled") and keys and st.get("date") != today and start <= now.strftime("%H:%M") < end \
+            if window and keys and st.get("date") != today \
                     and (st.get("finished") or not st.get("pid")):
                 st = self.start_run(name, keys, today, now)
+                state[name] = st
+                write_json(STATE_FILE, state)
             state[name] = st
         write_json(STATE_FILE, state)
 
-    def follow(self, st, now, state=None, end="00:00"):
-        """Close a finished pass, look for what broke it, and report its failure once (outside quiet hours)."""
+    def follow(self, st, now, state=None, end="00:00", window=False, allowed=()):
+        """Keep the original manifest. A failure counts as executed, a deferral never does."""
         state = {} if state is None else state
-        if st.get("pid") and not st.get("finished"):
-            text = (WORKSPACE / st["log"]).read_text(errors="replace") if (WORKSPACE / st["log"]).exists() else ""
-            res = outcome(text)
-            if res is None and alive(st["pid"]):
+        attempts = [st, *st.get("retries", [])]
+        run = attempts[-1]
+        stamp = now.isoformat(timespec="seconds")
+        if st.get("pid") and not st.get("finished") and not run.get("closed"):
+            path = WORKSPACE / run["log"]
+            if run.get("keys") and alive(run["pid"]):
                 return st
-            ok, failed, lines = res if res else (False, ["(the run ended without a summary)"], [])
-            st.update(finished=now.isoformat(timespec="seconds"), ok=ok, failed=failed, lines=lines)
-            log.info("nightly tests %s %s: %s", st.get("pass"), st["date"], "all green" if ok else f"failed {failed}")
+            text = path.read_text(errors="replace") if path.exists() else ""
+            res = outcome(text)
+            if not run.get("keys") and res is None and alive(run["pid"]):
+                return st
+            # A killed runner can have end lines but no summary, or a partial summary.
+            rows = {name: word == "PASS" for name, word in nightfix.DONE_RE.findall(text)}
+            rows.update(nightfix.results(text))
+            done = {k.split("-", 1)[0] for k in rows}
+            missing = [k for k in st.get("missing", run.get("keys", [])) if k not in done] \
+                if not (res and res[0] and not rows) else []      # only quiet-hours skips: nothing is missing
+            failed = [k for k, passed in rows.items() if not passed]
+            if not res and not missing:
+                failed.append("(the run ended without a summary)")
+            run.update(closed=stamp, missing=missing)
+            st.update(missing=missing, incomplete=bool(missing), ok=False,
+                      failed=list(dict.fromkeys(st.get("failed", []) + failed)),
+                      lines=(st.get("lines", []) + (res[2] if res else []))[:8])
+            if missing:
+                log.warning("nightly tests incomplete: %s missing %s", run["log"], missing)
+                st["retry_at"] = now.timestamp() + 300     # a group just deferred (he is at the Mac) is not tried again at once
             until = now.replace(hour=int(end[:2]), minute=int(end[3:]), second=0, microsecond=0)
             try:
-                nightfix.closed(state, st, text, WORKSPACE, until.timestamp())
-            except Exception:                    # the pass stays closed and is reported without it
+                nightfix.closed(state, run, text, WORKSPACE, until.timestamp())
+            except Exception:
                 log.exception("nightly tests: the search for the breaking commit did not start")
-        if nightfix.collect(state, st, WORKSPACE, alive):
+        if st.get("closed") and not st.get("finished"):
+            pending = [k for k in st["missing"] if k in allowed]
+            left = (now.replace(hour=int(end[:2]), minute=int(end[3:]), second=0, microsecond=0) - now).total_seconds()
+            if pending and window and st["date"] == now.date().isoformat() and len(st.get("retries", [])) < RETRIES \
+                    and ("33" not in pending or left >= NATIVE_LEFT_S):
+                if now.timestamp() >= st["retry_at"]:
+                    hold = self.native_hold() if NATIVE & set(pending) else ""
+                    if hold:                     # no room for the simulators yet: never burn a retry on a sure deferral
+                        if not st.get("held"):
+                            log.info("nightly retry of %s waits for room: %s", pending, hold)
+                        st.update(held=hold, retry_at=now.timestamp() + 300)
+                        pending = [k for k in pending if k not in NATIVE]   # the rest need no room: they go now
+                        if not pending:
+                            state[st["pass"]] = st
+                            write_json(STATE_FILE, state)
+                            return st
+                    try:
+                        retry = self.start_run(st["pass"], pending, st["date"], now)
+                    except OSError:
+                        st["retry_at"] = now.timestamp() + 300
+                        log.exception("nightly retry could not start: %s", pending)
+                        return st
+                    retry["keys"] = pending
+                    if not hold:
+                        st.pop("held", None)
+                    st.setdefault("retries", []).append(retry)
+                    state[st["pass"]] = st
+                    write_json(STATE_FILE, state)
+                return st
+            st.update(finished=stamp, ok=not st["failed"] and not st["incomplete"])
+            log.info("nightly tests %s %s: failed=%s missing=%s", st.get("pass"), st["date"], st["failed"], st["missing"])
+        if any(nightfix.collect(state, r, WORKSPACE, alive) for r in attempts):
             return st
         if st.get("finished") and not st.get("ok") and not st.get("reported") and not self.quiet(now):
             what = i18n.t("server.nightly.night") if st.get("pass", "night") == "night" else i18n.t("server.nightly.voice")
-            text = (i18n.t("server.nightly.failed", what=what, date=st['date'], n=len(st['failed']),
-                           list=i18n.t("server.backlog.list_sep").join(st['failed']))
+            text = ((i18n.t("server.nightly.failed", what=what, date=st['date'], n=len(st['failed']),
+                            list=i18n.t("server.backlog.list_sep").join(st['failed'])) if st['failed']
+                     else i18n.t("server.nightly.gaps", what=what, date=st['date']))
                     + "".join(f"  {l[:200]}\n" for l in st.get("lines", []))
-                    + nightfix.report(st)
-                    + i18n.t("server.nightly.log", log=st['log']))
+                    + (i18n.t("server.nightly.incomplete", keys=", ".join(st["missing"])) if st.get("missing") else "")
+                    + (i18n.t("server.nightly.held", why=st["held"]) if st.get("missing") and st.get("held") else "")
+                    + "".join(nightfix.report(r) for r in attempts)
+                    + i18n.t("server.nightly.log", log=", ".join(r["log"] for r in attempts)))
             broadcast([c for c in self.channels if c.name != "web"] or self.channels, text)
             st["reported"] = now.isoformat(timespec="seconds")
         return st
@@ -135,7 +214,9 @@ class Nightly(threading.Thread):
         except Exception:                        # no head: the pass runs, only the search after a failure is off
             head = ""
         logf = LOG_DIR / f"nightly-{name}-{now.strftime('%Y%m%d-%H%M')}.log"
-        with open(logf, "w") as out:
+        if logf.exists():
+            logf = logf.with_suffix(f".retry-{time.time_ns()}.log")
+        with open(logf, "x") as out:
             p = subprocess.Popen([nightfix.PY, str(TESTS / "run.py"), *keys], cwd=str(WORKSPACE),
                                  stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
         log.info("nightly tests %s started: pid %s, %s, log %s", name, p.pid, " ".join(keys), logf)

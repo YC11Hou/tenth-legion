@@ -16,6 +16,8 @@ test copied 420 MB of job logs into each), browser caches of closed automation i
  no process names it and nothing in it changed for the rule's age. If open files cannot be listed, nothing goes.
  Records, evidence, media, projects' own files and products are in no rule.
 4. Record: state/disk.json (last sweep, sizes of the watched folders per day), state/disk-sweep.jsonl (every deletion).
+5. Archive: the same child also gzips ended jobs' logs and recordings older than a week into state/dispatch/archive
+ (dispatch/jobfiles.py: moved and checked, never deleted; readers fall back to the archive; `jobfiles.py restore`).
 
 CLI: disk.py status | sweep [--tight] [--dry]
 """
@@ -297,8 +299,22 @@ def sweep(tight=False, dry=False, places=None, busy=None, now=None, rules=None) 
             row = out["rules"].setdefault(name, [0, 0])
             row[0], row[1] = row[0] + 1, row[1] + size
             out["items"].append({"at": time.time(), "rule": name, "path": str(p), "bytes": size, "untouched_h": round((now - newest) / HOUR, 1)})
+    if rules is None:
+        try:
+            out["archive"] = archive_jobs(pl, busy, dry, now)
+        except Exception as e:
+            out["errors"].append(f"archive: {type(e).__name__}: {e}"[:200])
     out["freed"], out["after"] = sum(r[1] for r in out["rules"].values()), free_gb()
     return out
+
+
+def archive_jobs(pl, busy, dry, now) -> dict:
+    """Ended jobs' logs and recordings older than a week gzipped into state/dispatch/archive (moved, nothing deleted:
+ dispatch/jobfiles.py, readers fall back to it), the same busy check as the rules."""
+    if str(Path(__file__).resolve().parents[1] / "dispatch") not in sys.path:
+        sys.path.append(str(Path(__file__).resolve().parents[1] / "dispatch"))
+    import jobfiles
+    return jobfiles.sweep(pl.state / "dispatch", dry=dry, busy=busy, now=now)
 
 
 # ---------------------------------------------------------------- the record
@@ -336,6 +352,8 @@ def keep(res, places) -> dict:
     if not days or res["at"] - days[-1]["at"] >= 20 * HOUR:
         days = [d for d in days if res["at"] - d["at"] < KEEP_DAYS * DAY] + [{"at": res["at"], "sizes": now_sizes}]
     last = {k: v for k, v in res.items() if k != "items"}
+    if res.get("archive"):
+        last["archive"] = {k: v for k, v in res["archive"].items() if k != "items"}
     tmp = places.state / f"disk.json.{os.getpid()}.tmp"
     tmp.write_text(json.dumps({"last": last, "days": days}, ensure_ascii=False, indent=1), encoding="utf-8")
     os.replace(tmp, places.state / "disk.json")
@@ -390,8 +408,10 @@ class Watch:
             before = self.value
             res = self.sweeper(low)
             after = self.free() if test is None else test
-            log.info("disk: %.1f GB free, swept %.1f GB (%s)%s, now %.1f GB", before, res.get("freed", 0) / GB,
-                     "tight" if low else "daily", f", failed: {res['error']}" if res.get("error") else "", after)
+            arc = res.get("archive") or {}
+            log.info("disk: %.1f GB free, swept %.1f GB (%s)%s, archived %d job files %.1f -> %.1f GB, now %.1f GB", before,
+                     res.get("freed", 0) / GB, "tight" if low else "daily", f", failed: {res['error']}" if res.get("error") else "",
+                     arc.get("files", 0), arc.get("bytes", 0) / GB, arc.get("gz", 0) / GB, after)
             if low:
                 self.tell(before, after, res, test is not None)
         except Exception:
@@ -437,6 +457,12 @@ def main(argv=None) -> int:
     for i in res["items"]:
         print(f"{i['bytes'] / 1e6:9.1f} MB  {i['rule']:10} untouched {i['untouched_h']:7.1f} h  {short(i['path'])}")
     print(f"{'would free' if a.dry else 'freed'} {res['freed'] / GB:.2f} GB {res['rules']}; free {res['before']:.1f} -> {res['after']:.1f} GB")
+    arc = res.get("archive")
+    if arc:
+        for i in arc["items"]:
+            print(f"{i['bytes'] / 1e6:9.1f} MB  archive    -> {i['gz'] / 1e6:8.1f} MB  {i['name']}")
+        print(f"{'would archive' if a.dry else 'archived'} {arc['files']} job files {arc['bytes'] / GB:.2f} GB -> {arc['gz'] / GB:.2f} GB"
+              f"{' (estimated)' if a.dry else ''}, {arc['left']} left for the next run")
     for e in res["errors"]:
         print("ERROR " + e)
     if not a.dry:

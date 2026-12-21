@@ -2,37 +2,37 @@
 /* Inside a module's frame, after tokens.css: the same buttons, cards and fields as the app, so a module needs little css of its own. */
 * { box-sizing: border-box; }
 html { background: var(--bg); overflow: hidden; -webkit-text-size-adjust: 100%; }
-body { display: flow-root; margin: 0; padding: 4px; background: var(--bg); color: var(--text); font: 400 var(--fs-ui)/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
-:root[data-form="phone"] body { font-size: var(--fs-body); }
+body { display: flow-root; margin: 0; padding: var(--sp-1); background: var(--bg); color: var(--text); font: 400 var(--fs-m)/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+:root[data-form="phone"] body { font-size: var(--fs-l); }
 h1, h2, h3, p, ul, ol { margin: 0; padding: 0; }
 ul, ol { list-style: none; }
-h1, h2 { font-size: var(--fs-title); font-weight: 600; line-height: 1.4; }
-h3 { font-size: var(--fs-body); font-weight: 600; line-height: 1.4; }
+h1, h2 { font-size: var(--fs-l); font-weight: 600; line-height: 1.4; }
+h3 { font-size: var(--fs-l); font-weight: 600; line-height: 1.4; }
 svg { flex: none; width: var(--icon-s); height: var(--icon-s); fill: none; stroke: currentColor; stroke-width: var(--line-s); stroke-linecap: round; stroke-linejoin: round; }
 svg[hidden] { display: none; }
 .muted { color: var(--text-2); }
-.small { font-size: var(--fs-sub); }
-.label { margin: 24px 0 10px; font: 600 var(--fs-sub)/1.4 var(--sans); color: var(--text-3); }
-.card { padding: 16px 20px; border-radius: var(--r-l); background: var(--surface); box-shadow: var(--ring); overflow-wrap: anywhere; }
-.card + .card { margin-top: 12px; }
-:root[data-form="phone"] .card { padding: 12px 16px; }
-.row { display: flex; align-items: center; gap: 12px; }
+.small { font-size: var(--fs-s); }
+.label { margin: var(--sp-6) 0 var(--sp-2); font: 600 var(--fs-s)/1.4 var(--sans); color: var(--text-3); }
+.card { padding: var(--sp-4) var(--sp-5); border-radius: var(--r-m); background: var(--surface); box-shadow: var(--ring); overflow-wrap: anywhere; }
+.card + .card { margin-top: var(--sp-3); }
+:root[data-form="phone"] .card { padding: var(--sp-3) var(--sp-4); }
+.row { display: flex; align-items: center; gap: var(--sp-3); }
 .row > .grow { flex: 1; min-width: 0; }
 .wrap { flex-wrap: wrap; }
-.empty { padding: 40px 16px; text-align: center; color: var(--text-3); }
-.btn { appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; height: 34px; padding: 0 16px; border: 0; border-radius: var(--r-full);
-  background: var(--track); color: var(--text); font: 500 var(--fs-ui)/1 var(--sans); white-space: nowrap; cursor: pointer; transition: background var(--t-fast), transform var(--t-fast); }
+.empty { padding: var(--sp-10) var(--sp-4); text-align: center; color: var(--text-3); }
+.btn { appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2); flex: none; height: var(--sp-8); padding: 0 var(--sp-4); border: 0; border-radius: var(--r-full);
+  background: var(--track); color: var(--text); font: 500 var(--fs-m)/1 var(--sans); white-space: nowrap; cursor: pointer; transition: background var(--t-fast), transform var(--t-fast); }
 .btn:hover { background: color-mix(in srgb, var(--text) 11%, transparent); }
 .btn:active { transform: scale(var(--press)); }
 .btn:disabled { opacity: var(--off); cursor: default; }
 .btn.primary { background: var(--text); color: var(--bg); }
-.btn.icon { width: 34px; padding: 0; background: transparent; color: var(--text-2); }
+.btn.icon { width: var(--sp-8); padding: 0; background: transparent; color: var(--text-2); }
 .btn.icon:hover { background: var(--track); color: var(--text); }
-:root[data-form="phone"] .btn { height: 40px; }
-:root[data-form="phone"] .btn.icon { width: 40px; }
-input, textarea, select { width: 100%; padding: 10px 12px; border: 1px solid var(--hair-2); border-radius: var(--r-m); outline: none; background: var(--surface); color: var(--text); font: inherit; }
+:root[data-form="phone"] .btn { height: var(--sp-10); }
+:root[data-form="phone"] .btn.icon { width: var(--sp-10); }
+input, textarea, select { width: 100%; padding: var(--sp-2) var(--sp-3); border: var(--line-1) solid var(--hair-2); border-radius: var(--r-s); outline: none; background: var(--surface); color: var(--text); font: inherit; }
 :is(input, textarea, select):focus { border-color: color-mix(in srgb, var(--text) 30%, transparent); box-shadow: 0 0 0 3px var(--track); }
 :is(button, a, summary, [tabindex]):focus-visible { outline: var(--focus-line); outline-offset: 2px; }
-.bar { height: 6px; border-radius: var(--r-full); background: var(--track); overflow: hidden; }
+.bar { height: var(--dot); border-radius: var(--r-full); background: var(--track); overflow: hidden; }
 .bar > i { display: block; height: 100%; border-radius: var(--r-full); background: var(--ink); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

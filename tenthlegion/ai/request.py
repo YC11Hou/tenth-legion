@@ -24,6 +24,15 @@ class Request:
     prompt: str = ""
     opts: dict = field(default_factory=dict)
     raw: list = field(default_factory=list)
+    usage_source: str = ""
+
+    @property
+    def model(self):
+        return self.get("--model", "")
+
+    @property
+    def max_turns(self):
+        return self.get("--max-turns")
 
     def get(self, flag, default=None):
         return self.opts.get(flag, default)

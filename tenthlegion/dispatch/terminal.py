@@ -41,6 +41,7 @@ from pathlib import Path
 sys.path[:0] = [p for p in (str(Path(__file__).resolve().parents[1]),) if p not in sys.path]
 import ai  # noqa: E402
 import approval  # noqa: E402
+import jobfiles  # noqa: E402 (an ended job's recording may sit gzipped in the archive)
 
 COLS, ROWS = 160, 48        # a new job's PTY until a computer's page has shown its box size (start_size)
 LAST_SIZE = "winsize.last"  # in the dispatch state folder: the box a computer's page last asked for
@@ -198,7 +199,7 @@ def size_at(path: Path, off: int):
         return grid                 # no mark between the remembered one and DONE: an earlier place has the same answer
     known = off > done
     try:
-        with open(path, "rb") as f:
+        with jobfiles.open(path) as f:
             hit = last_mark(f, max(0, done - 16) if known else 0, off)
     except OSError:
         return None

@@ -103,6 +103,76 @@ def ocr(path) -> dict:
 READ = ocr      # tests swap in a recorded reader
 
 
+def _boss_receipt(p, rows):
+    """Only a complete outgoing bubble or a verified transition from two files to one."""
+    import unicodedata
+
+    def text(row):
+        return str(row.get("t") or "").strip()
+
+    def compact(s):
+        return "".join(unicodedata.normalize("NFKC", s).split())
+
+    def previous(label, limit):
+        paths = (q for q in p.parent.glob(f"JobSite-{label}-??????.png")
+                 if q.stem[-6:].isdigit() and q.stem[-6:] < limit)
+        q = max(paths, default=None)
+        if q:
+            return q.stem[-6:], READ(q)["lines"]
+        return "", []
+
+    if "\u5c97\u4f4d\u8be2\u95ee" in p.name:
+        rows = [r for r in rows if text(r)]
+        if len(rows) < 3 or not all(all(isinstance(r.get(k), (int, float)) and 0 <= r[k] <= 1
+                                       for k in ("x", "y")) for r in rows):
+            return
+        ordered = sorted(rows, key=lambda r: r["y"])
+        lines = list(map(text, ordered))
+        if (not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", lines[0]) or lines[-1] != "\u9001\u8fbe"
+                or lines.count("\u9001\u8fbe") != 1 or re.search(r"\u672a\u9001\u8fbe|\u53d1\u9001\u5931\u8d25|\u53d1\u9001\u4e2d|\u91cd\u65b0\u53d1\u9001", "".join(lines))
+                or not all(r["x"] > ordered[-1]["x"] and ordered[0]["y"] < r["y"] < ordered[-1]["y"]
+                           for r in ordered[1:-1])):
+            return
+        # Only the order of the status label may drift. Never sort message text to make it match.
+        if [text(r) for r in rows if text(r) != "\u9001\u8fbe"] != lines[:-1]:
+            return
+        when, draft = previous("\u5c97\u4f4d\u8be2\u95ee\u53d1\u9001\u524d", p.stem[-6:])
+        body = "".join(lines[1:-1])
+        if len(draft) != 1 or lines[0] != when[:2] + ":" + when[2:4]:
+            return
+        # Vision sometimes reads the input caret after the question mark as a glyph.
+        expected = text(draft[0])
+        if body.endswith(("?", "\uff1f")) and expected in (body, body + "1", body + "\u4e00"):
+            return lines
+        return
+
+    def listing(values, count):
+        words = [compact(text(r)) for r in values if text(r)]
+        words = [w for w in words if w not in ("+", ":", "\u53ef\u540c\u6b65")]
+        if words[:3] != ["\u9644\u4ef6\u7ba1\u7406", "\u6587\u4ef6", f"({count}/3)"] or len(words) != 3 + 2 * count:
+            return
+        files = []
+        for name, stamp in zip(words[3::2], words[4::2]):
+            pdf = re.fullmatch(r"(.+?)\.?[pP][dD][fF](?:\u53ef\u540c\u6b65)?", name)
+            if not pdf or not re.fullmatch(r"\d+(?:\.\d+)?(?:KB|MB)\u66f4\u65b0\u4e8e\d{4}\.\d\d\.\d\d[0-2]\d:[0-5]\d", stamp):
+                return
+            files.append((pdf[1], stamp))
+        return files
+
+    current = listing(rows, 1)
+    if not current:
+        return
+    uploaded, both = previous("\u4e0a\u4f20\u540e\u6838\u5bf9", p.stem[-6:])
+    _, entry = previous("\u9644\u4ef6\u7ba1\u7406\u5165\u53e3", uploaded)
+    prior, old = listing(both, 2), listing(entry, 1)
+    if not old or not prior or current == old or old[0] not in prior or current[0] not in prior:
+        return
+    stamp = current[0][1].split("\u66f4\u65b0\u4e8e")[1]
+    other = old[0]
+    if stamp.startswith(p.parent.name.replace("-", ".")) and stamp > other[1].split("\u66f4\u65b0\u4e8e")[1]:
+        return [text(r) for r in rows if text(r)]
+
+
 def judge_shot(path) -> dict:
     """One screenshot read independently: {path, state, why, lines, items, pending_items}. state is one of
  done (a finished page) / info (a step page with no completion on it) / pending / loading / blank / sparse /
@@ -131,6 +201,15 @@ def judge_shot(path) -> dict:
         out["pending_items"] = matters.item_keys("\n".join(pend + below))
         return dict(out, state="pending", why=i18n.t("server.donecheck.pending") + i18n.t("server.donecheck.sep").join(pend[:3])
                     + (i18n.t("server.donecheck.paren_open") + i18n.t("server.donecheck.join").join(out["pending_items"]) + i18n.t("server.donecheck.paren_close") if out["pending_items"] else ""))
+    if re.fullmatch(r"JobSite-(?:\u5c97\u4f4d\u8be2\u95ee\u8bfb\u56de|\u9644\u4ef6\u8bfb\u56de|\u9644\u4ef6\u590d\u6838)[12]-[0-9]{6}\.png", p.name):
+        try:
+            receipt = _boss_receipt(p, res["lines"])
+        except Exception as e:
+            return dict(out, state="unreadable", why=i18n.t("server.donecheck.unreadable", str=str(e)[:60]))
+        if not receipt:
+            return dict(out, state="info", why=i18n.t("server.donecheck.no_done"))
+        detail = receipt[-1] if receipt[-1] == "\u9001\u8fbe" else next(line for line in receipt if "\u66f4\u65b0\u4e8e" in line)
+        return dict(out, state="done", lines=receipt, why=i18n.t("server.donecheck.done_page") + detail[:60])
     done = [l for l in lines if DONE_PAGE.search(l)]
     if not done:
         return dict(out, state="info", why=i18n.t("server.donecheck.no_done"))

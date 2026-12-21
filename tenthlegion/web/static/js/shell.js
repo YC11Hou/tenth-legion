@@ -9,6 +9,15 @@ const Shell = (() => {
   // Every form opens on the chat, as ChatGPT / Grok do (DESIGN.md 11.1); a #page link still opens that page.
   if (!location.hash) history.replaceState(history.state, "", location.pathname + location.search + "#chat");
   try { const t = localStorage.getItem("jv.theme"); if (t === "light" || t === "dark") root.dataset.theme = t; } catch { /* no storage: follow the system */ }
+  // The browser's status bar takes the page's own --bg, also when a theme chosen in settings differs from the system's.
+  const statusBar = () => {
+    if (!document.body) return;
+    const bg = getComputedStyle(document.body).backgroundColor;
+    for (const m of document.querySelectorAll('meta[name="theme-color"]')) m.content = bg;
+  };
+  new MutationObserver(statusBar).observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", statusBar);
+  addEventListener("DOMContentLoaded", statusBar);
 
   function set(open) {
     root.dataset.side = open ? "open" : "closed";

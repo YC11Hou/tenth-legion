@@ -56,7 +56,7 @@ SCHEMA = {"type": "object", "properties": {"verdict": {"type": "string", "enum":
           "required": ["verdict", "kind"]}
 FLAGS = ["--model", MODEL, "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--system-prompt",
          SYSTEM, "--no-session-persistence", "--disable-slash-commands", "--setting-sources", "project",
-         "--effort", "low", "--json-schema", json.dumps(SCHEMA)]
+         "--effort", "medium", "--json-schema", json.dumps(SCHEMA)]
 
 
 def core(text):

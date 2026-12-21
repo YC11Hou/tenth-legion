@@ -190,7 +190,7 @@ def _ask_model(path, prompt, system, model, claude_bin):
 
 def _claude(prompt, system, model, claude_bin, cwd, timeout, extra):
     """One headless claude -p call; returns (result text, cost). Raises RuntimeError on failure."""
-    cmd = [claude_bin or default_claude_bin(), "-p", prompt, "--model", model, "--system-prompt", system, *extra,
+    cmd = [claude_bin or default_claude_bin(), "-p", prompt, "--effort", "medium", "--model", model, "--system-prompt", system, *extra,
            "--strict-mcp-config", "--no-session-persistence", "--output-format", "json"]
     # No CLAUDE.md: the user's global one is ~24k tokens per call and irrelevant to reading a picture or a transcript.
     env = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")}

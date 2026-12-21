@@ -39,6 +39,69 @@ WINDOW, WINDOW_MAX = 48 * 1024, 1024 * 1024    # response bytes on their way to 
 WINDOW_FAST, WINDOW_SLOW = 0.25, 0.5           # s a piece waited beyond the path's own round trip: grow below, shrink above
 GOT_LOST_S = 30                                # nothing reported this long: that response is given up with an error
 SIDE_RETRY_S = 5               # a side task that failed starts again after this long
+RELOAD_EVERY_S, RELOAD_SETTLE_S = 15, 20   # own code checked this often; a change goes live once untouched this long
+
+
+class CodeWatch:
+    """The connector's own code reloader. `tenthlegionctl redeploy` and the merge queue restart only the Tenth Legion service, never
+ this launchd agent, so a merged change to tenthlegion/link/ stayed off until a hand restart (2026-12-21: notify.py per-device
+ rules live on main the connector still on 12/17 code). Its loaded tenthlegion/link/*.py that changed, sit committed,
+ rest RELOAD_SETTLE_S and import cleanly, with no request or upload in flight, end the process; launchd's KeepAlive starts
+ it again on the new code. Broken or uncommitted code is left alone (logged once)."""
+
+    def __init__(self, clock=time.time, files=None, committed=None, imports=None):
+        self.clock = clock
+        self.files = files or self.loaded
+        self.committed = committed or self.git_clean
+        self.imports = imports or self.import_ok
+        self.seen = self.stamp()
+        self.told = set()
+
+    @staticmethod
+    def loaded() -> list:
+        root = str(TENTHLEGION / "link") + os.sep      # its own modules only: core/ changes many times a day and is not its code
+        return sorted({f for m in list(sys.modules.values()) for f in [getattr(m, "__file__", None) or ""]
+                       if f.startswith(root) and f.endswith(".py")})
+
+    def stamp(self) -> dict:
+        out = {}
+        for f in self.files():
+            try:
+                out[f] = os.stat(f).st_mtime
+            except OSError:
+                pass
+        return out
+
+    @staticmethod
+    def git_clean(paths) -> bool:
+        import subprocess
+        r = subprocess.run(["git", "--no-optional-locks", "status", "--porcelain", "--", *paths], cwd=str(TENTHLEGION.parent),
+                           capture_output=True, text=True, timeout=30)
+        return r.returncode == 0 and not r.stdout.strip()
+
+    @staticmethod
+    def import_ok() -> bool:
+        import subprocess
+        r = subprocess.run([sys.executable, "-c", "import link.base"], cwd=str(TENTHLEGION), capture_output=True, text=True, timeout=60)
+        return r.returncode == 0
+
+    def due(self, busy=False) -> list:
+        """The changed files when the connector should restart now, else []."""
+        now, changed = self.clock(), []
+        for f, mt in self.stamp().items():
+            if mt != self.seen.get(f):
+                changed.append((f, mt))
+        if not changed or busy or any(now - mt < RELOAD_SETTLE_S for _, mt in changed):
+            return []
+        paths = [f for f, _ in changed]
+        key = tuple(sorted(f"{f}@{mt}" for f, mt in changed))
+        if not self.committed(paths) or not self.imports():
+            if key not in self.told:
+                self.told.add(key)
+                log.info("code changed but not reloaded (uncommitted or does not import): %s", paths)
+            return []
+        return paths
+
 
 
 class Window:
@@ -158,6 +221,7 @@ def load_cfg() -> dict:
         cfg = {}
     link = dict(cfg.get("link") or {})
     link.setdefault("port", int((cfg.get("web") or {}).get("port", 8787)))
+    link.setdefault("reload", True)     # the live connector reloads its own code (CodeWatch); a Base built in a test does not
     return link
 
 
@@ -282,10 +346,24 @@ class Base:
             tasks.append(asyncio.ensure_future(self.side("notifier", self.notifier.run)))
             if len(self.relays()) > 1:
                 tasks.append(asyncio.ensure_future(self.side("relay probe", self.watch_relays)))
+        if self.cfg.get("reload"):
+            tasks.append(asyncio.ensure_future(self.side("code reload", self.watch_code)))
         try:
             await asyncio.gather(*tasks)
         finally:
             await self.http.close()
+
+    async def watch_code(self):
+        """Restart on new committed code of the connector (CodeWatch); launchd KeepAlive brings it back at once."""
+        watch = CodeWatch()
+        while True:
+            await asyncio.sleep(RELOAD_EVERY_S)
+            busy = bool(self.inflight or self.uploads or self.notifier.batch)
+            paths = await asyncio.get_running_loop().run_in_executor(None, watch.due, busy)
+            if paths:
+                log.warning("own code changed, restarting to load it: %s", [os.path.relpath(p, TENTHLEGION) for p in paths])
+                logging.shutdown()
+                os._exit(0)
 
     @staticmethod
     async def side(name: str, start):

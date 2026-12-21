@@ -178,7 +178,8 @@ def run(d, ask, now, budget):
             if not r["text"].startswith(NOISE)]
     mine = [r for r in rows if his(r) and (r["ts"] > since or r["id"] in again)][:BATCH]
     rows = [r for r in rows if not mine or r["ts"] >= mine[0]["ts"]]
-    known = {j for it in ledger.items() for j in it["jobs"]}
+    matters = ledger.items()
+    known = {j for it in matters for j in it["jobs"]}
     new = chains(d, m.get("jobs_seen") or since, known)
     if not mine and not new:
         return
@@ -187,7 +188,7 @@ def run(d, ask, now, budget):
     answered = not mine or any(r["role"] == "tenthlegion" and r["ts"] > mine[-1]["ts"] for r in rows)
     if now - first < MAX_WAIT_S and (now - last < QUIET_S or not answered):
         return
-    opened = [it for it in ledger.items() if not it.get("closed") or now - ledger.ts_of(it["closed"]["at"]) < 86400]
+    opened = [it for it in matters if not it.get("closed") or now - ledger.ts_of(it["closed"]["at"]) < 86400]
     if not budget(now, "intake"):                   # nothing is marked as seen: placed as soon as there is a call again
         return
     ans = None
@@ -200,7 +201,11 @@ def run(d, ask, now, budget):
             return
     m = ledger.meta()                               # nobody else got an answer either: the message is not to blame
     down = ans is None and (m.get("model") or {}).get("ok", 0) <= (m.get("intake_since") or now)
-    placed = place(ans or {"matters": [], "ignored": []}, mine, rows, new, {it["id"] for it in opened})
+    # A cursor replay may be sorted as "new". Only suppress exact, fully covered source rows.
+    covered = {(s["msg"], ledger.norm(s["words"])) for it in matters if it.get("closed") for s in it["said"]}
+    replay = {r["id"] for r in mine if (r["id"], ledger.norm(r["text"])) in covered}
+    placed = replay | place(ans or {"matters": [], "ignored": []}, [r for r in mine if r["id"] not in replay],
+                            rows, new, {it["id"] for it in opened})
     for j in new:
         if j["id"] not in placed and j.get("origin"):
             by_rule(j, mine)
@@ -244,6 +249,43 @@ def fits(job, it, said, on) -> bool:
     return not on or quoted(job, [s for s in rows if s["msg"] not in on]) or not quoted(job, rows)
 
 
+DATE_QUESTION = re.compile(i18n.heard("patterns.overseer.date_question"), re.I)
+DATE_RESULT = re.compile(i18n.heard("patterns.overseer.date_result"), re.I)
+ACK_ONLY = re.compile(i18n.heard("patterns.overseer.ack_only"), re.I)
+ARTIFACT = re.compile(i18n.heard("patterns.overseer.artifact"), re.I)
+QUESTION = re.compile(i18n.heard("patterns.overseer.question"), re.I)
+
+
+def empty_check(probe):
+    """A structured response can fill every optional field with an empty string."""
+    return isinstance(probe, dict) and probe.get("kind") == "check" and not any(
+        str(v or "").strip() for k, v in probe.items() if k != "kind")
+
+
+def chat_requirement(req):
+    probe = req.get("probe")
+    return not probe or (empty_check(probe) and bool(QUESTION.search(req.get("text") or "")))
+
+
+def supports_answer(source, reply, words, requirement):
+    """Validate the judge's proposed pair against the actual chat, never the ledger opening time."""
+    if not source or not reply or not his(source) or reply["role"] != "tenthlegion":
+        return False
+    if source.get("conv") != reply.get("conv") or source["ts"] >= reply["ts"]:
+        return False
+    if not ledger.norm(words) or ledger.norm(words) not in ledger.norm(source["text"]):
+        return False
+    if ARTIFACT.search(requirement or "") or ARTIFACT.search(words):
+        return False  # actual files are verified by the delivery path
+    answer = reply["text"].strip()
+    if len(ledger.norm(answer)) < 4 or ACK_ONLY.fullmatch(answer):
+        return False
+    if DATE_QUESTION.search(requirement or "") and not DATE_RESULT.search(answer.split("](", 1)[0]):
+        return False
+    titles = re.findall(r"\u300a([^\u300b]+)\u300b", requirement or "")
+    return not titles or all(ledger.norm(t) in ledger.norm(answer) for t in titles)
+
+
 def place(ans, mine, rows, new, opened) -> set:
     """Carry out the model's sorting as far as it is sound; returns the ids of messages and jobs placed."""
     text = {r["id"]: r for r in mine}
@@ -266,13 +308,19 @@ def place(ans, mine, rows, new, opened) -> set:
         reqs, waits = [], []
         for q in x.get("reqs") or []:
             one = {"text": q.get("text"), "probe": q.get("probe")}
+            if empty_check(one["probe"]) and chat_requirement(one):
+                one["probe"] = None  # the independent answer check still has to verify the proposed reply
             a = replies.get(q.get("answered_by"))
+            source = said[0] if len(said) == 1 else None
+            if not source or not supports_answer(text.get(source["msg"]), a, source["words"], one["text"]):
+                a = None
             named = promises.only_time(a["id"], a["text"]) if a and promises.asks_when(one["text"]) else []
             if named:                               # told when, not given it yet: open until the piece is in the chat
                 waits.append((ledger._clip(one["text"], ledger.REQ_MAX), named, said[0]["words"] if said else ""))
-            elif a and not q.get("probe"):
+            elif a and not q.get("probe") and not a.get("job"):
                 one.update(state="met", proof={"at": a["ts"], "how": "answered in chat",
-                                               "result": ledger._clip(a["text"], 120), "ref": f"msg:{a['id']}"})
+                                               "result": ledger._clip(a["text"], 120), "ref": f"msg:{a['id']}",
+                                               "asked": source["words"], "shown": ledger._clip(a["text"], 120), "by": "chat"})
             if str(one["text"] or "").strip():
                 reqs.append(one)
         try:

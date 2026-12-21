@@ -1,4 +1,9 @@
 {
+  "patterns.overseer.date_question": "\\b(?:when|what (?:time|date))\\b|什么时候|何时|哪天|几点|几月|几号",
+  "patterns.overseer.date_result": "\\d{1,2}[:/]\\d{1,2}|\\b(?:today|tomorrow|yesterday|tonight|noon|midnight|next|last|not yet|unannounced|unknown|undecided|pending|tbd|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\b|\\d+\\s*(?:am|pm|minutes?|hours?|days?)\\b|[0-9零〇一二两三四五六七八九十]+\\s*(?:年|月|日|号|点|时|分|天|周|小时|分钟)|今天|明天|后天|昨天|今晚|明早|本周|下周|上周|周[一二三四五六日天]|周末|待定|未定|尚未|暂无|未公布|没有公布|还没|未官宣|未确定|没有定档|随时",
+  "patterns.overseer.ack_only": "^(?:ok(?:ay)?|got it|understood|noted|received|thanks|i(?:'ll| will) (?:check|look into it))[\\W_]*$|^(?:好的?|明白了?|收到了?|知道了?|没问题|行|嗯|可以|已经收到|我知道了|我明白了|收到你的问题了?)[\\W_]*(?:我(?:这就|马上|先|去|会)?(?:去)?(?:查|看|核实|确认|处理)(?:一下|一查|一看)?[\\W_]*)?$",
+  "patterns.overseer.artifact": "\\b(?:attach|deliver|send|provide|create|make|generate|include)\\b.{0,48}\\b(?:pdf|attachment|file|screenshot|report|spreadsheet)\\b|(?:附上?|发给我|发送|给我|交付|生成|提供|做成|出一份|补交|上传|需要|必须有|要带).{0,32}(?:附件|文件|截图|报告|表格|PDF)|(?:附件|文件|截图|报告|PDF).{0,15}(?:给我|发来|发过来|交付)",
+  "patterns.overseer.question": "\\b(?:when|what|where|why|how|which|whether|explain|tell me)\\b|[?？]|何时|什么时候|哪天|几点|多久|为什么|怎么|如何|多少|是否|哪里|什么|哪个|哪些|说清|解释|吗",
   "patterns.overseer.clause": "[。；;，,\\n]|(?<=\\D)\\.\\s|、(?=不|别|勿|绝不|禁止)",
   "patterns.overseer.forbids": "(?:\\d+[.、]\\s*)?(?:并|也|但|且|同时|全程)?(?:只读)?(?:一律|一概|都|始终)?(?:不要|不许|不准|不得|绝不|切勿|勿|别|禁止|不(?:点|接|回|给|向|往|替|代|帮|跟|再|对外|发|联系|投|取消|拒绝|恢复|动))(?!.*(?:就|直接|而是|再|然后))",
   "patterns.overseer.trial": "(?!.*(?:给|(?<!方)向|跟|联系|通知|回复(?:对方|他们|邮件)|HR|客服|对方|客户|取消|拒|放弃|邮件|简历|招呼)).*(?:测试连接|续聊|流式|逐字|大消息|收发消息)",

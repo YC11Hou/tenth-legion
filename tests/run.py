@@ -81,8 +81,9 @@ PAGE_WAIT = GROUPS["browser"][0]         # page benchmarks: their tasks mostly w
 
 
 def page_jobs(n):
-    """Page tasks at once where N ordinary ones may run: one uses ~0.15 of a core (4-ui 12/15: 107 CPU s over 750 task s)."""
-    return min(10, 2 * n)
+    """Page tasks at once where N ordinary ones may run: one uses ~0.15 of a core (4-ui 12/15: 107 CPU s over 750 task s),
+ but each WebKit worker brings its own renderer and GPU processes, so never more than three on the whole Mac."""
+    return min(3, 2 * n)
 
 
 BENCH_JOBS_ENV = "TENTHLEGION_BENCH_JOBS"   # how wide one benchmark's own pool may go (tests/common.py bench_jobs)
@@ -103,6 +104,7 @@ def bench_env(key):
     env.setdefault("TENTHLEGION_NET_BACKLOG", str(PRIVATE / f"netbacklog-{key}.json"))   # net backlog: never the live one
     env.setdefault("TENTHLEGION_REMINDERS", str(PRIVATE / f"reminders-{key}.json"))     # reminder ledger: never the live one
     env.setdefault("TENTHLEGION_DRAFTS", str(PRIVATE / f"drafts-{key}.json"))           # draft ledger: never his mailboxes
+    env.setdefault("TENTHLEGION_QUIET_DIR", str(PRIVATE / f"quiet-{key}"))              # lines kept off the chat: never the live log
     if key in PAGES:
         env.setdefault(PAGE_ENV, str(os.getpid()))   # a nested run.py / front.py under it does not queue on our own slot
     trace = DEPS / f"{key}.d"
@@ -204,7 +206,7 @@ def machine_holders(mine=()):
         except OSError:
             continue
         st = subprocess.run(["ps", "-o", "stat=", "-p", words[0]], capture_output=True, text=True).stdout.split() \
-            if words and words[0].isdigit() else []
+            if words and words[0].isdigit() and words[0] != str(os.getpid()) else []
         if st and all(x.startswith("T") for x in st):
             continue                                            # frozen by the governor: uses no CPU
         out.append((float(words[2]) if len(words) > 2 else 0.0, int(words[1]) if len(words) > 1 else NEED_CLAMP[0]))
@@ -314,6 +316,9 @@ def _take(path):
         fh.seek(0)
         pid = (fh.read().split() or [""])[0]
         fh.close()
+        # A sibling thread holds the lock. A stopped process cannot execute this probe.
+        if pid == str(os.getpid()):
+            return None, False
         if not pid.isdigit():      # a holder from before pids were written: every other process with it open
             pid = ",".join(x for x in subprocess.run(["lsof", "-t", str(path)], capture_output=True, text=True).stdout.split()
                            if x != str(os.getpid()))
@@ -438,18 +443,28 @@ def page_slot(what, say):
         time.sleep(2)
 
 
-LIVE = set()     # process groups of the benchmarks running now
+LIVE = {}     # process group of each benchmark running now -> its runaways (pid -> start stamp) seen so far
 
 
 def sweep(pgid):
-    """End whatever a benchmark's process group still holds (a Playwright driver, a test server)."""
+    """End whatever a benchmark's process group still holds (a Playwright driver, a test server), and every descendant
+ that left the group by setsid (a `wrangler dev` relay): a SIGTERM kills the test before its finally, and four such
+ relays lived on 2.4 days holding 1.7 GB."""
+    kin = LIVE.pop(pgid, None) or {}
     for sig in (signal.SIGTERM, signal.SIGKILL):
         try:
             os.killpg(pgid, sig)
         except (ProcessLookupError, PermissionError):
             break
         time.sleep(0.5)
-    LIVE.discard(pgid)
+    if kin:
+        now = {pid: (pg, at) for pid, _pp, pg, _r, at in ps_rows()}
+        for pid, at in kin.items():
+            if pid in now and now[pid][1] == at:     # still the process seen, not a reused pid
+                try:
+                    os.killpg(now[pid][0], signal.SIGKILL) if now[pid][0] == pid else os.kill(pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    pass
 
 
 def stop(signum, _frame):
@@ -486,13 +501,37 @@ def run_one(key, args, log=None):
         page and page()
 
 
+def ps_rows() -> list:
+    """[(pid, ppid, pgid, rss KB, start stamp)] of every process now."""
+    out = subprocess.run(["ps", "-axo", "pid=,ppid=,pgid=,rss=,lstart="], capture_output=True, text=True).stdout
+    rows = []
+    for line in out.splitlines():
+        f = line.split(None, 4)
+        if len(f) == 5 and f[0].isdigit():
+            rows.append((int(f[0]), int(f[1]), int(f[2]), int(f[3]), f[4].strip()))
+    return rows
+
+
 def group_rss(pgid, procs=None):
-    """Resident memory (bytes) of every process in group PGID now; PROCS (a one-item list) keeps the largest count."""
-    out = subprocess.run(["ps", "-axo", "pgid=,rss="], capture_output=True, text=True).stdout
-    rows = [int(r) for g, r in (l.split() for l in out.splitlines() if l.strip()) if g == str(pgid)]
+    """Resident memory (bytes) of every process in group PGID now; PROCS (a one-item list) keeps the largest count.
+ Descendants of the group's leader that left it (setsid) are kept in LIVE[pgid] for sweep."""
+    rows = ps_rows()
+    mine = [r for _p, _pp, g, r, _a in rows if g == pgid]
     if procs is not None:
-        procs[0] = max(procs[0], len(rows))
-    return sum(rows) * 1024
+        procs[0] = max(procs[0], len(mine))
+    kin = LIVE.get(pgid)
+    if kin is not None:
+        kids, start, group = {}, {p: a for p, _pp, _g, _r, a in rows}, {p: g for p, _pp, g, _r, _a in rows}
+        for p, pp, _g, _r, _a in rows:
+            kids.setdefault(pp, []).append(p)
+        todo, seen = [pgid], set()
+        while todo:
+            p = todo.pop()
+            if p not in seen:
+                seen.add(p)
+                todo += kids.get(p, [])
+        kin.update({p: start[p] for p in seen if group.get(p, pgid) != pgid})
+    return sum(mine) * 1024
 
 
 COST = PRIVATE / "bench-cost.json"
@@ -526,7 +565,7 @@ def call(cmd, peak=None, cost=None, **kw):
  group's highest resident memory, sampled every 2 s; COST (a dict) gets the tree's CPU seconds (wait4 rusage:
  the child and every descendant reaped below it) and the largest process count seen."""
     p = subprocess.Popen(cmd, start_new_session=True, **kw)
-    LIVE.add(p.pid)
+    LIVE[p.pid] = {}
     step, procs, start = 0.5, [1], time.time()   # first samples early: a short run (or a loaded Mac) still gets one
     due = start + step
     try:
@@ -541,8 +580,9 @@ def call(cmd, peak=None, cost=None, **kw):
             if time.time() >= due:
                 step = min(2, step * 2)
                 due = time.time() + step
+                rss = group_rss(p.pid, procs)    # also notes descendants that left the group, for sweep
                 if peak is not None:
-                    peak[0] = max(peak[0], group_rss(p.pid, procs))
+                    peak[0] = max(peak[0], rss)
     finally:
         sweep(p.pid)
 
@@ -610,8 +650,11 @@ def page_browser(keys):
 
 
 def qos(key, cmd):
-    """CMD run at utility QoS (taskpolicy -c utility) unless KEY is a page test or taskpolicy is missing."""
-    return [TASKPOLICY, "-c", "utility"] + cmd if key not in PAGES and os.path.exists(TASKPOLICY) else cmd
+    """CMD run at utility QoS (taskpolicy -c utility) unless KEY is a page test or taskpolicy cannot run; the same for
+ merge-gate units and nightly benchmarks (darwin background, -b, also throttles disk and overran the gate budget)."""
+    if key in PAGES or not os.path.isfile(TASKPOLICY) or not os.access(TASKPOLICY, os.X_OK):
+        return cmd
+    return [TASKPOLICY, "-c", "utility", *cmd]
 
 
 def _run_one(key, args, log, d, t0):

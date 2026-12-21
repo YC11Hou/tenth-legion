@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Which AI runs each part of Tenth Legion: one setting, one interface, one adapter per runtime.
 
-Every caller in Tenth Legion speaks one protocol: the argv and the stream-json lines of `claude -p`. bin(role, default)
-returns the program to call for a role: with no `ai` setting that is DEFAULT itself, untouched (Claude Code, exactly as
-before); otherwise it is entry/<role>, a program with the same argv and output whose adapter talks to the chosen AI.
+Call is the shared operation. bin selects either the default Claude executable or a role entry point.
+The latter accepts Tenth Legion requests and older executable clients. See runtime.py for the boundary.
 
  role what runs on it
  chat the conversation, incognito rooms, heartbeat rounds, connection pings
@@ -19,6 +18,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import faults, store
+from .runtime import Call
+from .events import public_event
 
 ENTRY = Path(__file__).resolve().parent / "entry"
 ROLES = store.ROLES
@@ -39,6 +40,14 @@ def has(role: str, capability: str, session: str | None = None) -> bool:
     """Whether the AI chosen for ROLE has CAPABILITY (catalog.CAPABILITIES)."""
     try:
         return capability in store.route(role, session).caps
+    except store.NotReady:
+        return False
+
+
+def native_summaries(role, session=None):
+    """Only the first-party Claude route supplies the historical public summary stream."""
+    try:
+        return store.route(role, session).provider == "claude"
     except store.NotReady:
         return False
 

@@ -9,7 +9,7 @@ the result of a finished job with his requirements (judge). For every open matte
  with each open requirement once; a result that landed or changed without any job ending is read again (reread);
  what stands as waiting for him although his words decide it goes on, with his words as proof (decide). What the report proves to exist is only "produced, to be checked"; code then opens the cited file / commit / page and a
  second look compares it with how he asked for it (review), his words and the result both quoted and checked.
- A question answered in the chat after it was placed is crossed off from the answer itself (answered), and "send
+ A question answered in the chat before or after placement is crossed off from the answer itself (answered), and "send
  nothing" from the record of outward sends (nothing_sent): neither waits for an own step.
 2. take up: a chain that broke off is continued (dispatch.follow) with his own words and what is missing. Whether
  other matters have agents in the same project does not matter: that rule of patrol.tick kept both jobs judged
@@ -24,14 +24,21 @@ the result of a finished job with his requirements (judge). For every open matte
  Checking what is produced has its own daily number, outside the hourly share, and no held step stops it (verify).
 6. tell him only when a matter is really finished, late, stuck beyond Tenth Legion, or his step never reached him; in
  SPEAK hours; each once. The 8:30 brief is written after every unsettled matter was read back, within READBACK_S.
+7. not started (ledger.notyet, `cli.py next ID notyet`): his own future plan, not stuck (M0180, the user): never continued, planned, reminded or counted late, its `next` never rewritten (ledger.update); it wakes
+ (wake) on his new words on it, a row of his Timeline naming it once that row has come (today's ◐, a ○ whose slot or
+ work day has begun), or its --until, and is then planned once.
+8. checks Tenth Legion owes (urge): a result waiting for Tenth Legion's check longer than view.VERIFY_LATE_S counts as backlog in
+ every count and is taken first in the round, its own check step without the tight-Mac wait; noted once in the matter.
 Sends to the outside and paused lines are never started here: those stay with patrol.
 """
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
 from datetime import datetime
@@ -61,7 +68,12 @@ DONE_DAY = 80                   # comparing a job that came back and the next st
 ALIVE_S = 30 * 60               # no tick for this long: patrol takes its jobs back (owns)
 POKE = threading.Event()
 MISS_ROUND = 2                  # unanswered calls after which a round asks no more; one, while the model gave no answer last time
-_round = {"plans": 0, "charged": "", "mid": ""}
+_round = {"plans": 0, "charged": "", "mid": "", "late": set()}
+TL_EVERY_S, TL_TIMEOUT_S = 600, 30      # his plan rows: read at most this often, while some matter has not started
+# its Notes reader and osascript under it run as batch work, below his foreground
+BATCH_QOS = ["/usr/sbin/taskpolicy", "-c", "utility", "/usr/bin/nice", "-n", "10"] if os.path.exists("/usr/sbin/taskpolicy") else []
+TIMELINE = ledger.ROOT / "skills" / "timeline"
+_plan = {"at": 0.0, "want": "", "hits": {}}
 _own = threading.Lock()         # one own step at a time
 WAITING = re.compile(i18n.pattern("patterns.overseer.waiting"), re.I)
 PATHS = re.compile(r"(?:~|/Users/[^/\s]+)/[^\s`'\"()<>\u3001\u3002\uff0c\uff1b\uff09]+")
@@ -302,7 +314,7 @@ def probe_reqs(it, now, force=False) -> bool:
     """Run the probes of IT's requirements; True when any answer changed the record."""
     changed = False
     for r in it["reqs"]:
-        if not r.get("probe") or r["state"] == "void" or (r["state"] == "met" and not force):
+        if intake.chat_requirement(r) or r["state"] == "void" or (r["state"] == "met" and not force):
             continue
         ok, said, ref = probes.run(r["probe"])
         if ok is None:
@@ -391,7 +403,7 @@ def apply(it, job, todo, ans, ask, now):
     if not wrote:
         return
     nxt = {"who": ans.get("next_who") or "tenthlegion", "what": ledger._clip(ans.get("next"), 80)}
-    ledger.update(it["id"], lambda r: r.update(next=None if nxt["who"] == "none" else nxt))
+    ledger.update(it["id"], lambda r: None if ledger.notyet(r) else r.update(next=None if nxt["who"] == "none" else nxt))
 
 
 def own_proof(it, job, req, state, x):
@@ -584,12 +596,14 @@ def replies(it, rows) -> list:
 def answered(d, it, jobs, ask, now, ln) -> dict:
     """Cross off what Tenth Legion has answered in the chat, in the round after the answer and without an own step: at four answered matters waited 45 min for one, the day's share of them being used up. The model only points at
  the reply; code checks that it came after his words and after the last look, and that both quotes stand there."""
-    mid, left = it["id"], [r for r in it["reqs"] if r["state"] in ("open", "claimed") and not r.get("probe")]
+    mid, left = it["id"], [r for r in it["reqs"] if r["state"] in ("open", "claimed") and intake.chat_requirement(r)]
     if not left:
         return it
     if "talk" not in ln:
         ln["talk"] = [r for r in intake.messages(ledger.now_iso(now - WORDS_DAYS * 86400)) if not r["text"].startswith(intake.NOISE)]
     rows = replies(it, ln["talk"])
+    if "sources" not in ln:
+        ln["sources"] = {r["id"]: r for r in ln["talk"] if intake.his(r)}
     back = {r["id"]: r for r in rows if r["role"] == "tenthlegion"}
     key = hashlib.sha1(repr((sorted(back), len(it["said"]), len(it["reqs"]))).encode()).hexdigest()[:12]
     if back and acts(mid).get("answers") != key and ln["answers"] > 0 and budget(now, "read"):
@@ -606,13 +620,15 @@ def answered(d, it, jobs, ask, now, ln) -> dict:
         for a in ans.get("reqs") or []:
             r, row = by.get(a.get("n")), back.get(a.get("reply"))
             his, shown = ledger.norm(a.get("asked")), ledger.norm(a.get("shown"))
-            asked = next((s["at"] for s in it["said"] if len(his) >= 2 and his in ledger.norm(s["words"])), None)
+            source = next((s for s in reversed(it["said"]) if len(his) >= 2 and his in ledger.norm(s["words"])), None)
+            asked = source and source["at"]
             if not r or not asked:
                 continue
             if a.get("kind") == "no_send":
                 bans[str(r["n"])] = a["asked"]
             elif a.get("kind") == "answer" and a.get("answered") and row and row["ts"] > max(asked, (r.get("proof") or {}).get("at") or "") \
-                    and len(shown) >= ANSWER_MIN and shown in ledger.norm(row["text"]):
+                    and len(shown) >= ANSWER_MIN and shown in ledger.norm(row["text"]) \
+                    and intake.supports_answer(ln["sources"].get(source["msg"]), row, source["words"], r["text"]):
                 named = promises.only_time(row["id"], a["shown"])
                 if named:                           # a time is not the thing: met when the piece is in the chat
                     promises.bind(mid, r["n"], named, a["asked"])
@@ -664,7 +680,12 @@ def stuck_job(d, it, jobs):
         return None
     able = lambda j: j.get("notified") and not j.get("net_held") and not j.get("standing") and not held(d, j)   # noqa: E731
     rows = sorted(jobs, key=lambda j: j.get("finished") or j["created"], reverse=True)
-    return next((j for j in rows if view.job_state(d, j) == "broken" and able(j)), None)
+    if not rows or view.job_state(d, rows[0]) != "broken" or not able(rows[0]):
+        return None
+    # The plain retry runs before the planner and can outlive the held step.
+    if d.pending.archived(rows[0]["project"]):
+        return None
+    return rows[0]
 
 
 def gated(d, it, job) -> bool:
@@ -691,9 +712,11 @@ def take_up(d, it, jobs, now, room) -> bool:
     """A chain that broke off is continued as it was, by rule, PLAIN_MAX times without progress; then planner.py looks
  for another way. True when continued."""
     job, idle = stuck_job(d, it, jobs), planner.idle(it)
+    if job and any(view.uncompared(d, j, acts(it["id"])) for j in jobs):
+        return False
     if job and (job.get("liveness") or {}).get("lost") == "account":    # dispatch.account_tick resumes it
         return False
-    if not job or not room or gated(d, it, job) or len(idle) >= planner.PLAIN_MAX or planner.waiting(it, now):
+    if not job or not room or gated(d, it, job) or len(idle) >= planner.PLAIN_MAX or planner.waiting(it, now, jobs):
         return False
     why = d.liveness.KIND_ZH.get((d.liveness.end_reason(job) or ("turn",))[0], "")
     nxt = {"who": "agent", "what": next(r["text"] for r in it["reqs"] if r["state"] == "open")}
@@ -711,6 +734,8 @@ def take_up(d, it, jobs, now, room) -> bool:
 def replan(d, it, jobs, ask, now, room) -> tuple:
     """(chat lines, True when an agent was started): the next step of a matter nobody is on (planner.py)."""
     a = acts(it["id"])
+    if any(view.uncompared(d, j, a) for j in jobs):
+        return [], False
     if verify(d, it, jobs, a, now):
         return [], False
     if now < a.get("plan_after", 0) or _round["plans"] >= PLAN_ROUND or not planner.due(d, it, jobs, set(a.get("judged") or []), now):
@@ -718,7 +743,18 @@ def replan(d, it, jobs, ask, now, room) -> tuple:
     if any(held(d, j) for j in jobs) or any(gated(d, it, j) and view.job_state(d, j) in ("broken", "him") for j in jobs):
         return [], False                            # patrol / pending ask him about these
     if len(planner.idle(it)) >= planner.MAX_IDLE:
+        last = it["plans"][-1]
+        if last["action"] == "told" or last.get("reassessment"):
+            if last["action"] == "told" or now - ledger.ts_of(last["at"]) >= 86400:
+                left = [r for r in it["reqs"] if r["state"] in ("open", "claimed")]
+                detail = (it.get("next") or {}).get("what") if last["action"] == "told" else None
+                step = i18n.t("server.overseer.reassess", left=detail or left[0]["text"])
+                planner.record(it, "own", view.label("verify"), step, [r["n"] for r in left],
+                               nxt={"who": "tenthlegion", "what": step}, reassessment=True, at=ledger.now_iso(now))
+            return [], False
         return ([(origin_of(it, jobs), planner.give_up(it, now))] if speaking(now) else []), False
+    if planner.backoff(d, it, jobs, now):            # two agents in a row moved nothing: the third waits, it is not dropped
+        return [], False
     if not room or not (budget(now) or budget(now, "done")):
         return [], False
     act(it["id"], plan_after=now + planner.GAP_S)
@@ -761,7 +797,7 @@ def thaw(d, it, jobs, table, now) -> list:
                 out.append((origin_of(it, jobs), i18n.t("server.overseer.ext", title=it["title"], project=j["project"],
                                                         seq=j.get("seq") or "?", n=MAX_THAW)))
             continue
-        if d.governor.severe_why(d.governor.snapshot()):
+        if d.pending.archived(j["project"]) or d.governor.severe_why(d.governor.snapshot()):
             continue
         d.governor.resume(d, j, "overseer", table)
         done[jid] = done.get(jid, 0) + 1
@@ -784,6 +820,8 @@ def nudge(d, it, jobs, now):
         wait[j["id"]] = was.get(j["id"], now)
         if now - wait[j["id"]] >= WAIT_S and j["id"] not in sent:
             sent = (sent + [j["id"]])[-20:]
+            if d.pending.archived(j["project"]):
+                continue
             d.follow(j["id"], i18n.t("prompts.overseer.nudge", n=int((now - wait[j["id"]]) // 60)))
             ledger.update(mid, lambda x, j=j: ledger.note(x, f"{j['id']} only waiting for tests, told to go on with the rest"))
     if wait != was or sent != (a.get("nudged") or []):
@@ -805,13 +843,18 @@ def own_step(d, it, now, jobs, run=None) -> bool:
     mid, p = it["id"], (it.get("plans") or [{}])[-1]
     if it.get("closed") or all(r["state"] in ledger.SETTLED for r in it["reqs"]) or p.get("action") != "own" or p.get("ran") or (p.get("began") and not planner.lost(p, now, _own.locked())):
         return False
+    if p.get("reassessment"):
+        # A project may have resumed while this review was queued for capacity.
+        notes = acts(mid)
+        if any(j["status"] in d.LIVE or not j.get("notified") or view.uncompared(d, j, notes) for j in jobs):
+            return False
     kind, cap = ("own", share(OWN_DAY, now)) if any(r["state"] == "open" for r in it["reqs"]) else ("check", CHECK_DAY)
     day, m = ledger.now_iso(now)[:10], ledger.meta().get(kind) or {}
     n = m.get("n", 0) if m.get("day") == day else 0
     if n >= cap or engaged():
         return False
     snap = d.governor.snapshot()
-    if d.governor.severe_why(snap) or (d.governor.judge(snap)[0] == "tight" and now - ledger.ts_of(p["at"]) < OWN_TIGHT_S) \
+    if d.governor.severe_why(snap) or (d.governor.judge(snap)[0] == "tight" and now - ledger.ts_of(p["at"]) < OWN_TIGHT_S and mid not in _round["late"]) \
             or not _own.acquire(blocking=False):
         return False
     planner.mark(mid, began=now, pid=os.getpid())
@@ -917,18 +960,74 @@ def morning(idx, now) -> list:
     return [(WEB, text)] if text else []
 
 
+# ---------------------------------------------------------------- not started yet
+
+def planned(wants, now) -> dict:
+    """{matter id: his Timeline row naming it} for WANTS {id: [title, key...]}, only rows that have come (today's ◐, or a
+ ○ whose slot / work day has begun: tl_service.arrived), never one planned for a later day (M0180 woke at 23:07 on
+ a ○ row of 12/21); read in a child process (Notes may hang) at most every TL_EVERY_S for the same wants; {} when unreadable."""
+    want = json.dumps(wants, ensure_ascii=False, sort_keys=True)
+    if want == _plan["want"] and now - _plan["at"] < TL_EVERY_S:
+        return _plan["hits"]
+    code = "import json, sys, tl_service as t\nprint(json.dumps(t.plan_hits(t.arrived_rows(), json.loads(sys.argv[1])), ensure_ascii=False))"
+    try:
+        r = subprocess.run([*BATCH_QOS, sys.executable, "-c", code, want], cwd=str(TIMELINE), capture_output=True, text=True, timeout=TL_TIMEOUT_S)
+        hits = json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 and r.stdout.strip() else {}
+    except (OSError, subprocess.SubprocessError, ValueError):
+        hits = {}
+    _plan.update(at=now, want=want, hits=hits)
+    return hits
+
+
+def wake(it, now, rows=None) -> dict:
+    """A matter that has not started (ledger.notyet) comes back once his new words are on it, a row of his Timeline names
+ it (ROWS: planned), or its --until has come: `next` goes to Tenth Legion, so the keeper plans it once, from scratch."""
+    nx = it.get("next") or {}
+    if nx.get("who") != ledger.NOTYET or it.get("closed"):
+        return it
+    if ledger.spoke_since(it):
+        why = i18n.t("server.overseer.woke_words")
+    elif (rows or {}).get(it["id"]):
+        why = i18n.t("server.overseer.woke_row", row=ledger._clip(rows[it["id"]], 30))
+    elif nx.get("until") and str(nx["until"])[:19] <= ledger.now_iso(now):
+        why = i18n.t("server.overseer.woke_until", at=str(nx["until"])[5:16].replace("T", " "))
+    else:
+        return it
+    what = ledger._clip(i18n.t("server.overseer.woke", why=why, what=nx.get("what") or ""), 80)
+    act(it["id"], plan_after=0)
+    return ledger.update(it["id"], lambda x: x.update(next={"who": "tenthlegion", "what": what}), f"not started no more: {why}", wake=True)
+
+
+def notyet_rows(items, now) -> dict:
+    """planned for every matter that waits for his schedule; no read at all while there is none."""
+    wants = {it["id"]: [it["title"]] + list((it.get("next") or {}).get("keys") or []) for it in items if ledger.notyet(it, now)}
+    return planned(wants, now) if wants else {}
+
+
 # ---------------------------------------------------------------- the round
 
 def owns(d, job) -> bool:
-    """Whether the keeper takes JOB up again itself, so patrol.survey leaves it alone; False when the keeper is not
- running, the job belongs to no open matter, or going on needs his word (patrol asks him)."""
+    """Keep settled work out of patrol even if the keeper is offline. Open work has a fallback."""
+    roots = view.roots(d, job)
+    parents = [it for it in ledger.items() if roots.intersection(it["jobs"])]
+    if view.settled_parents(parents):
+        return True
     if not enabled() or time.time() - float(ledger.meta().get("tick_at") or 0) > ALIVE_S:
         return False
-    roots = view.roots(d, job)
-    for it in ledger.items():
-        if not it.get("closed") and roots & set(it["jobs"]):
-            return any(r["state"] == "open" for r in it["reqs"]) and not gated(d, it, job)
-    return False
+    return any(not it.get("closed") and any(r["state"] == "open" for r in it["reqs"])
+               and not gated(d, it, job) for it in parents)
+
+
+def urge(now) -> set:
+    """Matters whose check Tenth Legion has owed for over view.VERIFY_LATE_S (read from the last index): taken first this round,
+ each noted once per result it waits on."""
+    rows = (ledger.read_json(ledger.home() / "index.json") or {}).get("rows") or []
+    late = {r["id"]: r["since"] for r in rows if not r.get("closed") and view.late(r, now)}
+    for mid, since in late.items():
+        if acts(mid).get("urged") != since:
+            act(mid, urged=since)
+            ledger.update(mid, lambda x, since=since: ledger.note(x, f"check owed since {since[5:16]}: over 2 h, taken first"))
+    return set(late)
 
 
 def tick(d, ask=None, now=None) -> list:
@@ -940,6 +1039,10 @@ def tick(d, ask=None, now=None) -> list:
     ask = reached(ask or ask_default(d), now)
     out, over, room = [], [], 0 if engaged() else PUSH_ROUND      # an interview: no new agent on this Mac
     _round.update(plans=0, charged="", mid="")
+    try:
+        _round["late"] = urge(now)
+    except Exception:                               # noqa: BLE001 (an unreadable index urges nothing)
+        _round["late"] = set()
     fast = tokens.pace(now)["hold"]
     ln = lane(now, readback_due(now))
     try:
@@ -948,7 +1051,12 @@ def tick(d, ask=None, now=None) -> list:
         ledger.edit_meta(lambda m: m.update(intake_error=f"{ledger.now_iso(now)} {type(e).__name__}: {e}"[:200]))
     table = None
     missed = {k: v.get("miss", 0) for k, v in (ledger.meta().get("acts") or {}).items()}
-    for it in sorted(ledger.items(), key=lambda x: (missed.get(x["id"], 0), own_since(x))):
+    every = ledger.items()
+    try:
+        rows = notyet_rows(every, now)
+    except Exception:                               # noqa: BLE001 (an unreadable Timeline wakes nothing)
+        rows = {}
+    for it in sorted(every, key=lambda x: (missed.get(x["id"], 0), x["id"] not in _round["late"], own_since(x))):
         _round["mid"] = it["id"]
         try:
             jobs = view.leaves(d, it)
@@ -960,14 +1068,22 @@ def tick(d, ask=None, now=None) -> list:
                     jobs = view.leaves(d, it)
                 if ln["full"] and time.monotonic() < ln["end"]:
                     act(it["id"], probed=0)
+                was = (it.get("next") or {}).get("who")
+                it = wake(it, now, rows)
+                woke = was == ledger.NOTYET and (it.get("next") or {}).get("who") != ledger.NOTYET
                 it = decide(d, reread(settle(d, it, jobs, ask, now), jobs, ask, now, ln), ask, now, ln)
                 it = answered(d, it, jobs, ask, now, ln)
                 out += thaw(d, it, jobs, table, now)
                 nudge(d, it, jobs, now)
                 lines, on = [], False
+                if ledger.notyet(it, now):                  # his own future plan: nobody continues, plans or reminds it;
+                    reach_him(d, it, jobs, now)             # a payment / face / signature of his still reaches him
+                    out += finish(d, it, jobs, now)
+                    continue
                 if not (fast and own_work(d, it, jobs)):     # the week's quota runs ahead of the clock (core/tokens.py)
-                    on = take_up(d, it, jobs, now, room)
-                    if not on:
+                    ready = [j for j in jobs if not ((j.get("liveness") or {}).get("lost") == "quota" and d.quota_closed(j, now))]     # a closed plan: no retry spent before its reset
+                    on = not woke and take_up(d, it, ready, now, room)       # woken: planned afresh, never continued blindly
+                    if not on and len(ready) == len(jobs):
                         lines, on = replan(d, it, jobs, ask, now, room)
                         own_step(d, ledger.load(it["id"]), now, jobs)
                 room -= on

@@ -52,6 +52,7 @@ for _p in (HERE, TENTHLEGION / "dispatch", TENTHLEGION.parent / "skills" / "pref
         sys.path.insert(0, str(_p))
 
 import dispatch  # noqa: E402 (every task runs as a dispatched job, in the home folder, confined)
+import daily
 import explore  # noqa: E402 
 import later  # noqa: E402 (start conditions: future actions waiting on the outside world, pending rule 18)
 import home  # noqa: E402
@@ -263,7 +264,10 @@ def only_one_waiting():
 
 
 class Initiative(threading.Thread):
-    def __init__(self, cfg, now=None, act=None):
+    def __init__(self, cfg, now=None, act=None, channels=None):
+        self.daily = channels is not None
+        self.web = next((ch for ch in channels or [] if ch.name == "web"), None)
+        self.wake = threading.Event()
         super().__init__(name="initiative", daemon=True)
         self.cfg, self.c = cfg, settings(cfg)
         self.clock = now or (lambda: datetime.now(TZ))
@@ -275,12 +279,14 @@ class Initiative(threading.Thread):
             log.info("initiative disabled")
             return
         log.info("initiative on: tick every %s min", self.c["tick_minutes"])
-        due = time.time() + self.c["tick_minutes"] * 60
+        period = self.c["tick_minutes"] * 60
+        due = 0
         while True:
-            time.sleep(POLL_S)
+            woken = self.wake.wait(min(POLL_S, max(0, due - time.time())))
+            self.wake.clear()
             forced = (STATE / "run_now").exists()
-            if forced or time.time() >= due:
-                due = time.time() + self.c["tick_minutes"] * 60
+            if forced or woken or time.time() >= due:
+                due = (int(time.time()) // period + 1) * period
                 with contextlib.suppress(OSError):
                     (STATE / "run_now").unlink()
                 try:
@@ -314,10 +320,13 @@ class Initiative(threading.Thread):
         act = self.act()
         mode, why = ("night", "") if force else window(now, act, c)
         q = self.read_quota(b, now, ran or bool(live))     # every tick (free): his own rate needs readings while he works
+        if self.daily and c["explore_enabled"]:
+            daily.tick(self, b, now, q, mode, dispatch)
+            live = b.having("running")
         stop = self.must_stop(b, q, now)
         if stop:
             for t in live:
-                if t.get("mode") != "asked":     # a run the user asked for is his own work, not unasked spending
+                if t.get("mode") not in ("asked", "daily"):     # the daily minimum survives quota pressure
                     dispatch.abort(t["job"], i18n.t("server.initiative.main.give_way", stop=stop))
             self.sync(b, now)
             tripped = b.data["cycle"]["tripped"] = stop
@@ -349,7 +358,7 @@ class Initiative(threading.Thread):
         if len(live) >= d["slots"]:
             return self.keep(b, now, {**out, "go": False, "allowed": True,
                                       "reason": i18n.t("server.initiative.main.slots_full", len=len(live), slots=d['slots'])}, q)
-        went = self.explore_turn(b, now, mode)
+        went = None if self.daily or b.data.get("daily") else self.explore_turn(b, now, mode)
         if went:
             return self.keep(b, now, {**out, "started": went["job"], "task": went["title"],
                                       "reason": i18n.t("server.initiative.main.started_explore", title=went['title'])}, q)
@@ -412,6 +421,8 @@ class Initiative(threading.Thread):
 
     def must_stop(self, b, q, now):
         """The breaker: stop live jobs on hard floors, burn rate, a bad projection, or two blind readings in a row."""
+        if q.get("stop_idle") and b.having("running"):
+            return i18n.t("ai.plan.blocked")
         if not q.get("ok"):
             b.data["blind"] = b.data.get("blind", 0) + 1
             return i18n.t("server.initiative.main.blind") if b.data["blind"] >= 2 and b.having("running") else ""
@@ -428,13 +439,21 @@ class Initiative(threading.Thread):
     def read_quota(self, b, now, live):
         """One free reading; what the week gained while our jobs ran is charged to Initiative, not to normal use, and
  the reading is marked `ours` so his own rate (quota.his_rate) leaves those spans out."""
-        q = {**quota.read(dispatch.claude_bin(), now), "ours": bool(live)}
+        q = {**quota.read(dispatch.claude_bin("dispatch"), now), "ours": bool(live)}
+        samples = b.data.get("samples") or []
+        changed = bool(samples) and samples[-1].get("account") != q.get("account")
+        if live and changed and q.get("ok"):
+            q.update(ok=False, stop_idle=True, error="Account changed during idle work")
         STATE.mkdir(parents=True, exist_ok=True)
         with open(STATE / "quota.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(q, ensure_ascii=False) + "\n")
         if not q.get("ok"):
             return q
-        b.data["samples"] = (b.data.get("samples") or [])[-SAMPLES_KEPT:] + [q]
+        if changed:
+            # A previous account's spending cannot be subtracted from this one's burn.
+            samples = []
+            b.data["week"].clear()
+        b.data["samples"] = samples[-SAMPLES_KEPT:] + [q]
         used, resets = q["seven_day"]["used"], (q["seven_day"]["resets"] or "")[:10]
         week, cycle, day = b.data["week"], b.data["cycle"], b.data.setdefault("day", {})
         if week.get("resets") != resets:
@@ -497,7 +516,7 @@ class Initiative(threading.Thread):
         cyc = cyc if cyc.get("key") == self.cycle_key(now) else {"key": self.cycle_key(now), "count": 0}
         b.data["plans"] = {**cyc, "count": cyc["count"] + 1}
         b.data["last_plan"] = now.isoformat(timespec="seconds")
-        allowed = [p for p in dispatch.projects() if p["name"] not in self.skipped()]
+        allowed = [p for p in getattr(dispatch, "active_projects", dispatch.projects)() if p["name"] not in self.skipped()]
         known = [t["title"] for t in b.tasks if t["status"] not in ("pending", "running", "covered") and t.get("kind") != "explore"]
         filled, queued = planner.gap_lines(b.tasks, now)
         request = planner.build_request(allowed, self.survey(now, c), known, planner.preferences(), c["gaps_per_plan"],
@@ -520,7 +539,7 @@ class Initiative(threading.Thread):
 
     def refill(self, b, now):
         """The fallback: open fronts that got no gap get a "find out what is missing" one; FRONTS.md is rewritten."""
-        allowed = {p["name"] for p in dispatch.projects() if p["name"] not in self.skipped()}
+        allowed = {p["name"] for p in getattr(dispatch, "active_projects", dispatch.projects)() if p["name"] not in self.skipped()}
         added = self.add(b, planner.fallback(b.data.get("fronts") or [], b.tasks, now, allowed, self.c["fallback_days"]), now)
         if b.data.get("fronts"):
             home.write_fronts(self.c, b.data["fronts"], b.tasks, now.isoformat(timespec="seconds"))
@@ -571,14 +590,17 @@ class Initiative(threading.Thread):
         folder.mkdir(exist_ok=True)
         confine = home.confine(c, dispatch.STATE)
         if t.get("kind") == "explore":
-            prompt = explore.prompt_of(t, folder, now.date().isoformat())
+            prompt = explore.prompt_of(t, folder, t.get("daily") or now.date().isoformat())
+            if t.get("daily"):
+                prompt += "\n" + daily.words("order", day=t["daily"])
             confine.update(model=c["explore_model"], hooks=explore.hooks())
         else:
             why = i18n.t("prompts.initiative.main.why_gap", gap=t['gap'], decision=t['decision']) if t.get("decision") else ""
             why += i18n.t("prompts.initiative.main.where", where=t['where']) if t.get("where") else ""
             prompt = dispatch.brief(i18n.t("prompts.initiative.main.task", format=ORDERS.format(folder=folder, sources=HERE / 'sources.py'), title=t['title'], v=t.get('front') or t['about'], why=why, request=t['request']),
                                     background=t["source"], problem=t["gap"], goal=GOAL.format(day=now.date().isoformat()))
-        job = dispatch.submit(c["home_project"], prompt, origin=ORIGIN, new=NEW_REASON, confine=confine)
+        origin = {**ORIGIN, "daily": t["id"]} if t.get("daily") else ORIGIN
+        job = dispatch.submit(c["home_project"], prompt, origin=origin, new=NEW_REASON, confine=confine)
         dispatch.update_job(job["id"], notified=True, initiative=t["id"])
         t.update(status="running", job=job["id"], started=now.isoformat(timespec="seconds"), attempts=t["attempts"] + 1, mode=mode)
         b.data["last_start"] = t["started"]
@@ -606,10 +628,20 @@ class Initiative(threading.Thread):
             files = home.produced(self.c, t["topic"], t["started"])
             ok = job["status"] == "done" and bool(files)
             if t.get("kind") == "explore":     # accepted only with report + prototype run output; never retried as a gap
-                got = explore.accepted(home.root(self.c) / t["topic"])
+                folder = home.root(self.c) / t["topic"]
+                try:
+                    got = explore.accepted(folder)
+                except (AttributeError, TypeError):
+                    got = {"ok": False, "why": daily.words("files")}
                 ok = ok and got["ok"]
                 t.update(conclusion=got.get("conclusion"), report_path=got.get("report"), prototype_path=got.get("prototype"),
                          run_command=got.get("run_command"), missing=got.get("why"))
+                if t.get("daily") and ok:
+                    try:
+                        t.update(daily.validate(folder, explore.history(b.having("done"))))
+                    except (OSError, ValueError, KeyError, AttributeError, TypeError) as exc:
+                        ok = False
+                        t["missing"] = str(exc)[:180]
             again = not ok and t["attempts"] < MAX_ATTEMPTS and t.get("kind") != "explore"
             end = "failed" if job["status"] == "done" else job["status"]
             t.update(status="done" if ok else "pending" if again else end, cost_usd=job.get("cost_usd"), files=files,
@@ -626,7 +658,8 @@ def report(b, now, where, peek=False):
         if not t.get("handled") and str(t.get("deadline") or "9")[:10] < today:
             t["handled"] = i18n.t("server.initiative.main.expired", today=today)
     open_tasks = [t for t in b.having("done", "failed", "aborted") if not t.get("handled")]
-    explored = explore.report_lines(b.tasks)
+    open_tasks = [t for t in open_tasks if not t.get("daily")]
+    explored = explore.report_lines([t for t in b.tasks if not t.get("daily")])
     new = [t for t in open_tasks if not t.get("reported") and t.get("kind") != "explore"]
     waiting = [t for t in open_tasks if t.get("reported") and t.get("shown") != today]
     trips = [x for x in b.data.get("trips") or [] if not x.get("reported")]
@@ -646,7 +679,7 @@ def report(b, now, where, peek=False):
     lines.append(i18n.t("server.initiative.main.week_used", get=week.get('own', 0), get2=week.get('used', '?')))
     if not peek:
         for t in b.tasks:
-            if t.get("kind") == "explore" and t["status"] in ("done", "failed", "aborted") and not t.get("handled"):
+            if not t.get("daily") and t.get("kind") == "explore" and t["status"] in ("done", "failed", "aborted") and not t.get("handled"):
                 t.update(reported=True, shown=today)
         for t in new + waiting:
             t.update(reported=True, shown=today)
@@ -711,7 +744,7 @@ def main():
     if a.cmd == "status":
         print(json.dumps(Backlog().load().data, ensure_ascii=False, indent=1) if a.json else status_text(cfg))
     elif a.cmd == "quota":
-        r = quota.read(dispatch.claude_bin(), now)
+        r = quota.read(dispatch.claude_bin("dispatch"), now)
         print(json.dumps({"quota": r, "must_stop": quota.must_stop(r, settings(cfg)),
                           "night": quota.decide(r, "night", now, settings(cfg))}, ensure_ascii=False, indent=1))
     elif a.cmd == "plan":

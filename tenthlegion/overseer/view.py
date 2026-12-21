@@ -19,7 +19,9 @@ FULL_EVERY_S = 3 * 3600
 WAIT_EXT = "ext"
 BRIEF_MAX = 6
 REPORT_MIN = 80                 # a job that failed: a shorter text is only the reason it ended
-ORDER = ("him", "broken", "frozen", "idle", "verify", "check", "doing", "paused", "wait", "done")
+ORDER = ("him", "broken", "frozen", "idle", "verify", "check", "doing", "paused", "wait", "notyet", "done")
+VERIFY_LATE_S = 2 * 3600        # a result Tenth Legion has not checked for this long is backlog, and the keeper takes it first
+STUCK, OWED = ("broken", "frozen", "idle"), ("verify", "check")
 
 
 def leaf(d, job_id, limit=30):
@@ -51,6 +53,12 @@ def roots(d, job, limit=30) -> set:
     return out
 
 
+def settled_parents(parents) -> bool:
+    """A job shared by several matters is retired only when all of them are settled."""
+    return bool(parents) and all(m.get("closed") or all(r["state"] in ledger.SETTLED for r in m["reqs"])
+                                 for m in parents)
+
+
 def chain_ids(d, job_id, limit=30) -> list:
     out = []
     while job_id and job_id not in out and len(out) < limit:
@@ -65,7 +73,7 @@ def chain_ids(d, job_id, limit=30) -> list:
 def job_state(d, job, table=None) -> str:
     """live | paused (the governor's, it resumes by itself) | ext (stopped from outside) | him | broken | stopped | done."""
     if job["status"] in d.LIVE:
-        if d.governor.paused(job):
+        if job["status"] == "queued" or d.governor.paused(job):
             return "paused"
         return WAIT_EXT if table is not None and d.governor.stopped_ext(job, table) else "live"
     sup, lost = job.get("supervise") or {}, (job.get("liveness") or {}).get("lost")
@@ -123,6 +131,8 @@ def status(d, it, table=None, jobs=None) -> str:
     states = {job_state(d, j, table) for j in jobs}
     reqs = {r["state"] for r in it["reqs"]}
     a = (ledger.meta().get("acts") or {}).get(it["id"]) or {}
+    if "him" not in reqs and not reqs <= set(ledger.SETTLED) and ledger.notyet(it):
+        return "notyet"                             # his own future plan, not begun: neither stuck nor held, also while a job on its tooling runs (M0180)
     if WAIT_EXT in states:
         return "frozen"
     if "live" in states:
@@ -132,8 +142,8 @@ def status(d, it, table=None, jobs=None) -> str:
     if reqs <= set(ledger.SETTLED):
         return "done"
     plan = (it.get("plans") or [{}])[-1]
-    if plan.get("action") == "told" and (it.get("next") or {}).get("who") == "him" and plan["words"] >= len(it["said"]):
-        return "him"                                # every way was tried and he was told: his word is next, also after a job that broke off
+    if any(uncompared(d, j, a) and j.get("notified") for j in jobs):
+        return "check"
     last = max(jobs, key=lambda j: j.get("finished") or j["created"]) if jobs else None      # what an older chain left undone, a later one may have done
     held = "open" in reqs and bool({j["id"] for j in jobs} & held_ids(d))
     if last and "open" in reqs and job_state(d, last, table) == "broken":
@@ -141,7 +151,7 @@ def status(d, it, table=None, jobs=None) -> str:
     if plan.get("action") == "own" and not plan.get("ran"):     # Tenth Legion itself is on it, or will be in its turn
         return "doing" if plan.get("began") else "paused" if "open" in reqs else "verify"
     who = (it.get("next") or {}).get("who")         # an agent that ended on him waits for him unless Tenth Legion took the step over
-    if "him" in reqs or ("him" in states and "open" in reqs and who != "tenthlegion" and not ledger.trusted(it)) or (plan.get("action") in ("him", "told", "own") and who == "him"):
+    if "him" in reqs or ("him" in states and "open" in reqs and who != "tenthlegion" and not ledger.trusted(it)) or (plan.get("action") in ("him", "own") and who == "him"):
         return "him"
     if ((it.get("next") or {}).get("until") or "") > ledger.now_iso():
         return "wait"                               # planned: nothing can be done before that time
@@ -161,7 +171,12 @@ def row(d, it, table=None) -> dict:
     left = [r["text"] for r in it["reqs"] if r["state"] in ("open", "him")] \
         or [r["text"] for r in it["reqs"] if r["state"] == "claimed"]
     nxt = it.get("next") or {}
-    return {"id": it["id"], "title": it["title"], "status": status(d, it, table, jobs),
+    st = status(d, it, table, jobs)
+    if st == "check":
+        nxt = {"who": "tenthlegion", "what": label(st)}
+    elif nxt.get("who") == "him" and st != "him" and (it.get("plans") or [{}])[-1].get("action") == "told":
+        nxt = dict(nxt, who="tenthlegion")
+    return {"id": it["id"], "title": it["title"], "status": st,
             "met": sum(r["state"] in ledger.SETTLED for r in it["reqs"]), "total": len(it["reqs"]),
             **({} if it.get("closed") else {"open": sum(q["state"] == "open" for q in it["reqs"]),      # dispatch/lineup.py
                                             "made": sum(q["state"] in ("met", "claimed") for q in it["reqs"])}),
@@ -169,8 +184,42 @@ def row(d, it, table=None) -> dict:
             "him": next((r["text"] for r in it["reqs"] if r["state"] == "him"), "") if not it.get("closed") else "",
             "next": nxt.get("what") or "", "who": nxt.get("who") or "", "due": it.get("due"), "asks": len(it["said"]),
             "created": it["created"], "updated": it["updated"], "closed": it.get("closed"),
+            **({"since": owed_since(it, jobs, st)} if st in OWED else {}),
             "jobs": [{"id": j["id"], "project": j["project"], "seq": j.get("seq")} for j in jobs
                      if j["status"] in d.LIVE]}
+
+
+def owed_since(it, jobs, st) -> str:
+    """Since when a matter has waited for Tenth Legion's check: the newest job that came back, or the newest claim's proof time;
+ never `updated`, which every note moves (urging it would reset its own clock)."""
+    back = [j.get("finished") or "" for j in jobs if j.get("finished")]
+    claims = [(r.get("proof") or {}).get("at") or "" for r in it["reqs"] if r["state"] == "claimed"]
+    return max(back if st == "check" and back else claims or back or [""])     # '': index carries it over
+
+
+def late(r, now=None) -> bool:
+    """R waits for Tenth Legion's check longer than VERIFY_LATE_S."""
+    return r["status"] in OWED and bool(r.get("since")) and (now or time.time()) - ledger.ts_of(r["since"]) >= VERIFY_LATE_S
+
+
+def tier(r, now=None) -> str:
+    """backlog (broken off, nobody on it, a check overdue) | doing | paused | wait | him | verify | notyet | done."""
+    st = r["status"]
+    if st in STUCK or late(r, now):
+        return "backlog"
+    return "verify" if st in OWED else st
+
+
+def tally(rows, now=None) -> dict:
+    """The one count of the ledger every reader shows (head, brief, page, MAINLINES): `open` is what really moves or is
+ stuck; checks Tenth Legion owes and his own future plans are counted apart, never in it."""
+    tiers = [tier(r, now) for r in rows]
+    n = {k: tiers.count(k) for k in ("backlog", "doing", "paused", "wait", "him", "verify", "notyet")}
+    n["stuck"] = sum(r["status"] in STUCK for r in rows)
+    n["late"] = n["backlog"] - n["stuck"]
+    n["owed"] = n["verify"] + n["late"]
+    n["open"] = n["backlog"] + n["doing"] + n["paused"] + n["wait"] + n["him"]
+    return n
 
 
 def index(d, table=None, write=True) -> dict:
@@ -184,10 +233,16 @@ def index(d, table=None, write=True) -> dict:
                          "left": f"{type(e).__name__}: {e}"[:80], "more": 0, "next": "", "who": "", "due": None, "asks": 0,
                          "created": it["created"], "updated": it["updated"], "closed": it.get("closed"), "jobs": []})
     rows.sort(key=lambda r: (ORDER.index(r["status"]), r["created"]))
-    idx = {"v": ledger.VERSION, "at": ledger.now_iso(), "rows": rows, "loose": len(ledger.meta().get("loose") or [])}
+    now, prev = time.time(), ledger.read_json(ledger.home() / "index.json") or {}
+    old = {r["id"]: r.get("since") for r in prev.get("rows") or [] if r.get("status") in OWED}
+    for r in rows:
+        if r["status"] in OWED and not r.get("since"):
+            r["since"] = old.get(r["id"]) or ledger.now_iso(now)        # first seen owing now, kept from then on
+        r["tier"] = tier(r, now)
+    idx = {"v": ledger.VERSION, "at": ledger.now_iso(now), "rows": rows, "tally": tally(rows, now),
+           "loose": len(ledger.meta().get("loose") or [])}
     if write:
-        old = ledger.read_json(ledger.home() / "index.json") or {}
-        if {k: v for k, v in old.items() if k != "at"} != {k: v for k, v in idx.items() if k != "at"}:
+        if {k: v for k, v in prev.items() if k != "at"} != {k: v for k, v in idx.items() if k != "at"}:
             with ledger.locked():
                 ledger.write_json(ledger.home() / "index.json", idx)
     return idx
@@ -211,10 +266,9 @@ def line(r) -> str:
     return s
 
 
-def head(rows) -> str:
-    n = lambda *st: sum(r["status"] in st for r in rows)            # noqa: E731
-    return i18n.t("server.overseer.head", open=len(rows) - n("done"), doing=n("check", "doing", "paused", "wait"),
-                  stuck=n("broken", "frozen", "idle"), verify=n("verify"), him=n("him"))
+def head(rows, now=None, n=None) -> str:
+    """The head line; N = the tally index.json already holds, so a message never counts again (and reads what MAINLINES reads)."""
+    return i18n.t("server.overseer.head", **(n or tally(rows, now)))
 
 
 def capped(head_text, lines, limit) -> str:
@@ -229,7 +283,7 @@ def capped(head_text, lines, limit) -> str:
 
 def text(idx, limit=FULL_MAX, closed=False) -> str:
     rows = [r for r in idx.get("rows") or [] if closed or r["status"] != "done"]
-    return capped(head(idx.get("rows") or []), [line(r) for r in rows], limit)
+    return capped(head(idx.get("rows") or [], n=idx.get("tally")), [line(r) for r in rows], limit)
 
 
 ASKS = re.compile(i18n.pattern("patterns.overseer.asks"), re.I)
@@ -250,7 +304,7 @@ def note(owner="", said="", now=None) -> str:
         return i18n.t("prompts.overseer.note_full", at=idx["at"][11:16]) + "\n" + text(idx)
     diff = [l for i, l in lines.items() if was["lines"].get(i) != l]
     was["lines"] = lines
-    body = capped(head(idx["rows"]), diff, DELTA_MAX)
+    body = capped(head(idx["rows"], n=idx.get("tally")), diff, DELTA_MAX)
     return i18n.t("prompts.overseer.note_delta", at=idx["at"][11:16]) + "\n" + body
 
 
@@ -265,9 +319,9 @@ def brief(idx, since, read=None) -> str:
     step = lambda r: i18n.t("server.overseer.brief_step", what=ledger._clip(r["next"] or r["left"], 30)) if r["next"] or r["left"] else ""   # noqa: E731
     of = lambda *st: [r for r in rows if r["status"] in st]          # noqa: E731
     far = lambda r: i18n.t("server.overseer.brief_far", met=r["met"], total=r["total"], left=ledger._clip(r["left"], 24)) if r["left"] else ""   # noqa: E731
-    doing = sorted(of("check", "doing", "paused", "wait"), key=lambda r: -r.get("asks", 0))      # what he speaks of most comes first
+    doing = sorted(of("doing"), key=lambda r: -r.get("asks", 0))      # what he speaks of most comes first
     body = [part("done", [r for r in of("done") if r["closed"] and r["closed"]["at"] >= since]), part("doing", doing, far),
-            part("stuck", of("broken", "frozen", "idle"), step), part("verify", of("verify")), part("him", of("him") + [r for r in rows if r.get("him") and r["status"] != "him"],
+            part("stuck", of("broken", "frozen", "idle"), step), part("paused", of("paused")), part("wait", of("wait")), part("verify", of("verify", "check")), part("him", of("him") + [r for r in rows if r.get("him") and r["status"] != "him"],
                                             lambda r: step(r) if r["who"] == "him" else step(dict(r, next=r.get("him"))))]
     body = [b for b in body if b]
     if not body:
@@ -276,7 +330,7 @@ def brief(idx, since, read=None) -> str:
     if left:
         body.append(i18n.t("server.overseer.brief_unread", n=len(left), names=i18n.t("server.overseer.brief_join").join(left[:BRIEF_MAX])))
     when = i18n.t("server.overseer.brief_read", at=read["at"]) if read else ""
-    return "\n".join([i18n.t("server.overseer.brief_head", open=len(rows) - len(of("done"))) + when] + body)
+    return "\n".join([i18n.t("server.overseer.brief_head", head=head(rows, n=idx.get("tally"))) + when] + body)
 
 
 def block() -> str:

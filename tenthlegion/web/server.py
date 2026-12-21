@@ -62,7 +62,7 @@ import tl_service     # noqa: E402
 from core import home as jvhome  # noqa: E402 (the data root)
 from core import hb_report  # noqa: E402 (also puts tenthlegion/initiative on sys.path)
 from core import veil       # noqa: E402 
-from core import vault      # noqa: E402 (passwords typed here are vaulted before chat.jsonl)
+from core import secretgate  # noqa: E402 (passwords typed here are vaulted before chat.jsonl)
 from core import convs      # noqa: E402 (the conversation index: recent chats)
 from core import localtz    # noqa: E402 
 from core import endpoints  # noqa: E402 (device endpoints: which device a message came from, where his phone is)
@@ -120,7 +120,16 @@ def link_gone():
 
 
 SANDBOX_CSP = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms"   # = rich.js iframe sandbox
-BURST_S = 1.5                           # idle messages this close together reach Tenth Legion as one prompt
+BURST_S = 1.5                           # fragments, files and bursts keep their full merge window
+COMPLETE_S = 0.25                        # a standalone sentence still admits a quick correction
+
+
+def burst_delay(messages):
+    if len(messages) == 1 and not messages[0]["attachments"]:
+        text = messages[0]["text"]
+        if text.endswith(("?", "!", ".", "\u3002", "\uff01", "\uff1f")) and not text.endswith(".."):
+            return min(COMPLETE_S, BURST_S)
+    return BURST_S
 WEEK_LIST_SEC = 60                      # the week's Timeline note is looked up among all notes at least this often
 TAIL_SENDER = i18n.t("server.timeline_watch.sender")   # must equal core.timeline_watch.SENDER (the chat prompt keys on it)
 from exectrace import TRACE_KEEP, LIVE_KEEP, TEXT_KEEP, TEXT_LIVE  # noqa: E402,F401 (trace caps, see exectrace.py)
@@ -160,6 +169,11 @@ def tailscale_host() -> str:
 DISK = "disk"    # ChatLog.lines version of a line read back from the file
 
 
+# One ordered stream for conversation logs, their mirror and the index. Shutdown drains it.
+_CHAT_IO = ThreadPoolExecutor(1, thread_name_prefix="web-chat-disk")
+SECRET_SWEEP_S = 300            # chat records checked for known secrets this often (core.secretgate)
+
+
 class ChatLog:
     """One conversation's messages (state/web/conv/<id>.jsonl): what was typed, replies to it, dispatch reports. New ones
  are appended; the file is rewritten only when an item changed in place (save) or past KEEP + KEEP / 4 (trimmed to
@@ -169,11 +183,11 @@ class ChatLog:
     def __init__(self, path: Path, keep=CHAT_KEEP, mirror=None, conv=None, on_add=None):
         self.path, self.keep, self.mirror, self.conv, self.on_add = path, keep, mirror, conv, on_add
         self.lock = threading.Lock()        # self.items
-        self.io = threading.Lock()          # the file: an append never lands in a file a rewrite is replacing
-        self.added = 0                      # items pushed so far: a rewrite's snapshot knows which came after it
-        self.lines = {}                     # item id -> (codec version, json, line on disk), see line
-        self.dirty = threading.Event()      # a rewrite asked for on the event loop, done by the writer thread
-        self.writer = None
+        self.added = self.written = 0
+        self.lines = {}
+        self.pending = None
+        self.rewriting = False
+        self.repair = False
         try:
             lines = [l for l in path.read_text(encoding="utf-8").splitlines() if l.strip()]
         except OSError:
@@ -192,30 +206,52 @@ class ChatLog:
         if self.mirror is not None:
             self.mirror.push(item)
         if self.on_add:
-            try:
-                self.on_add(item)
-            except Exception:
-                log.exception("conversation index update failed")
+            self._wait(_CHAT_IO.submit(self._notify, item))
         return item
 
+    def _notify(self, item):
+        try:
+            self.on_add(item)
+        except Exception:
+            log.exception("conversation index update failed")
+
+    @staticmethod
+    def _wait(future):
+        """Off the loop, wait for the write; on the loop or on the writer thread itself (a deadlock) never."""
+        if threading.current_thread().name.startswith("web-chat-disk"):
+            return
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            future.result()
+
     def push(self, item):
-        """Append one line (the mirror too: its whole-file rewrite per message, every line through
- the veil, held the event loop 8-15 s); past KEEP + KEEP / 4 trim to KEEP and rewrite, off the loop."""
-        ver, enc = self.codec()
-        line = self.line(item, ver, enc)
-        with self.io:                       # held across count + append: a rewrite either has this line or comes after it
-            with self.lock:
-                self.items.append(item)
-                self.added += 1
-                trim = len(self.items) > self.keep + self.keep // 4
-                if trim:
-                    self.items = self.items[-self.keep:]
-            if not trim:
-                self.path.parent.mkdir(parents=True, exist_ok=True)
-                with open(self.path, "a", encoding="utf-8") as f:
-                    f.write(line + "\n")
-        if trim:
-            self.rewrite()
+        """Publish in memory immediately. Serialize every disk operation outside the loop."""
+        with self.lock:
+            self.items.append(item)
+            self.added += 1
+            trim = len(self.items) > self.keep + self.keep // 4
+            if trim:
+                self.items = self.items[-self.keep:]
+            self.pending = future = _CHAT_IO.submit(self._persist, self.added, item, trim)
+        self._wait(future)
+
+    def _persist(self, seq, item, trim):
+        if seq <= self.written:
+            return  # A queued rewrite already included this append.
+        try:
+            if trim or self.repair:
+                self._write()
+                return
+            line = self.line(item, *self.codec())
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with open(self.path, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+            self.written = seq
+        except Exception:
+            self.repair = True
+            log.exception("chat log append failed, rebuilding from memory: %s", self.path)
+            self._write()
 
     @staticmethod
     def codec():
@@ -238,55 +274,58 @@ class ChatLog:
         return out
 
     def rewrite(self):
-        """Rewrite the file from the items: on the event loop handed to this log's writer thread (coalesced), elsewhere
- at once (tests, worker threads read the file right after)."""
-        try:
-            asyncio.get_running_loop()
-        except RuntimeError:
-            return self._write()
-        self.dirty.set()
-        if self.writer is None or not self.writer.is_alive():
-            self.writer = threading.Thread(target=self._writer, daemon=True, name=f"chat-reader-{self.path.stem}")
-            self.writer.start()
-            atexit.register(self.flush)
+        with self.lock:
+            if not self.rewriting:
+                self.rewriting = True
+                self.pending = _CHAT_IO.submit(self._rewrite)
+            future = self.pending
+        self._wait(future)
 
-    def _writer(self):
-        while True:
-            self.dirty.wait()
-            self.dirty.clear()
-            try:
-                self._write()
-            except Exception:
-                log.exception("chat log rewrite failed: %s", self.path)
+    def _rewrite(self):
+        with self.lock:
+            self.rewriting = False
+        self._write()
 
     def flush(self):
-        """Do a rewrite still waiting for the writer thread now (shutdown, tests)."""
-        if self.dirty.is_set():
-            self.dirty.clear()
-            self._write()
+        if self.pending is not None:
+            self.pending.result()
+
+    async def stored(self):
+        future = self.pending
+        if future is not None:
+            if future.done() and future.exception() is not None:
+                self.rewrite()
+                future = self.pending
+            await asyncio.shield(asyncio.wrap_future(future))
 
     def _write(self):
         with self.lock:
             snap, seq = list(self.items), self.added
+        self.repair = True
         ver, enc = self.codec()
         while True:
             try:
-                body = [self.line(x, ver, enc) for x in snap]    # an item changed in place meanwhile: encode again
+                body = [self.line(x, ver, enc) for x in snap]
                 break
             except RuntimeError:
                 time.sleep(0.01)
-        with self.io:
-            with self.lock:
-                n = self.added - seq
-                extra = self.items[-n:] if 0 < n <= len(self.items) else []
-            body += [self.line(x, ver, enc) for x in extra]
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text("".join(l + "\n" for l in body), encoding="utf-8")
-            os.replace(tmp, self.path)
-            keep = {x.get("id") for x in snap} | {x.get("id") for x in extra}
-            for k in [k for k in self.lines if k not in keep]:
-                self.lines.pop(k, None)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text("".join(l + "\n" for l in body), encoding="utf-8")
+        os.replace(tmp, self.path)
+        self.written, self.repair = seq, False
+        keep = {x.get("id") for x in snap}
+        for k in [k for k in self.lines if k not in keep]:
+            self.lines.pop(k, None)
+
+    def scrub_secrets(self, store=None):
+        """Known secrets (core.secretgate) out of the items in memory, then the file rewritten from them; writer thread only."""
+        found = set()
+        with self.lock:
+            for x in self.items:
+                found |= secretgate.scrub_obj(x, store)[1]
+        self._write()
+        return found
 
     def adopt(self, items):
         """Items loaded from a conversation log replace their copies here, so a change in place reaches both files."""
@@ -348,14 +387,17 @@ class Room:
     def publish(self, event):
         self.app.publish({**event, "conv": self.conv})
 
-    def post_chat(self, text, atts=(), cid="", origin=None):
+    def prepare_chat(self, text, atts):
+        files = [(self.media_path(a["id"]), str(a.get("name") or "")[:120]) for a in atts]
+        return secretgate.inbound(text, self.conv), files
+
+    def post_chat(self, text, atts=(), cid="", origin=None, *, prepared=None):
         """Show the message at once; deliver it to Tenth Legion now if a turn is running (it is folded into that turn) or it
- is a command, else after BURST_S so a quick burst of messages becomes one prompt. CID: the page outbox's id,
+ is a command, else after a short delay so a quick burst of messages becomes one prompt. CID: the page outbox's id,
  stored on the item so its pending bubble is matched and a resend is known after a restart. ORIGIN: the device it
  was typed on and where his phone was then (WebApp.origin_of), read by core/chat.py envelope. Loop thread only."""
-        text = vault.scrub(text)
+        text, files = prepared if prepared is not None else self.prepare_chat(text, atts)
         busy = self.turn is not None
-        files = [(self.media_path(a["id"]), str(a.get("name") or "")[:120]) for a in atts]
         shown = [{"url": f"/api/media/{p.parent.name}/{p.name}", "name": n or p.name, "kind": self.media_kind(p.name)} for p, n in files]
         item = self.chat.add("user", text, atts=shown, inserted=busy, cid=cid)
         self.publish({"type": "chat", "item": item})
@@ -371,7 +413,7 @@ class Room:
             self.burst.append(msg)
             if self.burst_timer:
                 self.burst_timer.cancel()
-            self.burst_timer = self.loop.call_later(BURST_S, self.flush_burst)
+            self.burst_timer = self.loop.call_later(burst_delay(self.burst), self.flush_burst)
         return item
 
     def flush_burst(self):
@@ -389,7 +431,7 @@ class Room:
 
     def post_said(self, text):
         """What the user said to Tenth Legion by voice (channels.voice_channel), shown as the user's own message marked as voice."""
-        item = self.chat.add("user", vault.scrub(text), voice=True)
+        item = self.chat.add("user", secretgate.inbound(text, self.conv, remember=False), voice=True)
         self.publish({"type": "chat", "item": item})
 
     def post_reply(self, text, rich=None, source=None, voice=False):
@@ -647,6 +689,9 @@ class WebApp:
                          local=self.local)
         preview.init(state_dir)         # the signed PDF links' key, kept across restarts
         self.tunnel = tunnel.QuickTunnel(self.port, state_dir) if w.get("upload_tunnel") else None
+        self.web_dir = Path(state_dir)
+        self.gate_store = (self.web_dir.parent if self.web_dir.name == "web" else self.web_dir) / "secretgate"
+        secretgate.scrub_web(self.web_dir, self.gate_store)   # known secrets out of the records before any is loaded
         self.convs = convs.Store(state_dir)   # the conversation index (recent chats), core/convs.py
         self.mirror = ChatLog(state_dir / "chat.jsonl")   # every conversation's newest items, for the modules reading it
         self.rooms = {}                 # conversation id -> Room, loaded on first use, see room
@@ -682,6 +727,7 @@ class WebApp:
         # pollers and a phone's cold-start burst): background polling never takes a request's thread, an ack never waits
         self.bg_pool = ThreadPoolExecutor(4, thread_name_prefix="web-bg")
         self.ack_pool = ThreadPoolExecutor(2, thread_name_prefix="web-ack")
+        self.auth_pool = ThreadPoolExecutor(2, thread_name_prefix="web-auth")
         self.stamps = {}                # week start -> (note id, stamp) open pages were last told about, see saw_note
         self.reads = {}                 # (fn, args) -> [read running, read queued behind it], see shared
 
@@ -699,6 +745,11 @@ class WebApp:
             chat.settle_background()   # no subagent of a previous service run is still reporting
             r = self.rooms[conv] = Room(self, conv, chat)
         return r
+
+    async def request_room(self, conv):
+        if not conv or not convs.ID.match(str(conv)):
+            return self.home
+        return self.rooms.get(conv) or await self.shared(self.room, conv)
 
     def room_for(self, chat_id):
         """The room a channel send addressed to CHAT_ID lands in (channels.web_page.Web): a conversation id, else main."""
@@ -787,7 +838,7 @@ class WebApp:
     async def conv_delete(self, request):
         cid = request.match_info["id"]
         try:
-            item = await self.blocking(self.convs.purge, cid)
+            item = await asyncio.get_running_loop().run_in_executor(_CHAT_IO, self.convs.purge, cid)
         except KeyError:
             return web.json_response({"error": i18n.t("server.web.no_conv")}, status=404)
         except ValueError as e:
@@ -867,7 +918,11 @@ class WebApp:
             siri_ok = path in (siri.PATH, siri.NEXT_PATH) and siri.token_ok(request.headers.get(siri.HEADER), self.state_root)
             m = request.method == "GET" and "sig" in request.query and MEDIA_FILE.match(path)
             link_ok = bool(m) and preview.signed_ok(f"{m[1]}/{m[2]}", request.query.get("sig"))   # one file, no cookie
-            if not siri_ok and not link_ok and not self.auth.check(request.cookies.get(COOKIE)):
+            # the session file is read (and renewed) off the loop: receipts on the ack pool, the rest on a pool of its
+            # own, never the shared default one the slow page reads fill (2026-12-15: 13 Timeline reads held it)
+            pool = self.ack_pool if path in ("/api/chat", "/api/health") else self.auth_pool
+            if not siri_ok and not link_ok and not await asyncio.get_running_loop().run_in_executor(
+                    pool, self.auth.check, request.cookies.get(COOKIE)):
                 if m:   # an outdated signed link opens in a cookieless window: say so instead of a blank JSON page
                     return web.Response(text=link_gone(), content_type="text/html", status=401)
                 return web.json_response({"error": i18n.t("server.web.login_required")}, status=401)
@@ -929,10 +984,14 @@ class WebApp:
     # ------------------------------------------------------------ auth
 
     async def auth_state(self, request):
-        authed = self.auth.check(request.cookies.get(COOKIE))
-        return web.json_response({**self.auth.state(), **(await self.blocking(modules_api.boot) if authed and modules_api.some() else {}), "authed": authed,
-                                  "via": funnel.route(request.headers),   # funnel = the slow relay (README 4.2.13)
-                                  "tz": localtz.name(), "tz_abbr": localtz.abbr()})   # reach.js: the offline banner's clock
+        token = request.cookies.get(COOKIE)
+
+        def snapshot():
+            authed = self.auth.check(token)
+            boot = modules_api.boot() if authed and modules_api.some() else {}
+            return {**self.auth.state(), **boot, "authed": authed, "tz": localtz.name(), "tz_abbr": localtz.abbr()}
+
+        return web.json_response({**await self.blocking(snapshot), "via": funnel.route(request.headers)})
 
     async def about(self, request):
         """Settings "About": the commit the service runs and when it started (service.json, core/deploy.py) and the front end's
@@ -1168,13 +1227,17 @@ class WebApp:
         kind = next((k for k, m in (("iPhone", "iPhone"), ("Mac", "Macintosh"), ("base", "aiohttp")) if m in ua), "other")
         return f"via={request.headers.get('X-Forwarded-For', 'local')} ua={kind}"
 
+    async def health(self, request):
+        """Authenticated event-loop liveness, independent of model or connector readiness."""
+        return web.json_response({"ok": True})
+
     async def chat_list(self, request):
         try:
             limit = max(1, min(CHAT_PAGE, int(request.query.get("limit") or CHAT_PAGE)))
         except ValueError:
             limit = CHAT_PAGE
         try:
-            room = self.room(request.query.get("conv"))
+            room = await self.request_room(request.query.get("conv"))
         except KeyError:
             return web.json_response({"error": i18n.t("server.web.no_conv"), "gone": True}, status=404)
         # ?after=<id>: catch-up by sequence (the page calls it on every return to the foreground, network back, event
@@ -1207,7 +1270,7 @@ class WebApp:
     async def chat_trace(self, request):
         """The whole trace of one message a `lite` answer sent folded (lean.lite), asked for when its card is read."""
         try:
-            room = self.room(request.query.get("conv"))
+            room = await self.request_room(request.query.get("conv"))
         except KeyError:
             return web.json_response({"error": i18n.t("server.web.no_conv"), "gone": True}, status=404)
         mid = request.query.get("id") or ""
@@ -1303,6 +1366,11 @@ class WebApp:
         ok = await self.blocking(self.jobs.answer, request.match_info["id"], str(body.get("choice") or ""))
         return web.json_response({"ok": ok}, status=200 if ok else 409)
 
+    async def duplicate_receipt(self, known, room):
+        original = self.rooms.get(known.get("item", {}).get("conv"), room)
+        await asyncio.gather(original.chat.stored(), self.mirror.stored())
+        return web.json_response({**known, "dup": True})
+
     async def chat_post(self, request):
         body = await request.json()
         text = (body.get("text") or "").strip()
@@ -1314,19 +1382,28 @@ class WebApp:
         cid = str(body.get("cid") or "")[:64]
         log.info("chat post cid=%s try=%s via=%s", cid, body.get("try"), request.headers.get("X-Forwarded-For", "local"))
         try:
-            room = self.room(body.get("conv"))
+            room = await self.request_room(body.get("conv"))
         except KeyError:                # deleted meanwhile (another device): the words still reach Tenth Legion, in the main chat
             room = self.home
+        known = self.repeat_of(cid, text, atts)
+        if known:
+            return await self.duplicate_receipt(known, room)
         t0, ran = time.monotonic(), []
-        origin = await asyncio.get_running_loop().run_in_executor(self.ack_pool, self.timed, ran, self.origin_of, request, body)   # before the check: check, post, taken stay one step
+
+        def prepare():
+            return self.origin_of(request, body), room.prepare_chat(text, atts)
+
+        origin, prepared = await asyncio.get_running_loop().run_in_executor(self.ack_pool, self.timed, ran, prepare)
         if time.monotonic() - t0 > 1:     # a slow ack: was it the thread pool's queue or the work itself 
             log.warning("chat post cid=%s held %.1fs before storing (pool wait %.1fs, origin %.1fs)", cid,
                         time.monotonic() - t0, ran[0] - t0 if ran else -1, ran[1] - ran[0] if len(ran) > 1 else -1)
         known = self.repeat_of(cid, text, atts)
-        if known:                       # the first one arrived; a lost answer or a second tap must not deliver it again
-            return web.json_response({**known, "dup": True})
-        answer = {"ok": True, "item": room.post_chat(text, atts, cid, origin)}
+        if known:
+            return await self.duplicate_receipt(known, room)
+        answer = {"ok": True, "item": room.post_chat(text, atts, cid, origin, prepared=prepared)}
         self.taken(cid, text, atts, answer)
+        await asyncio.gather(room.chat.stored(), self.mirror.stored())
+        log.info("chat post cid=%s receipt %.0f ms", cid, (time.monotonic() - t0) * 1000)   #: the live receipt, read from the log
         return web.json_response(answer)
 
     async def chat_outage(self, request):
@@ -1437,7 +1514,8 @@ class WebApp:
         return web.json_response(out)
 
     async def presence_report(self, request):
-        """POST /api/presence {page, front, conv, form}: this page is (no longer) in front (static/js/presence.js)."""
+        """POST /api/presence {page, front, conv, form}: this page is (no longer) in front (static/js/presence.js); the
+ device it is on (paired id, session digest, iPhone / Mac) lets the Base hold back only that device's notification."""
         try:
             body = await request.json()
         except ConnectionError:   # a reload cut the report short: the next page reports again
@@ -1446,7 +1524,12 @@ class WebApp:
             return web.json_response({"error": i18n.t("server.web.bad_request")}, status=400)
         if not isinstance(body, dict):
             return web.json_response({"error": i18n.t("server.web.bad_request")}, status=400)
-        self.presence.report(body.get("page"), body.get("front"), body.get("conv"), body.get("form"))
+        token = request.cookies.get(COOKIE) or ""
+        label = await self.blocking(self.auth.label, token) if token else ""      # a file read: off the event loop
+        ua = request.headers.get("User-Agent", "")
+        kind = next((k for k, m in (("iPhone", "iPhone"), ("iPad", "iPad"), ("Mac", "Macintosh")) if m in ua), "")
+        self.presence.report(body.get("page"), body.get("front"), body.get("conv"), body.get("form"), kind,
+                             dev=label[5:] if label.startswith("link:") else "", sess=digest(token)[:12] if token else "")
         return web.json_response({"ok": True})
 
     async def presence_now(self, request):
@@ -1471,7 +1554,8 @@ class WebApp:
         if body is None:
             return web.json_response({"error": i18n.t("server.web.bad_request")}, status=400)
         rec = webpush.Subs(self.push_dir).add(body.get("sub"), body.get("form"), body.get("standalone"),
-                                              request.headers.get("User-Agent", ""))   # ValueError -> 400 in guard
+                                              request.headers.get("User-Agent", ""),   # ValueError -> 400 in guard
+                                              sess=digest(request.cookies[COOKIE])[:12] if request.cookies.get(COOKIE) else "")   # its page's presence key
         log.info("push: subscribed %s form=%s standalone=%s", rec["endpoint"].split("/")[2], rec["form"], rec["standalone"])
         return web.json_response({"ok": True})
 
@@ -1498,13 +1582,47 @@ class WebApp:
                                   "where": endpoints.location_meta(await self.blocking(self.endpoints.whereabouts))})
 
     async def client_metrics(self, request):
-        """One line of viewport numbers per page load from a phone: iOS layout seen without a cable (README 4.2.9)."""
+        """Viewport or foreground reply measurements, processed outside the event loop."""
         try:
             body = await request.json()
+        except ConnectionError:
+            return web.Response(status=499)
         except ValueError:
             return web.json_response({"error": i18n.t("server.web.bad_request")}, status=400)
+        ok = await self.blocking(self.record_metrics, body)
+        return web.json_response({"ok": ok}, status=200 if ok else 400)
+
+    # Phone foreground / send receipts keep only numbers, opaque ids and fixed words (no text, no device details).
+    TRACE_KINDS = ("stream", "send", "confirmed", "feedback", "updated", "chat-open")
+    TRACE_INTS = ("ms", "tap", "queue", "up", "net", "tries", "atts", "gap", "elapsed", "stall",
+                  "at", "away", "won", "draw", "added", "shown", "n")
+    TRACE_WORDS = ("Mac", "iPhone", "sync", "http", "front", "background", "beat",
+                   "down", "reconnect", "open", "cold", "reload", "foreground", "store", "store-reset", "server")
+
+    @staticmethod
+    def record_metrics(body):
+        if not isinstance(body, dict):
+            return False
+        if body.get("kind") == "replyTiming":
+            times = [body.get(k) for k in ("ack", "first", "done")]
+            # Only numeric durations and the server's opaque message id. No text or device details.
+            if (set(body) != {"kind", "id", "ack", "first", "done"}
+                    or not re.fullmatch("[0-9a-f]{12}", str(body.get("id")))
+                    or any(type(v) is not int or not 0 <= v <= 86400000 for i, v in enumerate(times) if i != 1 or v is not None)):
+                return False
+        elif body.get("kind") in WebApp.TRACE_KINDS:
+            data = {k: body[k] for k in WebApp.TRACE_INTS if type(body.get(k)) is int}
+            data["kind"] = body["kind"]
+            for key in ("cid", "sid"):
+                val = body.get(key)
+                if isinstance(val, str) and len(val) <= 48 and val.isascii() and val.isalnum():
+                    data[key] = val
+            for key in ("dev", "via", "open", "event"):
+                if body.get(key) in WebApp.TRACE_WORDS:
+                    data[key] = body[key]
+            body = data
         log.info("client metrics %s", json.dumps(body, ensure_ascii=False)[:800])
-        return web.json_response({"ok": True})
+        return True
 
     async def client_crash(self, request):
         """A native app's crash / abnormal-exit report(s) from its last run."""
@@ -1600,6 +1718,16 @@ class WebApp:
             raise ValueError(i18n.t("server.web.bad_request"))
         if uid in self.uploads:         # the file is whole, only the answer to the last piece was lost
             return web.json_response({"ok": True, "files": [self.uploads[uid]]})
+        if q.get("ask") == "1":         # after a cut piece: how much is here, so a piece that did land is not sent again
+            part = MEDIA / ".parts" / uid
+            try:
+                size = (await self.blocking(part.stat)).st_size
+            except FileNotFoundError:
+                size = 0
+            # The final piece may have completed while the worker looked up the offset.
+            if uid in self.uploads:
+                return web.json_response({"ok": True, "files": [self.uploads[uid]]})
+            return web.json_response({"ok": True, "size": size})
         at, data = int(q.get("at", "0")), await request.read()
         if at + len(data) > MAX_UPLOAD:
             raise ValueError(i18n.t("server.web.too_big", name=name, mb=20))
@@ -1833,6 +1961,33 @@ class WebApp:
                 log.warning("funnel %s: %s", state, detail) if state != "ok" else log.info("funnel ok again: %s", detail)
             last = state
 
+    def scrub_secrets(self):
+        """One pass over the chat records on the writer thread: a file still holding a known secret is cleaned through
+ the ChatLog that owns it (memory first, then the file), or in place when no log of this service has it loaded."""
+        store = self.gate_store
+        if not secretgate.known(store) or not secretgate.ready(store):
+            return set()
+        owners = {log_.path: log_ for log_ in [*[r.chat for r in list(self.rooms.values())], self.mirror]}
+        found = set()
+        for p in secretgate.web_files(self.web_dir):
+            owner = owners.get(p)
+            if owner is None:
+                found |= secretgate.scrub_file(p, store)
+            elif secretgate.file_has(p, store):
+                got = owner.scrub_secrets(store)
+                log.warning("secretgate: %s cleaned in memory and on disk (%s)", p.name, ",".join(sorted(got)) or "file only")
+                found |= got
+        return found
+
+    async def watch_secrets(self, every=SECRET_SWEEP_S):
+        """Every EVERY seconds, the chat records are checked for known secrets (core.secretgate) on the writer thread."""
+        while True:
+            await asyncio.sleep(every)
+            try:
+                await asyncio.get_running_loop().run_in_executor(_CHAT_IO, self.scrub_secrets)
+            except Exception:
+                log.exception("secretgate: chat record pass failed")
+
     async def watch_tunnel(self):
         """Keep the upload Quick Tunnel up: started at once, then checked every minute (dead child, new link address)."""
         if not self.tunnel or not self.tunnel.available():
@@ -1943,6 +2098,7 @@ class WebApp:
         r = app.router
         r.add_get("/", self.index)
         r.add_get("/sw.js", self.service_worker)
+        r.add_get("/api/health", self.health)
         r.add_get("/api/auth/state", self.auth_state)
         r.add_get("/api/about", self.about)
         r.add_get("/api/page", self.page_data)
@@ -2038,6 +2194,7 @@ class WebApp:
         self.loop.create_task(self.watch_funnel())
         self.loop.create_task(self.watch_tunnel())
         self.loop.create_task(self.watch_jobs())
+        self.loop.create_task(self.watch_secrets())
         self.loop.run_forever()
 
 

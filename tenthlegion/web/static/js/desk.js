@@ -64,9 +64,31 @@ const Desk = (() => {
       dlg.innerHTML = `<div class="dk-dialog" role="dialog" aria-modal="true" aria-label="${t("ui.desk.searchChats")}"><label class="dk-field">${ICON.search}<input id="dk-q" type="search" placeholder="${t("ui.desk.searchAll")}" autocomplete="off"><kbd>esc</kbd></label><div id="dk-found" class="dk-found"></div></div>`;
       document.body.append(dlg);
       $("#dk-q").addEventListener("input", typed);
-      const found = $("#dk-found"), more = () => found.toggleAttribute("data-more", found.scrollHeight - found.scrollTop - found.clientHeight > 2);
+      const found = $("#dk-found"), more = () => {
+        found.toggleAttribute("data-more", found.scrollHeight - found.scrollTop - found.clientHeight > 2);
+        const up = found.scrollTop > 2, edge = found.getBoundingClientRect().top + found.clientTop;   // scrolled: the row the top edge cuts is hidden whole
+        found.toggleAttribute("data-up", up);
+        const over = up && [...found.querySelectorAll(".dk-hit, .dk-sec, .dk-hint")].map((e) => e.getBoundingClientRect()).find((r) => r.height && r.top < edge && r.bottom > edge);
+        found.style.setProperty("--dk-top", `${over ? Math.round(over.bottom - edge) + 2 : 0}px`);
+        const foot = found.getBoundingClientRect().bottom - found.clientTop, under = [...found.querySelectorAll(".dk-hit, .dk-sec, .dk-hint")].map((e) => e.getBoundingClientRect()).find((r) => r.height && r.top < foot && r.bottom > foot);
+        found.style.setProperty("--dk-bot", `${under ? Math.ceil(foot - under.top) : 0}px`);   // and the one the bottom edge cuts
+      };
       found.addEventListener("scroll", more, { passive: true });   // the row the edge cuts fades out; at the end nothing fades (M0003)
-      new MutationObserver(more).observe(found, { childList: true });
+      // The list ends on a whole row (12/18 review: the bottom row showed half): measured at the dialog's full height, the list
+      // is cut back to the last row that fits, so the dialog is a little shorter instead of slicing a row; scrolling shows the rest.
+      const fit = () => {
+        const box = found.parentElement, st = found.scrollTop, atEnd = st > 0 && found.scrollHeight - st - found.clientHeight <= 2;   // keep the reader's place: clearing the height clamps scrollTop
+        box.style.height = ""; found.style.flex = ""; found.style.height = "";
+        const lim = found.clientHeight, pad = parseFloat(getComputedStyle(found).paddingBottom) || 0, top = found.getBoundingClientRect().top - found.scrollTop;
+        if (found.scrollHeight <= lim + 2) return more();
+        let end = 0;
+        for (const el of found.querySelectorAll(".dk-hit, .dk-hint")) { const b = el.getBoundingClientRect().bottom - top; if (b + pad <= lim + 0.5) end = b; }
+        if (end) { found.style.flex = "none"; found.style.height = Math.ceil(end + pad) + "px"; box.style.height = "auto"; }
+        found.scrollTop = atEnd ? found.scrollHeight : st;
+        more();
+      };
+      new MutationObserver(fit).observe(found, { childList: true });
+      addEventListener("resize", () => { if (!dlg.hidden) fit(); });
       $("#dk-q").addEventListener("keydown", (e) => {
         if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); move(e.key === "ArrowDown" ? 1 : -1); }
         else if (e.key === "Enter" && !e.isComposing) { const on = $("#dk-found .dk-hit.on"); if (on) jump(on); }
@@ -171,6 +193,7 @@ const Desk = (() => {
     closeSearch();
     if (at) tab = at;
     if (tab === "about" || !about) loadAbout();
+    menu.classList.toggle("dk-now", document.hidden || !document.hasFocus());   // opened by the app itself in a window behind others: no one sees a fade, and it would not run
     menu.hidden = false;   // shown first: the tab strip is measured when painted
     paintMenu();
     $("#dk-gear")?.setAttribute("aria-expanded", "true");

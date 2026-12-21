@@ -32,7 +32,7 @@
   --ok: light-dark(#297f43, #6fcf8e); --ok-wash: light-dark(rgba(41, 127, 67, .14), rgba(111, 207, 142, .18));
   --hang: #ff3b30;
   /* the three states: green = at work or done, amber (--warm) = needs a look, red (--bad) = failed; every status dot is one size */
-  --live: var(--ok); --live-wash: var(--ok-wash); --dot: 6px;
+  --live: var(--ok); --live-wash: var(--ok-wash); --dot: 6px; --mark: 8px;   /* a hollow ring or tick mark beside a line */
   /* file changes */
   --diff-add: light-dark(#1f7a3a, #6fcf8a); --diff-add-bg: light-dark(rgba(46, 160, 67, .13), rgba(63, 185, 80, .16));
   --diff-del: light-dark(#b42318, #f28b82); --diff-del-bg: light-dark(rgba(218, 54, 51, .11), rgba(248, 81, 73, .15));
@@ -72,15 +72,24 @@
   --lg-rim: inset 1px 1.5px 0 -.5px var(--lg-hi), inset -1px -1px 0 -.5px var(--lg-hi-2), inset 0 0 0 .5px var(--lg-edge), inset 0 0 16px -4px var(--lg-glow);
   --lg-shadow: var(--lg-rim), 0 0 0 .5px var(--lg-edge), 0 2px 6px var(--lg-drop-near), 0 14px 34px -6px var(--lg-drop);
   --lg-bg: linear-gradient(180deg, var(--lg-sheen), transparent 46%), var(--lg-tint);
-  /* type: eight sizes, three weights (400 text, 500 labels, 600 titles) */
-  --fs-tag: 11px; --fs-note: 12px; --fs-sub: 13px; --fs-ui: 14px; --fs-body: 16px; --fs-title: 18px; --fs-head: 22px; --fs-hero: 28px; --fs-mark: 48px;
+  /* type: four sizes as ChatGPT (small 12, interface 14, body and titles 16, page heads 24), three weights (400 text, 500 labels,
+ 600 titles); five line heights on the 4 px grid. --mark-call is the J of the phone call page: a drawn mark, not a text size. */
+  --fs-s: 12px; --fs-m: 14px; --fs-l: 16px; --fs-xl: 24px; --mark-call: 48px;
+  --lh-s: 16px; --lh-m: 20px; --lh-l: 24px; --lh-body: 28px; --lh-xl: 32px;
+  /* space and control sizes: one 4 px grid for every padding, margin, gap, offset and button / row / icon box (--sp-N = N x 4 px);
+ --sp-px is the one-pixel nudge that sets a hairline against an edge */
+  --sp-px: 1px; --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-7: 28px; --sp-8: 32px;
+  --sp-9: 36px; --sp-10: 40px; --sp-11: 44px; --sp-12: 48px; --sp-13: 52px; --sp-14: 56px; --sp-15: 60px; --sp-16: 64px;
   --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
-  /* corners: five steps, the composer (half of its 52 px) and the full round; a corner inside another one is the outer minus the gap */
-  --r-xs: 4px; --r-s: 6px; --r-m: 10px; --r-l: 16px; --r-xl: 22px; --r-box: 26px; --r-full: 999px;
+  /* corners: three steps (rows, buttons, fields 8; cards, menus, dialogs 16; bubbles, sheets, the composer 24) and the round shape
+ of pills and circles; a corner inside another one is one step smaller */
+  --r-s: 8px; --r-m: 16px; --r-l: 24px; --r-full: 999px;
   /* icons: three sizes and one for empty states, each with the line that shows 1.5 px on screen */
   --icon-s: 16px; --line-s: 2.25; --icon-m: 20px; --line-m: 1.8; --icon-l: 24px; --line-l: 1.5; --icon-xl: 36px; --line-xl: 1;
   --line-rule: 1; --line-data: 2;   /* charts: axis and grid, data */
+  /* lines drawn by borders: a hairline, a rule, the 1.5 of every icon (chevrons, spinners, check boxes), an emphasis */
+  --line-hair: .5px; --line-1: 1px; --line-icon: 1.5px; --line-2: 2px;
   /* depth: an edge, a raised bit, a floating menu, a dialog */
   --ring: 0 0 0 .5px var(--hair-2); --ring-in: inset 0 0 0 .5px var(--hair-2);
   --sh-1: var(--ring), 0 1px 2px var(--shadow-1); --sh-2: var(--ring), 0 2px 6px var(--shadow-1), 0 12px 30px -12px var(--shadow-3);
@@ -94,10 +103,10 @@
   /* states: pressed (a button or row, a round key), not available, reached by the keyboard */
   --press: .97; --press-key: .9; --off: .45; --focus-line: 2px solid color-mix(in srgb, var(--text) 45%, transparent);
   /* metrics */
-  --gutter: 22px; --maxw: 720px;
+  --gutter: 24px; --maxw: 720px;
   --chrome-l: 0px;   /* left strip a native window keeps for its own controls (TenthLegion.app traffic lights); css/native.css sets it */
   --sbw: 0px;   /* the page scrollbar's width (classic scrollbars, shell.js measures it): fixed bars centre on the column's axis */
-  --tabh: 62px; --tabs-b: max(16px, calc(env(safe-area-inset-bottom, 0px) - 14px)); --dockh: 52px; --chev: 7px; --barw: min(560px, calc(100% - 2 * var(--gutter)));
+  --tabh: 64px; --tabs-b: max(16px, calc(env(safe-area-inset-bottom, 0px) - 16px)); --dockh: 52px; --chev: 7px; --barw: min(560px, calc(100% - 2 * var(--gutter)));
 }
 :root[data-theme="dark"] { color-scheme: dark; }
 :root[data-theme="light"] { color-scheme: light; }

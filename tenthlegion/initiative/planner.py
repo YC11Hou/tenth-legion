@@ -168,7 +168,7 @@ def ask(claude, model, request):
     env = {k: v for k, v in os.environ.items()
            if not (k == "CLAUDECODE" or k.startswith("CLAUDE_CODE_") or k == "DISPATCH_JOB")}
     env.update(CLAUDE_CODE_DISABLE_CLAUDE_MDS="1", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1")
-    cmd = [claude, "-p", request, "--model", model, "--tools", "", "--strict-mcp-config", "--system-prompt", in_language(SYSTEM),
+    cmd = [claude, "-p", request, "--effort", "medium", "--model", model, "--tools", "", "--strict-mcp-config", "--system-prompt", in_language(SYSTEM),
            "--no-session-persistence", "--disable-slash-commands", "--output-format", "json",
            "--json-schema", json.dumps(SCHEMA)]
     r = subprocess.run(cmd, cwd=tempfile.gettempdir(), env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,

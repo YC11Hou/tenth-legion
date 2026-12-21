@@ -122,9 +122,14 @@ def profile(c, job_state) -> str:
             f"(allow file-write* (subpath {_sb(root(c))}) (subpath {_sb(job_state)}) (subpath {_sb(AI_SESSIONS)}))")
 
 
+def sandbox():
+    """Use the same fenced launcher for the probe and the job. macOS rejects a nested sandbox."""
+    return os.environ.get("TENTHLEGION_FENCE_SANDBOX") or "/usr/bin/sandbox-exec"
+
+
 def confine(c, job_state) -> dict:
     """What dispatch applies to an Initiative job's claude process (dispatch.confined)."""
-    return {"wrap": ["/usr/bin/sandbox-exec", "-p", profile(c, job_state)], "deny": DENY_TOOLS, "model": c["job_model"]}
+    return {"wrap": [sandbox(), "-p", profile(c, job_state)], "deny": DENY_TOOLS, "model": c["job_model"]}
 
 
 def preflight(c, job_state) -> str:
@@ -133,7 +138,7 @@ def preflight(c, job_state) -> str:
     probe, target = r / ".sandbox-probe", Path(PROTECTED[0]).expanduser() / ".initiative-sandbox-probe"
     script = f"touch {_q(probe)} && ! touch {_q(target)}"
     try:
-        p = subprocess.run([os.environ.get("TENTHLEGION_FENCE_SANDBOX") or "/usr/bin/sandbox-exec", "-p", profile(c, job_state), "/bin/sh", "-c", script], capture_output=True,
+        p = subprocess.run([sandbox(), "-p", profile(c, job_state), "/bin/sh", "-c", script], capture_output=True,
                            text=True, timeout=20)
     except (OSError, subprocess.SubprocessError) as e:
         return f"sandbox unavailable: {e}"

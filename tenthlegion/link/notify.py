@@ -1,15 +1,19 @@
 # SPDX-License-Identifier: MIT
 """Phone notifications for new Tenth Legion messages.
 
-One place decides how a new Tenth Legion chat message reaches his phone while no paired device has the app in front:
- 1. APNs (link/apns.py) to every device with a push token, once link.apns is configured (the developer account);
+One place decides how a new Tenth Legion chat message reaches each of his devices, per device like WeChat: only the device he is looking at Tenth Legion on is left out, the
+others are notified (Mac App in front, iPhone app in the background → the iPhone gets it).
+ 1. APNs (link/apns.py) to every device with a push token, once link.apns is configured (the developer account): the
+ app's own system push; it takes over by itself the moment the key and a token exist;
  2. Web Push (link/webpush.py) to every subscribed browser / home-screen web app: Tenth Legion's own system notification
  without a developer account; never while a native phone app is
  paired: its push is APNs only;
- 3. only when neither reached a device, the bridge: iMessage from this Mac to his own number
- (link.notify.imessage_to in config.local.json), which Apple fans out to his iPhone as a normal banner.
-Nothing goes out while any device has Tenth Legion in front: a paired app (Base fg) or a page (web/presence.py: desktop
-web, TenthLegion.app, phone web). Messages close together (one turn) are merged into one notification; machine status lines (scheduler / liveness)
+ 3. his phone when neither reached it: the bridge, iMessage from this Mac to his own number
+ (link.notify.imessage_to in config.local.json), which Apple fans out to his iPhone as a normal banner. TEMPORARY
+ fallback only: it does not give the app its own notification, which
+ needs the APNs key of the Apple developer account (ledger M0004); once APNs reaches the phone the bridge stays unused.
+In front (front): a paired app with fg and its socket alive, or a page (web/presence.py: desktop web, TenthLegion.app,
+phone web, the iPhone app's page) tied to its device by paired id / session digest / iPhone UA. Messages close together (one turn) are merged into one notification; machine status lines (scheduler / liveness)
 never notify. Every send is read back from chat.db and logged in state/link/notify.jsonl.
 """
 import asyncio
@@ -73,14 +77,11 @@ def is_noise(text: str) -> bool:
     return str(text or "").lstrip().startswith(NOISE)
 
 
-def compose(items: list, titles: dict = None) -> tuple:
-    """(title, body) of one notification for a batch: who / which conversation, the first message's opening and
- how many more came with it."""
+def compose(items: list) -> tuple:
+    """Only the current reply belongs in a preview. Conversation ids route taps, never supply display text."""
     first = items[0]
-    conv = first.get("conv") or "home"
-    where = (titles or {}).get(conv) if conv != "home" else None
     more = i18n.t("server.push.more", n=len(items) - 1) if len(items) > 1 else ""
-    return (f"Tenth Legion · {where}" if where else "Tenth Legion"), preview(first.get("text")) + more
+    return i18n.t("server.notify.title"), preview(first.get("text")) + more
 
 
 class IMessage:
@@ -182,9 +183,9 @@ class Notifier:
         except (AttributeError, KeyError, TypeError):
             return False
 
-    def watching(self) -> bool:
-        """He is looking at Tenth Legion on a paired device (app in front and its socket alive)."""
-        return bool(self.base.foreground & self.base.online)
+    def watching(self) -> set:
+        """Paired devices he is looking at Tenth Legion on (app in front and its socket alive)."""
+        return set(self.base.foreground & self.base.online)
 
     async def pages_front(self) -> list:
         """Tenth Legion pages in front on any device (web/presence.py); unreachable → [] so a notification is never lost."""
@@ -197,15 +198,43 @@ class Notifier:
             log.info("notify: presence unreadable: %s", e)
             return []
 
+    def phone_devs(self) -> set:
+        try:
+            return {d.get("dev") for d in pushroute.native_phones(self.base.store.read()["devices"])}
+        except (AttributeError, KeyError, TypeError):
+            return set()
+
+    async def front(self) -> dict:
+        """Where Tenth Legion is in front now: paired device ids, browser sessions, and whether that includes his phone. A page
+ from before pages named their device (no dev / sess / who) is a phone when its form is, else it holds back only
+ the subscriptions that cannot name theirs either."""
+        pages = await self.pages_front()
+        devs = self.watching() | {p.get("dev") for p in pages if p.get("dev")}
+        phones = self.phone_devs()
+        phone = bool(devs & phones) or any(str(p.get("who") or "").startswith(("iPhone", "iPad"))
+                                           or (p.get("form") == "phone" and not (p.get("dev") or p.get("who")))
+                                           for p in pages)
+        return {"devs": devs, "sess": {p.get("sess") for p in pages if p.get("sess")}, "phone": phone,
+                "legacy": any(not (p.get("dev") or p.get("sess")) for p in pages), "pages": pages}
+
+    @staticmethod
+    def sub_is_phone(sub: dict) -> bool:
+        return sub.get("form") == "phone" or any(k in str(sub.get("ua") or "") for k in ("iPhone", "iPad"))
+
+    def sub_wanted(self, sub: dict, fr: dict) -> bool:
+        """A Web Push subscription is notified unless its own browser (session) shows Tenth Legion in front, or it is a phone's
+ and the phone does; one kept before subscriptions named their session waits while any page is in front."""
+        if not sub.get("sess"):
+            return not (fr["pages"] or fr["devs"])
+        return sub["sess"] not in fr["sess"] and not (fr["phone"] and self.sub_is_phone(sub))
+
     def add(self, item: dict):
         iid = item.get("id") or ""
         if not self.enabled or (iid and iid in self.seen) or is_noise(item.get("text")):
             return
         if iid:
             self.seen = (self.seen + [iid])[-200:]
-        if self.watching():
-            return
-        now = self.clock()
+        now = self.clock()          # which device is in front is decided per device when the batch goes out
         if not self.batch:
             self.first_at = now
         self.batch.append(item)
@@ -217,46 +246,79 @@ class Notifier:
         now = self.clock()
         return bool(self.batch) and now >= self.hold and (now - self.last_at >= self.quiet or now - self.first_at >= self.max_wait)
 
+    def until_due(self, cap: float = 1.0) -> float:
+        """Seconds until the waiting batch is due (at most CAP): it goes out at the time it is due, judged with the
+ devices in front then, not up to a second later when the device he was reading on may have gone to the background."""
+        if not self.batch:
+            return cap
+        at = max(self.hold, min(self.last_at + self.quiet, self.first_at + self.max_wait))
+        return min(cap, max(0.02, at - self.clock()))
+
     async def flush(self) -> dict:
+        """One notification per device not looking at Tenth Legion: APNs to each such device with a token, Web Push to each such
+ browser (no native phone paired), and the iMessage bridge to his phone when nothing else reached it."""
         items, self.batch = self.batch, []
         if not items:
             return {}
-        if self.watching():          # he opened the app while the batch waited: he is reading it there
-            return self.record(items, "skipped", True, "app in front")
-        pages = await self.pages_front()
-        if pages:                    # a Tenth Legion page is in front on some device (desktop web, TenthLegion.app, phone web)
-            return self.record(items, "skipped", True, "page in front: " + json.dumps(pages, ensure_ascii=False))
-        title, text = compose(items, self.titles())
+        fr = await self.front()
+        front_txt = json.dumps({"devs": sorted(fr["devs"]), "phone": fr["phone"], "pages": fr["pages"]}, ensure_ascii=False)
+        phones = self.phone_devs()
+        title, text = await asyncio.to_thread(compose, items)
         body = i18n.t("server.notify.body", title=title, text=text)
-        way, conv, pid = self.channel(), items[0].get("conv") or "home", uuid.uuid4().hex[:12]
-        if way == "apns":
-            res = await self.base.push("reply", title, text, conv=conv)
-            if any(r.get("ok") for r in res):
-                return self.record(items, "apns", True, json.dumps(res, ensure_ascii=False), body)
-            log.info("notify: apns failed for every device, next channel takes it: %s", res)
+        conv, pid = items[0].get("conv") or "home", uuid.uuid4().hex[:12]
+        out, ways, phone_done, aimed = [], [], fr["phone"], False
+        if not self.base.apns.ready():
+            only = [d["dev"] for d in self.base.store.read()["devices"].values() if d.get("push")
+                    and d["dev"] not in fr["devs"] and not (fr["phone"] and d["dev"] in phones)]
+            if only:
+                aimed = True
+                res = await self.base.push("reply", title, text, only=only, conv=conv)
+                out.append({"way": "apns", "res": res})
+                if any(r.get("ok") for r in res):
+                    ways.append("apns")
+                    phone_done = phone_done or any(r.get("ok") and r.get("dev") in phones for r in res)
+                else:
+                    log.info("notify: apns failed for every device, next channel takes it: %s", res)
         if not self.webpush.ready() and not self.native():
-            res = await self.webpush.push({"title": title, "body": text, "conv": conv, "tag": f"tenthlegion-{conv}",
-                                           "n": len(items), "id": pid})
-            if any(r.get("ok") for r in res):
-                return self.record(items, "webpush", True, json.dumps(res, ensure_ascii=False), body, pid)
-            log.info("notify: web push reached no device, bridge takes it: %s", res)
-        if self.bridge.ready():
-            return self.record(items, "none", False, "no channel: " + ", ".join(self.bridge.ready()), body)
-        ok, detail = await asyncio.get_running_loop().run_in_executor(None, self.bridge.send, body)
-        return self.record(items, "imessage", ok, detail, body)
+            want = [s for s in self.webpush.subs.read() if self.sub_wanted(s, fr)]
+            if want:
+                aimed = True
+                keep = {s["endpoint"] for s in want}
+                res = await self.webpush.push({"title": title, "body": text, "conv": conv, "tag": f"tenthlegion-{conv}",
+                                               "n": len(items), "id": pid}, want=lambda s: s.get("endpoint") in keep)
+                out.append({"way": "webpush", "res": res})
+                if any(r.get("ok") for r in res):
+                    ways.append("webpush")
+                    phone_done = phone_done or any(r.get("ok") and (self.sub_is_phone(r) or not (r.get("form") or r.get("ua")))
+                                                   for r in res)    # a browser of unknown kind may be the phone: as before
+                else:
+                    log.info("notify: web push reached no device, bridge takes it: %s", res)
+        if not phone_done:          # TEMPORARY fallback until APNs reaches the phone (module docstring, step 3)
+            aimed = True
+            if self.bridge.ready():
+                out.append({"way": "none", "missing": self.bridge.ready()})
+            else:
+                ok, detail = await asyncio.get_running_loop().run_in_executor(None, self.bridge.send, body)
+                out.append({"way": "imessage", "ok": ok, "detail": detail})
+                if ok:
+                    ways.append("imessage")
+                elif detail == "{}":    # went out but could not be read back: a second one would double it
+                    ways.append("imessage?")
+        if not aimed:               # every device he could get it on is the one he is looking at
+            return self.record(items, "skipped", True, "in front: " + front_txt)
+        detail = json.dumps({"front": {"devs": sorted(fr["devs"]), "phone": fr["phone"]}, "to": out}, ensure_ascii=False)
+        if not ways:
+            way = "none" if all(o["way"] == "none" for o in out) else (out[-1]["way"] if out else "none")
+            return self.record(items, way, False, detail, body)
+        way = "imessage" if "imessage" in ways or "imessage?" in ways else ways[0]
+        return self.record(items, way, "imessage?" not in ways or len(ways) > 1, detail, body,
+                           pid if "webpush" in ways else "", settle="imessage?" in ways)
 
-    def titles(self) -> dict:
-        try:
-            idx = json.loads((Path(self.base.sessions.state_web) / "conversations.json").read_text(encoding="utf-8"))
-            return {c.get("id"): c.get("title") for c in idx.get("items", []) if isinstance(c, dict)}
-        except (OSError, ValueError, AttributeError):
-            return {}
-
-    def record(self, items, way, ok, detail, body="", pid="") -> dict:
+    def record(self, items, way, ok, detail, body="", pid="", settle=False) -> dict:
         rec = {"at": int(time.time()), "way": way, "ok": ok, "ids": [i.get("id") for i in items], **({"push_id": pid} if pid else {}),
                "conv": items[0].get("conv") or "home", "n": len(items), "body": body, "detail": detail[:600]}
         self.sent = (self.sent + [rec])[-10:]
-        self.again(items, ok or way == "none" or detail == "{}")     # "{}": went out but could not be read back, a second one would double it
+        self.again(items, ok or settle or way == "none" or detail == "{}")     # "{}": went out but could not be read back, a second one would double it
         log.info("notify %s ok=%s n=%d %s", way, ok, len(items), detail[:200])
         try:
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -281,7 +343,7 @@ class Notifier:
         self.wake = asyncio.Event()
         while True:
             try:
-                await asyncio.wait_for(self.wake.wait(), timeout=1.0)
+                await asyncio.wait_for(self.wake.wait(), timeout=self.until_due())
             except asyncio.TimeoutError:
                 pass
             self.wake.clear()

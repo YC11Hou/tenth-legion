@@ -5,120 +5,123 @@
  so nothing scrolls visibly under the controls. Colours, type and components are the shared
  design system (app.css, mind.css); only layout, navigation and gestures differ here. README 4.2.18. */
 :root[data-form="phone"], :root[data-form="phone"][data-native="ios"] {
-  --tabh: 0px; --tabs-b: max(10px, env(safe-area-inset-bottom, 0px)); --gutter: 20px; --dockh: 48px; --barw: calc(100% - 20px);
-  --m-open: 0; --m-dw: 300px; --m-shift: calc(var(--m-open) * var(--m-dw)); --m-dock: 72px;
+  --tabh: 0px; --tabs-b: max(var(--sp-2), env(safe-area-inset-bottom, 0px)); --gutter: var(--sp-5); --dockh: var(--sp-12); --barw: calc(100% - var(--sp-5));
+  --m-open: 0; --m-dw: min(248px, 200vw / 3); --m-shift: calc(var(--m-open) * var(--m-dw)); --m-dock: 72px;
   --m-ease: cubic-bezier(.22, .9, .25, 1);
   --m-btn: light-dark(var(--surface), var(--surface-2)); --m-btn-edge: 0 0 0 .5px var(--hair), 0 1px 2px var(--shadow-1), 0 2px 10px -2px var(--shadow-1);
 }
-:root[data-form="phone"][data-kb] { --tabs-b: 8px; }
+:root[data-form="phone"][data-kb] { --tabs-b: var(--sp-2); }
 
 /* the old bottom tab bar gives way to the drawer, in the browser and in the app */
 :root[data-form="phone"] nav.tabs { display: none; }
 
 /* ---- header: round menu key · centred title · round action key, no rule; a soft fade once the page scrolls under it ----
  Grok / ChatGPT iOS: 40-44 pt filled circles at both ends, the title (or mode switch) centred, no hairline (round 3,). */
-:root[data-form="phone"] .top { position: sticky; display: grid; grid-template-columns: minmax(52px, 1fr) minmax(0, auto) minmax(52px, 1fr); align-items: center; gap: 8px;
-  height: calc(54px + env(safe-area-inset-top, 0px)); margin: 0 calc(-1 * var(--gutter)) 0; padding: env(safe-area-inset-top, 0px) 16px 0;
+:root[data-form="phone"] .top { position: sticky; display: grid; grid-template-columns: minmax(52px, 1fr) minmax(0, auto) minmax(52px, 1fr); align-items: center; gap: var(--sp-2);
+  height: calc(54px + env(safe-area-inset-top, 0px)); margin: 0 calc(-1 * var(--gutter)) 0; padding: env(safe-area-inset-top, 0px) var(--sp-4) 0;
   background: var(--bg); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
-:root[data-form="phone"] .top::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 18px; pointer-events: none;
+:root[data-form="phone"] .top::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: var(--sp-4); pointer-events: none;
   background: linear-gradient(var(--bg), color-mix(in srgb, var(--bg) 0%, transparent)); opacity: 0; transition: opacity var(--t-move); }
 :root[data-form="phone"].m-scrolled .top::after { opacity: 1; }
 :root[data-form="phone"] .top .brand, :root[data-form="phone"] #top-date, :root[data-form="phone"] .top .side-toggle, :root[data-form="phone"] .rail-open { display: none; }
 .m-menu, .m-title { display: none; }
-:root[data-form="phone"] :is(.m-menu, .top-right > button:not([hidden], .rail-open)) { position: relative; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0;
+:root[data-form="phone"] :is(.m-menu, .top-right > button:not([hidden], .rail-open)) { position: relative; display: grid; place-items: center; width: var(--sp-10); height: var(--sp-10); padding: 0; border: 0;
   border-radius: 50%; background: var(--m-btn); color: var(--text); box-shadow: var(--m-btn-edge); cursor: pointer; -webkit-tap-highlight-color: transparent;
   transition: transform var(--t-fast) var(--ease), background var(--t-fast); }
 :root[data-form="phone"] .m-menu { justify-self: start; }
 :root[data-form="phone"] :is(.m-menu, .top-right > button):active { transform: scale(var(--press-key)); background: var(--surface-2); }
 :root[data-form="phone"] :is(.m-menu, .top-right > button) svg { width: var(--icon-m); height: var(--icon-m); fill: none; stroke: currentColor; stroke-width: var(--line-m); stroke-linecap: round; stroke-linejoin: round; }
-.m-badge { position: absolute; top: 7px; right: 7px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--m-btn); }
+.m-badge { position: absolute; top: var(--sp-2); right: var(--sp-2); width: var(--mark); height: var(--mark); border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--m-btn); }
 :root[data-form="phone"] .m-title { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center;
-  font: 600 var(--fs-title)/22px var(--sans); letter-spacing: -.01em; color: var(--text); }
+  font: 600 var(--fs-l)/var(--lh-l) var(--sans); letter-spacing: -.01em; color: var(--text); }
 :root[data-form="phone"] .m-title[hidden] { display: none; }
-:root[data-form="phone"] .page-seg { grid-column: 2; height: 36px; border-radius: var(--r-full); }
-:root[data-form="phone"] .page-seg button { height: 32px; padding: 0 12px; border-radius: var(--r-full); font: 500 var(--fs-ui)/32px var(--sans); }
+:root[data-form="phone"] .page-seg { grid-column: 2; height: var(--sp-9); border-radius: var(--r-full); }
+:root[data-form="phone"] .page-seg button { height: var(--sp-8); padding: 0 var(--sp-3); border-radius: var(--r-full); font: 500 var(--fs-m)/var(--lh-xl) var(--sans); }
 :root[data-form="phone"] .page-seg button { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-:root[data-form="phone"]:not([lang^="zh"]) .page-seg button { padding: 0 8px; }   /* "Heartbeat Initiative Memory" between the two round buttons */
-@media (max-width: 374px) { :root[data-form="phone"] .page-seg button, :root[data-form="phone"]:not([lang^="zh"]) .page-seg button { padding: 0 6px; font-size: var(--fs-sub); }
-  :root[data-form="phone"][lang^="zh"] .page-seg button { padding: 0 8px; } }
-@media (max-width: 340px) { :root[data-form="phone"]:not([lang^="zh"]) .page-seg button { padding: 0 2px; font-size: var(--fs-note); } }
-:root[data-form="phone"] .top-right { grid-column: 3; justify-self: end; gap: 8px; }
+:root[data-form="phone"]:not([lang^="zh"]) .page-seg button { padding: 0 var(--sp-2); }   /* "Heartbeat Initiative Memory" between the two round buttons */
+@media (max-width: 374px) { :root[data-form="phone"] .page-seg button, :root[data-form="phone"]:not([lang^="zh"]) .page-seg button { padding: 0 var(--sp-2); font-size: var(--fs-s); }
+  :root[data-form="phone"][lang^="zh"] .page-seg button { padding: 0 var(--sp-2); } }
+@media (max-width: 340px) { :root[data-form="phone"]:not([lang^="zh"]) .page-seg button { padding: 0 var(--sp-1); font-size: var(--fs-s); } }
+:root[data-form="phone"] .top-right { grid-column: 3; justify-self: end; gap: var(--sp-2); }
 :root[data-form="phone"]:not([data-incognito="on"]) .top-right > .inc-btn { color: var(--text); }
 :root[data-form="phone"] #live.on { display: none; }   /* only a broken connection earns a mark in the header */
-:root[data-form="phone"] #live { width: 8px; height: 8px; margin: 0 4px; }
-:root[data-form="phone"] .mac-off { top: calc(54px + env(safe-area-inset-top, 0px)); margin-top: 6px; }
+:root[data-form="phone"] #live { width: var(--mark); height: var(--mark); margin: 0 var(--sp-1); }
+:root[data-form="phone"] .mac-off { top: calc(var(--sp-14) + env(safe-area-inset-top, 0px)); margin-top: var(--sp-2); }
 /* a notice drops in under the header (ChatGPT iOS: under the bar, over the page), never over the menu / title keys */
-:root[data-form="phone"] .toast { top: calc(60px + env(safe-area-inset-top, 0px)); }
+:root[data-form="phone"] .toast { top: calc(var(--sp-15) + env(safe-area-inset-top, 0px)); }
 
 /* ---- page area ---- */
-:root[data-form="phone"] .app { max-width: none; margin: 0; padding: 0 var(--gutter) calc(var(--m-dock) + var(--kb-lift, 0px) + 16px); }
+:root[data-form="phone"] .app { max-width: none; margin: 0; padding: 0 var(--gutter) calc(var(--m-dock) + var(--kb-lift, 0px) + var(--sp-4)); }
 /* the band is reserved once, here: the desktop's --compose-x spacer under the chat would double it */
 :root[data-form="phone"] .chat.chat { padding-bottom: 0; }
-:root[data-form="phone"] .app:is([data-page="heartbeat"], [data-page="initiative"], [data-page="memory"]) { padding-bottom: calc(var(--tabs-b) + 24px); }
+:root[data-form="phone"] .app:is([data-page="heartbeat"], [data-page="initiative"], [data-page="memory"]) { padding-bottom: calc(var(--tabs-b) + var(--sp-6)); }
 /* only a page switch slides in: on the first paint after a load the transform would shift the line a reload puts the reader back on */
 :root[data-form="phone"].m-switch .page:not([hidden]) { animation: m-page var(--t-move) var(--ease); }
 @keyframes m-page { from { opacity: 0; transform: translateY(6px); } }
 
 /* ---- conversation: replies full width at reading size, his messages in a soft bubble on the right ---- */
-:root[data-form="phone"] .chat { gap: 24px; padding-top: 6px; }
-:root[data-form="phone"] .msg { font-size: var(--fs-body); line-height: 1.6; }
+:root[data-form="phone"] .chat { gap: var(--sp-6); padding-top: var(--sp-2); }
+:root[data-form="phone"] .msg { font-size: var(--fs-l); line-height: 1.6; }
+:root[data-form="phone"] body .chat > .msg.tenthlegion { --ink-lead: calc(var(--fs-l) * .3); }   /* half of the 1.6 line's leading */
 /* his bubble: one radius all round, no iMessage tail (ChatGPT ~22 pt capsule, Grok ~24 pt), 80% at most */
-:root[data-form="phone"] body .chat > .msg.user { max-width: 78%; gap: 4px; }
-:root[data-form="phone"] body .chat > .msg.user > .tx { padding: 10px 16px; border-radius: var(--r-xl); }   /* the shared 22 px (DESIGN 1), same as the computer */
-:root[data-form="phone"] body .chat > .msg.user > .ts { margin-right: 8px; }
+:root[data-form="phone"] body .chat > .msg.user { max-width: 78%; gap: var(--sp-1); }
+:root[data-form="phone"] body .chat > .msg.user > .tx { padding: var(--sp-2) var(--sp-4); border-radius: var(--r-l); }   /* the shared 22 px (DESIGN 1), same as the computer */
+:root[data-form="phone"] body .chat > .msg.user > .ts { margin-right: var(--sp-2); }
+/* A failed send reveals the timestamp below the bubble. Keep retry beside the content. */
+:root[data-form="phone"] .msg.user.ob-err > .ob-st.err { top: calc(50% - (var(--lh-s) + var(--sp-1)) / 2); }
 /* the reply's action row sits close under the text, in the tertiary grey; the voice mark is a quiet grey word, not a second accent */
-:root[data-form="phone"] body .chat > .msg.tenthlegion > .ts { margin-top: -8px; }
-:root[data-form="phone"] body .chat > .msg.tenthlegion > .ts .act-copy { margin-left: -8px; color: var(--text-3); }
+:root[data-form="phone"] body .chat > .msg.tenthlegion > .ts { margin-top: calc(var(--sp-2) * -1); }
+:root[data-form="phone"] body .chat > .msg.tenthlegion > .ts .act-copy { margin-left: calc(var(--sp-2) * -1); color: var(--text-3); }
 /* reply blocks: code at code leading (it keeps wrapping, chat_scroll), tables at 14 px, bold at 600 (not 700) */
-:root[data-form="phone"] .msg pre { font-size: var(--fs-sub); line-height: 20px; border-radius: var(--r-m); padding: 12px 12px;
+:root[data-form="phone"] .msg pre { font-size: var(--fs-m); line-height: var(--lh-m); border-radius: var(--r-s); padding: var(--sp-3) var(--sp-3);
   background: var(--surface-2); box-shadow: var(--ring-in); }
-:root[data-form="phone"] .msg table { font-size: var(--fs-ui); }
+:root[data-form="phone"] .msg table { font-size: var(--fs-m); }
 :root[data-form="phone"] .msg :is(b, strong) { font-weight: 600; }
 :root[data-form="phone"] .msg.m-flash { animation: m-flash var(--t-pulse) var(--ease); }
 @keyframes m-flash { 0%, 30% { background: var(--accent-wash); box-shadow: 0 0 0 8px var(--accent-wash); } }
 
 /* ---- bottom band: agent strip + composer on one solid surface, flush with the bottom edge ---- */
 :root[data-form="phone"] .dock { left: 0; right: 0; width: auto; bottom: 0; transform: translateX(var(--m-shift)); margin: 0;
-  padding: 6px 10px var(--tabs-b); background: var(--bg); }
-:root[data-form="phone"] .dock::before { left: 0; right: 0; width: auto; transform: none; top: -20px; bottom: auto; height: 20px;
+  padding: var(--sp-2) var(--sp-2) var(--tabs-b); background: var(--bg); }
+:root[data-form="phone"] .dock::before { left: 0; right: 0; width: auto; transform: none; top: calc(var(--sp-5) * -1); bottom: auto; height: var(--sp-5);
   background: linear-gradient(color-mix(in srgb, var(--bg) 0%, transparent), var(--bg)); }
-:root[data-form="phone"] .dock .composer { min-height: var(--dockh); border-radius: var(--r-box); background: var(--surface);
+:root[data-form="phone"] .dock .composer { min-height: var(--dockh); border-radius: var(--r-l); background: var(--surface);
   box-shadow: var(--sh-2); -webkit-backdrop-filter: none; backdrop-filter: none; }
 /* one quiet lift, no brand ring on focus (neither app rings its field; the keyboard is the focus cue) */
-:root[data-form="phone"] body #dock .composer { border-radius: var(--r-box);
+:root[data-form="phone"] body #dock .composer { border-radius: var(--r-l);
   box-shadow: var(--sh-2); }
 :root[data-form="phone"] .compose-row { align-items: flex-end; min-height: var(--dockh); }
 :root[data-form="phone"] .composer textarea, :root[data-form="phone"] .app[data-page="chat"] .composer textarea {
-  height: var(--dockh); padding: calc(var(--dockh) / 2 - 11px) 6px calc(var(--dockh) / 2 - 11px) 16px; font-size: var(--fs-body); line-height: 22px; }   /* 16 px: iOS never zooms into the field */
-:root[data-form="phone"] .app[data-page="chat"] .composer textarea { padding-left: 4px; }
+  height: var(--dockh); padding: calc((var(--dockh) - var(--lh-l)) / 2) var(--sp-2) calc((var(--dockh) - var(--lh-l)) / 2) var(--sp-4); font-size: var(--fs-l); line-height: var(--lh-l); }   /* 16 px: iOS never zooms into the field */
+:root[data-form="phone"] .app[data-page="chat"] .composer textarea { padding-left: var(--sp-1); }
 :root[data-form="phone"] .composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }   /* a hint never wraps to a second line */
-:root[data-form="phone"] .composer .attach { width: 36px; height: 36px; margin: 0 0 6px 8px; color: var(--text); }
+:root[data-form="phone"] .composer .attach { width: var(--sp-9); height: var(--sp-9); margin: 0 0 var(--sp-2) var(--sp-2); color: var(--text); }
 :root[data-form="phone"] .composer .attach svg { width: var(--icon-l); height: var(--icon-l); stroke-width: var(--line-l); }
-:root[data-form="phone"] .voice-btn { width: 36px; height: 36px; margin: 0 2px 6px 0; color: var(--text); }
+:root[data-form="phone"] .voice-btn { width: var(--sp-9); height: var(--sp-9); margin: 0 var(--sp-1) var(--sp-2) 0; color: var(--text); }
 :root[data-form="phone"] .voice-btn svg { width: var(--icon-m); height: var(--icon-m); stroke-width: var(--line-m); }
-:root[data-form="phone"] .composer .send { width: 34px; height: 34px; margin: 0 8px 8px 2px; }
+:root[data-form="phone"] .composer .send { width: var(--sp-8); height: var(--sp-8); margin: 0 var(--sp-2) var(--sp-2) var(--sp-1); }
 :root[data-form="phone"] .composer .send { background: var(--text); }
 :root[data-form="phone"] .composer .send svg { stroke: var(--bg); transform: rotate(-90deg); }   /* arrow up, as the ChatGPT / Grok send */
 :root[data-form="phone"] .composer .send:active { transform: scale(var(--press-key)); }
 :root[data-form="phone"] .composer.has-text .send { animation: m-pop var(--t-move) var(--ease); }
 @keyframes m-pop { from { transform: scale(.6); opacity: 0; } }
-:root[data-form="phone"] .att-tray { padding: 10px 12px 0; }
+:root[data-form="phone"] .att-tray { padding: var(--sp-2) var(--sp-3) 0; }
 
 /* the agent panel above the composer: one quiet strip, its list opens upward on a solid card */
-:root[data-form="phone"] .jobs-dock { margin: 0 0 8px; border-radius: var(--r-l); background: var(--surface-2); box-shadow: var(--ring-in);
+:root[data-form="phone"] .jobs-dock { margin: 0 0 var(--sp-2); border-radius: var(--r-m); background: var(--surface-2); box-shadow: var(--ring-in);
   -webkit-backdrop-filter: none; backdrop-filter: none; }
-:root[data-form="phone"] .jd-head { height: 34px; padding: 0 12px; font-size: var(--fs-sub); }
+:root[data-form="phone"] .jd-head { height: var(--sp-8); padding: 0 var(--sp-3); font-size: var(--fs-s); }
 :root[data-form="phone"] .jd-head b { font-weight: 500; color: var(--text-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 :root[data-form="phone"] .jd-list { max-height: min(30vh, 220px); }
 
 /* back to the bottom: a round button just above the band, never over the composer */
-:root[data-form="phone"] .to-bottom { left: calc(50% + var(--m-shift)); bottom: calc(var(--m-dock) + var(--kb-lift, 0px) + 12px); width: 36px; height: 36px; padding: 0; justify-content: center;
+:root[data-form="phone"] .to-bottom { left: calc(50% + var(--m-shift)); bottom: calc(var(--m-dock) + var(--kb-lift, 0px) + var(--sp-3)); width: var(--sp-9); height: var(--sp-9); padding: 0; justify-content: center;
   border-radius: 50%; background: var(--surface); box-shadow: var(--sh-2); -webkit-backdrop-filter: none; backdrop-filter: none; }
 :root[data-form="phone"] .to-bottom:not(.has-new) span { display: none; }
-:root[data-form="phone"] .to-bottom.has-new { width: auto; padding: 0 12px 0 12px; border-radius: var(--r-l); font-size: var(--fs-sub); color: var(--text); }   /* N new messages */
+:root[data-form="phone"] .to-bottom.has-new { width: auto; padding: 0 var(--sp-3) 0 var(--sp-3); border-radius: var(--r-m); font-size: var(--fs-s); color: var(--text); }   /* N new messages */
 :root[data-form="phone"] .to-bottom svg { width: var(--icon-m); height: var(--icon-m); stroke-width: var(--line-m); stroke: var(--text); }
-:root[data-form="phone"] .voice { padding-bottom: calc(var(--m-dock) + 24px); }
-:root[data-form="phone"] .voice[data-mode="busy"] { padding-bottom: calc(var(--m-dock) + 12px); }
+:root[data-form="phone"] .voice { padding-bottom: calc(var(--m-dock) + var(--sp-6)); }
+:root[data-form="phone"] .voice[data-mode="busy"] { padding-bottom: calc(var(--m-dock) + var(--sp-3)); }
 
 /* ---- the drawer and the push: header, page and band slide right with it ---- */
 .m-drawer, .m-scrim { display: none; }
@@ -137,16 +140,16 @@
 @media (prefers-reduced-motion: reduce) { :root[data-form="phone"].m-anim :is(.m-drawer, .m-scrim, .top, main, .dock) { transition-duration: .01s; } }
 
 /* one grid for the whole drawer: rows inset 8, icons on the 29 px centre line, text at 50; 44 px rows, 2 px apart, 10 px corners */
-:root[data-form="phone"] .m-drawer.md-fit { width: max-content; max-width: none; }
-.md-rule { height: 1px; margin: 8px 10px; border: 0; background: var(--hair); }
-.md-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 8px 32px; -webkit-overflow-scrolling: touch; }
-.md-scroll[data-more] { -webkit-mask-image: linear-gradient(to bottom, var(--white) calc(100% - var(--md-fade, 0px) - 12px), transparent calc(100% - var(--md-fade, 0px))); mask-image: linear-gradient(to bottom, var(--white) calc(100% - var(--md-fade, 0px) - 12px), transparent calc(100% - var(--md-fade, 0px))); }   /* only while rows lie below: the one the footer would cut fades out; at the end nothing is greyed (M0003, 12/18) */
-.md-label { display: flex; align-items: baseline; gap: 8px; margin: 16px 10px 6px; font: 500 var(--fs-sub)/18px var(--sans); color: var(--text-3); }
+/* The same viewport sets the same width before and after recent conversations load. */
+.md-rule { height: var(--sp-px); margin: var(--sp-2) var(--sp-2); border: 0; background: var(--hair); }
+.md-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--sp-2) var(--sp-2) var(--sp-8); -webkit-overflow-scrolling: touch; }
+.md-scroll[data-more] { --md-a: transparent; } .md-scroll[data-up] { --md-b: transparent; } .md-scroll:is([data-more], [data-up]) { -webkit-mask-image: var(--md-mask); mask-image: var(--md-mask); --md-mask: linear-gradient(to bottom, var(--md-b, var(--white)) var(--md-top, 0px), var(--white) calc(var(--md-top, 0px) + var(--sp-3)), var(--white) calc(100% - var(--md-fade, 0px) - var(--sp-3)), var(--md-a, var(--white)) calc(100% - var(--md-fade, 0px))); }   /* rows below: the one the footer would cut fades out; scrolled: the one under the status bar fades in; at an end nothing fades */
+.md-label { display: flex; align-items: baseline; gap: var(--sp-2); margin: var(--sp-4) var(--sp-2) var(--sp-2); font: 500 var(--fs-s)/var(--lh-m) var(--sans); color: var(--text-3); }
 .md-label > .md-lt { flex: none; white-space: nowrap; }   /* the group's name stays one line beside its total */
 .md-n { display: block; font-weight: 400; line-height: 1.5; color: var(--text-3); }   /* its own line: the total is a sentence */
-.md-group { display: grid; gap: 2px; }
-.md-item, .md-job, .md-hit { -webkit-appearance: none; appearance: none; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 10px;
-  border: 0; border-radius: var(--r-m); background: none; color: var(--text); font: 500 var(--fs-body)/1.4 var(--sans); text-align: left; cursor: pointer;
+.md-group { display: grid; gap: var(--sp-1); }
+.md-item, .md-job, .md-hit { -webkit-appearance: none; appearance: none; display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: var(--sp-11); padding: 0 var(--sp-2);
+  border: 0; border-radius: var(--r-s); background: none; color: var(--text); font: 500 var(--fs-l)/1.4 var(--sans); text-align: left; cursor: pointer;
   -webkit-tap-highlight-color: transparent; transition: background var(--t-fast), transform var(--t-fast); }
 .md-item:active, .md-job:active, .md-hit:active { background: var(--track); transform: scale(var(--press)); }
 .md-item.on { background: var(--track); }
@@ -156,13 +159,13 @@
 .m-drawer:not([data-page="chat"]) .cv-item.on .cv-row:not(:active) { background: none; }
 .md-item > span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .md-dot { flex: none; width: var(--dot); height: var(--dot); border-radius: 50%; background: var(--accent); }
-.md-job { align-items: center; min-height: 52px; padding: 6px 10px; }
+.md-job { align-items: center; min-height: var(--sp-13); padding: var(--sp-2) var(--sp-2); }
 .md-live { flex: none; width: var(--dot); height: var(--dot); margin: 0 calc((var(--icon-l) - var(--dot)) / 2); border-radius: 50%; background: var(--live); animation: breathe var(--t-pulse) steps(6) infinite; }
 .md-live.held { background: var(--idle); animation: none; }
-.md-jt { flex: 1; min-width: 0; display: grid; gap: 1px; }
-.md-jt b, .md-jt small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.md-jt b { display: block; font-size: var(--fs-body); font-weight: 500; }
-.md-jt small { font-size: var(--fs-sub); color: var(--text-3); }
+.md-jt { flex: 1; min-width: 0; display: grid; gap: var(--sp-px); }
+.md-jt small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.md-jt b { display: block; min-width: 0; white-space: normal; overflow-wrap: anywhere; text-wrap: balance; line-height: var(--lh-m); font-size: var(--fs-l); font-weight: 500; }
+.md-jt small { font-size: var(--fs-s); color: var(--text-3); }
 /* A row's small line "No. N · state · elapsed": another project's name gives way first, state and time stay whole. */
 .md-jt small.md-meta { display: flex; min-width: 0; }
 .md-meta .md-who, .md-meta .md-st, .md-meta .md-el { flex: none; }
@@ -170,20 +173,20 @@
 .md-meta > span + span::before { content: "\00a0\00b7\00a0"; }
 .md-el { font-variant-numeric: tabular-nums; }
 .md-job:is([data-state="paused"], [data-state="queued"]) .md-st { color: var(--text-2); }
-.md-none { margin: 4px 10px; font-size: var(--fs-ui); color: var(--text-3); }
+.md-none { margin: var(--sp-1) var(--sp-2); font-size: var(--fs-m); color: var(--text-3); }
 /* a hit: the matched words first (15 px), who / when under them in grey; the match in his ink at 600 on a faint wash */
-.md-hit { flex-direction: column; align-items: stretch; gap: 4px; min-height: 0; padding: 10px; }
-.md-hit small { order: 2; font-size: var(--fs-sub); color: var(--text-3); }
-.md-hit span { font-size: var(--fs-body); line-height: 1.5; color: var(--text); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.md-hit mark { padding: 0 1px; background: color-mix(in srgb, var(--accent) 22%, transparent); color: inherit; font-weight: 600; border-radius: var(--r-xs); }
-.md-count { margin: 6px 10px 4px; font: 500 var(--fs-sub)/18px var(--sans); color: var(--text-3); }
+.md-hit { flex-direction: column; align-items: stretch; gap: var(--sp-1); min-height: 0; padding: var(--sp-2); }
+.md-hit small { order: 2; font-size: var(--fs-s); color: var(--text-3); }
+.md-hit span { font-size: var(--fs-l); line-height: 1.5; color: var(--text); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.md-hit mark { padding: 0 var(--sp-px); background: color-mix(in srgb, var(--accent) 22%, transparent); color: inherit; font-weight: 600; border-radius: var(--r-s); }
+.md-count { margin: var(--sp-2) var(--sp-2) var(--sp-1); font: 500 var(--fs-s)/var(--lh-m) var(--sans); color: var(--text-3); }
 /* the footer is the sidebar's: connection state left, settings right */
-.md-foot { position: relative; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px calc(6px + env(safe-area-inset-bottom, 0px)) 18px; }
-.md-foot::before { content: ""; position: absolute; top: 0; left: 18px; right: 18px; height: 1px; background: var(--hair); }   /* the inset of.md-rule */
-.md-state { display: flex; align-items: center; gap: 8px; min-width: 0; font: 500 var(--fs-sub)/1 var(--sans); color: var(--text-3); }
+.md-foot { position: relative; flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3) calc(var(--sp-2) + env(safe-area-inset-bottom, 0px)) var(--sp-4); }
+.md-foot::before { content: ""; position: absolute; top: 0; left: var(--sp-4); right: var(--sp-4); height: var(--sp-px); background: var(--hair); }   /* the inset of.md-rule */
+.md-state { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; font: 500 var(--fs-s)/1 var(--sans); color: var(--text-3); }
 .md-state::before { content: ""; width: var(--dot); height: var(--dot); flex: none; border-radius: 50%; background: var(--good); }
 .md-state.off { color: var(--bad); } .md-state.off::before { background: var(--bad); }
-.md-gear { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-2); cursor: pointer; }
+.md-gear { display: grid; place-items: center; width: var(--sp-10); height: var(--sp-10); padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-2); cursor: pointer; }
 .md-gear:active { background: var(--track); }
 .md-gear svg { width: var(--icon-l); height: var(--icon-l); fill: none; stroke: currentColor; stroke-width: var(--line-l); stroke-linejoin: round; }
 
@@ -192,21 +195,21 @@
 :root[data-form="phone"][data-kb] .dock::before { display: none; }
 
 /* ---- sheets (agent detail, edits): a full-height card under the status bar; the header wraps, nothing is cut short ---- */
-:root[data-form="phone"] .sheet { padding: calc(8px + env(safe-area-inset-top, 0px)) 0 0; }
+:root[data-form="phone"] .sheet { padding: calc(var(--sp-2) + env(safe-area-inset-top, 0px)) 0 0; }
 :root[data-form="phone"] .sheet-card { width: 100%; max-height: 100%; }
-:root[data-form="phone"] .sheet-body { border-radius: var(--r-xl) var(--r-xl) 0 0; padding: 20px 16px calc(16px + env(safe-area-inset-bottom, 0px)); background: var(--glass-solid);
+:root[data-form="phone"] .sheet-body { border-radius: var(--r-l) var(--r-l) 0 0; padding: var(--sp-5) var(--sp-4) calc(var(--sp-4) + env(safe-area-inset-bottom, 0px)); background: var(--glass-solid);
   -webkit-backdrop-filter: none; backdrop-filter: none; }
 :root[data-form="phone"] .sheet-card:has(.jsheet) { height: 100%; }
 :root[data-form="phone"] .sheet-card:has(.jsheet) .sheet-body { height: 100%; }
-:root[data-form="phone"] .jsheet .job-hd { flex-wrap: wrap; row-gap: 6px; }
+:root[data-form="phone"] .jsheet .job-hd { flex-wrap: wrap; row-gap: var(--sp-2); }
 :root[data-form="phone"] .jsheet .job-hd .actor { max-width: 100%; white-space: normal; }
-:root[data-form="phone"] .jsheet.tty .job-hd .dur { flex: 1 0 auto; overflow: visible; }
+:root[data-form="phone"] .jsheet.tty .job-hd .dur { flex: 1 0 auto; overflow: visible; order: 3; } :root[data-form="phone"] .jsheet.tty .job-hd .jt-more { order: 2; }   /* the details and reasoning buttons stay side by side on the first row, the time under them */
 
 /* the slash-command palette floats over the composer itself, not the band's padding */
-:root[data-form="phone"] .cmd-pal { left: 10px; right: 10px; bottom: calc(100% + 2px); }   /* 8 px above the composer (band pads 6) */
+:root[data-form="phone"] .cmd-pal { left: var(--sp-2); right: var(--sp-2); bottom: 100%; }   /* 8 px above the composer: the band's own padding */
 
 /* the reasoning / reply fold rows are tap targets: 44 pt tall on touch (Apple HIG, XCUITest hitRegion audit) */
-:root[data-form="phone"] .turn .mind-hd, :root[data-form="phone"] details.trace > summary { min-height: 44px; }   /* both are inline-flex, centred */
+:root[data-form="phone"] .turn .mind-hd, :root[data-form="phone"] details.trace > summary { min-height: var(--sp-11); }   /* both are inline-flex, centred */
 
 /* voice: one dictation mic in the composer and one voice-mode key (the round button), as ChatGPT / Grok; the separate voice
  log entry goes, its turns sit in the chat with a voice mark */
@@ -215,64 +218,64 @@
 /* ---- work pages (Today / Week / Heartbeat / Initiative / Memory): one surface and one type ramp, as grouped iOS lists ----
  Cards are flat surfaces with a hairline (no drop shadow on the off-white page), section headings are the drawer's small
  grey label, chips and badges are fills without a second border. */
-:root[data-form="phone"] .page :is(.card, .hud, .panel) { border: 0; border-radius: var(--r-l); box-shadow: var(--ring-in); }
-:root[data-form="phone"] .section-title, :root[data-form="phone"] .mem-cat { margin: 24px 0 8px; font: 500 var(--fs-sub)/18px var(--sans); letter-spacing: 0; color: var(--text-3); }
+:root[data-form="phone"] .page :is(.card, .hud, .panel) { border: 0; border-radius: var(--r-m); box-shadow: var(--ring-in); }
+:root[data-form="phone"] .section-title, :root[data-form="phone"] .mem-cat { margin: var(--sp-6) 0 var(--sp-2); font: 500 var(--fs-s)/var(--lh-m) var(--sans); letter-spacing: 0; color: var(--text-3); }
 :root[data-form="phone"] .page h2 { letter-spacing: 0; }
-:root[data-form="phone"] .list-head h2 { font-size: var(--fs-title); }
+:root[data-form="phone"] .list-head h2 { font-size: var(--fs-l); }
 :root[data-form="phone"] .badge { border: 0; background: var(--track); }
-:root[data-form="phone"] :is(.week-head .btn, .hb-head .btn, .ini-head .btn) { width: 40px; height: 40px; border: 0; border-radius: 50%; background: var(--m-btn); box-shadow: var(--m-btn-edge); }
-:root[data-form="phone"] .week-head h2 { font-size: var(--fs-title); letter-spacing: 0; }
-:root[data-form="phone"] .list-head .btn.small { min-height: 32px; padding: 0 12px; border: 0; border-radius: var(--r-full); background: var(--track); box-shadow: none; }   /* a filled pill like the drawer search, not a second outlined system */
+:root[data-form="phone"] :is(.week-head .btn, .hb-head .btn, .ini-head .btn) { width: var(--sp-10); height: var(--sp-10); border: 0; border-radius: 50%; background: var(--m-btn); box-shadow: var(--m-btn-edge); }
+:root[data-form="phone"] .week-head h2 { font-size: var(--fs-l); letter-spacing: 0; }
+:root[data-form="phone"] .list-head .btn.small { min-height: var(--sp-8); padding: 0 var(--sp-3); border: 0; border-radius: var(--r-full); background: var(--track); box-shadow: none; }   /* a filled pill like the drawer search, not a second outlined system */
 
 /* an empty work page says so in the middle of the page, not as a headline in the corner (the heartbeat page before its first round) */
-:root[data-form="phone"] #hb > .hb-head:only-child { flex-direction: column; justify-content: center; gap: 12px; min-height: 58svh; margin: 0; text-align: center; }
+:root[data-form="phone"] #hb > .hb-head:only-child { flex-direction: column; justify-content: center; gap: var(--sp-3); min-height: 58svh; margin: 0; text-align: center; }
 :root[data-form="phone"] #hb > .hb-head:only-child .hb-eyebrow { display: none; }
-:root[data-form="phone"] #hb > .hb-head:only-child h2 { font-size: var(--fs-title); font-weight: 600; }
-:root[data-form="phone"] #hb > .hb-head:only-child p { margin-top: 4px; font-size: var(--fs-ui); }
+:root[data-form="phone"] #hb > .hb-head:only-child h2 { font-size: var(--fs-l); font-weight: 600; }
+:root[data-form="phone"] #hb > .hb-head:only-child p { margin-top: var(--sp-1); font-size: var(--fs-m); }
 
 /* empty chat: the greeting sits at the optical centre of the space between header and band; the desktop's paste / drag hint goes */
-:root[data-form="phone"] .chat-hello { min-height: calc(100svh - 54px - var(--m-dock) - 60px); justify-content: center; padding: 0 24px 6vh; gap: 12px; }
-:root[data-form="phone"] .chat-hello h2 { margin: 4px 0 0; font: 400 var(--fs-head)/1.4 var(--sans); }   /* the same greeting as the computer: 44 px mark, a light 24 px line, no note */
+:root[data-form="phone"] .chat-hello { min-height: calc(100svh - 54px - var(--m-dock) - var(--sp-15)); justify-content: center; padding: 0 var(--sp-6) 6vh; gap: var(--sp-3); }
+:root[data-form="phone"] .chat-hello h2 { margin: var(--sp-1) 0 0; font: 400 var(--fs-xl)/1.4 var(--sans); }   /* the same greeting as the computer: 44 px mark, a light 24 px line, no note */
 :root[data-form="phone"] .chat-hello .empty { display: none; }
 
 /* file viewer: the page's own background, round keys like the header's */
 :root[data-form="phone"] .fv { background: var(--bg); }
-:root[data-form="phone"] .fv-bar { padding-left: 12px; padding-right: 12px; border: 0; background: var(--bg); box-shadow: none; }
-:root[data-form="phone"] .fv-btn { width: 40px; height: 40px; background: var(--m-btn); box-shadow: var(--m-btn-edge); }
+:root[data-form="phone"] .fv-bar { padding-left: var(--sp-3); padding-right: var(--sp-3); border: 0; background: var(--bg); box-shadow: none; }
+:root[data-form="phone"] .fv-btn { width: var(--sp-10); height: var(--sp-10); background: var(--m-btn); box-shadow: var(--m-btn-edge); }
 :root[data-form="phone"] .fv-btn svg { width: var(--icon-m); height: var(--icon-m); stroke-width: var(--line-m); }
 
 /* incognito room: one continuous page, the header says it once, a round close key; the composer as the chat's */
 :root[data-form="phone"] .inc { background: var(--bg); }
-:root[data-form="phone"] .inc-top { padding: env(safe-area-inset-top, 0px) 16px 0; background: var(--bg); box-shadow: none; border: 0; }
-:root[data-form="phone"] .inc-bar { min-height: 54px; }
-:root[data-form="phone"] .inc-chip { flex: none; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; gap: 0; border: 0; border-radius: 50%;
+:root[data-form="phone"] .inc-top { padding: env(safe-area-inset-top, 0px) var(--sp-4) 0; background: var(--bg); box-shadow: none; border: 0; }
+:root[data-form="phone"] .inc-bar { min-height: var(--sp-14); }
+:root[data-form="phone"] .inc-chip { flex: none; display: flex; align-items: center; justify-content: center; width: var(--sp-10); height: var(--sp-10); padding: 0; gap: 0; border: 0; border-radius: 50%;
   font-size: 0; color: var(--text); background: var(--m-btn); box-shadow: var(--m-btn-edge); }   /* the mask stays the exit toggle, as a round key like the chat header's */
 :root[data-form="phone"] .inc-chip svg { width: var(--icon-m); height: var(--icon-m); stroke-width: var(--line-m); }
 :root[data-form="phone"] .inc-title { flex: 1; text-align: center; }
 :root[data-form="phone"] .inc-title > div { flex: 1; text-align: center; }   /* between two 40 px keys, so centred like the chat title */
-:root[data-form="phone"] .inc-title b { font-size: var(--fs-title); }
-:root[data-form="phone"] .inc-dock textarea { min-height: 48px; padding-top: calc(var(--dockh) / 2 - 11px); padding-bottom: calc(var(--dockh) / 2 - 11px); line-height: 22px; }
-:root[data-form="phone"] .inc-end { width: 40px; height: 40px; padding: 0; justify-content: center; border: 0; border-radius: 50%; background: var(--m-btn); box-shadow: var(--m-btn-edge);
+:root[data-form="phone"] .inc-title b { font-size: var(--fs-l); }
+:root[data-form="phone"] .inc-dock textarea { min-height: var(--sp-12); padding-top: calc((var(--dockh) - var(--lh-l)) / 2); padding-bottom: calc((var(--dockh) - var(--lh-l)) / 2); line-height: var(--lh-l); }
+:root[data-form="phone"] .inc-end { width: var(--sp-10); height: var(--sp-10); padding: 0; justify-content: center; border: 0; border-radius: 50%; background: var(--m-btn); box-shadow: var(--m-btn-edge);
   font-size: 0; color: var(--text); }
 :root[data-form="phone"] .inc-end svg { width: var(--icon-m); height: var(--icon-m); stroke-width: var(--line-m); }
-:root[data-form="phone"] .inc-scroll { padding: 0 16px; }   /* header, messages and composer on one 16 px column */
-:root[data-form="phone"] .inc-empty { color: var(--text-3); font-size: var(--fs-body); }
+:root[data-form="phone"] .inc-scroll { padding: 0 var(--sp-4); }   /* header, messages and composer on one 16 px column */
+:root[data-form="phone"] .inc-empty { color: var(--text-3); font-size: var(--fs-l); }
 :root[data-form="phone"] .inc-empty svg { width: var(--icon-xl); height: var(--icon-xl); stroke-width: var(--line-xl); color: var(--text-2); }
-:root[data-form="phone"] .inc-empty h2 { font-size: var(--fs-title); font-weight: 600; margin: 12px 0 8px; }
-:root[data-form="phone"] .inc-dock { width: auto; margin: 0 16px max(10px, env(safe-area-inset-bottom, 0px)); }
-:root[data-form="phone"] .inc-dock .composer { border-radius: var(--r-box); box-shadow: var(--sh-2); }
-:root[data-form="phone"] .inc-dock .send { width: 34px; height: 34px; margin: 0 8px 8px 2px; }
+:root[data-form="phone"] .inc-empty h2 { font-size: var(--fs-l); font-weight: 600; margin: var(--sp-3) 0 var(--sp-2); }
+:root[data-form="phone"] .inc-dock { width: auto; margin: 0 var(--sp-4) max(var(--sp-2), env(safe-area-inset-bottom, 0px)); }
+:root[data-form="phone"] .inc-dock .composer { border-radius: var(--r-l); box-shadow: var(--sh-2); }
+:root[data-form="phone"] .inc-dock .send { width: var(--sp-8); height: var(--sp-8); margin: 0 var(--sp-2) var(--sp-2) var(--sp-1); }
 :root[data-form="phone"] .inc-dock .send svg { transform: rotate(-90deg); }
 :root[data-form="phone"] .inc-dock .composer:has(textarea:placeholder-shown) .send { opacity: 1; background: var(--track); color: var(--text-3); }
 :root[data-form="phone"] .inc-dock .composer:has(textarea:placeholder-shown) .send svg { stroke: var(--text-2); }
 
 /* call: the mark large and round as the voice presence, the state as a name + status pair; an error is a quiet grey line */
-:root[data-form="phone"] .call { padding: calc(24px + env(safe-area-inset-top, 0px)) 24px calc(32px + env(safe-area-inset-bottom, 0px)); }
-:root[data-form="phone"] .c-card { min-height: 100%; justify-content: center; gap: 16px; }
+:root[data-form="phone"] .call { padding: calc(var(--sp-6) + env(safe-area-inset-top, 0px)) var(--sp-6) calc(var(--sp-8) + env(safe-area-inset-bottom, 0px)); }
+:root[data-form="phone"] .c-card { min-height: 100%; justify-content: center; gap: var(--sp-4); }
 :root[data-form="phone"] .c-seal { width: 148px; height: 148px; margin-top: auto; }
-:root[data-form="phone"] .c-seal .seal { width: 112px; height: 112px; border-radius: 50%; font-size: var(--fs-mark); }
-:root[data-form="phone"] .c-state { font-size: var(--fs-title); }
-:root[data-form="phone"] .call[data-mode="err"] .c-state { max-width: 300px; color: var(--text-2); font-size: var(--fs-body); font-weight: 400; line-height: 1.5; text-wrap: balance; }
+:root[data-form="phone"] .c-seal .seal { width: 112px; height: 112px; border-radius: 50%; font-size: var(--mark-call); }
+:root[data-form="phone"] .c-state { font-size: var(--fs-l); }
+:root[data-form="phone"] .call[data-mode="err"] .c-state { max-width: 300px; color: var(--text-2); font-size: var(--fs-l); font-weight: 400; line-height: 1.5; text-wrap: balance; }
 :root[data-form="phone"] .call[data-mode="err"] .c-seal .seal { background: var(--surface-2); color: var(--text-3); box-shadow: var(--ring-in); }
 :root[data-form="phone"] .c-lines { min-height: 72px; }
 :root[data-form="phone"] .c-end { margin-top: auto; }
@@ -283,40 +286,40 @@
 :root[data-form="phone"] .jsheet .job-hd { align-items: center; }
 :root[data-form="phone"] .jsheet .job-hd .dur { flex-basis: 100%; margin-left: 0; }   /* the stats line under the chips, left-aligned, not floating */
 :root[data-form="phone"] .sheet-body { padding-left: var(--gutter); padding-right: var(--gutter); }
-:root[data-form="phone"] .jsheet > * + * { margin-top: 16px; }
+:root[data-form="phone"] .jsheet > * + * { margin-top: var(--sp-4); }
 :root[data-form="phone"] .jsheet section { padding-top: 0; border-top: 0; }
-:root[data-form="phone"] .jsheet h4 { margin: 0 0 8px; font: 500 var(--fs-sub)/18px var(--sans); letter-spacing: 0; color: var(--text-3); }
-:root[data-form="phone"] .jsheet .jid { margin-top: 24px; font-size: var(--fs-tag); color: var(--text-3); opacity: .8; }
+:root[data-form="phone"] .jsheet h4 { margin: 0 0 var(--sp-2); font: 500 var(--fs-s)/var(--lh-m) var(--sans); letter-spacing: 0; color: var(--text-3); }
+:root[data-form="phone"] .jsheet .jid { margin-top: var(--sp-6); font-size: var(--fs-s); color: var(--text-3); opacity: .8; }
 
 /* image viewer: an opaque black stage (iOS Photos, ChatGPT / Grok), the page never shows through; round glass keys */
-:root[data-form="phone"] .lightbox { padding: 64px 0; background: rgb(from var(--night) r g b / var(--lb-fade, 1)); }
+:root[data-form="phone"] .lightbox { padding: var(--sp-16) 0; background: color-mix(in srgb, var(--night) calc(100% * var(--lb-fade, 1)), transparent); }
 :root[data-form="phone"] .lightbox .lb-img { border-radius: 0; box-shadow: none; }
-:root[data-form="phone"] .lb-bar { padding-left: calc(12px + env(safe-area-inset-left, 0px)); padding-right: calc(12px + env(safe-area-inset-right, 0px)); gap: 8px; background: none; }
-:root[data-form="phone"] .lb-btn { width: 44px; height: 44px; background: var(--night-wash); }
+:root[data-form="phone"] .lb-bar { padding-left: calc(var(--sp-3) + env(safe-area-inset-left, 0px)); padding-right: calc(var(--sp-3) + env(safe-area-inset-right, 0px)); gap: var(--sp-2); background: none; }
+:root[data-form="phone"] .lb-btn { width: var(--sp-11); height: var(--sp-11); background: var(--night-wash); }
 :root[data-form="phone"] .lb-btn svg { width: var(--icon-m); height: var(--icon-m); stroke-width: var(--line-m); }
 :root[data-form="phone"] .lb-foot { background: none; }
-:root[data-form="phone"] .lb-cap { font-size: var(--fs-sub); color: var(--on-night-2); }
+:root[data-form="phone"] .lb-cap { font-size: var(--fs-s); color: var(--on-night-2); }
 
 /* Memory: an item's text leads, its actions are small quiet pills (they out-shouted the item before) */
-:root[data-form="phone"] #page-memory .card .acts { gap: 6px; margin-top: 10px; }
-:root[data-form="phone"] #page-memory .card .acts .btn { min-height: 30px; padding: 0 12px; font-size: var(--fs-sub); font-weight: 500; }
+:root[data-form="phone"] #page-memory .card .acts { gap: var(--sp-2); margin-top: var(--sp-2); }
+:root[data-form="phone"] #page-memory .card .acts .btn { min-height: var(--sp-8); padding: 0 var(--sp-3); font-size: var(--fs-s); font-weight: 500; }
 
 /* Memory: the header already says Memory, the page row keeps only its count */
 :root[data-form="phone"] #page-memory .list-head h2 { font-size: 0; }
-:root[data-form="phone"] #page-memory .list-head h2 #mem-count { font-size: var(--fs-sub); }
+:root[data-form="phone"] #page-memory .list-head h2 #mem-count { font-size: var(--fs-s); }
 
 /* the band rides on the keyboard */
 :root[data-form="phone"] .dock { bottom: var(--kb-lift, 0px); }
 /* settings on the phone: the shared dialog as a full-height sheet, sections as a scrolling tab row */
-:root[data-form="phone"] #dk-menu.dk-scrim { align-items: stretch; padding: calc(12px + env(safe-area-inset-top, 0px)) 0 0; }
-:root[data-form="phone"] .dk-settings { flex-direction: column; width: 100%; height: auto; border-radius: var(--r-l) var(--r-l) 0 0; }
-:root[data-form="phone"] .dk-settings .dk-nav { order: 2; flex-direction: row; width: auto; gap: 2px; padding: 0 10px 12px; overflow-x: auto; box-shadow: inset 0 -1px 0 var(--hair); scrollbar-width: none; }
-:root[data-form="phone"] .dk-settings .dk-nav button { flex: none; height: 34px; padding: 0 10px; border-radius: var(--r-full); font-size: var(--fs-body); }
+:root[data-form="phone"] #dk-menu.dk-scrim { align-items: stretch; padding: calc(var(--sp-3) + env(safe-area-inset-top, 0px)) 0 0; }
+:root[data-form="phone"] .dk-settings { flex-direction: column; width: 100%; height: auto; border-radius: var(--r-m) var(--r-m) 0 0; }
+:root[data-form="phone"] .dk-settings .dk-nav { order: 2; flex-direction: row; width: auto; gap: var(--sp-1); padding: var(--sp-1) var(--sp-3) var(--sp-3); overflow-x: auto; box-shadow: inset 0 -1px 0 var(--hair); scrollbar-width: none; }
+:root[data-form="phone"] .dk-settings .dk-nav button { flex: none; height: var(--sp-8); padding: 0 var(--sp-2); border-radius: var(--r-full); font-size: var(--fs-l); }
 :root[data-form="phone"] .dk-settings .dk-pane { display: contents; }
-:root[data-form="phone"] .dk-settings .dk-pane header { order: 1; height: 56px; margin: 0; padding: 0 12px 0 20px; }
-:root[data-form="phone"] .dk-settings .dk-rows { order: 3; margin: 16px; overflow: auto; }
-:root[data-form="phone"] .dk-set { flex-wrap: wrap; min-height: 64px; }
-:root[data-form="phone"] .dk-set b { font-size: var(--fs-body); }
+:root[data-form="phone"] .dk-settings .dk-pane header { order: 1; height: var(--sp-14); margin: 0; padding: 0 var(--sp-3) 0 var(--sp-5); }
+:root[data-form="phone"] .dk-settings .dk-rows { order: 3; margin: var(--sp-4); overflow: auto; }
+:root[data-form="phone"] .dk-set { flex-wrap: wrap; min-height: var(--sp-16); }
+:root[data-form="phone"] .dk-set b { font-size: var(--fs-l); }
 .m-new { display: none; }
 :root[data-form="phone"] .m-new svg { width: var(--icon-m); height: var(--icon-m); fill: none; stroke: currentColor; stroke-width: var(--line-m); stroke-linecap: round; stroke-linejoin: round; }
 
@@ -327,5 +330,5 @@
 /* a module's note never leaves one or two characters alone on its last line */
 :root[data-form="phone"] .mo-what small:not(.mo-state), :root[data-form="phone"] .mo-first p.muted { text-wrap: balance; text-wrap: pretty; }
 /* the status strip shows whole items only: one that does not fit goes to a hidden second line, never cut to "…" mid-sentence */
-:root[data-form="phone"] .jd-head b { display: flex; flex-wrap: wrap; align-items: center; height: 20px; line-height: 20px; overflow: hidden; text-overflow: clip; }
+:root[data-form="phone"] .jd-head b { display: flex; flex-wrap: wrap; align-items: center; height: var(--sp-5); line-height: var(--lh-m); overflow: hidden; text-overflow: clip; }
 :root[data-form="phone"] .jd-head b .jd-part { white-space: pre; }

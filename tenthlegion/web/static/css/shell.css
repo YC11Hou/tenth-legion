@@ -15,9 +15,9 @@
 
 @media (min-width: 768px) {
   :root:not([data-native="ios"]) {
-    --panel-w: 248px; --side-mini: 60px; --side-w: var(--panel-w); --tabh: 0px; --tabs-b: 8px; --headh: 52px; --colw: 768px;
+    --panel-w: 248px; --side-mini: var(--sp-15); --side-w: var(--panel-w); --tabh: 0px; --tabs-b: var(--sp-2); --headh: var(--sp-13); --colw: 768px;
     /* One metric for every row of the sidebar, folded or open: the icon centre stays at 30 px (half of --side-mini), so folding moves nothing. */
-    --row-h: 36px; --row-gap: 2px; --row-x: 8px; --row-r: 10px; --side-x: 12px;
+    --row-h: var(--sp-9); --row-gap: var(--sp-1); --row-x: var(--sp-2); --row-r: var(--r-s); --side-x: var(--sp-3);
     --side-bg: var(--bg); 
    
   }
@@ -43,7 +43,7 @@
   /* sidebar: a column in its own tone with a right hairline (ChatGPT / Grok desktop), under a header row that stays one surface
  across the window, so its top --headh is --bg. */
   :root:not([data-native="ios"]) .tabs { left: 0; top: 0; bottom: 0; width: var(--side); height: auto; transform: none;
-    display: flex; flex-direction: column; gap: var(--row-gap); padding: 0 var(--side-x) 12px; overflow: hidden auto; border-radius: 0;
+    display: flex; flex-direction: column; gap: var(--row-gap); padding: 0 var(--side-x) var(--sp-3); overflow: hidden auto; border-radius: 0;
     background: var(--side-bg); box-shadow: inset -1px 0 0 var(--hair);
     -webkit-backdrop-filter: none; backdrop-filter: none; touch-action: auto; white-space: nowrap; }
   :root:not([data-native="ios"]) .tabs { box-shadow: none;
@@ -51,26 +51,26 @@
       linear-gradient(var(--hair), var(--hair)) 100% 100% / 1px calc(100% - var(--headh)) no-repeat,
       linear-gradient(var(--side-bg), var(--side-bg)) 0 100% / 100% calc(100% - var(--headh)) no-repeat; -webkit-backdrop-filter: none; backdrop-filter: none; touch-action: auto; white-space: nowrap; }
   /* Actions (new chat, search) | pages: one hairline between the groups, in the same place folded and open. */
-  :root:not([data-native="ios"]) .side-rule { display: block; flex: none; height: 1px; margin: 8px var(--row-x); border: 0; background: var(--hair); }
+  :root:not([data-native="ios"]) .side-rule { display: block; flex: none; height: var(--sp-px); margin: var(--sp-2) var(--row-x); border: 0; background: var(--hair); }
   /* Folded rows: the icon alone, centred; the label stays for screen readers and is the hover title (js/shell.js); the
  mark and the fold button leave the head (the header's button unfolds it; in TenthLegion.app the head is under the traffic lights). */
-  :root[data-side="closed"]:not([data-native="ios"]) .tabs button[data-page] > span { position: absolute; width: 1px; height: 1px; min-width: 0; overflow: hidden; clip-path: inset(50%); }
+  :root[data-side="closed"]:not([data-native="ios"]) .tabs button[data-page] > span { position: absolute; width: var(--sp-px); height: var(--sp-px); min-width: 0; overflow: hidden; clip-path: inset(50%); }
   :root[data-side="closed"]:not([data-native="ios"]) .tabs button[data-page] { gap: 0; padding: 0; }
-  :root[data-side="closed"]:not([data-native="ios"]) .tabs em { top: 5px; right: 5px; transform: none; }
+  :root[data-side="closed"]:not([data-native="ios"]) .tabs em { top: var(--sp-1); right: var(--sp-1); transform: none; }
   :root[data-side="closed"]:not([data-native="ios"]) .side-head .side-toggle { display: none; }
   :root[data-side="closed"][data-native="mac"] .side-brand { display: none; }
   /* Mirror of the agent rail (same --panel-w): the mark alone, no word, centred in the column, and each row's icon + label
  centred too; labels share one 3em box so the icons stay in one column. */
   /* Head: the mark + "Tenth Legion" on the left, the fold button on the right (ChatGPT / Grok desktop, design spec 3.2); rows left-aligned. */
-  :root:not([data-native="ios"]) .side-head { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none; height: var(--headh);
-    margin-bottom: 8px; padding-left: max(5px, calc(var(--chrome-l) - var(--side-x))); }
-  :root:not([data-native="ios"]) .side-brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  :root:not([data-native="ios"]) .side-brand .seal { width: 26px; height: 26px; border-radius: var(--r-s); font-size: var(--fs-ui); }
-  :root[data-side="open"]:not([data-native="ios"]) .side-brand::after { content: "Tenth Legion"; font: 600 var(--fs-title)/24px var(--sans); letter-spacing: -.01em; color: var(--text); }
+  :root:not([data-native="ios"]) .side-head { position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex: none; height: var(--headh);
+    margin-bottom: var(--sp-2); padding-left: max(var(--sp-1), calc(var(--chrome-l) - var(--side-x))); }
+  :root:not([data-native="ios"]) .side-brand { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+  :root:not([data-native="ios"]) .side-brand .seal { width: var(--sp-6); height: var(--sp-6); border-radius: var(--r-s); font-size: var(--fs-m); }
+  :root[data-side="open"]:not([data-native="ios"]) .side-brand::after { content: "Tenth Legion"; font: 600 var(--fs-l)/var(--lh-l) var(--sans); letter-spacing: -.01em; color: var(--text); }
   :root[data-side="closed"]:not([data-native="ios"]) .side-head { justify-content: center; padding-left: 0; }
   :root:not([data-native="ios"]) .tabs button[data-page] > span { min-width: 0; text-align: left; }
-  :root:not([data-native="ios"]) .tabs button[data-page] { flex: none; flex-direction: row; justify-content: flex-start; gap: 8px; height: var(--row-h); padding: 0 var(--row-x);
-    border-radius: var(--row-r); font: 400 var(--fs-ui)/1 var(--sans); letter-spacing: 0; color: var(--text); -webkit-mask-image: none; mask-image: none;
+  :root:not([data-native="ios"]) .tabs button[data-page] { flex: none; flex-direction: row; justify-content: flex-start; gap: var(--sp-2); height: var(--row-h); padding: 0 var(--row-x);
+    border-radius: var(--row-r); font: 400 var(--fs-m)/1 var(--sans); letter-spacing: 0; color: var(--text); -webkit-mask-image: none; mask-image: none;
     transition: background var(--t-fast), color var(--t-fast); }
   :root[data-side="closed"]:not([data-native="ios"]) .tabs button[data-page] { justify-content: center; width: var(--row-h); }
   :root:not([data-native="ios"]) .tabs button[data-page]:hover { background: var(--side-hover); }
@@ -83,11 +83,11 @@
   :root:not([data-native="ios"]) .tabs button[data-page].on svg { color: var(--text); }
   :root:not([data-side="closed"]):not([data-native="ios"]) .tabs:has(.cv-item.on) button[data-page="chat"].on:not(:hover) { background: none; }
   .app:not([data-page="chat"]) .cv-desk .cv-item.on:not(:hover, .menu-open) .cv-row { background: none; }
-  :root:not([data-native="ios"]) .tabs em { top: 50%; left: auto; right: 12px; transform: translateY(-50%); box-shadow: none; }
+  :root:not([data-native="ios"]) .tabs em { top: 50%; left: auto; right: var(--sp-3); transform: translateY(-50%); box-shadow: none; }
   :root:not([data-native="ios"]) .tab-pill { display: none; }
 
   /* the fold / unfold button: in the sidebar's top row, and in the header while the sidebar is away */
-  :root:not([data-native="ios"]) .side-toggle { display: grid; place-items: center; flex: none; width: 36px; height: 36px; padding: 0; border: 0; border-radius: var(--r-m);
+  :root:not([data-native="ios"]) .side-toggle { display: grid; place-items: center; flex: none; width: var(--sp-9); height: var(--sp-9); padding: 0; border: 0; border-radius: var(--r-s);
     background: transparent; color: var(--text-2); cursor: pointer; }
   :root:not([data-native="ios"]) .side-toggle:hover { background: var(--side-hover); color: var(--text); }
   :root:not([data-native="ios"]) .side-toggle:focus-visible { outline: var(--focus-line); outline-offset: 0; }
@@ -96,24 +96,27 @@
 
   /* main column: header across it, page centred in it */
   :root:not([data-native="ios"]) .app { max-width: none; min-height: 100%; margin: 0 0 0 var(--side); padding-left: 0; padding-right: 0; background: var(--bg);
-    padding-bottom: calc(var(--tabs-b) + 12px + var(--dockh) + var(--compose-x, 0px) + 28px); }
-  :root:not([data-native="ios"]) .app:is([data-page="heartbeat"], [data-page="initiative"], [data-page="memory"]) { padding-bottom: 40px; }
+    padding-bottom: calc(var(--tabs-b) + var(--sp-3) + var(--dockh) + var(--compose-x, 0px) + var(--sp-7)); }
+  :root:not([data-native="ios"]) .app:is([data-page="heartbeat"], [data-page="initiative"], [data-page="memory"]) { padding-bottom: var(--sp-10); }
   :root:not([data-native="ios"]) main { max-width: var(--maxw); margin: 0 auto; padding: 0 var(--gutter); }
-  :root:not([data-native="ios"]) .top { justify-content: flex-start; gap: 6px; height: var(--headh); min-height: 0; margin: 0 0 6px; padding: 0 16px 0 max(16px, var(--top-l));
+  :root:not([data-native="ios"]) .top { justify-content: flex-start; gap: var(--sp-2); height: var(--headh); min-height: 0; margin: 0 0 var(--sp-2); padding: 0 var(--sp-4) 0 max(var(--sp-4), var(--top-l));
     background: var(--bg); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
   :root:not([data-native="ios"]) .top .brand { display: none; }
-  :root:not([data-native="ios"]) #top-date { font: 500 var(--fs-sub) var(--sans); color: var(--text-3); }
-  :root:not([data-native="ios"]) .top-right > button { width: 36px; height: 36px; border-radius: var(--r-m); }
+  :root:not([data-native="ios"]) #top-date { font: 500 var(--fs-s) var(--sans); color: var(--text-3); }
+  :root:not([data-native="ios"]) .top-right > button { width: var(--sp-9); height: var(--sp-9); border-radius: var(--r-s); }
   :root:not([data-native="ios"]) .top-right > button svg { width: var(--icon-m); height: var(--icon-m); stroke-width: var(--line-m); }
-  :root:not([data-native="ios"]) .top .side-toggle { order: -2; margin-left: -4px; }
-  :root:not([data-native="ios"]) .top::before { order: -1; margin: 0 auto 0 6px; font: 600 var(--fs-body) var(--sans); letter-spacing: -.01em; color: var(--text); white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  :root:not([data-native="ios"]) .top .side-toggle { order: -2; margin-left: calc(var(--sp-1) * -1); }
+  :root:not([data-native="ios"]) .top::before { order: -1; margin: 0 auto 0 var(--sp-2); font: 600 var(--fs-l) var(--sans); letter-spacing: -.01em; color: var(--text); white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   /* An entry with several pages names the open one in its switch (#page-seg), in the title's place (js/pages.js). */
-  :root:not([data-native="ios"]) .top > .page-seg { order: -1; margin: 0 auto 0 4px; }
+  :root:not([data-native="ios"]) .top > .page-seg { order: -1; margin: 0 auto 0 var(--sp-1); }
   :root:not([data-native="ios"]) .top:has(> .page-seg:not([hidden]))::before { display: none; }
   :root:not([data-native="ios"]) .app[data-page="chat"] .top::before { content: attr(data-title); }   /* the open conversation's title (desk.js), as ChatGPT (D-21) */
 
   /* chat: messages and composer share one 768 px column, as on claude.ai */
   :root:not([data-native="ios"]) .chat { max-width: var(--colw); margin: 0 auto; }
+  :root:not([data-form="phone"]):not([data-native="ios"]) .app[data-page="chat"] .top::after {
+    content: ""; position: absolute; inset: 100% 0 auto; height: var(--sp-4); pointer-events: none;
+    background: linear-gradient(var(--bg) var(--sp-2), color-mix(in srgb, var(--bg) 0%, transparent)); }
   :root:not([data-native="ios"]) .dock { left: var(--side); right: var(--sbw); width: min(var(--colw), calc(100% - var(--side) - var(--sbw) - 2 * var(--gutter))); margin: 0 auto; transform: none; }
   :root:not([data-native="ios"]) .dock::before { left: calc(-1 * var(--gutter)); right: calc(-1 * var(--gutter)); width: auto; transform: none; }
 
@@ -121,19 +124,19 @@
   /* A sent message is the box it was typed in: same fill, ring, corner and text inset as the composer,
  right-aligned, and a long one runs the full column so its edges are the composer's. */
   :root:not([data-native="ios"]) { --compose-bg: light-dark(var(--surface), var(--bubble)); }
-  :root:not([data-native="ios"]) .msg.user { max-width: 100%; padding: 10px 16px; border-radius: var(--r-xl); background: var(--compose-bg); box-shadow: var(--ring); }
-  :root:not([data-native="ios"]) .dock .composer { border-radius: var(--r-box); background: var(--compose-bg); -webkit-backdrop-filter: none; backdrop-filter: none;
+  :root:not([data-native="ios"]) .msg.user { max-width: 100%; padding: var(--sp-2) var(--sp-4); border-radius: var(--r-l); background: var(--compose-bg); box-shadow: var(--ring); }
+  :root:not([data-native="ios"]) .dock .composer { border-radius: var(--r-l); background: var(--compose-bg); -webkit-backdrop-filter: none; backdrop-filter: none;
     box-shadow: var(--sh-2); transition: box-shadow var(--t-fast); }
   :root:not([data-native="ios"]) .dock .composer:focus-within { box-shadow: var(--sh-focus); }
   :root:not([data-native="ios"]) .compose-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "attach text voice send";
-    align-items: end; column-gap: 4px; min-height: 52px; padding: 0 8px 8px 8px; }
-  :root:not([data-native="ios"]) .composer textarea, :root:not([data-native="ios"]) .app[data-page="chat"] .composer textarea { grid-area: text; height: auto; min-height: 44px; padding: calc(var(--dockh) / 2 - 12px) 6px 6px; font-size: var(--fs-body); line-height: 24px; }
-  :root:not([data-native="ios"]) .composer .attach { grid-area: attach; width: 36px; height: 36px; margin: 0; border-radius: 50%; color: var(--text); }
+    align-items: end; column-gap: var(--sp-1); min-height: var(--sp-13); padding: 0 var(--sp-2) var(--sp-2) var(--sp-2); }
+  :root:not([data-native="ios"]) .composer textarea, :root:not([data-native="ios"]) .app[data-page="chat"] .composer textarea { grid-area: text; height: auto; min-height: var(--sp-11); padding: var(--sp-3) var(--sp-2) var(--sp-2); font-size: var(--fs-l); line-height: var(--lh-l); }
+  :root:not([data-native="ios"]) .composer .attach { grid-area: attach; width: var(--sp-9); height: var(--sp-9); margin: 0; border-radius: 50%; color: var(--text); }
   :root:not([data-native="ios"]) .composer .attach svg { width: var(--icon-m); height: var(--icon-m); stroke-width: var(--line-m); }
   :root:not([data-native="ios"]) .composer .attach:hover, :root:not([data-native="ios"]) .voice-btn:hover { background: var(--track); }
-  :root:not([data-native="ios"]) .voice-btn { grid-area: voice; width: 36px; height: 36px; margin: 0; border-radius: 50%; color: var(--text); }
+  :root:not([data-native="ios"]) .voice-btn { grid-area: voice; width: var(--sp-9); height: var(--sp-9); margin: 0; border-radius: 50%; color: var(--text); }
   :root:not([data-native="ios"]) .voice-btn svg { width: var(--icon-m); height: var(--icon-m); stroke-width: var(--line-m); }
-  :root:not([data-native="ios"]) .composer .send { grid-area: send; width: 36px; height: 36px; margin: 0; border-radius: 50%; }
+  :root:not([data-native="ios"]) .composer .send { grid-area: send; width: var(--sp-9); height: var(--sp-9); margin: 0; border-radius: 50%; }
   :root:not([data-native="ios"]) .composer .send svg { width: var(--icon-m); height: var(--icon-m); stroke-width: var(--line-m); transform: rotate(-90deg); }
   /* times and the copy row come on hover, as ChatGPT / Grok show none at rest */
   @media (hover: hover) and (pointer: fine) {
@@ -146,7 +149,7 @@
     :root:not([data-native="ios"]) body .chat > .msg.tenthlegion:last-child:not(:hover):not(:focus-within) > .ts { color: transparent; }
     :root:not([data-native="ios"]) body .chat > .msg.tenthlegion:last-child > .ts .act-copy { opacity: 1; }
   }   /* an up arrow, as on claude.ai */
-  :root:not([data-native="ios"]) .jobs-dock { border-radius: var(--r-l); background: var(--compose-bg); box-shadow: var(--ring);
+  :root:not([data-native="ios"]) .jobs-dock { border-radius: var(--r-m); background: var(--compose-bg); box-shadow: var(--ring);
     -webkit-backdrop-filter: none; backdrop-filter: none; }
 
 }
@@ -159,18 +162,18 @@
 @media (min-width: 768px) {
   :root:not([data-native="ios"]) #page-today:not([hidden]) { display: block; }
   :root:not([data-native="ios"]) #page-today .hud { position: static; margin-top: 0; }
-  :root:not([data-native="ios"]) #page-today .agenda { margin-top: 24px; }
+  :root:not([data-native="ios"]) #page-today .agenda { margin-top: var(--sp-6); }
 }
 @media (min-width: 960px) and (max-width: 1179px) {
-  :root[data-side="closed"]:not([data-native="ios"]) #page-today:not([hidden]) { display: grid; grid-template-columns: 350px minmax(0, 1fr); gap: 0 40px; align-items: start; }
+  :root[data-side="closed"]:not([data-native="ios"]) #page-today:not([hidden]) { display: grid; grid-template-columns: 350px minmax(0, 1fr); gap: 0 var(--sp-10); align-items: start; }
   :root[data-side="closed"]:not([data-native="ios"]) #page-today .broadcast { grid-column: 1 / -1; }
-  :root[data-side="closed"]:not([data-native="ios"]) #page-today .hud { position: sticky; top: calc(var(--headh) + 20px); margin-top: 48px; }
+  :root[data-side="closed"]:not([data-native="ios"]) #page-today .hud { position: sticky; top: calc(var(--headh) + var(--sp-5)); margin-top: var(--sp-12); }
   :root[data-side="closed"]:not([data-native="ios"]) #page-today .agenda { margin-top: 0; }
 }
 @media (min-width: 1180px) {
-  :root:not([data-native="ios"]) #page-today:not([hidden]) { display: grid; grid-template-columns: 350px minmax(0, 1fr); gap: 0 40px; align-items: start; }
+  :root:not([data-native="ios"]) #page-today:not([hidden]) { display: grid; grid-template-columns: 350px minmax(0, 1fr); gap: 0 var(--sp-10); align-items: start; }
   :root:not([data-native="ios"]) #page-today .broadcast { grid-column: 1 / -1; }
-  :root:not([data-native="ios"]) #page-today .hud { position: sticky; top: calc(var(--headh) + 20px); margin-top: 48px; }
+  :root:not([data-native="ios"]) #page-today .hud { position: sticky; top: calc(var(--headh) + var(--sp-5)); margin-top: var(--sp-12); }
   :root:not([data-native="ios"]) #page-today .agenda { margin-top: 0; }
 }
 
@@ -197,69 +200,69 @@
     display: flex; flex-direction: column; border-radius: 0; background: var(--side-bg); box-shadow: inset 1px 0 0 var(--hair);
     transform: translateX(calc(var(--rail-w) - var(--rail))); }
   /* The rail head is the right end of the header row: the header's surface, covering the rail's left hairline (as.tabs above). */
-  :root:not([data-native="ios"]) .jobs-dock.rail .jd-head { flex: none; gap: 8px; height: var(--headh); padding: 0 10px 0 20px; cursor: default; background: var(--bg); box-shadow: inset 1px 0 0 var(--bg); }
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-head { flex: none; gap: var(--sp-2); height: var(--headh); padding: 0 var(--sp-2) 0 var(--sp-5); cursor: default; background: var(--bg); box-shadow: inset 1px 0 0 var(--bg); }
   :root[data-native="mac"] .jobs-dock.rail .jd-head { background: var(--bg); box-shadow: inset 1px 0 0 var(--bg); }
-  :root:not([data-native="ios"]) .jd-title { font: 600 var(--fs-ui) var(--sans); color: var(--text); }
+  :root:not([data-native="ios"]) .jd-title { font: 600 var(--fs-m) var(--sans); color: var(--text); }
   :root:not([data-native="ios"]) .jd-rail-head .rail-toggle { margin-left: auto; }
-  :root:not([data-native="ios"]) :is(.rail-toggle, .rail-open) { flex: none; place-items: center; height: 32px; padding: 0; border: 0; border-radius: var(--r-m);
-    background: transparent; color: var(--text-2); cursor: pointer; font: 500 var(--fs-sub) var(--sans); }
-  :root:not([data-native="ios"]) .rail-toggle { display: grid; width: 32px; }
+  :root:not([data-native="ios"]) :is(.rail-toggle, .rail-open) { flex: none; place-items: center; height: var(--sp-8); padding: 0; border: 0; border-radius: var(--r-s);
+    background: transparent; color: var(--text-2); cursor: pointer; font: 500 var(--fs-s) var(--sans); }
+  :root:not([data-native="ios"]) .rail-toggle { display: grid; width: var(--sp-8); }
   :root:not([data-native="ios"]) :is(.rail-toggle, .rail-open):hover { background: var(--side-hover); color: var(--text); }
   :root:not([data-native="ios"]) :is(.rail-toggle, .rail-open):focus-visible { outline: var(--focus-line); outline-offset: 0; }
   :root:not([data-native="ios"]) .rail-toggle svg { width: var(--icon-m); height: var(--icon-m); fill: none; stroke: currentColor; stroke-width: var(--line-m); stroke-linecap: round; stroke-linejoin: round; }
   :root[data-rail="fold"]:not([data-native="ios"]) .jobs-dock { display: none; }
-  :root[data-rail="fold"]:not([data-native="ios"]) .rail-open { display: inline-flex; align-items: center; gap: 6px; width: auto; padding: 0 10px; }
+  :root[data-rail="fold"]:not([data-native="ios"]) .rail-open { display: inline-flex; align-items: center; gap: var(--sp-2); width: auto; padding: 0 var(--sp-2); }
   :root:not([data-native="ios"]) .rail-open .pulse { margin: 0; }
   :root:not([data-native="ios"]) .rail-open b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); }
-  :root:not([data-native="ios"]) .jobs-dock.rail .jd-list { display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 0; max-height: none;
-    padding: 10px 10px 16px; border-top: 0; overflow-y: auto; }
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-list { display: flex; flex-direction: column; gap: var(--sp-1); flex: 1; min-height: 0; max-height: none;
+    padding: var(--sp-2) var(--sp-2) var(--sp-4); border-top: 0; overflow-y: auto; }
   /* flex: none: the list is a flex column, and with min-height 0 a window too short for all rows squeezed each row below its
  content, so name, task and "stuck at" line were drawn over each other; the list scrolls instead. */
-  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row { flex: none; grid-column: auto; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px 8px; min-height: 0;
-    padding: 10px 10px 12px; border-radius: var(--r-m); }
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row { flex: none; grid-column: auto; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--sp-2) var(--sp-2); min-height: 0;
+    padding: var(--sp-2) var(--sp-2) var(--sp-3); border-radius: var(--r-s); }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row:is(:hover, :focus-visible):not(.asking) { background: var(--side-hover); }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row .actor { grid-column: 1; grid-row: 1; justify-self: start; max-width: 100%; }
   /* rail rows read like ChatGPT's task list: the project as quiet grey words after its colour dot, the task in body text (design spec 4.2) */
-  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row .actor { font: 500 var(--fs-note)/18px var(--sans); color: var(--text-3); }
-  :root:not([data-native="ios"]) .jobs-dock.rail .jd-task { font: 500 var(--fs-ui)/1.5 var(--sans); }
-  :root:not([data-native="ios"]) .jobs-dock.rail .jd-now { font-size: var(--fs-note); color: var(--text-3); }
-  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row > .jst { grid-column: 2; grid-row: 1; font-size: var(--fs-note); }
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row .actor { font: 500 var(--fs-s)/var(--lh-m) var(--sans); color: var(--text-3); }
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-task { font: 500 var(--fs-m)/1.5 var(--sans); }
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-now { font-size: var(--fs-s); color: var(--text-3); }
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row > .jst { grid-column: 2; grid-row: 1; font-size: var(--fs-s); }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row > .jst.waits { grid-column: 2 / -1; }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row > .jd-el { grid-column: 3; grid-row: 1; min-width: 0; }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-el .jd-k { display: none; }   /* the name and its number need the width; the cell's tooltip says what the time is */
-  :root:not([data-native="ios"]) .jobs-dock.rail .jd-task { grid-column: 1 / -1; grid-row: 2; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
-    margin-left: 16px; white-space: normal; line-height: 1.5; color: var(--text); }
-  :root:not([data-native="ios"]) .jobs-dock.rail .jd-now { grid-column: 1 / -1; grid-row: 3; margin-top: 0; padding-left: 16px; }
-  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row + .jd-row::before { content: ""; position: absolute; left: 26px; right: 10px; top: -2.5px; height: 1px; background: var(--hair); }
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-task { grid-column: 1 / -1; grid-row: 2; display: block; overflow: visible;
+    margin-left: var(--sp-4); white-space: normal; line-height: 1.5; color: var(--text); }
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-now { grid-column: 1 / -1; grid-row: 3; margin-top: 0; padding-left: var(--sp-4); }
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row + .jd-row::before { content: ""; position: absolute; left: var(--sp-6); right: var(--sp-2); top: calc(var(--sp-1) * -1); height: var(--sp-px); background: var(--hair); }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row { position: relative; }
-  :root:not([data-native="ios"]) .jd-sec { display: flex; gap: 6px; padding: 0 10px 2px; font: 500 var(--fs-sub)/18px var(--sans); letter-spacing: 0; color: var(--text-3); }
+  :root:not([data-native="ios"]) .jd-sec { display: flex; gap: var(--sp-2); padding: 0 var(--sp-2) var(--sp-1); font: 500 var(--fs-s)/var(--lh-m) var(--sans); letter-spacing: 0; color: var(--text-3); }
   :root:not([data-native="ios"]) .jd-sec span { font-weight: 500; font-variant-numeric: tabular-nums; }
-  :root:not([data-native="ios"]) .jd-row + .jd-sec { margin-top: 16px; }
+  :root:not([data-native="ios"]) .jd-row + .jd-sec { margin-top: var(--sp-4); }
   /* The rail reads as one size step up and never cuts the project: the name has the
  whole first line in 13px, the task stays 14px, the line under it 13px; time used goes on its own foot line, right, named "Used" */
-  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row .actor { grid-column: 1 / -1; font: 500 var(--fs-sub)/18px var(--sans); color: var(--text-2); }
-  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row > .jst:not(.running) { grid-column: 1; grid-row: 3; justify-self: start; align-self: end; margin-left: 16px; }   /* Starting / Failed: on the foot, the name keeps its line */
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row .actor { grid-column: 1 / -1; font: 500 var(--fs-m)/var(--lh-m) var(--sans); color: var(--text-2); }   /* 12 px grey read too small (M0003 12/18): the 14 px step */
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row > .jst:not(.running) { grid-column: 1; grid-row: 3; justify-self: start; align-self: end; margin-left: var(--sp-4); }   /* Starting / Failed: on the foot, the name keeps its line */
   /* Paused / Queued take the foot line, right, where Used stands on a running row: on line 3 they sat on the "Next up is this one…" words */
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row > .jst.waits { grid-column: 1 / -1; grid-row: 4; justify-self: end; align-self: start; margin-left: 0; }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row .actor { display: flex; align-items: baseline; min-width: 0; white-space: nowrap; }   /* one line: the whole width is the name's, so "jarvi..." is gone */
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row .actor .an { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row .actor .ax { display: block; flex: none; white-space: pre; }   /* "· No. 4's pending item" stays on the name's line; only a name too long for the rest is cut */
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row .actor::before { flex: none; align-self: center; }
-  :root:not([data-native="ios"]) .jobs-dock.rail .jd-now { grid-column: 1 / -1; grid-row: 3; font-size: var(--fs-sub); }   /* "In progress…" keeps the whole width, as before */
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-now { grid-column: 1 / -1; grid-row: 3; font-size: var(--fs-s); }   /* "In progress…" keeps the whole width, as before */
   /* time used and time left share one left-aligned line under the bar, each kept whole; "In progress…" below in up to two lines, so the
  rail no longer ends half its lines in "…" */
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-now .jd-el { white-space: nowrap; }
-  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row:not(.standing) .jd-now { column-gap: 12px; }   /* pieces wrap whole, no dot to start a line */
-  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row:not(.standing) .jd-now .jb-bar { margin-right: -6px; }   /* the bar keeps its count close */
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row:not(.standing) .jd-now { column-gap: var(--sp-3); }   /* pieces wrap whole, no dot to start a line */
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row:not(.standing) .jd-now .jb-bar { margin-right: calc(var(--sp-2) * -1); }   /* the bar keeps its count close */
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row > .jst:not(.running) { grid-row: 4; }   /* Starting / Failed under the time line, never on it */
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-now .jd-eta { white-space: nowrap; }
-  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row:not(.standing) .jd-doing { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-  :root:not([data-native="ios"]) .jobs-dock.rail .jd-task { -webkit-line-clamp: 2; text-spacing-trim: trim-start; hanging-punctuation: first; }   /* every task two lines; an opening full-width parenthesis does not push it right */
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row:not(.standing) .jd-doing { white-space: normal; display: block; overflow: visible; }   /* 12/18: the rail shows its lines whole, never cut with an ellipsis */
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-task { text-spacing-trim: trim-start; hanging-punctuation: first; }   /* every task whole; an opening full-width bracket does not push it right */
   /* time: the bar, its count and "left" on one line, "used" always on the next at the text column, "In progress…" below (so "left" never ends up alone on a wrapped line) */
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row:not(.standing) .jd-now :is(.jb-bar, .jb-n) { order: 0; }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row:not(.standing) .jd-now .jd-eta { order: 1; }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row:not(.standing) .jd-now > .jd-el { order: 2; flex: 1 0 100%; text-align: left; justify-content: flex-start; }
-  :root:not([data-native="ios"]) .jobs-dock.rail .jd-el .jd-k { display: inline; margin-right: 4px; }
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-el .jd-k { display: inline; margin-right: var(--sp-1); }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-now .jd-eta { margin-left: 0; padding-left: 0; font-size: inherit; }
   :root:not([data-native="ios"]) .jobs-dock.rail :is(.jd-eta, .jd-el) .jd-k { font-size: inherit; color: var(--text-3); }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row:is(:hover, :focus-visible, .asking)::before,
@@ -269,30 +272,30 @@
 /* ---- Desktop interaction (js/desk.js, DESIGN.md 11): sidebar search row and footer, ⌘K dialog, settings menu, empty composer
  = voice key, page fade. Same items and wording as the phone drawer; only the layout is desktop. ---- */
 /* Folded: the row's name in a chip right of the icon at once (js/shell.js), not after the system's 1-2 s title delay. */
-.side-tip { position: fixed; z-index: 60; transform: translateY(-50%); padding: 8px 10px; border-radius: var(--r-m); background: var(--text); color: var(--bg); font: 500 var(--fs-sub)/18px var(--sans);
+.side-tip { position: fixed; z-index: 60; transform: translateY(-50%); padding: var(--sp-2) var(--sp-2); border-radius: var(--r-s); background: var(--text); color: var(--bg); font: 500 var(--fs-s)/var(--lh-m) var(--sans);
   white-space: nowrap; pointer-events: none; box-shadow: var(--sh-2); }
 .side-tip[hidden] { display: none; }
 @media (max-width: 767.98px) { .tabs :is(.dk-row, .dk-foot) { display: none; } }
 :root[data-native="ios"] .tabs :is(.dk-row, .dk-foot) { display: none; }
 @media (min-width: 768px) {
-  :root:not([data-native="ios"]) .tabs button.dk-row { flex: none; display: flex; flex-direction: row; justify-content: flex-start; align-items: center; -webkit-mask-image: none; mask-image: none; gap: 8px; height: var(--row-h); padding: 0 var(--row-x);
-    border: 0; border-radius: var(--row-r); background: none; font: 400 var(--fs-ui)/1 var(--sans); color: var(--text); cursor: pointer; transition: background var(--t-fast), color var(--t-fast); }
+  :root:not([data-native="ios"]) .tabs button.dk-row { flex: none; display: flex; flex-direction: row; justify-content: flex-start; align-items: center; -webkit-mask-image: none; mask-image: none; gap: var(--sp-2); height: var(--row-h); padding: 0 var(--row-x);
+    border: 0; border-radius: var(--row-r); background: none; font: 400 var(--fs-m)/1 var(--sans); color: var(--text); cursor: pointer; transition: background var(--t-fast), color var(--t-fast); }
   :root:not([data-native="ios"]) .tabs .dk-row:hover { background: var(--side-hover); color: var(--text); }
   :root:not([data-native="ios"]) .tabs .dk-row svg, .dk-foot svg { width: var(--icon-m); height: var(--icon-m); flex: none; fill: none; stroke: currentColor; stroke-width: var(--line-m); stroke-linecap: round; stroke-linejoin: round; }
   :root:not([data-native="ios"]) .tabs .dk-row span { flex: 1; text-align: left; }
-  .tabs .dk-row kbd, .dk-field kbd, .dk-keys kbd { padding: 2px 6px; border-radius: var(--r-s); background: var(--track); font: 500 var(--fs-note)/1.4 var(--sans); color: var(--text-3); }
+  .tabs .dk-row kbd, .dk-field kbd, .dk-keys kbd { padding: var(--sp-1) var(--sp-2); border-radius: var(--r-s); background: var(--track); font: 500 var(--fs-s)/1.4 var(--sans); color: var(--text-3); }
   :root:not([data-native="ios"]) .tabs .dk-row kbd { opacity: 0; transition: opacity var(--t-fast); }
   :root:not([data-native="ios"]) .tabs .dk-row:is(:hover, :focus-visible) kbd { opacity: 1; }
   :root[data-side="closed"]:not([data-native="ios"]) .tabs button.dk-row { justify-content: center; width: var(--row-h); padding: 0; }
   :root[data-side="closed"]:not([data-native="ios"]) .tabs .dk-row :is(span, kbd) { display: none; }
-  :root:not([data-native="ios"]) .tabs .dk-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none; margin-top: auto; padding: 8px 0 0 var(--row-x);
+  :root:not([data-native="ios"]) .tabs .dk-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex: none; margin-top: auto; padding: var(--sp-2) 0 0 var(--row-x);
     background: none; }   /* one colour down to the bottom, frosted Mac sidebar included (D-26) */
-  .dk-foot::before { content: ""; position: absolute; top: 0; left: var(--row-x); right: var(--row-x); height: 1px; background: var(--hair); }   /* same inset as.side-rule */
-  .dk-state { display: flex; align-items: center; gap: 8px; min-width: 0; font: 500 var(--fs-sub)/1 var(--sans); color: var(--text-3); }
+  .dk-foot::before { content: ""; position: absolute; top: 0; left: var(--row-x); right: var(--row-x); height: var(--sp-px); background: var(--hair); }   /* same inset as.side-rule */
+  .dk-state { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; font: 500 var(--fs-s)/1 var(--sans); color: var(--text-3); }
   .dk-state i { width: var(--dot); height: var(--dot); flex: none; border-radius: 50%; background: var(--good); }
   .dk-foot.off .dk-state i { background: var(--bad); } .dk-foot.off .dk-state { color: var(--bad); }
   .tabs button.dk-gear { flex-direction: row; width: var(--row-h); height: var(--row-h); padding: 0; border-radius: var(--row-r); -webkit-mask-image: none; mask-image: none; }
-  .dk-gear { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: var(--r-m); background: none; color: var(--text-2); cursor: pointer; transition: background var(--t-fast); }
+  .dk-gear { display: grid; place-items: center; width: var(--sp-9); height: var(--sp-9); padding: 0; border: 0; border-radius: var(--r-s); background: none; color: var(--text-2); cursor: pointer; transition: background var(--t-fast); }
   .dk-gear:hover, .dk-gear[aria-expanded="true"] { background: var(--side-hover); color: var(--text); }
   :root[data-side="closed"]:not([data-native="ios"]) .tabs .dk-foot { justify-content: center; padding-left: 0; }
   :root[data-side="closed"]:not([data-native="ios"]) .tabs .dk-state > span { display: none; }
@@ -310,72 +313,73 @@
   background: var(--scrim); animation: dk-in var(--t-fast) var(--ease); }
 .dk-scrim[hidden] { display: none; }
 /* ⌘K like ChatGPT's search: about centred, 720 wide, 48 px rows; the page behind is dimmed like every dialog, a full chat behind otherwise reads into the results (M0003, 12/18) */
-#dk-search.dk-scrim { padding-top: max(8vh, calc(50vh - 230px)); }
-#dk-search .dk-dialog { width: min(720px, calc(100vw - 48px)); height: min(460px, 64vh); }
-#dk-search .dk-found { flex: 1; min-height: 0; padding-bottom: 16px; }
-#dk-search .dk-found[data-more] { -webkit-mask-image: linear-gradient(to bottom, var(--white) calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, var(--white) calc(100% - 28px), transparent); }   /* more rows below: the cut one fades, never a hard half line (M0003, 12/18) */
-.dk-hit.dk-conv { min-height: 48px; flex-direction: row; align-items: center; gap: 10px; }
-.dk-dialog { width: min(680px, calc(100vw - 48px)); max-height: 64vh; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--r-l);
+#dk-search.dk-scrim { --pal-h: 460px; padding-top: max(8vh, calc(50vh - var(--pal-h) / 2)); }
+#dk-search .dk-dialog { width: min(720px, calc(100vw - var(--sp-12))); height: min(var(--pal-h), 64vh); }
+#dk-search .dk-found { flex: 1; min-height: 0; padding-bottom: var(--sp-4); }
+#dk-search .dk-found:is([data-more], [data-up]) { --dk-m: linear-gradient(to bottom, var(--dk-u, var(--white)) var(--dk-top, 0px), var(--white) calc(var(--dk-top, 0px) + var(--sp-3)), var(--white) calc(100% - var(--dk-bot, 0px) - var(--dk-fade, 0px)), var(--dk-e, var(--white)) calc(100% - var(--dk-bot, 0px) * var(--dk-k, 1))); -webkit-mask-image: var(--dk-m); mask-image: var(--dk-m); } #dk-search .dk-found[data-more] { --dk-e: transparent; --dk-fade: 0px; --dk-k: 0.2; } #dk-search .dk-found[data-up] { --dk-u: transparent; }   /* the row an edge cuts is hidden whole (--dk-top / --dk-bot from desk.js), never a half line or a faint peek (M0003, 12/18 C121) */
+.dk-hit.dk-conv { min-height: var(--sp-12); flex-direction: row; align-items: center; gap: var(--sp-2); }
+.dk-dialog { width: min(680px, calc(100vw - var(--sp-12))); max-height: 64vh; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--r-m);
   background: var(--surface); box-shadow: var(--sh-3); animation: dk-pop var(--t-fast) var(--ease); }
-.dk-field { display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 16px; box-shadow: inset 0 -1px 0 var(--hair); color: var(--text-3); }
+.dk-field { display: flex; align-items: center; gap: var(--sp-2); height: var(--sp-14); padding: 0 var(--sp-4); box-shadow: inset 0 -1px 0 var(--hair); color: var(--text-3); }
 .dk-field svg { width: var(--icon-m); height: var(--icon-m); flex: none; fill: none; stroke: currentColor; stroke-width: var(--line-m); stroke-linecap: round; }
-.dk-field input { -webkit-appearance: none; appearance: none; padding: 0; box-shadow: none; flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: 400 var(--fs-body)/24px var(--sans); color: var(--text); }
+.dk-field input { -webkit-appearance: none; appearance: none; padding: 0; box-shadow: none; flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: 400 var(--fs-l)/var(--lh-l) var(--sans); color: var(--text); }
 .dk-field input::-webkit-search-cancel-button { display: none; }
 :root body .dk-field input:focus { box-shadow: none; border: 0; }   /* the field row itself is the input, as ChatGPT's search */
-.dk-found { overflow: auto; padding: 6px; }
-.dk-hit { display: flex; flex-direction: column; gap: 4px; width: 100%; min-height: 48px; padding: 10px 12px; border: 0; border-radius: var(--r-m); background: none; text-align: left; cursor: pointer; }
+.dk-found { overflow: auto; padding: var(--sp-2); }
+.dk-hit { display: flex; flex-direction: column; gap: var(--sp-1); width: 100%; min-height: var(--sp-12); padding: var(--sp-2) var(--sp-3); border: 0; border-radius: var(--r-s); background: none; text-align: left; cursor: pointer; }
 .dk-hit.on, .dk-hit:hover { background: var(--side-hover, var(--track)); }
-.dk-hit small { font: 500 var(--fs-note)/1 var(--sans); color: var(--text-3); }
-.dk-hit span { font: 400 var(--fs-ui)/1.5 var(--sans); color: var(--text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.dk-hit mark { border-radius: var(--r-xs); background: color-mix(in srgb, var(--accent) 22%, transparent); color: inherit; }
-.dk-hint { margin: 0; padding: 24px 12px; text-align: center; font-size: var(--fs-ui); color: var(--text-3); }
+.dk-hit small { font: 500 var(--fs-s)/1 var(--sans); color: var(--text-3); }
+.dk-hit span { font: 400 var(--fs-m)/1.5 var(--sans); color: var(--text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.dk-hit mark { border-radius: var(--r-s); background: color-mix(in srgb, var(--accent) 22%, transparent); color: inherit; }
+.dk-hint { margin: 0; padding: var(--sp-6) var(--sp-3); text-align: center; font-size: var(--fs-m); color: var(--text-3); }
 
 /* settings dialog (Grok / ChatGPT): section list left, rows right, 720 x 460, 16 px corners */
-.dk-settings { flex-direction: row; width: min(860px, calc(100vw - 48px)); height: min(560px, 80vh); max-height: none; }
+.dk-settings { flex-direction: row; width: min(860px, calc(100vw - var(--sp-12))); height: min(560px, 80vh); max-height: none; }
 #dk-menu.dk-scrim { align-items: center; padding-top: 0; }
-.dk-nav { display: flex; flex-direction: column; gap: 2px; flex: none; width: 208px; padding: 12px 10px; background: none; box-shadow: inset -1px 0 0 var(--hair); }
-.dk-nav button { height: 36px; padding: 0 12px; border: 0; border-radius: var(--r-m); background: none; text-align: left; font: 400 var(--fs-ui)/1 var(--sans); color: var(--text); cursor: pointer; }
+.dk-nav { display: flex; flex-direction: column; gap: var(--sp-1); flex: none; width: 208px; padding: var(--sp-3) var(--sp-2); background: none; box-shadow: inset -1px 0 0 var(--hair); }
+.dk-nav button { height: var(--sp-9); padding: 0 var(--sp-3); border: 0; border-radius: var(--r-s); background: none; text-align: left; font: 400 var(--fs-m)/1 var(--sans); color: var(--text); cursor: pointer; }
 .dk-nav button:hover { background: var(--side-hover, var(--track)); color: var(--text); }
 .dk-nav button[aria-current="true"] { background: var(--side-on, var(--track)); color: var(--text); font-weight: 400; }
-.dk-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: auto; padding: 12px 24px 24px; }
-.dk-pane header { display: flex; align-items: center; justify-content: space-between; height: 34px; margin-bottom: 8px; }
-.dk-pane h2 { margin: 0; font: 500 var(--fs-title)/1.4 var(--sans); color: var(--text); }
-.dk-x { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--r-m); background: none; color: var(--text-3); cursor: pointer; }
+.dk-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: auto; padding: var(--sp-3) var(--sp-6) var(--sp-6); }
+.dk-pane header { display: flex; align-items: center; justify-content: space-between; height: var(--sp-8); margin-bottom: var(--sp-2); }
+.dk-pane h2 { margin: 0; font: 500 var(--fs-l)/1.4 var(--sans); color: var(--text); }
+.dk-x { display: grid; place-items: center; width: var(--sp-8); height: var(--sp-8); padding: 0; border: 0; border-radius: var(--r-s); background: none; color: var(--text-3); cursor: pointer; }
 .dk-x:hover { background: var(--track); color: var(--text); }
 .dk-x svg { width: var(--icon-m); height: var(--icon-m); fill: none; stroke: currentColor; stroke-width: var(--line-m); stroke-linecap: round; }
-.dk-rows { border-radius: var(--r-l); box-shadow: var(--ring); }
-.dk-set { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 72px; padding: 12px 16px; }
-.dk-set:not(:has(small)) { min-height: 52px; }
+.dk-rows { border-radius: var(--r-m); box-shadow: var(--ring); }
+.dk-set { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); min-height: 72px; padding: var(--sp-3) var(--sp-4); }
+.dk-set:not(:has(small)) { min-height: var(--sp-13); }
 .dk-set + .dk-set { box-shadow: inset 0 1px 0 var(--hair); }
-.dk-set b { display: block; font: 500 var(--fs-ui)/1.4 var(--sans); color: var(--text); }
-.dk-set small { display: block; margin-top: 2px; font: 400 var(--fs-ui)/20px var(--sans); color: var(--text-2); }
-.dk-set kbd { padding: 4px 8px; border-radius: var(--r-s); background: var(--track); font: 500 var(--fs-note)/1.4 var(--sans); color: var(--text-2); }
-.dk-seg { display: flex; flex: none; padding: 2px; border-radius: var(--r-m); background: var(--track); }
-.dk-seg button { height: 28px; padding: 0 12px; border: 0; border-radius: var(--r-s); background: none; font: 500 var(--fs-ui)/1 var(--sans); color: var(--text-2); cursor: pointer; }
+.dk-set b { display: block; font: 500 var(--fs-m)/1.4 var(--sans); color: var(--text); }
+.dk-set small { display: block; margin-top: var(--sp-1); font: 400 var(--fs-m)/var(--lh-m) var(--sans); color: var(--text-2); }
+.dk-set kbd { padding: var(--sp-1) var(--sp-2); border-radius: var(--r-s); background: var(--track); font: 500 var(--fs-s)/1.4 var(--sans); color: var(--text-2); }
+.dk-seg { display: flex; flex: none; padding: var(--sp-1); border-radius: var(--r-s); background: var(--track); }
+.dk-seg button { height: var(--sp-7); padding: 0 var(--sp-3); border: 0; border-radius: var(--r-s); background: none; font: 500 var(--fs-m)/1 var(--sans); color: var(--text-2); cursor: pointer; }
 .dk-seg button[aria-checked="true"] { background: var(--seg-on); color: var(--text); box-shadow: var(--sh-1); }
-.dk-switch { position: relative; flex: none; width: 32px; height: 20px; padding: 0; border: 0; border-radius: var(--r-full); background: var(--off-track); cursor: pointer; transition: background var(--t-fast); }
-.dk-switch i { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--white); box-shadow: var(--sh-knob); transition: transform var(--t-fast); }
+.dk-switch { position: relative; flex: none; width: var(--sp-8); height: var(--sp-5); padding: 0; border: 0; border-radius: var(--r-full); background: var(--off-track); cursor: pointer; transition: background var(--t-fast); }
+.dk-switch i { position: absolute; top: var(--sp-1); left: var(--sp-1); width: var(--sp-4); height: var(--sp-4); border-radius: 50%; background: var(--white); box-shadow: var(--sh-knob); transition: transform var(--t-fast); }
 .dk-switch[aria-checked="true"] { background: var(--text); }
 .dk-switch[aria-checked="true"] i { transform: translateX(12px); background: var(--bg); }
-.dk-pill { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 26px; padding: 0 10px; border-radius: var(--r-full); background: var(--track); font: 500 var(--fs-sub)/1 var(--sans); color: var(--text-2); }
+.dk-pill { display: inline-flex; align-items: center; gap: var(--sp-2); flex: none; height: var(--sp-6); padding: 0 var(--sp-2); border-radius: var(--r-full); background: var(--track); font: 500 var(--fs-s)/1 var(--sans); color: var(--text-2); }
 .dk-pill.dk-go { border: 0; color: var(--text); cursor: pointer; }
 .dk-pill.dk-go:active { background: var(--track, var(--hair-2)); }
-.dk-pill i { width: 7px; height: 7px; border-radius: 50%; background: var(--good); }
+.dk-pill i { width: var(--mark); height: var(--mark); border-radius: 50%; background: var(--good); }
 .dk-pill.off { color: var(--bad); } .dk-pill.off i { background: var(--bad); }
-.dk-ver { flex: none; padding: 6px 8px; border-radius: var(--r-s); background: var(--track); font: 500 var(--fs-sub)/1 var(--mono); color: var(--text-2); }
+.dk-ver { flex: none; padding: var(--sp-2) var(--sp-2); border-radius: var(--r-s); background: var(--track); font: 500 var(--fs-s)/1 var(--mono); color: var(--text-2); }
 @keyframes dk-in { from { opacity: 0; } }
 @keyframes dk-pop { from { opacity: 0; transform: translateY(4px) scale(.98); } }
 @media (prefers-reduced-motion: reduce) { .dk-scrim, .dk-dialog, :root.m-switch .page { animation: none !important; } }
+.dk-scrim.dk-now, .dk-now .dk-dialog { animation: none; }   /* opened while the page is hidden (TenthLegion.app snapshot): shown at once, an animation would never run */
 
 /* An empty conversation on a computer opens as ChatGPT's / Grok's home: the greeting and the composer together in the middle of
  the column, the composer dropping to the bottom once the first message is there. */
 @media (min-width: 768px) {
-  :root:not([data-form="phone"]):not([data-native="ios"]):has(.app[data-page="chat"] .chat-hello) .dock { top: calc(50vh + 10px); bottom: auto; }   /* anchored by its top so an attachment row grows it downward, never over the greeting */
-  :root:not([data-form="phone"]):not([data-native="ios"]) .app[data-page="chat"] .chat-hello { padding-top: calc(50vh - 184px); }
-  :root:not([data-form="phone"]):not([data-native="ios"]) .chat-hello h2 { font: 400 var(--fs-hero)/1.4 var(--sans); letter-spacing: -.01em; }
+  :root:not([data-form="phone"]):not([data-native="ios"]):has(.app[data-page="chat"] .chat-hello) .dock { top: calc(50vh + var(--sp-2)); bottom: auto; }   /* anchored by its top so an attachment row grows it downward, never over the greeting */
+  :root:not([data-form="phone"]):not([data-native="ios"]) .app[data-page="chat"] .chat-hello { --hello-lift: 184px; padding-top: calc(50vh - var(--hello-lift)); }   /* the greeting's distance above the middle, where the composer starts */
+  :root:not([data-form="phone"]):not([data-native="ios"]) .chat-hello h2 { font: 400 var(--fs-xl)/1.4 var(--sans); letter-spacing: -.01em; }
   :root:not([data-form="phone"]):not([data-native="ios"]) .chat-hello .empty { display: none; }
 }
 /* the privacy policy or the terms over the app (desk.js legalSheet) */
 .legal-sheet { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; background: var(--bg); }
-.legal-sheet > div { display: flex; justify-content: flex-end; padding: calc(env(safe-area-inset-top, 0px) + 8px) 12px 6px; }
+.legal-sheet > div { display: flex; justify-content: flex-end; padding: calc(env(safe-area-inset-top, 0px) + var(--sp-2)) var(--sp-3) var(--sp-2); }
 .legal-sheet > iframe { flex: 1; width: 100%; border: 0; }

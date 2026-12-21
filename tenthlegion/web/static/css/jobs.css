@@ -1,16 +1,16 @@
 /* SPDX-License-Identifier: MIT */
 /* ---- task panel (static/js/jobs.js): a glass tray above the chat composer listing running dispatched agents, and a job's sheet ---- */
-.jobs-dock { margin: 0 0 12px; border-radius: var(--r-xl); overflow: hidden; color: var(--text);
+.jobs-dock { margin: 0 0 var(--sp-3); border-radius: var(--r-l); overflow: hidden; color: var(--text);
   background: var(--glass); box-shadow: var(--glass-shadow); -webkit-backdrop-filter: var(--glass-fx); backdrop-filter: var(--glass-fx); }
 .app:not([data-page="chat"]) .jobs-dock { display: none; }
-.jd-head { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 calc(6px + 8px); cursor: pointer; font-size: var(--fs-sub); user-select: none; -webkit-user-select: none; }
+.jd-head { display: flex; align-items: center; gap: var(--sp-2); height: var(--sp-10); padding: 0 var(--sp-4); cursor: pointer; font-size: var(--fs-s); user-select: none; -webkit-user-select: none; }
 .jd-head b { font-weight: 600; }
 .jd-head .pulse { margin-top: 0; }
-.jd-chev { margin: 0 1px 0 auto; }
-.jd-list { list-style: none; margin: 0; padding: 0 6px 6px; max-height: min(34vh, 232px); overflow-y: auto; overscroll-behavior: contain;
-  border-top: 1px solid var(--hair); }
-.jd-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 8px; min-height: 40px; padding: 4px 8px;
-  border-radius: var(--r-m); cursor: pointer; font-size: var(--fs-sub); }
+.jd-chev { margin: 0 var(--sp-px) 0 auto; }
+.jd-list { list-style: none; margin: 0; padding: 0 var(--sp-2) var(--sp-2); max-height: min(34vh, 232px); overflow-y: auto; overscroll-behavior: contain;
+  border-top: var(--line-1) solid var(--hair); }
+.jd-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: var(--sp-2); min-height: var(--sp-10); padding: var(--sp-1) var(--sp-2);
+  border-radius: var(--r-s); cursor: pointer; font-size: var(--fs-s); }
 .jd-row:hover, .jd-row:focus-visible { background: var(--track); outline: none; }
 .jd-row .actor { max-width: 19em; }
 /* one status dot per row, before its name; every other line of the row starts under the name */
@@ -19,10 +19,10 @@
 .jd-row .actor { display: flex; align-items: center; gap: 0; padding: 0; border-radius: 0; background: none; }
 :is(.jd-row, .md-jt) .an { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :is(.jd-row, .md-jt) .ax { flex: none; white-space: pre; }
-.jd-row .actor::before { content: ""; flex: none; width: var(--dot); height: var(--dot); margin-right: 10px; border-radius: 50%; background: var(--dot-c); }
+.jd-row .actor::before { content: ""; flex: none; width: var(--dot); height: var(--dot); margin-right: calc(var(--sp-4) - var(--dot)); border-radius: 50%; background: var(--dot-c); }
 .jd-row.dot-run .actor::before { animation: breathe var(--t-pulse) steps(6) infinite; }
 .jd-task { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); }
-.jd-el { min-width: 4.2em; text-align: right; font-size: var(--fs-note); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.jd-el { min-width: 4.2em; text-align: right; font-size: var(--fs-s); color: var(--text-3); font-variant-numeric: tabular-nums; }
 .jst.aborted { color: var(--text-3); }
 .jd-row.running > .jst { display: none; }   /* the header already says they run: a row shows its status only when it is not running */
 .jobs-dock .jd-list .jd-row > .jst.waits { display: block; grid-column-end: -1; justify-self: end; color: var(--text-2); background: var(--track); }
@@ -32,83 +32,83 @@
 @media (min-width: 521px) { .jd-list { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr) auto auto; }
   .jd-row { grid-column: 1 / -1; grid-template-columns: subgrid; } .jd-row > .jst { grid-column: 3; } .jd-row > .jd-el { grid-column: 4; } }   /* one column per field across rows, so the tasks line up */
 /* A phone row has no room for chip and task side by side: the task takes its own line. */
-@media (max-width: 520px) { .jd-row { grid-template-columns: minmax(0, 1fr) auto auto; row-gap: 2px; } .jd-row .actor { justify-self: start; max-width: 100%; }
-  .jd-task { grid-column: 1 / -1; grid-row: 2; padding-left: 16px; } .jd-el { min-width: 3.4em; } }
+@media (max-width: 520px) { .jd-row { grid-template-columns: minmax(0, 1fr) auto auto; row-gap: var(--sp-1); } .jd-row .actor { justify-self: start; max-width: 100%; }
+  .jd-task { grid-column: 1 / -1; grid-row: 2; padding-left: var(--sp-4); } .jd-el { min-width: 3.4em; } }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .jobs-dock { background: var(--glass-solid); } }
 
-a.joblink { text-decoration: none; border-bottom: 1px dashed currentColor; cursor: pointer; }
+a.joblink { text-decoration: none; border-bottom: var(--line-1) dashed currentColor; cursor: pointer; }
 
 .sheet-body:has(.jsheet) { background: var(--glass-solid); }   /* a text-heavy sheet reads on a solid surface */
-.jsheet .job-hd .dur { margin-left: auto; font-size: var(--fs-note); color: var(--text-2); font-variant-numeric: tabular-nums; }
-.jsheet > * + * { margin-top: 12px; }
-.jsheet h4 { margin: 0 0 6px; font-size: var(--fs-note); font-weight: 600; letter-spacing: .04em; color: var(--text-3); }
-.jsheet section { padding-top: 10px; border-top: 1px solid var(--hair); }
-.jsheet .js-md ul, .jsheet .js-md ol { margin: 4px 0; padding-left: 20px; }
-.jsheet .js-pre { margin-top: 6px; max-height: 30vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; color: var(--text-2); }
+.jsheet .job-hd .dur { margin-left: auto; font-size: var(--fs-s); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.jsheet > * + * { margin-top: var(--sp-3); }
+.jsheet h4 { margin: 0 0 var(--sp-2); font-size: var(--fs-s); font-weight: 600; letter-spacing: .04em; color: var(--text-3); }
+.jsheet section { padding-top: var(--sp-2); border-top: var(--line-1) solid var(--hair); }
+.jsheet .js-md ul, .jsheet .js-md ol { margin: var(--sp-1) 0; padding-left: var(--sp-5); }
+.jsheet .js-pre { margin-top: var(--sp-2); max-height: 30vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-s); color: var(--text-2); }
 
-.jd-fu { margin-right: 6px; padding: 1px 6px; border-radius: var(--r-m); font-size: var(--fs-tag); background: var(--track); color: var(--text-2); }
+.jd-fu { margin-right: var(--sp-2); padding: var(--sp-px) var(--sp-2); border-radius: var(--r-s); font-size: var(--fs-s); background: var(--track); color: var(--text-2); }
 .jsheet .js-fu { list-style: none; margin: 0; padding: 0; }
-.jsheet .js-fu li + li { margin-top: 8px; }
-.jsheet .js-fu .mono { font-size: var(--fs-note); color: var(--text-3); }
-.jsheet .js-fu-st { margin-left: 8px; font-size: var(--fs-note); color: var(--text-3); }
+.jsheet .js-fu li + li { margin-top: var(--sp-2); }
+.jsheet .js-fu .mono { font-size: var(--fs-s); color: var(--text-3); }
+.jsheet .js-fu-st { margin-left: var(--sp-2); font-size: var(--fs-s); color: var(--text-3); }
 .jsheet .js-fu-st.wait { color: var(--warn, var(--text-2)); }
-.jsheet .js-fu .js-pre { margin-top: 2px; max-height: 16vh; }
+.jsheet .js-fu .js-pre { margin-top: var(--sp-1); max-height: 16vh; }
 
 /* ---- Summary (dispatch/progress.py): a row's second line and the sheet's chain ---- */
-.jd-now { grid-column: 2 / -1; display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: -4px; font-size: var(--fs-note); color: var(--text-3); }
+.jd-now { grid-column: 2 / -1; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; margin-top: calc(var(--sp-1) * -1); font-size: var(--fs-s); color: var(--text-3); }
 .jd-doing { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .jd-doing i { font-style: normal; }
-@media (max-width: 520px) { .jd-now { grid-column: 1 / -1; padding-left: 16px; margin-top: 0; } }
-.jb-bar { flex: none; display: inline-block; width: 40px; height: 4px; border-radius: var(--r-full); overflow: hidden; background: var(--track); }
+@media (max-width: 520px) { .jd-now { grid-column: 1 / -1; padding-left: var(--sp-4); margin-top: 0; } }
+.jb-bar { flex: none; display: inline-block; width: var(--sp-10); height: var(--sp-1); border-radius: var(--r-full); overflow: hidden; background: var(--track); }
 .jb-bar i { display: block; height: 100%; border-radius: var(--r-full); background: var(--ink); }
-.jb-n { flex: none; font-size: var(--fs-tag); color: var(--text-3); font-variant-numeric: tabular-nums; }
-.jb-chainbox { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 10px; }
+.jb-n { flex: none; font-size: var(--fs-s); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.jb-chainbox { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: var(--sp-2); }
 .jb-chain { list-style: none; margin: 0; padding: 0; }
-.jb-chain li + li { margin-top: 8px; }
-.jb-calls { display: block; font: var(--fs-note)/1.5 var(--sans); color: var(--text-3); }
-.jb-tx { display: flex; gap: 6px; line-height: 1.5; overflow-wrap: anywhere; }
+.jb-chain li + li { margin-top: var(--sp-2); }
+.jb-calls { display: block; font: var(--fs-s)/1.5 var(--sans); color: var(--text-3); }
+.jb-tx { display: flex; gap: var(--sp-2); line-height: 1.5; overflow-wrap: anywhere; }
 .jb-chain li.think .jb-tx { color: var(--text-2); }
 .jb-k { flex: none; width: 1em; text-align: center; color: var(--text-3); }
-.jb-chain .now .pulse { display: inline-block; margin: 0 6px 1px 0; vertical-align: middle; }
-.jb-meta { margin: 10px 0 0; font-size: var(--fs-tag); color: var(--text-3); }
+.jb-chain .now .pulse { display: inline-block; margin: 0 var(--sp-2) var(--sp-px) 0; vertical-align: middle; }
+.jb-meta { margin: var(--sp-2) 0 0; font-size: var(--fs-s); color: var(--text-3); }
 
 /* ---- Permission approval (dispatch/approval.py): the row badge and the Allow / Deny bar at the top of the sheet ---- */
-.jd-ask { margin-right: 6px; padding: 1px 6px; border-radius: var(--r-m); font-size: var(--fs-tag); font-weight: 600; background: var(--warm-wash); color: var(--warm); }
+.jd-ask { margin-right: var(--sp-2); padding: var(--sp-px) var(--sp-2); border-radius: var(--r-s); font-size: var(--fs-s); font-weight: 600; background: var(--warm-wash); color: var(--warm); }
 .jd-row.asking { background: var(--warm-wash); }
-.jt-ask { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--warm); border-radius: var(--r-m); background: var(--warm-wash); }
-.ja-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-sub); }
-.ja-tx .mono { max-height: 4.5em; overflow: auto; font: var(--fs-note) var(--mono); overflow-wrap: anywhere; }
-.ja-tx .muted { font-size: var(--fs-note); }
-.ja-yes, .ja-no { flex: none; height: 30px; padding: 0 16px; border: 0; border-radius: var(--r-full); cursor: pointer; font: 600 var(--fs-sub) var(--sans); }
+.jt-ask { flex: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: var(--line-1) solid var(--warm); border-radius: var(--r-s); background: var(--warm-wash); }
+.ja-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-s); }
+.ja-tx .mono { max-height: 4.5em; overflow: auto; font: var(--fs-s) var(--mono); overflow-wrap: anywhere; }
+.ja-tx .muted { font-size: var(--fs-s); }
+.ja-yes, .ja-no { flex: none; height: var(--sp-8); padding: 0 var(--sp-4); border: 0; border-radius: var(--r-full); cursor: pointer; font: 600 var(--fs-s) var(--sans); }
 .ja-yes { background: var(--accent); color: var(--on-accent); }
 .ja-no { background: var(--track); color: var(--text); }
 .ja-yes:disabled, .ja-no:disabled { opacity: var(--off); cursor: default; }
 .jd-row.held .jd-task { color: var(--text); }   /* Held steps: a step finished jobs left undone */
-.jd-held { margin-right: 6px; padding: 1px 6px; border-radius: var(--r-m); font-size: var(--fs-tag); background: var(--track); color: var(--text-2); }
+.jd-held { margin-right: var(--sp-2); padding: var(--sp-px) var(--sp-2); border-radius: var(--r-s); font-size: var(--fs-s); background: var(--track); color: var(--text-2); }
 .jd-row.held .jd-now { color: var(--text-2); }
 
 /* ---- Used / Remaining (dispatch/eta.py): label + value pairs; the remaining time sits at the right end of the row's second line ---- */
-.jd-k { margin-right: 4px; color: var(--text-3); font-weight: 400; }
-.jd-el .jd-k { font-size: var(--fs-tag); }
-.jd-eta { flex: none; margin-left: auto; padding-left: 8px; font-size: var(--fs-note); color: var(--text-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.jd-eta .jd-k { font-size: var(--fs-tag); }
+.jd-k { margin-right: var(--sp-1); color: var(--text-3); font-weight: 400; }
+.jd-el .jd-k { font-size: var(--fs-s); }
+.jd-eta { flex: none; margin-left: auto; padding-left: var(--sp-2); font-size: var(--fs-s); color: var(--text-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.jd-eta .jd-k { font-size: var(--fs-s); }
 .jd-eta.over, .jd-eta.none, .jd-eta.paused, .jd-eta.queued { color: var(--text-3); }
 .jsheet .job-hd .dur .jd-eta { margin-left: 0; padding-left: 0; font-size: inherit; }
 @media (max-width: 520px) { .jd-row > .jd-el { grid-column: -2; } }   /* flush right even when the status column is empty, like the remaining time below it */
 /* The rail is narrow: the remaining time shares a line with the checklist bar, under the time used; the now-doing line gets its own line. */
-:root:not([data-native="ios"]) .jobs-dock.rail .jd-now { flex-wrap: wrap; row-gap: 4px; }
+:root:not([data-native="ios"]) .jobs-dock.rail .jd-now { flex-wrap: wrap; row-gap: var(--sp-1); }
 :root:not([data-native="ios"]) .jobs-dock.rail .jd-doing { order: 3; flex: 1 0 100%; }
 :root:not([data-native="ios"]) .jobs-dock.rail .jd-doing:empty { display: none; }
 .jsheet.tty .job-hd .dur { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }   /* a phone's one-line header gives way here, not past the close button */
 
 /* ---- Standing (dispatch/standing.py): one row per standing line, a state dot + words, and the heartbeat line under it ---- */
-.jd-sec { grid-column: 1 / -1; display: flex; gap: 6px; padding: 8px 8px 2px; font-size: var(--fs-note); font-weight: 600; letter-spacing: .04em; color: var(--text-3); }
+.jd-sec { grid-column: 1 / -1; display: flex; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-1); font-size: var(--fs-s); font-weight: 600; letter-spacing: .04em; color: var(--text-3); }
 .jd-sec span { font-weight: 500; font-variant-numeric: tabular-nums; }
 .jd-row.standing:not([data-open-job]) { cursor: default; }
 .jd-row.standing:not([data-open-job]):hover { background: none; }
 .jd-row.standing.standing-off { opacity: .55; }   /* Offline (taken off standing): last and muted */
-.jd-row + .jd-sec { margin-top: 6px; }
-.jd-row.standing .jd-task { display: flex; align-items: center; gap: 6px; color: var(--text); }
+.jd-row + .jd-sec { margin-top: var(--sp-2); }
+.jd-row.standing .jd-task { display: flex; align-items: center; gap: var(--sp-2); color: var(--text); }
 .jd-sst { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .jd-sst.idle { color: var(--text-2); font-weight: 400; }
 .jd-sst.warn { color: var(--warm); }
@@ -116,20 +116,22 @@ a.joblink { text-decoration: none; border-bottom: 1px dashed currentColor; curso
 .jd-row.standing .jd-doing { white-space: normal; }   /* wraps between segments only */
 /* each part carries the dot before it; a line's first one falls outside the box, so none is left hanging where the line breaks */
 .jd-doing:has(.jd-segs) { flex: 1; }
-.jd-segs { display: flex; flex-wrap: wrap; margin-left: -12px; }
+.jd-segs { display: flex; flex-wrap: wrap; margin-left: calc(var(--sp-3) * -1); }
 .jd-seg { white-space: nowrap; }
-.jd-seg::before { content: "·"; display: inline-block; width: 12px; text-align: center; }
+.jd-seg::before { content: "·"; display: inline-block; width: var(--sp-3); text-align: center; }
 .jd-row.standing .jd-now .mono { font-variant-numeric: tabular-nums; }
 :root:not([data-native="ios"]) .jobs-dock.rail .jd-row.standing .jd-task { display: flex; }   /* the rail clamps a task as a 2-line box; a state is one line */
 :root:not([data-native="ios"]) .jobs-dock.rail .jd-row.standing:not([data-open-job]):hover { background: none; }
 
 /* desktop (not the phone form): a sheet is a centred dialog on a solid card, not a phone's bottom sheet (ChatGPT / Grok desktop dialogs) */
 @media (min-width: 768px) {
-  :root:not([data-form="phone"]) .sheet { align-items: center; padding: 24px; }
-  :root:not([data-form="phone"]) .sheet-card { width: min(640px, 100%); max-height: calc(100% - 48px); animation: sheet-pop var(--t-move) var(--ease); }
-  :root:not([data-form="phone"]) .sheet-body { border-radius: var(--r-xl); padding: 24px; background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none;
+  :root:not([data-form="phone"]) .sheet { align-items: center; padding: var(--sp-6); }
+  :root:not([data-form="phone"]) .sheet-card { width: min(640px, 100%); max-height: calc(100% - var(--sp-12)); animation: sheet-pop var(--t-move) var(--ease); }
+  :root:not([data-form="phone"]) .sheet-body { border-radius: var(--r-l); padding: var(--sp-6); background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none;
     box-shadow: var(--sh-3);
     scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 22%, transparent) transparent; }
   @keyframes sheet-pop { from { opacity: 0; transform: scale(.97); } }
   @media (prefers-reduced-motion: reduce) { :root:not([data-form="phone"]) .sheet-card { animation: none; } }
 }
+.jd-list[data-more] { -webkit-mask-image: linear-gradient(to bottom, var(--white) calc(100% - var(--jd-fade, 0px) - var(--sp-3)), transparent calc(100% - var(--jd-fade, 0px)));
+  mask-image: linear-gradient(to bottom, var(--white) calc(100% - var(--jd-fade, 0px) - var(--sp-3)), transparent calc(100% - var(--jd-fade, 0px))); }   /* a cut row is not shown (jobs.js listEdge) */

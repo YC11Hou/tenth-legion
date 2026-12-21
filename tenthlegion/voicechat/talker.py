@@ -42,7 +42,7 @@ SYSTEM = owner.fill(SYSTEM)   # the owner's formal name (config `owner`)
 FLAGS = ["--model", MODEL, "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
          "--system-prompt", owner.fill(SYSTEM), "--no-session-persistence", "--disable-slash-commands", "--include-partial-messages",
          "--setting-sources", "project",      # no user hooks: a Stop hook (network call) delays the next request
-         "--effort", "low"]                  # a spoken reply needs no long deliberation before its first word
+         "--effort", "medium"]
 
 
 def sentences(buf, final=False):

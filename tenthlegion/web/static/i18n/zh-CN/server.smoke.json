@@ -39,5 +39,9 @@
   "server.smoke.service_ok": "pid {pid}，版本 {head}",
   "server.smoke.session_ok": "能读聊天和任务（{jobs} 行）",
   "server.smoke.some_bad": "{n} 项里有 {bad} 项没过，用时 {secs} 秒",
-  "server.smoke.uncommitted": "；另有未提交的改动未加载：{files}"
+  "server.smoke.uncommitted": "；另有未提交的改动未加载：{files}",
+  "server.smoke.claude_quota": "没测成：这台 Mac 的 AI 套餐额度用完了（{text}），环境已建好，额度恢复后自己就能用",
+  "server.smoke.name.latency": "线上延迟",
+  "server.smoke.latency_ok": "带登录各 {n} 次：/api/health 中位 {health} ms，p95 {health95} ms；读聊天 中位 {chat} ms，p95 {chat95} ms",
+  "server.smoke.latency_slow": "太慢：p95 {ms} ms，超过 {line} ms"
 }

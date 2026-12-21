@@ -172,9 +172,12 @@ def resolve(provider: str, model: str = "", own=None, secret=None) -> Route:
     program = {"claude-code": claude_bin, "codex": lambda: find_bin("codex", own.get("bin", "")),
                "acp": lambda: find_bin(spec["agent"], own.get("bin", ""))}.get(runtime, lambda: "")()
     url = anthropic_url if runtime == "claude-code" and provider != "claude" and not spec.get("cloud") else openai_url
+    credential = key(provider) if secret is None else secret
+    caps = catalog.capabilities(provider, runtime)
+    if provider == "codex" and program and not credential:
+        caps = caps | {"usage"}
     return Route(provider, runtime, model or own.get("model") or spec.get("model", ""),
-                 own.get("small_model") or spec.get("small_model", ""), url.rstrip("/"), program, key(provider) if secret is None else secret,
-                 catalog.capabilities(provider, runtime))
+                 own.get("small_model") or spec.get("small_model", ""), url.rstrip("/"), program, credential, caps)
 
 
 def session(sid: str) -> dict:
@@ -190,7 +193,7 @@ def save_session(sid: str, data: dict):
 def route(role: str, sid: str | None = None) -> Route:
     chosen = (settings().get("roles") or {}).get(role) or {}
     owner = session(sid) if sid else {}
-    if owner.get("provider") in catalog.PROVIDERS:
-        same = owner["provider"] == chosen.get("provider")
-        return resolve(owner["provider"], chosen.get("model", "") if same else "")
+    if owner.get("provider") in catalog.PROVIDERS and owner["provider"] == (chosen.get("provider") or "claude"):
+        return resolve(owner["provider"], chosen.get("model", ""))
+    # A session another AI started goes on with the one chosen now.
     return resolve(chosen.get("provider") or "claude", chosen.get("model") or "")

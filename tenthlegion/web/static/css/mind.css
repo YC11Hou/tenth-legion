@@ -3,72 +3,72 @@
  One fixed box as ChatGPT / Grok draw it: a header line (thinking... / thought for N s >) that folds it, a tab bar when the turn
  holds several chains of thought (lanes, subagents, dispatched agents; a live tab breathes), and the selected chain's
  steps in the scrolling box (.steps.tbox, app.css). Answer slots under it keep text once shown (.answer.held). */
-.turn .mind { margin-top: 10px; }
-.turn .mind-hd { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font: 500 var(--fs-sub)/1.6 var(--sans); color: var(--text-3); cursor: pointer; user-select: none; }
+.turn .mind { margin-top: var(--sp-2); }
+.turn .mind-hd { display: inline-flex; align-items: center; gap: var(--sp-2); max-width: 100%; font: 500 var(--fs-s)/1.6 var(--sans); color: var(--text-3); cursor: pointer; user-select: none; }
 .turn .mind-hd:hover { color: var(--text-2); }
 .turn .mind-hd .mind-n { color: var(--text-3); font-weight: 400; white-space: nowrap; }
-.turn .mind-hd .mind-n::before { content: "·"; margin-right: 6px; }
+.turn .mind-hd .mind-n::before { content: "·"; margin-right: var(--sp-2); }
 .turn .mind:not(.open) > .mind-body { display: none; }
 
 /* the chain tabs: one row, scrolls sideways when it does not fit (phone), the selected tab filled */
-.turn .mind-tabs { display: flex; gap: 4px; margin-top: 8px; padding: 4px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
-  border-radius: var(--r-m); background: color-mix(in srgb, var(--text) 4%, transparent); }
+.turn .mind-tabs { display: flex; gap: var(--sp-1); margin-top: var(--sp-2); padding: var(--sp-1); overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+  border-radius: var(--r-s); background: color-mix(in srgb, var(--text) 4%, transparent); }
 .turn .mind-tabs::-webkit-scrollbar { display: none; }
-.turn .mtab { -webkit-appearance: none; appearance: none; flex: none; display: inline-block; width: max-content; max-width: 220px; height: 26px; box-sizing: border-box; padding: 4px 10px; border: 0; border-radius: var(--r-s); overflow: hidden; text-overflow: ellipsis;
-  background: none; color: var(--text-3); font: 500 var(--fs-sub)/1.5 var(--sans); cursor: pointer; white-space: nowrap; -webkit-tap-highlight-color: transparent; }
+.turn .mtab { -webkit-appearance: none; appearance: none; flex: none; display: inline-block; width: max-content; max-width: 220px; height: var(--sp-6); box-sizing: border-box; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-s); overflow: hidden; text-overflow: ellipsis;
+  background: none; color: var(--text-3); font: 500 var(--fs-s)/1.5 var(--sans); cursor: pointer; white-space: nowrap; -webkit-tap-highlight-color: transparent; }
 .turn .mtab:hover { color: var(--text-2); }
 .turn .mtab.on { background: var(--seg-on); color: var(--text); box-shadow: var(--sh-1); }
-.turn .mtab .mdot { display: inline-block; width: 6px; height: 6px; margin-right: 6px; vertical-align: .1em; border-radius: 50%; background: var(--hair-2); }
+.turn .mtab .mdot { display: inline-block; width: var(--dot); height: var(--dot); margin-right: var(--sp-2); vertical-align: .1em; border-radius: 50%; background: var(--hair-2); }
 .turn .mtab.live .mdot { background: var(--live); animation: breathe var(--t-pulse) steps(6) infinite; }
-.turn .mind-empty { margin-top: 8px; padding: 8px 12px; border-left: 2px solid var(--hair); font: var(--fs-sub)/1.6 var(--mono); color: var(--text-3); }
+.turn .mind-empty { margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-left: var(--line-2) solid var(--hair); font: var(--fs-s)/1.6 var(--mono); color: var(--text-3); }
 
 /* answer slots: several lanes name theirs; text held for a check or a step in between stays, faded, with its reason */
-.turn > .answer[data-label]::before { content: attr(data-label); display: block; margin-bottom: 4px; font: 500 var(--fs-note)/1.5 var(--sans); color: var(--text-3); }
+.turn > .answer[data-label]::before { content: attr(data-label); display: block; margin-bottom: var(--sp-1); font: 500 var(--fs-s)/1.5 var(--sans); color: var(--text-3); }
 .turn > .answer.held > * { opacity: .55; transition: opacity var(--t-move); }
-.turn > .answer.held[data-note]::after { content: attr(data-note); display: inline-block; margin-top: 6px; font: 500 var(--fs-note)/1.5 var(--sans); color: var(--warm); animation: breathe var(--t-pulse) steps(6) infinite; }
+.turn > .answer.held[data-note]::after { content: attr(data-note); display: inline-block; margin-top: var(--sp-2); font: 500 var(--fs-s)/1.5 var(--sans); color: var(--warm); animation: breathe var(--t-pulse) steps(6) infinite; }
 
 /* ---- one design system for all four forms (phone web, iPhone app, desktop web, TenthLegion.app), after ChatGPT / Grok ----
  The reasoning box: a header that shimmers while it thinks and folds to "thought for N s >", the steps in a rounded card that
  scrolls inside itself; a reply's folded trace reads the same line; the streamed answer ends in a pulsing dot. */
-.turn .mind-hd, details.trace.mind > summary { font: 500 var(--fs-ui)/1.6 var(--sans); color: var(--text-2); }
+.turn .mind-hd, details.trace.mind > summary { font: 500 var(--fs-m)/1.6 var(--sans); color: var(--text-2); }
 .turn .mind-hd.thinking .mind-lb { background: linear-gradient(90deg, var(--text-3) 0%, var(--text) 50%, var(--text-3) 100%) 0 0 / 200% 100%;
   -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: think-shine var(--t-slow) steps(30) infinite; }
-:is(.turn .mind, details.trace.mind) .steps.tbox { padding: 10px 12px; border: .5px solid var(--hair-2); border-left: .5px solid var(--hair-2); border-radius: var(--r-l);
+:is(.turn .mind, details.trace.mind) .steps.tbox { padding: var(--sp-2) var(--sp-3); border: var(--line-hair) solid var(--hair-2); border-left: var(--line-hair) solid var(--hair-2); border-radius: var(--r-m);
   background: color-mix(in srgb, var(--text) 2.5%, var(--bg)); }
 .mind-anim .turn .mind.open > .mind-body, .mind-anim details.trace.mind[open] > .steps { animation: mind-open var(--t-move) var(--ease); transform-origin: top; }
 @keyframes mind-open { from { opacity: 0; transform: translateY(-4px) scaleY(.96); } }
 details.trace.mind { border-bottom: 0; padding-bottom: 0; }
 details.trace.mind > summary .thought { font-weight: 500; color: var(--text-2); }
 details.trace.mind > summary .actor[title="Tenth Legion"] { display: none; }   /* the plain Tenth Legion turn needs no name; lanes and agents keep theirs */
-.turn > .answer.run > :last-child::after { width: .62em; height: .62em; margin-left: 4px; vertical-align: .02em; border-radius: 50%; background: var(--text);
+.turn > .answer.run > :last-child::after { width: .62em; height: .62em; margin-left: var(--sp-1); vertical-align: .02em; border-radius: 50%; background: var(--text);
   animation: stream-dot var(--t-pulse) ease-in-out infinite; }
 @keyframes stream-dot { 50% { transform: scale(.7); opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .turn .mind-hd.thinking .mind-lb, .turn > .answer.run > :last-child::after, .mind-anim .turn .mind.open > .mind-body { animation: none; } }
 
 /* message actions: copy beside the time under a reply; always there on touch, on hover with a mouse (ChatGPT web / Mac) */
-.msg .ts { display: flex; align-items: center; gap: 2px; }
+.msg .ts { display: flex; align-items: center; gap: var(--sp-1); }
 .msg.user .ts { justify-content: flex-end; }
-.act-copy { display: inline-grid; place-items: center; width: 30px; height: 30px; margin: -4px 4px -4px calc((var(--icon-s) - 30px) / 2); padding: 0; border: 0; border-radius: var(--r-m);
+.act-copy { display: inline-grid; place-items: center; width: var(--sp-8); height: var(--sp-8); margin: calc(var(--sp-1) * -1) var(--sp-1) calc(var(--sp-1) * -1) calc((var(--icon-s) - var(--sp-8)) / 2); padding: 0; border: 0; border-radius: var(--r-s);
   background: none; color: var(--text-3); cursor: pointer; transition: background var(--t-fast), color var(--t-fast), opacity var(--t-fast); -webkit-tap-highlight-color: transparent; }
 .act-copy:hover { background: var(--track); color: var(--text); }
 .act-copy:active { transform: scale(var(--press-key)); }
 .act-copy svg { width: var(--icon-s); height: var(--icon-s); fill: none; stroke: currentColor; stroke-width: var(--line-s); stroke-linejoin: round; }
 .act-copy.done svg { display: none; }
-.act-copy.done::before { content: ""; width: 10px; height: 5px; margin-top: -4px; border-left: 2px solid var(--text); border-bottom: 2px solid var(--text); transform: rotate(-45deg); }
+.act-copy.done::before { content: ""; width: var(--mark); height: var(--line-2); margin-top: calc(var(--sp-1) * -1); border-left: var(--line-2) solid var(--text); border-bottom: var(--line-2) solid var(--text); transform: rotate(-45deg); }
 @media (hover: hover) and (pointer: fine) { .msg:not(:hover) .act-copy:not(.done) { opacity: 0; } .msg:last-child .act-copy { opacity: 1; } }
 
 /* empty chat: a calm greeting in the middle of the page, the same on every form (ChatGPT / Grok empty state) */
-.chat-hello { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18vh 24px 0; text-align: center; animation: hello-in var(--t-move) var(--ease) both; }
-.chat-hello .hello-mark { width: 44px; height: 44px; border-radius: var(--r-m); display: grid; place-items: center; background: var(--accent); color: var(--on-accent);
-  font: 600 var(--fs-head)/1 var(--sans); }
-.chat-hello h2 { margin: 6px 0 0; font: 600 var(--fs-head)/1.4 var(--sans); letter-spacing: -.01em; color: var(--text); }
-.chat-hello .empty { padding: 0; max-width: 300px; text-wrap: balance; font-size: var(--fs-ui); line-height: 1.5; }
+.chat-hello { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); padding: 18vh var(--sp-6) 0; text-align: center; animation: hello-in var(--t-move) var(--ease) both; }
+.chat-hello .hello-mark { width: var(--sp-11); height: var(--sp-11); border-radius: var(--r-s); display: grid; place-items: center; background: var(--accent); color: var(--on-accent);
+  font: 600 var(--fs-xl)/1 var(--sans); }
+.chat-hello h2 { margin: var(--sp-2) 0 0; font: 600 var(--fs-xl)/1.4 var(--sans); letter-spacing: -.01em; color: var(--text); }
+.chat-hello .empty { padding: 0; max-width: 300px; text-wrap: balance; font-size: var(--fs-m); line-height: 1.5; }
 @keyframes hello-in { from { opacity: 0; transform: translateY(6px); } }
 @media (prefers-reduced-motion: reduce) { .chat-hello { animation: none; } }
 /* first history load still on its way: a quiet loading line, never the empty-chat greeting */
-.chat-loading { position: fixed; top: var(--headh, 52px); bottom: calc(var(--dockh) + 24px); left: var(--side, 0px); right: 0; display: grid; place-items: center;
-  padding: 0 24px; text-align: center; font: 400 var(--fs-ui)/1.5 var(--sans); color: var(--text-2); pointer-events: none; }
-:root[data-form="phone"] .chat-loading { top: calc(54px + env(safe-area-inset-top, 0px)); bottom: calc(var(--m-dock) + var(--kb-lift, 0px)); left: 0; }
+.chat-loading { position: fixed; top: var(--headh, var(--sp-13)); bottom: calc(var(--dockh) + var(--sp-6)); left: var(--side, 0px); right: 0; display: grid; place-items: center;
+  padding: 0 var(--sp-6); text-align: center; font: 400 var(--fs-m)/1.5 var(--sans); color: var(--text-2); pointer-events: none; }
+:root[data-form="phone"] .chat-loading { top: calc(var(--sp-14) + env(safe-area-inset-top, 0px)); bottom: calc(var(--m-dock) + var(--kb-lift, 0px)); left: 0; }
 
 /* ---- Conversation look, shared by all four forms ----
  ChatGPT / Grok iOS layout in Tenth Legion's own clay: his messages in a brand-tinted bubble with the time under it, replies
@@ -79,83 +79,89 @@ details.trace.mind > summary .actor[title="Tenth Legion"] { display: none; }   /
   --j-chip: color-mix(in srgb, var(--text) 7%, transparent);
   --j-rule: var(--hair);
 }
-:root body .chat { gap: 24px; }
+:root body .chat { gap: var(--sp-6); }
 
 /* his message: the column holds bubble, attachments and the time; only the text gets the bubble */
-:root body .chat > .msg.user { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: 78%; padding: 0;
+:root body .chat > .msg.user { display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-2); max-width: 78%; padding: 0;
   border-radius: 0; background: none; box-shadow: none; }
-:root body .chat > .msg.user > .tx { max-width: 100%; padding: 10px 16px; border-radius: var(--r-xl) var(--r-xl) var(--r-s) var(--r-xl); background: var(--j-bubble);
-  color: var(--text); font-size: var(--fs-body); line-height: 24px; }
+:root body .chat > .msg.user > .tx { max-width: 100%; padding: var(--sp-2) var(--sp-4); border-radius: var(--r-l) var(--r-l) var(--r-s) var(--r-l); background: var(--j-bubble);
+  color: var(--text); font-size: var(--fs-l); line-height: var(--lh-l); }
 :root body .chat > .msg.user > .atts { justify-content: flex-end; margin: 0; }
-:root body .chat > .msg.user > .ts { margin: 0 6px 0 0; font: 500 var(--fs-tag)/16px var(--sans); font-variant-numeric: tabular-nums; color: var(--text-3); opacity: 1; }
+:root body .chat > .msg.user > .ts { margin: 0 var(--sp-2) 0 0; font: 500 var(--fs-s)/var(--lh-s) var(--sans); font-variant-numeric: tabular-nums; color: var(--text-3); opacity: 1; }
 
 /* Tenth Legion's reply: no box, reading size, headings set apart; copy + time as a quiet row of icon buttons */
-:root body .chat > .msg.tenthlegion { font-size: var(--fs-body); line-height: 26px; }
-:root body .chat > .msg.tenthlegion > p, :root body .chat > .msg.tenthlegion > .answer > p { margin: 0 0 12px; }
-:root body .chat > .msg.tenthlegion > .md-h, :root body .chat > .msg.tenthlegion > .answer > .md-h { margin: 24px 0 6px; font-size: var(--fs-title); line-height: 1.5; }
+:root body .chat > .msg.tenthlegion { font-size: var(--fs-l); line-height: var(--lh-body); }
+:root body .chat > .msg.tenthlegion > p, :root body .chat > .msg.tenthlegion > .answer > p { margin: 0 0 var(--sp-3); }
+:root body .chat > .msg.tenthlegion > .md-h, :root body .chat > .msg.tenthlegion > .answer > .md-h { margin: var(--sp-6) 0 var(--sp-2); font-size: var(--fs-l); line-height: 1.5; }
 :root body .chat > .msg.tenthlegion .md-h > b { font-weight: 600; letter-spacing: -.005em; }
 :root body .chat > .msg.tenthlegion > .md-h:first-child { margin-top: 0; }
-:root body .chat > .msg.tenthlegion > .ts { gap: 0; margin-top: -4px; font: 500 var(--fs-note)/32px var(--sans); font-variant-numeric: tabular-nums; color: var(--text-3); }
-:root body .chat > .msg.tenthlegion > .ts .act-copy { width: 32px; height: 32px; margin: 0 4px 0 -8px; border-radius: var(--r-m); color: var(--text-2); }
+:root body .chat > .msg.tenthlegion > .ts { gap: 0; margin-top: calc(var(--sp-1) * -1); font: 500 var(--fs-s)/var(--lh-xl) var(--sans); font-variant-numeric: tabular-nums; color: var(--text-3); }
+/* the time row's lift above leans on a paragraph's 12 px: whatever block ends the reply (task card, file card, image row, table...) ends on the same 12 px */
+:root body .chat > .msg.tenthlegion:not(.notice) > :not(.ts):has(+ .ts) { margin-bottom: var(--sp-3); }
+/* a block that ends on an edge (task card, file card, code, table, image row...) has no line leading under it: add the leading a paragraph's last line carries, so the time stands as far from a card as from text */
+:root body .chat > .msg.tenthlegion { --ink-lead: calc((var(--lh-body) - var(--fs-l)) / 2); }
+:root body .chat > .msg.tenthlegion:not(.notice) > :not(.ts, p, ul, ol, .md-h, blockquote, .answer):has(+ .ts) { margin-bottom: calc(var(--sp-3) + var(--ink-lead)); }
+:root body .chat > .msg.tenthlegion:not(.notice) > .md-h:has(+ .ts) { margin-bottom: calc(var(--sp-3) + var(--ink-lead) / 2); }   /* a heading's tighter line carries less leading than body text */
+:root body .chat > .msg.tenthlegion > .ts .act-copy { width: var(--sp-8); height: var(--sp-8); margin: 0 var(--sp-1) 0 calc(var(--sp-2) * -1); border-radius: var(--r-s); color: var(--text-2); }
 :root body .chat > .msg.tenthlegion > .ts .act-copy svg { width: var(--icon-s); height: var(--icon-s); stroke-width: var(--line-s); }
 
 /* actor names in the conversation: plain grey words; the plain Tenth Legion turn needs none (the mark below stands for it) */
 :root body .chat :is(details.trace > summary, .mind-sum, .turn-head, .steps .hd) .actor { padding: 0; border-radius: 0; background: none; color: var(--text-3);
-  font: 500 var(--fs-note)/20px var(--sans); letter-spacing: 0; }
+  font: 500 var(--fs-s)/var(--lh-m) var(--sans); letter-spacing: 0; }
 :root body .chat .turn-head .actor[title="Tenth Legion"] { display: none; }
 
 /* live turn head: a breathing dot, then the current step in quiet grey */
-:root body .chat .turn-head { align-items: center; gap: 10px; min-height: 26px; }
-:root body .chat .turn-head > .pulse { display: block; flex: none; width: 10px; height: 10px; margin: 0 4px; border-radius: 50%; background: var(--text);
+:root body .chat .turn-head { align-items: center; gap: var(--sp-2); min-height: var(--sp-6); }
+:root body .chat .turn-head > .pulse { display: block; flex: none; width: var(--mark); height: var(--mark); margin: 0 var(--sp-1); border-radius: 50%; background: var(--text);
   box-shadow: none; animation: stream-dot var(--t-pulse) ease-in-out infinite; }   /* ChatGPT's waiting dot, no avatar */
 :root body .chat .turn-head > .pulse::before { content: none; }
 @media (prefers-reduced-motion: reduce) { :root body .chat .turn-head > .pulse { animation: none; } }
-:root body .chat .turn-head .cur { font: 500 var(--fs-ui)/1.5 var(--sans); color: var(--text-2); }
-:root body .chat .turn-head .el { font-size: var(--fs-note); line-height: 20px; font-variant-numeric: tabular-nums; }
+:root body .chat .turn-head .cur { font: 500 var(--fs-m)/1.5 var(--sans); color: var(--text-2); }
+:root body .chat .turn-head .el { font-size: var(--fs-s); line-height: var(--lh-m); font-variant-numeric: tabular-nums; }
 
 /* the reasoning header: one quiet grey line above the box (shimmers while thinking); nothing folds, so no chevron */
-.trace.mind > .mind-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-bottom: 6px; font-size: var(--fs-sub); color: var(--text-3); }
+.trace.mind > .mind-sum { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin-bottom: var(--sp-2); font-size: var(--fs-s); color: var(--text-3); }
 .trace.mind > .steps.tbox { max-height: 16em; }   /* outside the chat (voice log window): the old capped box */
-:root body .chat .trace.mind { margin: 0 0 12px; }
+:root body .chat .trace.mind { margin: 0 0 var(--sp-3); }
 :root body .chat .turn .mind-hd { min-height: 0; }
-:root body .chat .trace.mind > .mind-sum { margin: 0; font: 500 var(--fs-ui)/1.6 var(--sans); }
+:root body .chat .trace.mind > .mind-sum { margin: 0; font: 500 var(--fs-m)/1.6 var(--sans); }
 :root body .chat .trace.mind > .mind-sum .thought { font-weight: 500; color: var(--text-2); }
 :root body .chat .trace.mind > .mind-sum .actor[title="Tenth Legion"] { display: none; }
-:root body .chat .turn .mind-hd { gap: 6px; font: 500 var(--fs-ui)/1.6 var(--sans); color: var(--text-3); cursor: default; }
+:root body .chat .turn .mind-hd { gap: var(--sp-2); font: 500 var(--fs-m)/1.6 var(--sans); color: var(--text-3); cursor: default; }
 :root body .chat .turn .mind-hd .mind-lb { color: var(--text-2); }
 
 /* chain tabs: a small pill segmented control, the chosen chain in the brand tint */
-:root body .chat .turn .mind-tabs { gap: 2px; padding: 4px; border-radius: var(--r-full); background: var(--j-chip); }
-:root body .chat .turn .mtab { height: 28px; padding: 4px 12px; border-radius: var(--r-full); }
+:root body .chat .turn .mind-tabs { gap: var(--sp-1); padding: var(--sp-1); border-radius: var(--r-full); background: var(--j-chip); }
+:root body .chat .turn .mtab { height: var(--sp-7); padding: var(--sp-1) var(--sp-3); border-radius: var(--r-full); }
 :root body .chat .turn .mtab.on { background: var(--seg-on); color: var(--text); box-shadow: var(--sh-1); }
 
 /*: the reasoning is ONE fixed-height box (5 lines), live and
  after the answer alike; steps scroll inside it under a soft top fade, a dotted timeline from step to step. */
-:root body .chat :is(.turn .mind, .trace.mind) :is(.steps.tbox, .mind-empty) { box-sizing: border-box; height: 124px; max-height: none; margin-top: 6px;
-  padding: 12px 12px 8px; overflow-y: auto; overscroll-behavior: contain; border: .5px solid var(--hair-2); border-radius: var(--r-l);
+:root body .chat :is(.turn .mind, .trace.mind) :is(.steps.tbox, .mind-empty) { box-sizing: border-box; height: 124px; max-height: none; margin-top: var(--sp-2);
+  padding: var(--sp-3) var(--sp-3) var(--sp-2); overflow-y: auto; overscroll-behavior: contain; border: var(--line-hair) solid var(--hair-2); border-radius: var(--r-m);
   background: color-mix(in srgb, var(--text) 2.5%, transparent);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px); mask-image: linear-gradient(to bottom, transparent 0, #000 16px); }
-:root body .chat .turn .mind-empty { font: var(--fs-sub)/20px var(--sans); color: var(--text-3); }
-:root body .chat .steps { font: var(--fs-sub)/20px var(--sans); color: var(--text-2); }
-:root body .chat .steps .st { column-gap: 10px; }
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, var(--white) var(--sp-4)); mask-image: linear-gradient(to bottom, transparent 0, var(--white) var(--sp-4)); }
+:root body .chat .turn .mind-empty { font: var(--fs-s)/var(--lh-m) var(--sans); color: var(--text-3); }
+:root body .chat .steps { font: var(--fs-s)/var(--lh-m) var(--sans); color: var(--text-2); }
+:root body .chat .steps .st { column-gap: var(--sp-2); }
 :root body .chat .steps.tbox > .st { position: relative; }
-:root body .chat .steps.tbox > .st:not(:last-child)::before { content: ""; position: absolute; left: 4.5px; top: 24px; bottom: -6px; width: 2px; border-radius: var(--r-full); background: var(--j-rule); }
-:root body .chat .steps .dot { width: 6px; height: 6px; margin: 8px 0 0 2px; }
-:root body .chat .steps .st.think > .dot { margin: 0; font: var(--fs-sub)/20px var(--sans); }
+:root body .chat .steps.tbox > .st:not(:last-child)::before { content: ""; position: absolute; left: var(--sp-1); top: var(--sp-6); bottom: calc(var(--sp-2) * -1); width: var(--line-2); border-radius: var(--r-full); background: var(--j-rule); }
+:root body .chat .steps .dot { width: var(--dot); height: var(--dot); margin: var(--sp-2) 0 0 var(--sp-1); }
+:root body .chat .steps .st.think > .dot { margin: 0; font: var(--fs-s)/var(--lh-m) var(--sans); }
 :root body .chat .steps .lb { font-weight: 600; color: var(--text); }
 :root body .chat .steps .st.think .lb { font-weight: 500; color: var(--text-3); }
-:root body .chat .steps .arg { margin-left: 6px; padding: 1px 8px; border-radius: var(--r-s); background: var(--j-chip); font: var(--fs-sub)/20px var(--mono); color: var(--text-2);
+:root body .chat .steps .arg { margin-left: var(--sp-2); padding: var(--sp-px) var(--sp-2); border-radius: var(--r-s); background: var(--j-chip); font: var(--fs-s)/var(--lh-m) var(--mono); color: var(--text-2);
   -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-:root body .chat .steps .out { margin-top: 1px; font: var(--fs-note)/19px var(--mono); color: var(--text-3); }
-:root body .chat .steps .tx { font: var(--fs-ui)/1.6 var(--sans); }
+:root body .chat .steps .out { margin-top: var(--sp-px); font: var(--fs-s)/var(--lh-m) var(--mono); color: var(--text-3); }
+:root body .chat .steps .tx { font: var(--fs-m)/1.6 var(--sans); }
 :root body .chat .tbox .st.think .think-box .tx { color: var(--text-3); }
-:root body .chat .steps .nested { margin: 4px 0 2px; padding-left: 2px; }
+:root body .chat .steps .nested { margin: var(--sp-1) 0 var(--sp-1); padding-left: var(--sp-1); }
 
 /* composer: a larger solid card, soft lift, the brand ring on focus, a round clay send */
-:root body #dock .composer { border-radius: var(--r-box); background: light-dark(var(--surface), var(--surface-2)); padding: 2px 0;
+:root body #dock .composer { border-radius: var(--r-l); background: light-dark(var(--surface), var(--surface-2)); padding: var(--sp-1) 0;
   box-shadow: var(--sh-2); }
 :root body #dock .composer:focus-within { box-shadow: var(--sh-focus); }
-:root body #dock .composer textarea { font-size: var(--fs-body); }
+:root body #dock .composer textarea { font-size: var(--fs-l); }
 :root body #dock .composer textarea::placeholder { color: var(--text-3); opacity: 1; }
 :root body #dock .composer .send { border-radius: 50%; background: var(--accent); color: var(--on-accent); }
 :root body #dock .composer .send svg { stroke: var(--on-accent); }
@@ -167,20 +173,20 @@ details.trace.mind > summary .actor[title="Tenth Legion"] { display: none; }   /
 :root body .chat .turn .mind-hd .mind-el { font-variant-numeric: tabular-nums; }
 :root body .chat .turn .mind-hd .mind-el:empty { display: none; }   /* no "0 s" */
 :root body .chat .turn-head .cur { flex: 0 1 auto; }
-:root body .chat .turn-head .el::before { content: "·"; margin-right: 6px; }
+:root body .chat .turn-head .el::before { content: "·"; margin-right: var(--sp-2); }
 /* P-03 / D-24: every row in the box is a 20 px line and a step's padding adds one line, so a box of 5 lines + 10 px padding
  scrolled to its end (or its start) always stops on a line boundary; the top fade stays. */
-:root body .chat :is(.turn .mind, .trace.mind) :is(.steps.tbox, .mind-empty) { box-sizing: content-box; height: 100px; padding: 10px 12px; }
-:root body .chat .steps.tbox > .st { padding: 10px 0; }
+:root body .chat :is(.turn .mind, .trace.mind) :is(.steps.tbox, .mind-empty) { box-sizing: content-box; height: 100px; padding: var(--sp-2) var(--sp-3); }
+:root body .chat .steps.tbox > .st { padding: var(--sp-2) 0; }
 :root body .chat .steps.tbox .nested { margin: 0; }
 :root body .chat .steps.tbox .nested > .st { padding: 0; }
-:root body .chat .steps.tbox :is(.hd, .out, .out.pre .ln > span, .tx, .tx.md p, .why) { line-height: 20px; }
+:root body .chat .steps.tbox :is(.hd, .out, .out.pre .ln > span, .tx, .tx.md p, .why) { line-height: var(--lh-m); }
 :root body .chat .steps.tbox :is(.tx.md p, .tx.md ul, .tx.md ol) { margin: 0; }
-:root body .chat .steps.tbox .st.think > .dot { line-height: 20px; }
-:root body .chat .steps.tbox > .st:not(:last-child)::before { top: 30px; bottom: -10px; }
+:root body .chat .steps.tbox .st.think > .dot { line-height: var(--lh-m); }
+:root body .chat .steps.tbox > .st:not(:last-child)::before { top: var(--sp-8); bottom: calc(var(--sp-2) * -1); }
 /* P-02 / P-25: arguments in the reading font, quiet; results in the reading font, command output stays monospace */
-:root body .chat .steps .arg { margin-left: 4px; padding: 0; background: none; font: 400 var(--fs-sub)/20px var(--sans); color: var(--text-3); }
-:root body .chat .steps .out { font: var(--fs-sub)/20px var(--sans); color: var(--text-3); }
-:root body .chat .steps .out.pre .ln { font-family: var(--mono); font-size: var(--fs-note); }
-:root body .chat .steps.tbox .hd :is(.actor, .arg, .dur) { vertical-align: top; line-height: 20px; }   /* mixed fonts must not grow a 20 px line */
+:root body .chat .steps .arg { margin-left: var(--sp-1); padding: 0; background: none; font: 400 var(--fs-s)/var(--lh-m) var(--sans); color: var(--text-3); }
+:root body .chat .steps .out { font: var(--fs-s)/var(--lh-m) var(--sans); color: var(--text-3); }
+:root body .chat .steps .out.pre .ln { font-family: var(--mono); font-size: var(--fs-s); }
+:root body .chat .steps.tbox .hd :is(.actor, .arg, .dur) { vertical-align: top; line-height: var(--lh-m); }   /* mixed fonts must not grow a 20 px line */
 :root body .chat .steps.tbox :is(.st.think .think-box, .out, li + li) { margin-top: 0; }   /*.msg li + li adds 2 px */

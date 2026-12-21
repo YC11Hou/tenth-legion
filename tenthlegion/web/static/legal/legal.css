@@ -1,15 +1,15 @@
 /* SPDX-License-Identifier: MIT */
-/* Privacy policy and terms (legal/*.html): readable without login, in the app and on the web; same values as css/tokens.css (DESIGN.md 2), not linked so they open alone. */
-:root { color-scheme: light dark; --bg: light-dark(#f9f8f7, #1e1d1d); --ink: light-dark(rgba(25, 25, 24, .84), rgba(236, 236, 236, .84));
+/* Privacy policy and terms (legal/*.html): readable without login, in the app and on the web; same token names and values as css/tokens.css (DESIGN.md 2), defined only in:root here, not linked so they open alone. */
+:root { color-scheme: light dark; --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-10: 40px; --fs-s: 12px; --fs-m: 14px; --fs-l: 16px; --fs-xl: 24px; --page-w: 720px; --line-1: 1px; --bg: light-dark(#f9f8f7, #1e1d1d); --ink: light-dark(rgba(25, 25, 24, .84), rgba(236, 236, 236, .84));
   --mute: light-dark(#6f6e6b, #a3a19c); --line: light-dark(#e4e2de, #3a3938); --accent: light-dark(#c15f3c, #e08a6d); }
 html { background: var(--bg); }
-body { margin: 0 auto; max-width: 720px; padding: max(24px, env(safe-area-inset-top)) 20px max(40px, env(safe-area-inset-bottom));
-  font: 16px/1.6 -apple-system, "PingFang SC", "Helvetica Neue", sans-serif; color: var(--ink); -webkit-text-size-adjust: 100%; }
-h1 { font-size: 22px; line-height: 1.4; margin: 8px 0 4px; }
-h2 { font-size: 18px; margin: 24px 0 6px; }
-.meta { color: var(--mute); font-size: 13px; margin: 0 0 16px; }
-nav { display: flex; gap: 12px; font-size: 14px; margin: 0 0 8px; }
+body { margin: 0 auto; max-width: var(--page-w); padding: max(var(--sp-6), env(safe-area-inset-top)) var(--sp-5) max(var(--sp-10), env(safe-area-inset-bottom));
+  font: var(--fs-l)/1.6 -apple-system, "PingFang SC", "Helvetica Neue", sans-serif; color: var(--ink); -webkit-text-size-adjust: 100%; }
+h1 { font-size: var(--fs-xl); line-height: 1.4; margin: var(--sp-2) 0 var(--sp-1); }
+h2 { font-size: var(--fs-l); margin: var(--sp-6) 0 var(--sp-2); }
+.meta { color: var(--mute); font-size: var(--fs-s); margin: 0 0 var(--sp-4); }
+nav { display: flex; gap: var(--sp-3); font-size: var(--fs-m); margin: 0 0 var(--sp-2); }
 a { color: var(--accent); }
-ol { padding-left: 1.4em; } li { margin: 4px 0; }
-hr { border: 0; border-top: 1px solid var(--line); margin: 40px 0 8px; }
-section { scroll-margin-top: 8px; }   /* the app opens the page at its own language's section */
+ol { padding-left: 1.4em; } li { margin: var(--sp-1) 0; }
+hr { border: 0; border-top: var(--line-1) solid var(--line); margin: var(--sp-10) 0 var(--sp-2); }
+section { scroll-margin-top: var(--sp-2); }   /* the app opens the page at its own language's section */

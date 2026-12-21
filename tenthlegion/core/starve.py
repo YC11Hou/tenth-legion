@@ -20,6 +20,12 @@ and samples three probes, each against its own line (cfg `starve`, env overrides
  disk (or `disk_gb`, if set) the rebuildable leftovers are swept by a child process and he is told (core/disk.py,
  2026-12-17 0.6 GB left)
 
+ self not starvation but the opposite: the service's own CPU (os.times, this process only) every `self_every_s`
+ over `self_window_s`; at >= `self_cpu` cores, at most once per `self_cooldown_s`, a ~`self_sample_s` sample
+ names the hottest threads (Mach per-thread CPU + their innermost frame in Tenth Legion's own code) in one WARNING
+ line, values `self_hot` and state/starve-stacks/cpu-<time>.txt; a record only: no episode, freeze or message
+            
+
 Mac sleep / wake is ignored: a wall-vs-monotonic jump over `sleep_jump_s` or an oversleep over `max_oversleep_s`
 drops the sample, resets every counter and opens a `wake_grace_s` grace period.
 
@@ -56,6 +62,7 @@ CLI:
 
 from __future__ import annotations
 
+import ctypes
 import json
 import logging
 import math
@@ -65,7 +72,7 @@ import threading
 import time
 import traceback
 import urllib.request
-from collections import deque
+from collections import Counter, deque
 from pathlib import Path
 
 if __package__ in (None, ""):
@@ -85,6 +92,8 @@ DEFAULTS = {
     "sleep_jump_s": 5.0, "max_oversleep_s": 120.0, "wake_grace_s": 120.0,
     "cpu_load_per_core": 2.0, "pool_alert_s": 15.0, "cooldown_s": 600.0, "recover_s": 120.0, "save_every_s": 15.0, "inject_ttl_s": 120.0,
     "disk_gb": 0.0, "disk_every_s": 60.0, "disk_retry_s": 1800.0, "disk_daily_s": 86400.0, "disk_again_s": 21600.0,
+    "self_every_s": 10.0, "self_window_s": 60.0, "self_cpu": 0.6, "self_cooldown_s": 600.0, "self_sample_s": 2.0,
+    "self_sample_n": 10,
 }
 KINDS = ("pool", "stuck", "cpu")          # mildest first, see kind
 NAMES = {k: i18n.t("server.starve.name." + k) for k in ("lag", "web", "discord")}
@@ -173,6 +182,83 @@ def frame_at(frame) -> str:
     return f"{name}:{frame.f_lineno} {code.co_name}"
 
 
+def own_frame(frame, own=None) -> str:
+    """Innermost frame of FRAME's stack in Tenth Legion's own code (not vendor / stdlib), else its innermost frame."""
+    own = own or str(Path(__file__).resolve().parents[1]) + "/"
+    f = frame
+    while f is not None:
+        if f.f_code.co_filename.startswith(own) and "/vendor/" not in f.f_code.co_filename:
+            return frame_at(f)
+        f = f.f_back
+    return frame_at(frame) if frame is not None else "-"
+
+
+def proc_cpu() -> float:
+    """User + system CPU seconds of this process alone (children excluded)."""
+    t = os.times()
+    return t.user + t.system
+
+
+class _TimeValue(ctypes.Structure):
+    _fields_ = [("seconds", ctypes.c_int), ("microseconds", ctypes.c_int)]
+
+
+class _BasicInfo(ctypes.Structure):
+    _fields_ = [("user_time", _TimeValue), ("system_time", _TimeValue), ("cpu_usage", ctypes.c_int),
+                ("policy", ctypes.c_int), ("run_state", ctypes.c_int), ("flags", ctypes.c_int),
+                ("suspend_count", ctypes.c_int), ("sleep_time", ctypes.c_int)]
+
+
+class _IdentInfo(ctypes.Structure):
+    _fields_ = [("thread_id", ctypes.c_uint64), ("thread_handle", ctypes.c_uint64), ("dispatch_qaddr", ctypes.c_uint64)]
+
+
+_MACH = {}
+
+
+def _libsystem():
+    """libSystem with argtypes set once; raises off macOS."""
+    if "lib" not in _MACH:
+        lib = ctypes.CDLL("/usr/lib/libSystem.dylib")
+        u32p = ctypes.POINTER(ctypes.c_uint32)
+        lib.task_threads.argtypes = [ctypes.c_uint32, ctypes.POINTER(u32p), u32p]
+        lib.thread_info.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_void_p, u32p]
+        lib.mach_port_deallocate.argtypes = [ctypes.c_uint32, ctypes.c_uint32]
+        lib.vm_deallocate.argtypes = [ctypes.c_uint32, ctypes.c_size_t, ctypes.c_size_t]
+        for fn in (lib.task_threads, lib.thread_info, lib.mach_port_deallocate, lib.vm_deallocate):
+            fn.restype = ctypes.c_int
+        _MACH["lib"], _MACH["task"] = lib, ctypes.c_uint32.in_dll(lib, "mach_task_self_").value
+    return _MACH["lib"], _MACH["task"]
+
+
+def mach_thread_cpu() -> dict:
+    """{64-bit thread id (= threading.Thread.native_id): user + system CPU seconds} of every thread of this process."""
+    lib, task = _libsystem()
+    arr, count = ctypes.POINTER(ctypes.c_uint32)(), ctypes.c_uint32(0)
+    if lib.task_threads(task, ctypes.byref(arr), ctypes.byref(count)) != 0:
+        raise OSError("task_threads failed")
+    out = {}
+    try:
+        for i in range(count.value):
+            port = arr[i]
+            try:
+                basic, ident = _BasicInfo(), _IdentInfo()
+                n1 = ctypes.c_uint32(ctypes.sizeof(basic) // 4)
+                n2 = ctypes.c_uint32(ctypes.sizeof(ident) // 4)
+                if lib.thread_info(port, 3, ctypes.byref(basic), ctypes.byref(n1)) == 0 and \
+                        lib.thread_info(port, 4, ctypes.byref(ident), ctypes.byref(n2)) == 0:
+                    u, y = basic.user_time, basic.system_time
+                    out[int(ident.thread_id)] = u.seconds + y.seconds + (u.microseconds + y.microseconds) / 1e6
+            finally:
+                lib.mach_port_deallocate(task, port)
+    finally:
+        lib.vm_deallocate(task, ctypes.cast(arr, ctypes.c_void_p).value or 0, count.value * ctypes.sizeof(ctypes.c_uint32))
+    return out
+
+
+IDLE_FRAMES = {"wait", "select", "poll", "_worker", "get", "sleep", "acquire", "accept", "control", "_recv_into", "readinto"}
+
+
 def stacks(loop_tid=None, skip=None, workers=()) -> dict:
     """{"where", "text"}: every thread's Python stack but SKIP's; WHERE = the loop thread's innermost frame and, when
  different, its innermost frame in Tenth Legion's own code (not vendor / stdlib)."""
@@ -242,7 +328,8 @@ def write_state(path: Path, data: dict):
 
 class Starve(threading.Thread):
     def __init__(self, cfg, channels, freeze=None, *, state_path=None, inject_path=None, broadcast=None, imessage=None,
-                 clock=time.monotonic, wall=time.time, sleep=time.sleep, load=load_now, probe=http_probe, started=None, watch_disk=False):
+                 clock=time.monotonic, wall=time.time, sleep=time.sleep, load=load_now, probe=http_probe, started=None, watch_disk=False,
+                 cpu=proc_cpu, thread_cpu=mach_thread_cpu):
         super().__init__(name="starve", daemon=True)
         self.cfg, self.channels, self.freeze = cfg or {}, list(channels or []), freeze
         self.s = settings(self.cfg)
@@ -251,6 +338,9 @@ class Starve(threading.Thread):
         self.broadcast = broadcast or default_broadcast
         self.imessage = imessage or default_imessage
         self.clock, self.wall, self.sleep, self.load, self.probe = clock, wall, sleep, load, probe
+        self.cpu, self.thread_cpu = cpu, thread_cpu
+        self.cpu_marks = deque()                   # (t, process CPU seconds) every self_every_s inside self_window_s
+        self.cpu_next, self.cpu_hot_at, self.cpu_busy = 0.0, None, False
         self.port = int(((self.cfg.get("web") or {}).get("port")) or 8787)
         self.started = clock() if started is None else started
         self.lock = threading.RLock()
@@ -311,6 +401,7 @@ class Starve(threading.Thread):
         if self.disk:
             self.disk.tick(t1, self.inject.get("disk"))
             self.values["disk"] = {"free_gb": self.disk.value}
+        self.self_probe(t1)
         if over > self.s["lag_s"]:
             self.capture(self.web_loop())
         self.feed_lag(t1, self.inject.get("lag", max(0.0, over)), "thread")
@@ -334,6 +425,7 @@ class Starve(threading.Thread):
         self.web_bad = self.dc_bad = 0
         self.dc_down_since, self.loop_sent, self.web_inflight = None, None, False
         self.pool_sent = None
+        self.cpu_marks.clear()
         self.grace_until = now + self.s["wake_grace_s"]
         self.web_next = self.dc_next = self.grace_until
 
@@ -419,6 +511,86 @@ class Starve(threading.Thread):
             loop.call_soon_threadsafe(queue)
         except RuntimeError:
             self.pool_sent = None
+
+    def self_probe(self, now):
+        """The service's own CPU share over self_window_s; over self_cpu (cooldown apart) names the hot threads."""
+        if now < self.cpu_next:
+            return
+        self.cpu_next = now + self.s["self_every_s"]
+        try:
+            c = float(self.cpu())
+        except Exception:
+            return
+        self.cpu_marks.append((now, c))
+        while len(self.cpu_marks) > 1 and now - self.cpu_marks[1][0] >= self.s["self_window_s"]:
+            self.cpu_marks.popleft()
+        t0, c0 = self.cpu_marks[0]
+        if now - t0 < self.s["self_window_s"]:
+            return
+        share = max(0.0, c - c0) / (now - t0)
+        self.values["self_cpu"] = round(share, 2)
+        if share < self.s["self_cpu"] or self.cpu_busy or now - self.started < self.s["min_uptime_s"]:
+            return
+        if self.cpu_hot_at is not None and now - self.cpu_hot_at < self.s["self_cooldown_s"]:
+            return
+        self.cpu_hot_at, self.cpu_busy = now, True
+        t = threading.Thread(target=self.attribute, args=(share,), name="starve-cpu", daemon=True)
+        self.threads.append(t)
+        t.start()
+
+    def attribute(self, share):
+        """Sample per-thread CPU (Mach) and stacks for ~self_sample_s; log, record and dump the top 3 threads."""
+        try:
+            me, own = threading.get_ident(), str(Path(__file__).resolve().parents[1]) + "/"
+            n = max(1, int(self.s["self_sample_n"]))
+            seen = {}                               # ident -> Counter of where
+            try:
+                first, t0 = self.thread_cpu(), time.monotonic()
+            except Exception as e:
+                first, t0 = None, time.monotonic()
+                log.info("starve: per-thread CPU unavailable (%s), stacks only", type(e).__name__)
+            for _ in range(n):
+                time.sleep(self.s["self_sample_s"] / n)
+                for tid, frame in sys._current_frames().items():
+                    if tid != me:
+                        seen.setdefault(tid, Counter())[own_frame(frame, own)] += 1
+            last = None
+            if first is not None:
+                try:
+                    last = self.thread_cpu()
+                except Exception:
+                    log.info("starve: per-thread CPU failed on the second read, stacks only")
+            span = max(1e-6, time.monotonic() - t0)
+            py = {t.native_id: t for t in threading.enumerate() if getattr(t, "native_id", None) is not None}
+            hot = []
+            if first is not None and last is not None:
+                for nid, sec in last.items():
+                    t = py.get(nid)
+                    where = seen.get(t.ident) if t is not None else None
+                    hot.append({"thread": t.name if t is not None else f"native-{nid}",
+                                "cpu": round(max(0.0, sec - first.get(nid, 0.0)) / span, 2),
+                                "where": where.most_common(1)[0][0] if where else "-"})
+                hot.sort(key=lambda h: -h["cpu"])
+            else:
+                names = {t.ident: t.name for t in threading.enumerate()}
+                for tid, cnt in seen.items():
+                    busy = sum(v for w, v in cnt.items() if w.rsplit(" ", 1)[-1] not in IDLE_FRAMES)
+                    if busy:
+                        hot.append({"thread": names.get(tid, str(tid)), "cpu": None, "where": cnt.most_common(1)[0][0],
+                                    "busy": busy})
+                hot.sort(key=lambda h: -h.pop("busy"))
+            hot = hot[:3]
+            body = "".join(f"{h['thread']} cpu {h['cpu']} at {h['where']}\n" for h in hot)
+            text = f"service CPU {share:.2f} cores over {self.s['self_window_s']:g}s\n{body}\n" + stacks(skip=me)["text"]
+            path = self.dump({"text": text}, "cpu")
+            self.values.update(self_hot=hot, self_hot_at=self.wall(), self_hot_file=path)
+            log.warning("starve: service CPU %.2f cores over %gs, hot: %s", share, self.s["self_window_s"],
+                        "; ".join(f"{h['thread']} {h['cpu'] if h['cpu'] is not None else '?'} {h['where']}" for h in hot) or "-")
+            self.save()
+        except Exception:
+            log.exception("starve: CPU attribution failed")
+        finally:
+            self.cpu_busy = False
 
     def capture(self, loop=None, pool=False):
         """Python stacks of every thread but this one, taken now (while it is stuck); WHERE = the event loop thread's
@@ -566,12 +738,12 @@ class Starve(threading.Thread):
             t.start()
         self.record(ep)
 
-    def dump(self, st) -> str:
+    def dump(self, st, prefix="stack") -> str:
         """Write the full stack dump beside starve.json; returns its path relative to the state folder."""
         folder = self.state_path.parent / "starve-stacks"
         try:
             folder.mkdir(parents=True, exist_ok=True)
-            path = folder / f"stack-{time.strftime('%Y%m%d-%H%M%S', time.localtime(self.wall()))}.txt"
+            path = folder / f"{prefix}-{time.strftime('%Y%m%d-%H%M%S', time.localtime(self.wall()))}.txt"
             path.write_text(st["text"], encoding="utf-8")
             return str(path.relative_to(self.state_path.parent))
         except Exception:
@@ -679,7 +851,14 @@ def status(path: Path, cfg: dict):
         print(f"no record yet at {path}")
         return
     print(f"record of {hm(st.get('at', 0))} ({time.time() - st.get('at', 0):.0f}s ago), in episode: {st.get('kind') or '-'}")
-    print("values: " + json.dumps(st.get("values", {}), ensure_ascii=False))
+    vals = st.get("values", {})
+    print("values: " + json.dumps({k: v for k, v in vals.items() if not k.startswith("self_hot")}, ensure_ascii=False))
+    if vals.get("self_cpu") is not None:
+        print(f"own CPU: {vals['self_cpu']} cores over the last window")
+    if vals.get("self_hot"):
+        print(f"hot threads at {hm(vals.get('self_hot_at') or 0)} ({vals.get('self_hot_file') or '-'}):")
+        for h in vals["self_hot"]:
+            print(f"  {h.get('thread')} cpu {h.get('cpu')} at {h.get('where')}")
     if st.get("active"):
         print("breaching: " + "; ".join(st["active"].values()))
     for e in (st.get("episodes") or [])[-8:]:

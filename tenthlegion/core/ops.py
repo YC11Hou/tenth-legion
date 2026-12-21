@@ -27,6 +27,7 @@ from . import backlog
 from . import backlog_audit
 from . import deploy
 from . import i18n, localtz, memsync, timeline_conf, tokens
+from . import quiet  #: process lines and repeated failures stay off the chat
 from .claude import ClaudeRunner, claude_env
 from .config import TENTHLEGION, RESTART_FILE, STATE_DIR, WORKSPACE, log, read_json, write_json
 from .heartbeat import HEARTBEAT_LOCK, broadcast
@@ -71,6 +72,7 @@ def dispatch_watcher(channels, stop_after=None):
                     log.exception("dispatch auto-resume of %s failed, reporting it instead", job["id"])
                     nxt = None
                 text = dispatch.liveness.notice_text(job, nxt) if nxt else dispatch.report(job)
+                text = quiet.gate(text, "dispatch") if nxt else quiet.report(job, text)
                 try:
                     blocked.scan_job(dispatch.STATE, job)
                 except Exception:
@@ -80,15 +82,19 @@ def dispatch_watcher(channels, stop_after=None):
                         dispatch.patrol.kick(dispatch.STATE)    # resumes used up: Tenth Legion's patrol takes it up now
                     remindcheck.poke()     # a job ended: the reminder keeper reads it at once
                     overseer.poke()
-                    text += techview_ingest(job)
+                    text = ((text or "") + techview_ingest(job)).strip() or None
                     try:
                         first, rest = dispatch.pending.lead(dispatch.pending_capture(job))
-                        text = "".join(l + "\n" for l in first) + text + "".join("\n" + l for l in rest)
+                        first, rest = ([g for g in (quiet.gate(l, "pending") for l in part) if g] for part in (first, rest))
+                        text = "\n".join(first + ([text] if text else []) + rest) if first or rest or text else None
                         ended.append(job)
                     except Exception:
                         log.exception("pending capture of %s failed", job["id"])
                 origin = job.get("origin") or {}
                 ch = by_name.get(origin.get("channel"))
+                if not text:                                # nothing for him in it: the record and panel keep it all
+                    dispatch.update_job(job["id"], notified=True)
+                    continue
                 try:
                     text = promises.unsent(text)            # a piece already sent the moment it landed is not sent again
                     reply = report_media(text)
@@ -141,12 +147,22 @@ def end_strays():
         log.exception("strays sweep failed")
 
 
-def _tell(channels, by_name, origin, text):
+def _tell(channels, by_name, origin, text, source="ops"):
+    text = quiet.gate(text, source)
+    if not text:
+        return
     ch = by_name.get((origin or {}).get("channel"))
     if ch:
         ch.send((origin or {}).get("chat_id") or ch.chat_id, text)
     else:
         broadcast([c for c in channels if c.name != "web"], text)
+
+
+def gated_broadcast(channels, text, source):
+    """broadcast behind the push filter."""
+    text = quiet.gate(text, source)
+    if text:
+        broadcast(channels, text)
 
 
 def hold_net_job(job, channels, by_name) -> bool:
@@ -226,7 +242,7 @@ def start_net_backlog(cfg, channels, workers, heartbeat):
 
     def busy():
         return any(w.busy() or any(b.busy() for b in w.brains()) for w in workers)
-    keeper = backlog.Keeper(notify=lambda text: broadcast([c for c in channels if c.name != "web"], text),
+    keeper = backlog.Keeper(notify=lambda text: gated_broadcast([c for c in channels if c.name != "web"], text, "backlog"),
                             busy=busy, audit=backlog_audit.audit)
     keeper.start()
     return keeper
@@ -239,7 +255,8 @@ def techview_ingest(job) -> str:
         if here not in sys.path:
             sys.path.insert(0, here)
         import techview_service
-        note = techview_service.ingest_note(str(job.get("result") or ""), job.get("id", ""))
+        note = techview_service.ingest_note(str(job.get("result") or ""), job.get("id", ""),
+                                             job.get("cwd") or "")
         return "\n\n" + note if note else ""
     except Exception:
         log.exception("techview ingest of %s failed", job.get("id"))
@@ -255,6 +272,9 @@ def pending_tick(channels, by_name, ended):
         log.exception("pending tick failed")
         return
     for origin, text in lines:
+        text = quiet.gate(text, "pending")
+        if not text:
+            continue
         ch = by_name.get((origin or {}).get("channel"))
         try:
             if ch:      # rich: an entry screenshot (pending rule 12) is shown as an image
@@ -270,6 +290,9 @@ def patrol_tick(channels, by_name):
     if not dispatch.patrol.due(dispatch.STATE):
         return
     for origin, text in dispatch.patrol.tick(dispatch):
+        text = quiet.gate(text, "patrol")
+        if not text:
+            continue
         ch = by_name.get((origin or {}).get("channel"))
         try:
             if ch:
@@ -293,6 +316,9 @@ def governor_tick(channels, by_name):
     """Resource governor (dispatch/governor.py): agents paused / held while this Mac is tight, resumed once it has room;
  one line per action to the chat the job came from."""
     for origin, text in dispatch.governor.tick(dispatch):
+        text = quiet.gate(text, "governor")
+        if not text:
+            continue
         ch = by_name.get((origin or {}).get("channel"))
         try:
             if ch:
@@ -338,12 +364,14 @@ whose folder is free now are carried out (rename_tick); what he was promised by 
 def hand_over(channels, by_name, chan, text):
     """A line of overseer/promises.py into the conversation the promise was made in, its files as media that open there;
  raises when it did not go out, so it is sent again. The main session is told, for his next question."""
-    ch = by_name.get(chan["channel"])
+    ch, said = by_name.get(chan["channel"]), quiet.tidy(text)      # a later time without job ids; the note keeps them
+    if not said:                                                    # a later time already gone or told: kept
+        return
     if ch:
-        deliver(ch, chan["chat_id"] or ch.chat_id, text, WORKSPACE)
+        deliver(ch, chan["chat_id"] or ch.chat_id, said, WORKSPACE)
     else:
         for c in [c for c in channels if c.name != "web"]:
-            deliver(c, c.chat_id, text, WORKSPACE)
+            deliver(c, c.chat_id, said, WORKSPACE)
     memsync.add_note(i18n.t("prompts.promise.note", text=text))
 
 
@@ -358,6 +386,9 @@ def standing_tick(channels, by_name):
     """Standing dispatch (dispatch/standing.py): the heartbeat of projects kept running all day; a new round whenever
  one has no live job. Only problems (start failed, many rounds) get a chat line; the web panel shows the rest."""
     for origin, text in dispatch.standing.tick(dispatch):
+        text = quiet.gate(text, "standing")
+        if not text:
+            continue
         ch = by_name.get((origin or {}).get("channel"))
         try:
             if ch:
@@ -382,6 +413,9 @@ def scheduled_tick(channels, by_name):
     """Timed dispatches (dispatch/scheduled.py, `run --at`): every entry whose time has come, also one missed while the
  service was down, is dispatched once; one line to the chat it was registered from."""
     for origin, text in dispatch.scheduled.tick(dispatch):
+        text = quiet.gate(text, "scheduled")
+        if not text:
+            continue
         ch = by_name.get((origin or {}).get("channel"))
         try:
             if ch:
@@ -395,6 +429,9 @@ def scheduled_tick(channels, by_name):
 def longrun_tick(channels, by_name):
     """One line per milestone of a background task an agent left running (dispatch/longrun.py), to its job's chat."""
     for rec, text in dispatch.longrun.tick(dispatch.STATE):
+        text = quiet.gate(text, "longrun")
+        if not text:
+            continue
         origin = rec.get("origin") or {}
         ch = by_name.get(origin.get("channel"))
         try:
@@ -410,6 +447,9 @@ def blocked_tick(channels, by_name, now=None, remind=None, unremind=None):
     """A channel only the user can unblock (dispatch/blocked.py): told at once to the chat the block came from (every chat
  but voice when it came from hb_doctor), a "Zhongyao Shixiang" (Important Items) reminder at once, deleted once it works."""
     for origin, text in blocked.tick(dispatch.STATE, now=now, remind=remind, unremind=unremind):
+        text = quiet.gate(text, "blocked")
+        if not text:
+            continue
         ch = by_name.get((origin or {}).get("channel"))
         try:
             if ch:
@@ -429,7 +469,7 @@ def reminder_keeper(channels, stop_after=None, **kw):
         poked = remindcheck.POKE.is_set()
         remindcheck.POKE.clear()
         try:
-            for text in remindcheck.tick(**kw) + (draftcheck.tick(poked=poked) if not kw else []):
+            for text in filter(None, (quiet.gate(t, "reminders") for t in remindcheck.tick(**kw) + (draftcheck.tick(poked=poked) if not kw else []))):
                 try:
                     broadcast([c for c in channels if c.name != "voice"], text)
                 except Exception:
@@ -451,7 +491,7 @@ def overseer_keeper(channels, stop_after=None):
         try:
             for origin, text in overseer.tick(dispatch):
                 try:
-                    _tell(channels, by_name, origin, text)
+                    _tell(channels, by_name, origin, text, "overseer")
                 except Exception:
                     log.exception("overseer notice failed: %s", text)
         except Exception:
@@ -478,7 +518,7 @@ def token_keeper(channels, stop_after=None, tick=None):
                                            capture_output=True, text=True, timeout=900).stdout)
     while True:
         try:
-            for text in filter(None, (x.strip() for x in (tick() or "").splitlines())):
+            for text in filter(None, (quiet.gate(x.strip(), "tokens") for x in (tick() or "").splitlines() if x.strip())):
                 broadcast([c for c in channels if c.name != "voice"], text)
         except Exception:
             log.exception("token round failed")
@@ -566,8 +606,8 @@ print(results.joined(separator: "\\n"))
 
 
 def grant_via_claude(cfg):
-    """Claude Code registers itself as the TCC responsible process for everything it spawns,
- so the same prompts must also be triggered once from inside a claude run."""
+    """The AI the chat runs on (Claude Code, or Codex through ai/shim.py) is the TCC responsible process for everything
+ it spawns, so the same prompts must also be triggered once from inside a run of that AI (M0157)."""
     cmds = [f"osascript -e '{s}'" for _, s in grant_scripts() if "\n" not in s]
     cmds += ["osascript -e 'tell application \"Calendar\" to get name of calendars'",
              "ls ~/Desktop | head -1", "head -c 16 ~/Library/Messages/chat.db | wc -c",
@@ -577,7 +617,7 @@ def grant_via_claude(cfg):
               "command, never skip one even if an earlier one fails, then reply with one line per command in "
               "the form '<n>: ok' or '<n>: FAIL <error>' and nothing else.\n" +
               "\n".join(f"{i + 1}. {c}" for i, c in enumerate(cmds)))
-    cmd = [cfg["claude_bin"], "-p", prompt, "--model", "haiku", "--output-format", "json",
+    cmd = [ai.bin("chat", cfg["claude_bin"]), "-p", prompt, "--effort", "medium", "--model", "haiku", "--output-format", "json",
            "--permission-mode", "bypassPermissions", "--allowedTools", "Bash", "--max-turns", str(len(cmds) + 4),
            "--strict-mcp-config", "--no-session-persistence"]
     env = dict(os.environ)
@@ -632,7 +672,7 @@ def grant_permissions(cfg, channels):
             lines.append(f"{label}: ok")
         except OSError as e:
             lines.append(f"{label}: DENIED (needs Full Disk Access) {e.__class__.__name__}")
-    lines.append("--- via claude (" + cfg["claude_bin"] + ") ---")
+    lines.append("--- via " + ai.bin("chat", cfg["claude_bin"]) + " ---")
     lines.extend(grant_via_claude(cfg))
     report = i18n.t("server.ops.grant_report") + "\n".join(lines)
     log.info(report)

@@ -3,7 +3,7 @@
   "server.account.nothing": "现在没有等你确认的换号",
   "server.account.resume_failed": "[{project}] {seq} 号换号后没能接上原会话：{e}",
   "server.account.resumed": "🔁 [{project}] {seq} 号停在换号前的会话里，现在已在新账号上接着原会话做（新任务 {id}）。",
-  "server.account.stopped": "会话属于换号前的账号，没有发出任何内容；等你说一句换号接着跑，就在原会话继续",
+  "server.account.stopped": "会话属于换号前的账号，没有发出任何内容；已在当前账号上新开会话接着做",
   "server.account.unheard": "在问过之后的消息里没有找到这句话：「{words}」",
   "server.account.used": "这句话已经用在另一次换号上了：「{words}」",
   "server.approval.asks": "向你提问",
@@ -253,7 +253,7 @@
   "server.livecheck.progress": "{id} 进展：{s}",
   "server.livecheck.src_said": "<NAME> 原话",
   "server.liveness.account": "换了 Claude 账号，会话还属于原来的账号",
-  "server.liveness.account_did": "等你说一句「换号接着跑」，就在原会话自动接着做",
+  "server.liveness.account_did": "已在当前账号上新开会话，交接原任务后接着做",
   "server.liveness.api_error": "API 连接中断",
   "server.liveness.ended": "存活监控：因「{KIND_ZH}」结束，{did}。",
   "server.liveness.exited": "终端里的 claude 意外退出",
@@ -471,5 +471,9 @@
   "server.usage.system": "macOS 系统",
   "server.usage.top": "：{top}",
   "server.usage.wine": "CrossOver（Windows 程序）",
-  "server.drills.mark": "演练"
+  "server.drills.mark": "演练",
+  "server.registry.archived": "{name} 已结项（只读归档）：不再派单或接着做，只能查阅。新工作请派给职责相符的项目或新建项目；要重新启用须用户本人明说。",
+  "server.registry.not_archived": "{name} 没有归档，无需重新启用",
+  "server.registry.reopen_unheard": "{name} 只在用户本人近 30 分钟内明说「重新启用 {name}」时才能重新启用（--said 填其原话）",
+  "server.registry.closed_line": "- 已结项（只读，只供查阅，不派单不续做）：{names}"
 }

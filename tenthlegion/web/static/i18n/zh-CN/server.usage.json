@@ -7,6 +7,8 @@
   "server.tokens.none": "{day} 没有用量记录",
   "server.tokens.by_source": "按来源：",
   "server.tokens.by_project": "按项目：",
+  "server.tokens.by_ai": "按 AI：",
+  "server.tokens.codex_part": "（其中 Codex {total} 百万，{calls} 次）",
   "server.tokens.by_session": "用得最多的会话：",
   "server.tokens.source.chat": "主会话和通道",
   "server.tokens.source.job": "派单",

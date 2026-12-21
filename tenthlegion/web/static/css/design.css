@@ -4,25 +4,25 @@
  while the box is empty), the composer focus a darker ring, the thought box a white card; clay stays for the brand mark,
  selection and "now". */
 :root { --j-bubble: var(--bubble); }
-:root body .chat > .msg.user > .tx { padding: 10px 16px; border-radius: var(--r-xl); line-height: 26px; white-space: pre-wrap; overflow-wrap: anywhere; }   /* ChatGPT: 10 x 16, 26 px lines, his spaces and indents kept */
+:root body .chat > .msg.user > .tx { padding: var(--sp-2) var(--sp-4); border-radius: var(--r-l); line-height: var(--lh-body); white-space: pre-wrap; overflow-wrap: anywhere; }   /* ChatGPT: 10 x 16, 26 px lines, his spaces and indents kept */
 :root body #dock .composer:focus-within { box-shadow: var(--sh-focus); }
 :root body #dock .composer .send { background: var(--text); color: var(--bg); transition: background var(--t-fast), transform var(--t-fast); }
 :root body #dock .composer .send svg { stroke: var(--bg); }
 :root body #dock .composer:not(.has-text) .send { background: var(--track); transform: none; cursor: default; }   /* nothing to send: grey, inert (app.js sendKey) */
 :root body #dock .composer:not(.has-text) .send svg { stroke: var(--text-3); }
-:root body .chat :is(.turn .mind, .trace.mind) :is(.steps.tbox, .mind-empty) { border-radius: var(--r-l); background: var(--surface); }
+:root body .chat :is(.turn .mind, .trace.mind) :is(.steps.tbox, .mind-empty) { border-radius: var(--r-m); background: var(--surface); }
 /* appearance chosen in settings (desk.js; shell.js applies it before the first paint): every colour is light-dark, so this is all */
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
 
 /* loading line on any page before its data arrives: a small neutral spinner before the words */
-:root body .empty.loading { display: flex; align-items: center; justify-content: center; gap: 10px; }
-:root body .empty.loading::before { content: ""; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--track); border-top-color: var(--text-3);
+:root body .empty.loading { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); }
+:root body .empty.loading::before { content: ""; width: var(--sp-4); height: var(--sp-4); border-radius: 50%; border: var(--line-2) solid var(--track); border-top-color: var(--text-3);
   animation: spin var(--t-spin) linear infinite; }
 @media (prefers-reduced-motion: reduce) { :root body .empty.loading::before { animation: none; } }
 /* the one fold chevron: drawn here only. The half-box shift puts the tip and arms on the middle of the line whichever way it points. */
 :is(details:is(.add-pref, .routes, .trace, .diff, .hb-more, .hb-source, .ov-done) > summary)::after, .sel::after, .chev, .jd-chev { content: ""; flex: none; box-sizing: border-box;
-  width: var(--chev); height: var(--chev); border: solid currentColor; border-width: 0 1.5px 1.5px 0; color: var(--text-3); transform: rotate(45deg) translate(-25%, -25%); transition: transform var(--t-fast); }
+  width: var(--chev); height: var(--chev); border: solid currentColor; border-width: 0 var(--line-icon) var(--line-icon) 0; color: var(--text-3); transform: rotate(45deg) translate(-25%, -25%); transition: transform var(--t-fast); }
 :is(details:is(.add-pref, .routes, .trace, .diff, .hb-more, .hb-source, .ov-done)[open] > summary)::after, .jobs-dock:not(.open) .jd-chev { transform: rotate(-135deg) translate(-25%, -25%); }
 .mind-hd:not(.open) .chev, .steps .st.think:not(.full) .chev { transform: rotate(-45deg) translate(-25%, -25%); }
 /* clay stays for brand / selection / unread / now: hovers and field focus are neutral, as on the composer (DESIGN.md 2.2) */
@@ -34,39 +34,39 @@
 :root body :is(button, a, summary, [tabindex]):focus-visible { outline: var(--focus-line); outline-offset: 2px; }
 /* reply blocks as ChatGPT sets them: code in a card with a hairline ring, quotes with a grey bar, links in the text colour
  with an underline (clay is not a link colour here), and the back-to-bottom arrow neutral */
-:root body .msg pre { padding: 12px 16px; border-radius: var(--r-m); background: var(--surface-2); box-shadow: var(--ring-in);
-  font: var(--fs-ui)/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; }
-:root body .msg blockquote { margin: 0 0 12px; padding: 2px 0 2px 12px; border-left: 3px solid var(--hair-2); color: var(--text-2); }
+:root body .msg pre { padding: var(--sp-3) var(--sp-4); border-radius: var(--r-s); background: var(--surface-2); box-shadow: var(--ring-in);
+  font: var(--fs-m)/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; }
+:root body .msg blockquote { margin: 0 0 var(--sp-3); padding: var(--sp-1) 0 var(--sp-1) var(--sp-3); border-left: var(--line-2) solid var(--hair-2); color: var(--text-2); }
 :root body .msg.tenthlegion a:not(.rc-link):not(.rich-file) { color: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--text) 35%, transparent);
   text-underline-offset: 3px; text-decoration-thickness: 1px; }
 :root body .msg.tenthlegion a:not(.rc-link):not(.rich-file):hover { text-decoration-color: currentColor; }
 :root body .to-bottom svg { stroke: var(--text-2); }
 /* fenced code: one card with a head (language left, copy right) over the code, as ChatGPT (app.js codeBlock; all four forms) */
-:root body .msg .codeblk { margin: 8px 0 12px; border-radius: var(--r-m); overflow: hidden; background: var(--surface-2); box-shadow: var(--ring-in); }
-:root body .msg .codeblk pre { margin: 0; padding: 2px 16px 12px; border-radius: 0; background: none; box-shadow: none; }
+:root body .msg .codeblk { margin: var(--sp-2) 0 var(--sp-3); border-radius: var(--r-s); overflow: hidden; background: var(--surface-2); box-shadow: var(--ring-in); }
+:root body .msg .codeblk pre { margin: 0; padding: var(--sp-1) var(--sp-4) var(--sp-3); border-radius: 0; background: none; box-shadow: none; }
 /* each line is its own block with a hanging indent: a wrapped line goes on under its own indent (app.js codeLines) */
 :root body .msg .codeblk .cl { display: block; padding-left: var(--ind, 0ch); text-indent: calc(-1 * var(--ind, 0ch)); tab-size: 4; }
 :root body .msg .codeblk .cl:empty::before { content: "\200b"; }
-:root body .code-hd { display: flex; align-items: center; justify-content: space-between; height: 34px; padding: 0 6px 0 16px; font: 500 var(--fs-note)/1 var(--sans); color: var(--text-3); }
-:root body .code-cp { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; border: 0; border-radius: var(--r-s); background: none; font: 500 var(--fs-note)/1 var(--sans); color: var(--text-3); cursor: pointer; }
+:root body .code-hd { display: flex; align-items: center; justify-content: space-between; height: var(--sp-8); padding: 0 var(--sp-2) 0 var(--sp-4); font: 500 var(--fs-s)/1 var(--sans); color: var(--text-3); }
+:root body .code-cp { display: inline-flex; align-items: center; gap: var(--sp-2); height: var(--sp-6); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-s); background: none; font: 500 var(--fs-s)/1 var(--sans); color: var(--text-3); cursor: pointer; }
 :root body .code-cp:hover, :root body .code-cp.done { background: var(--track); color: var(--text); }
 :root body .code-cp svg { width: var(--icon-s); height: var(--icon-s); fill: none; stroke: currentColor; stroke-width: var(--line-s); stroke-linecap: round; stroke-linejoin: round; }
 /* a file waiting in the composer: one row card (doc glyph + name on one line) as ChatGPT / Grok show it, never a 58 px tile with the name
  broken mid-word; pictures keep their square thumbnails */
-:root body .att:not(:has(img)) { display: flex; align-items: center; gap: 10px; width: auto; max-width: 240px; padding: 0 32px 0 12px; }
-:root body .att .fic { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-m); background: var(--track); color: var(--text-3); }
+:root body .att:not(:has(img)) { display: flex; align-items: center; gap: var(--sp-2); width: auto; max-width: 240px; padding: 0 var(--sp-8) 0 var(--sp-3); }
+:root body .att .fic { flex: none; display: grid; place-items: center; width: var(--sp-9); height: var(--sp-9); border-radius: var(--r-s); background: var(--track); color: var(--text-3); }
 :root body .att .fic svg { width: var(--icon-m); height: var(--icon-m); stroke-width: var(--line-m); }
 :root body .att:not(:has(img)) .fn { min-width: 0; padding: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; overflow-wrap: normal;
-  font: 500 var(--fs-sub)/18px var(--sans); color: var(--text); }
+  font: 500 var(--fs-s)/var(--lh-m) var(--sans); color: var(--text); }
 /* tables take the reading column (ChatGPT), still scrolling sideways inside when wider */
 :root body .msg.tenthlegion table { min-width: 100%; }
-/* the reply's action icons in one quiet grey on every form (ChatGPT #8f8f8f), darker on hover */
+/* the reply's action icons in one quiet grey on every form (the grey of ChatGPT's own), darker on hover */
 :root body .chat > .msg.tenthlegion > .ts .act-copy { color: var(--text-3); }
 :root body .chat > .msg.tenthlegion > .ts .act-copy:hover { color: var(--text); }
 /* the mark is one colour on every form, dark mode included */
 :root body .chat-hello .hello-mark { color: var(--on-accent); }
 /* back to the bottom: ChatGPT's 36 px round arrow on every form; the "N new messages" pill keeps its words */
-:root body .to-bottom:not(.has-new) { width: 36px; height: 36px; padding: 0; justify-content: center; border-radius: 50%; background: var(--surface);
+:root body .to-bottom:not(.has-new) { width: var(--sp-9); height: var(--sp-9); padding: 0; justify-content: center; border-radius: 50%; background: var(--surface);
   box-shadow: var(--sh-2); -webkit-backdrop-filter: none; backdrop-filter: none; }
 :root body .to-bottom:not(.has-new) span { display: none; }
 :root body .to-bottom svg { width: var(--icon-m); height: var(--icon-m); stroke-width: var(--line-m); }
@@ -86,26 +86,26 @@
 :root body .chat .steps .out { padding-left: 0; }
 
 /* 2. A status notice (app.js isNotice: longrun milestones) is one small centred grey line, never a reply */
-:root body .chat > .msg.tenthlegion.notice { display: flex; align-self: center; justify-content: center; align-items: baseline; flex-wrap: wrap; gap: 0 8px;
-  max-width: min(100%, 600px); margin: 0 auto; padding: 0 12px; text-align: center; font: 400 var(--fs-sub)/20px var(--sans); color: var(--text-3); }
-:root body .chat > .msg.tenthlegion.notice > .ts { display: inline; margin: 0; opacity: 1; color: var(--text-3); font: 400 var(--fs-note)/20px var(--sans); font-variant-numeric: tabular-nums; }
+:root body .chat > .msg.tenthlegion.notice { display: flex; align-self: center; justify-content: center; align-items: baseline; flex-wrap: wrap; gap: 0 var(--sp-2);
+  max-width: min(100%, 600px); margin: 0 auto; padding: 0 var(--sp-3); text-align: center; font: 400 var(--fs-s)/var(--lh-m) var(--sans); color: var(--text-3); }
+:root body .chat > .msg.tenthlegion.notice > .ts { display: inline; margin: 0; opacity: 1; color: var(--text-3); font: 400 var(--fs-s)/var(--lh-m) var(--sans); font-variant-numeric: tabular-nums; }
 :root body .chat > .msg.tenthlegion.notice.run { display: block; }
-.notice.run summary { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 10px; border-radius: var(--r-full); list-style: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.notice.run summary { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: var(--sp-7); padding: 0 var(--sp-2); border-radius: var(--r-full); list-style: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .notice.run summary::-webkit-details-marker { display: none; }
 .notice.run summary:hover { background: var(--track); }
 .notice.run summary:focus-visible { outline: var(--focus-line); }
 .notice.run summary svg { width: var(--icon-s); height: var(--icon-s); fill: none; stroke: currentColor; stroke-width: var(--line-s); stroke-linecap: round; stroke-linejoin: round; transition: transform var(--t-fast); }
 .notice.run details[open] summary svg { transform: rotate(180deg); }
-:root body .chat .notice.run .ts { display: inline; margin: 0; opacity: 1; color: var(--text-3); font: 400 var(--fs-note)/20px var(--sans); font-variant-numeric: tabular-nums; }
-.notice.run ul { display: grid; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; text-align: left; }
-.notice.run li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; overflow-wrap: anywhere; }
-:root[data-form="phone"] .notice.run summary { min-height: 44px; }
+:root body .chat .notice.run .ts { display: inline; margin: 0; opacity: 1; color: var(--text-3); font: 400 var(--fs-s)/var(--lh-m) var(--sans); font-variant-numeric: tabular-nums; }
+.notice.run ul { display: grid; gap: var(--sp-2); margin: var(--sp-2) 0 0; padding: 0; list-style: none; text-align: left; }
+.notice.run li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-2); overflow-wrap: anywhere; }
+:root[data-form="phone"] .notice.run summary { min-height: var(--sp-11); }
 
 /* 3. Rhythm: on a pointer device his time sits under the bubble only on hover and takes no room, so bubble to bubble is the
  chat gap alone (it added 21 px of invisible row before) */
 @media (hover: hover) and (pointer: fine) {
   :root:not([data-form="phone"]) body .chat > .msg.user { position: relative; }
-  :root:not([data-form="phone"]) body .chat > .msg.user > .ts { position: absolute; top: 100%; right: 0; margin-top: 2px; }
+  :root:not([data-form="phone"]) body .chat > .msg.user > .ts { position: absolute; top: 100%; right: 0; margin-top: var(--sp-1); }
 }
 
 /* 4. Scrollbars: thin and quiet on every scroller (the body's classic bar, the agent rail, sheets), as ChatGPT's */
@@ -126,8 +126,8 @@
 @media (min-width: 768px) { :root[data-native="mac"] .tabs .dk-foot { background: none; } }
 /* 8. Agent rail rhythm as ChatGPT's sidebar: section labels 13 px grey without tracking, a scheduled / standing row's task in two lines, not five */
 @media (min-width: 1180px) {
-  :root:not([data-native="ios"]) .jobs-dock.rail .jd-sec { padding: 6px 10px 4px; font: 500 var(--fs-sub)/18px var(--sans); letter-spacing: 0; }
-  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row + .jd-sec { margin-top: 16px; }
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-sec { padding: var(--sp-2) var(--sp-2) var(--sp-1); font: 500 var(--fs-s)/var(--lh-m) var(--sans); letter-spacing: 0; }
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row + .jd-sec { margin-top: var(--sp-4); }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row.standing .jd-doing:not(:has(.jd-segs)) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 }
 /* 9. A table that takes the reading column fills it: the scroll box was full width while its rows kept their own width, leaving an empty strip at the right */
@@ -136,15 +136,15 @@
  A message still sending or failed keeps its row (the outbox state is shown there). */
 :root[data-form="phone"] body .chat > .msg.user:not(.ob-err):not(.inserted) > .ts:not(:has(.vtag)) { display: none; }
 /* 11. Reply text rhythm as ChatGPT's (16 / 26 already): paragraphs and list items breathe, a heading sits closer to its own text */
-:root body .chat > .msg.tenthlegion p { margin: 0 0 12px; }
+:root body .chat > .msg.tenthlegion p { margin: 0 0 var(--sp-3); }
 :root body .chat > .msg.tenthlegion p:last-child { margin-bottom: 0; }
-:root body .chat > .msg.tenthlegion li + li { margin-top: 4px; }
-:root body :is(.chat > .msg.tenthlegion, .msg.tenthlegion > .answer) > .md-l { margin: 6px 0 12px; }
-:root body .chat .msg.tenthlegion .md-l .md-l { margin: 4px 0 0; }
-:root body :is(.chat > .msg.tenthlegion, .msg.tenthlegion > .answer) > .md-h { margin: 24px 0 8px; font-size: var(--fs-head); line-height: 30px; font-weight: 600; }
-:root body :is(.chat > .msg.tenthlegion, .msg.tenthlegion > .answer) > .md-h.sub { margin: 24px 0 6px; font-size: var(--fs-title); line-height: 27px; }
+:root body .chat > .msg.tenthlegion li + li { margin-top: var(--sp-1); }
+:root body :is(.chat > .msg.tenthlegion, .msg.tenthlegion > .answer) > .md-l { margin: var(--sp-2) 0 var(--sp-3); }
+:root body .chat .msg.tenthlegion .md-l .md-l { margin: var(--sp-1) 0 0; }
+:root body :is(.chat > .msg.tenthlegion, .msg.tenthlegion > .answer) > .md-h { margin: var(--sp-6) 0 var(--sp-2); font-size: var(--fs-xl); line-height: var(--lh-xl); font-weight: 600; }
+:root body :is(.chat > .msg.tenthlegion, .msg.tenthlegion > .answer) > .md-h.sub { margin: var(--sp-6) 0 var(--sp-2); font-size: var(--fs-l); line-height: var(--lh-body); }
 :root body :is(.chat > .msg.tenthlegion, .msg.tenthlegion > .answer) > .md-h:first-child { margin-top: 0; }
-:root body .msg .md-hr { height: 1px; margin: 24px 0; border: 0; background: var(--hair); }
+:root body .msg .md-hr { height: var(--sp-px); margin: var(--sp-6) 0; border: 0; background: var(--hair); }
 /* 12. Dark layers: the card on the page differed by one step of grey and read as a smudge; the reasoning box gets ChatGPT's hairline ring in
  dark (tables and code cards already carry one) so the two layers separate by edge, not by a darker page */
 @media (prefers-color-scheme: dark) {
@@ -160,52 +160,52 @@
 /* ---- whole-interface polish ---- */
 /* 1. A table is rows and hairlines, as ChatGPT sets one: no frame, no column lines, no filled head; the same in a reply and in a report */
 :root body :is(.msg, .hb-body) table { border: 0; border-radius: 0; line-height: 1.5; }
-:root body :is(.msg, .hb-body) :is(th, td) { padding: 10px 16px 10px 0; border: 0; border-bottom: .5px solid var(--hair-2); background: none; }
-:root body :is(.msg, .hb-body) th { padding-top: 6px; border-bottom: 1px solid var(--hair-2); font-weight: 600; color: var(--text); }
+:root body :is(.msg, .hb-body) :is(th, td) { padding: var(--sp-2) var(--sp-4) var(--sp-2) 0; border: 0; border-bottom: var(--line-hair) solid var(--hair-2); background: none; }
+:root body :is(.msg, .hb-body) th { padding-top: var(--sp-2); border-bottom: var(--line-1) solid var(--hair-2); font-weight: 600; color: var(--text); }
 :root body :is(.msg, .hb-body) :is(th, td):last-child { padding-right: 0; }
 :root body :is(.msg, .hb-body) tr:last-child > td { border-bottom: 0; }
-:root[data-form="phone"] body :is(.msg, .hb-body) :is(th, td):not(:last-child) { padding-right: 12px; }
+:root[data-form="phone"] body :is(.msg, .hb-body) :is(th, td):not(:last-child) { padding-right: var(--sp-3); }
 /* 2. Command palette: names in one column and what they do in the next; the chosen row is the neutral fill every other menu has */
-:root body .cmd-opt .cmd-name { font: 500 var(--fs-ui)/20px var(--sans); color: var(--text); }
-:root body .cmd-head { font: 500 var(--fs-sub)/18px var(--sans); letter-spacing: 0; }
-:root body .cmd-pal { max-height: min(404px, calc(100dvh - var(--tabs-b) - var(--tabh) - 12px - var(--dockh) - var(--compose-x, 0px) - 84px - env(safe-area-inset-top, 0px))); }   /* ends on a whole line of text */
+:root body .cmd-opt .cmd-name { font: 500 var(--fs-m)/var(--lh-m) var(--sans); color: var(--text); }
+:root body .cmd-head { font: 500 var(--fs-s)/var(--lh-m) var(--sans); letter-spacing: 0; }
+:root body .cmd-pal { max-height: min(404px, calc(100dvh - var(--tabs-b) - var(--tabh) - var(--sp-3) - var(--dockh) - var(--compose-x, 0px) - 84px - env(safe-area-inset-top, 0px))); }   /* ends on a whole line of text */
 :root body .cmd-opt.on { background: var(--track); box-shadow: none; }
 :root[data-form="phone"] body .cmd-pal { max-height: min(359px, calc(100dvh - var(--m-dock) - var(--kb-lift, 0px) - 120px)); background: var(--bg-raise); -webkit-backdrop-filter: none; backdrop-filter: none; }   /* the chat showed through the names */
-@media (min-width: 421px) { :root body .cmd-opt { grid-template-columns: 160px minmax(0, 1fr); column-gap: 16px; } }
+@media (min-width: 421px) { :root body .cmd-opt { grid-template-columns: 160px minmax(0, 1fr); column-gap: var(--sp-4); } }
 /* Rows as roomy as ChatGPT's menus (M0003, 12/18: rows were 36 high with 6 of edge): 8 edge, 40-high rows (44 on the phone), 8 between groups; the list stops on a whole row
  (computer 8 + 32 head + 7 x 40 + 4 = 324, phone 8 + 32 + 5 x 63 + 4 = 359, its rows being two lines) */
-:root body .cmd-pal { padding: 8px; }
-:root body .cmd-opt { min-height: 40px; padding: 10px 12px; align-items: center; }
-:root body .cmd-head { padding: 8px 12px 6px; }
-:root body .cmd-group + .cmd-group { margin-top: 8px; padding-top: 8px; }
-:root[data-form="phone"] body .cmd-opt { min-height: 44px; padding: 12px; }
+:root body .cmd-pal { padding: var(--sp-2); } :root[data-form="phone"] body .cmd-pal { box-shadow: 0 calc(-1 * var(--pal-slack, 0px)) 0 0 var(--bg), var(--lg-shadow), var(--sh-halo); }   /* --pal-slack: the room under the header a whole row cannot fill, painted page colour so no strip of chat shows (commands.js fit, 12/18 C118) */
+:root body .cmd-opt { min-height: var(--sp-10); padding: var(--sp-2) var(--sp-3); align-items: center; }
+:root body .cmd-head { padding: var(--sp-2) var(--sp-3) var(--sp-2); }
+:root body .cmd-group + .cmd-group { margin-top: var(--sp-2); padding-top: var(--sp-2); }
+:root[data-form="phone"] body .cmd-opt { min-height: var(--sp-11); padding: var(--sp-3); } :root[data-form="phone"][data-kb] body .cmd-opt { padding: var(--sp-2) var(--sp-3); } :root[data-form="phone"][data-kb] body .cmd-head { display: none; }   /* keyboard up: more commands above it, rows still 44+ (12/18 C118) */
 /* Desktop rows 44 apart as ChatGPT's own menus (its "+" menu, measured 12/18), the list still ending on a whole row: 8 + 32 head + 7 x 44 + 16 + 32 head + 44 = 440.
  Above its top edge a halo of the page colour fades the chat out, so no half line of text shows over the panel (M0003, 12/18) */
 :root body .cmd-pal { --sh-halo: 0 calc(8px - var(--halo, 0px)) 4px 8px var(--bg); box-shadow: var(--lg-shadow), var(--sh-halo); }   /* declared here too, so --halo set on the panel is the one read */
 @media (min-width: 768px) {
-  :root:not([data-form="phone"]) body .cmd-opt { min-height: 44px; padding: 12px; }
+  :root:not([data-form="phone"]) body .cmd-opt { min-height: var(--sp-11); padding: var(--sp-3); }
   :root:not([data-form="phone"]) body .cmd-pal { box-shadow: var(--sh-2), var(--sh-halo); }
 }
 @media (min-width: 768px) and (min-height: 900px) {   /* a window under 900 high keeps 404, which still ends on a whole row there */
-  :root:not([data-form="phone"]) body .cmd-pal { max-height: min(440px, calc(100dvh - var(--tabs-b) - var(--tabh) - 12px - var(--dockh) - var(--compose-x, 0px) - 84px - env(safe-area-inset-top, 0px))); }
+  :root:not([data-form="phone"]) body .cmd-pal { max-height: min(440px, calc(100dvh - var(--tabs-b) - var(--tabh) - var(--sp-3) - var(--dockh) - var(--compose-x, 0px) - 84px - env(safe-area-inset-top, 0px))); }
 }
 /* 3. Nothing urgent is not a warning: the amber card only when there is something in it */
 :root body #hb .hb-card.urgent.calm { background: var(--surface); border-color: var(--hair); box-shadow: var(--ring); }
 :root[data-form="phone"] body #hb .hb-card.urgent.calm { border: 0; box-shadow: var(--ring-in); }
 :root body #hb .hb-card.urgent.calm :is(h3, h3 svg) { color: inherit; stroke: currentColor; }
 /* 4. A document chip on a page is the page's own pill button */
-:root body .ini-doc { min-height: 34px; padding: 0 12px 0 6px; border: 0; border-radius: var(--r-full); background: var(--track); }
+:root body .ini-doc { min-height: var(--sp-8); padding: 0 var(--sp-3) 0 var(--sp-2); border: 0; border-radius: var(--r-full); background: var(--track); }
 :root body .ini-doc:hover { background: color-mix(in srgb, var(--text) 11%, transparent); }
 /* 5. The day's opening lines run as wide as the cards under them */
 :root:not([data-form="phone"]) #page-today .broadcast { max-width: none; text-wrap: pretty; }
-:root:not([data-form="phone"]) #page-today .list-head { margin-bottom: 8px; }   /* the dial's top edge meets the first card's */
+:root:not([data-form="phone"]) #page-today .list-head { margin-bottom: var(--sp-2); }   /* the dial's top edge meets the first card's */
 /* 6. One button shape: a text button is a pill wherever it stands (page, sheet, dialog, settings); only its height follows the place.
  Dialogs used 10 px corners and sheets 16 px beside the pages' pills. */
 :root body :is(.btn:not(.icon), .sheet-body .btn.wide, .cv-btn) { border-radius: var(--r-full); }
-:root:not([data-form="phone"]) body .sheet-body .btn:not(.icon):not(.small) { height: 40px; min-height: 40px; }
-:root body .dk-pill.dk-go { height: 32px; padding: 0 12px; }
+:root:not([data-form="phone"]) body .sheet-body .btn:not(.icon):not(.small) { height: var(--sp-10); min-height: var(--sp-10); }
+:root body .dk-pill.dk-go { height: var(--sp-8); padding: 0 var(--sp-3); }
 /* 7. A sheet on a computer is a dialog: the corners every other dialog has */
-:root:not([data-form="phone"]) body .sheet-body { border-radius: var(--r-l); }
+:root:not([data-form="phone"]) body .sheet-body { border-radius: var(--r-m); }
 /* 8. One shape for a button that is only an icon: a circle, on every page and form (the sidebar, its gear included, keeps its own 10 px rows) */
 :root body :is(.btn.icon, .dk-x, .side-toggle, .rail-toggle, .top-right > button, .chat .msg > .ts button) { border-radius: var(--r-full); }
 /* 9. The voice log wears the incognito chat's clothes on every form: page colour, no header rule, the title once */
@@ -219,37 +219,37 @@
 :root body :is(.code-hd > span, .code-cp > span) { color: var(--text-2); }
 /* 11. A time field is a text field: the same box, never wider than its column (iOS gives it a width of its own and draws it blank when empty), its name above */
 /* 24-hour HH:MM typed in (app.js timeIn), in the ink of every other field, not the system's grey (M0003, 12/18) */
-:root body input.hhmm { -webkit-appearance: none; appearance: none; min-width: 0; min-height: 48px; text-align: left; color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+:root body input.hhmm { -webkit-appearance: none; appearance: none; min-width: 0; min-height: var(--sp-12); text-align: left; color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: .02em; }
 :root body #sheet-body :is(input, textarea)::placeholder, :root body #sheet-body p.muted.small, :root body #sheet-body .tfield > span { color: var(--text-sheet); opacity: 1; }
 :root body #sheet-body :is(input, textarea)::placeholder { color: var(--text-hint); }   /* an example reads quieter than a value typed in (dark: 5.2:1 against the value's 12:1; M0003 round 3) */
 /* (above) the sheet's examples and its note: the second ink, readable in dark too (was --text-3 on the raised sheet; M0003, 12/18) */
 :root body .sheet-body .two > * { min-width: 0; }
-.tfield { display: grid; gap: 4px; font: 400 var(--fs-sub)/1.5 var(--sans); color: var(--text-2); }
+.tfield { display: grid; gap: var(--sp-1); font: 400 var(--fs-s)/1.5 var(--sans); color: var(--text-2); }
 /* 12. Where a tint already lies under the small grey words (a chosen row, a key cap, the agent strip) they take a step up, so they stay at 4.5: 1 there too */
 :root body :is(.cv-row[aria-current], .dk-field kbd),
 :root:not([data-rail="on"]) body .jobs-dock { --text-3: var(--text-tint); }
 #page-initiative code { color: var(--text-2); }
 :root body .jst.running { color: color-mix(in srgb, var(--live) 78%, var(--text)); }
 :root body .jd-ask { color: color-mix(in srgb, var(--warm) 78%, var(--text)); }
-:root body .jd-head .jd-ask { font-size: inherit; font-weight: 500; padding: 1px 8px; }   /* in the strip it reads at the strip's own size */
+:root body .jd-head .jd-ask { font-size: inherit; font-weight: 500; padding: var(--sp-px) var(--sp-2); }   /* in the strip it reads at the strip's own size */
 /* 13. On a phone a small button keeps its looks and takes a finger: the area around it counts too */
 :root[data-form="phone"] body :is(.code-cp, .cv-clear, .dk-seg button) { position: relative; }
 :root[data-form="phone"] body :is(.code-cp, .cv-clear, .dk-seg button, .dk-switch)::after { content: ""; position: absolute; }
-:root[data-form="phone"] body .dk-seg button::after { inset: -8px 0; }
-:root[data-form="phone"] body :is(.cv-clear, .dk-switch)::after { inset: -12px -10px; }
-:root[data-form="phone"] body .code-cp::after { inset: -4px -6px -14px; }
+:root[data-form="phone"] body .dk-seg button::after { inset: calc(var(--sp-2) * -1) 0; }
+:root[data-form="phone"] body :is(.cv-clear, .dk-switch)::after { inset: calc(var(--sp-3) * -1) calc(var(--sp-2) * -1); }
+:root[data-form="phone"] body .code-cp::after { inset: calc(var(--sp-1) * -1) calc(var(--sp-2) * -1) calc(var(--sp-4) * -1); }
 /* 14. One close key on every form (M0003, 12/18: a bare cross, a small ringed cross and a big grey disc stood side by side, as ChatGPT has one):
  a round key with the 20 px cross of the icon set; on a computer nothing at rest and a grey disc under the pointer, on the phone the round header
  key every phone page has (40, raised). The voice log's call key beside it is the same key. The full-screen picture keeps its 44 px round keys in night colours (a finger on a photo). */
-:root body :is(.dk-x, .cv-x, .vl-x, .vl-call, .ov-x, .fv-x) { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%;
+:root body :is(.dk-x, .cv-x, .vl-x, .vl-call, .ov-x, .fv-x) { display: grid; place-items: center; width: var(--sp-9); height: var(--sp-9); padding: 0; border: 0; border-radius: 50%;
   background: transparent; box-shadow: none; color: var(--text-2); cursor: pointer; }
 :root body :is(.dk-x, .cv-x, .vl-x, .vl-call, .ov-x, .fv-x):hover { background: var(--track); color: var(--text); }
 :root body :is(.dk-x, .cv-x, .vl-x, .vl-call, .ov-x, .fv-x) svg { width: var(--icon-m); height: var(--icon-m); stroke-width: var(--line-m); }
 /* Two keys, as ChatGPT's web page and iOS app: on a computer the bare cross above, on the phone a round grey disc. The phone's disc is one
  flat see-through grey, so it reads alike on a page and on a sheet, light and dark (12/18: the raised --m-btn disc was white on the page,
  all but gone on a dark sheet), no ring, no lift */
-:root[data-form="phone"] body :is(.dk-x, .cv-x, .vl-x, .vl-call, .ov-x, .fv-x) { width: 40px; height: 40px; background: var(--m-close);
+:root[data-form="phone"] body :is(.dk-x, .cv-x, .vl-x, .vl-call, .ov-x, .fv-x) { width: var(--sp-10); height: var(--sp-10); background: var(--m-close);
   box-shadow: none; color: var(--text); }
-:root[data-form="phone"] body .sheet-card:not(:has(.jsheet.tty)) .ov-x { top: 12px; }   /* the larger key ends where the old one did, clear of the first field */
-:root:not([data-form="phone"]) body .fv-btn { width: 36px; height: 36px; }   /* the file viewer's other keys the same size */
+:root[data-form="phone"] body .sheet-card:not(:has(.jsheet.tty)) .ov-x { top: var(--sp-3); }   /* the larger key ends where the old one did, clear of the first field */
+:root:not([data-form="phone"]) body .fv-btn { width: var(--sp-9); height: var(--sp-9); }   /* the file viewer's other keys the same size */
 :root:not([data-form="phone"]) body .fv-btn svg { width: var(--icon-m); height: var(--icon-m); stroke-width: var(--line-m); }

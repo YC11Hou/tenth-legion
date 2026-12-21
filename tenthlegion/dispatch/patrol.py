@@ -200,6 +200,8 @@ def survey(d, now=None) -> list:
             continue
         if d.pending.external_wait(it):                              # rule 11: the project's own line follows it
             continue
+        if d.pending.notyet_of(it["job"]):                           # pending rule 25: not started, his schedule starts it
+            continue
         out.append({"key": "pending:" + it["id"], "kind": "pending", "item": it["id"], "job": it["job"],
                     "project": it["project"], "seq": it.get("seq"), "origin": it.get("origin"),
                     "request": "", "stopped": it["step"], "blocked": it.get("blocked_on") or "", "who": it["who"],
@@ -210,6 +212,8 @@ def survey(d, now=None) -> list:
         if now - _ts(j.get("finished") or j["created"]) > WINDOW_H * 3600 or d.continued_to(j):
             continue
         lv, sup = j.get("liveness") or {}, j.get("supervise") or {}
+        if lv.get("lost") == "quota" and d.quota_closed(j, now):
+            continue
         if lv.get("resumed_as") or j.get("net_held") or lv.get("lost") == "account":     # net_held: the network backlog resumes it (core.backlog); account: account_tick
             continue
         if sup.get("verdict") == "need_user" and his_alone(d, j):      # rule 15
@@ -443,14 +447,25 @@ def ask_held(d, c, rec) -> str:
 def act_push(d, c, rec) -> str:
     """Push item C on; returns the chat line, or '' when nothing could be pushed."""
     n = rec.get("pushes", 0) + 1
+    if n > MAX_PUSH or (rec.get("action") != "user_and_push" and d.pending.still_blocked(rec.get("why"))):
+        return ""
     if c["kind"] == "pending":
         it = d.pending.load(d.STATE, c["item"])
+        if (it["status"] not in ("open", "stuck") or it.get("closed") or it.get("depends_on")
+                or it.get("tries", 0) >= d.pending.MAX_TRIES
+                or (it.get("blocked_on") and not d.pending.clearance(rec.get("why")))
+                or d.pending.retired(it, d)):
+            return ""
         it.update(status="open", who="agent", cleared_from=it.get("blocked_on") or c["stopped"], blocked_on="",
                   cleared_by=i18n.t("server.patrol.cleared_by"), cleared_why=i18n.t("prompts.patrol.sep").join(x for x in (rec.get("why"), rec.get("message")) if x))
         d.pending.save(d.STATE, it)
         rec["pushes"] = n
         return i18n.t("server.patrol.handed_back", label=_label(c), step=c['stopped'], why=rec.get('why'))
     try:
+        job = d.read_job(c["job"])
+        if (job["status"] not in d.ENDED or d.continued_to(job) or _deliberate(job)
+                or d.pending.retired({"job": job["id"]}, d)):
+            return ""
         r = d.follow(c["job"], push_text(c, rec, n))
     except d.DispatchError as e:
         rec["pushes"] = MAX_PUSH

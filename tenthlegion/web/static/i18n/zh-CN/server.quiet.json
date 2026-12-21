@@ -1,0 +1,5 @@
+{
+  "server.quiet.quota": "⚠️ {ai} 的额度用完了，派单先停在原处（先停下的是 [{project}] {seq} 号），同样原因的不再逐条报；额度恢复或换一家 AI 后接着做，详情在 Agent 面板。",
+  "server.quiet.self": "{line}。不用你管，Tenth Legion 会自己处理。",
+  "server.quiet.autopush": "⚠️ 定期推送 GitHub 这一轮有 {n} 处没推上去（{first}）。不用你管，Tenth Legion 自己处理，下一轮自动再推。"
+}

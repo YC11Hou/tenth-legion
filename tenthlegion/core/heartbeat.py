@@ -17,6 +17,7 @@ from . import home as jvhome
 from . import backlog, tokens
 from . import hb_report, inboxwatch
 from . import i18n, owner, localtz
+from . import quiet as pushfilter
 from .claude import clean_reply
 from .config import (DRYRUN_FILE, HEARTBEAT_FILE, HEARTBEAT_REPORT_FILE, WATCHDOG_FILE, log, read_json, sync_claude_bin,
                      write_json)
@@ -81,6 +82,8 @@ class Heartbeat(threading.Thread):
             log.info("heartbeat already running, skip")
             return
         try:
+            if not self.dry and getattr(self, "initiative_wake", None):
+                self.initiative_wake.set()
             sync_claude_bin(self.cfg)
             quiet_now = self.in_quiet_hours() and not forced
             steps = [s for s in self.hb["steps"] if s.get("run_in_quiet")] if quiet_now else self.hb["steps"]
@@ -295,6 +298,9 @@ class Heartbeat(threading.Thread):
         if self.dry:
             self.dry_lines.append(text)
             log.info("dry run reply (not sent):\n%s", text)
+            return
+        text = pushfilter.gate(text, "heartbeat")      # a failed step or app update is told once, as a conclusion
+        if not text:
             return
         broadcast(self.channels, text, heartbeat=True)
 

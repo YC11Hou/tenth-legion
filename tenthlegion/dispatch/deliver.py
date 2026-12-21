@@ -29,12 +29,20 @@ from core import localtz  # noqa: E402 record clock (config record_timezone)
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
 from core import i18n  # noqa: E402 interface language (core/i18n.py)
+import jobfiles  # noqa: E402 (an ended job's log may sit gzipped in the archive)
 
 TZ = localtz.STORE
 REPORT_EXT = {".pdf", ".md"}
 DOC_NAMES = {"claude.md", "readme.md", "agents.md", "memory.md", "skill.md", "lessons.md", "changelog.md", "todo.md",
              # Tenth Legion context files regenerated while a job runs (PREFERENCES.md taken for a report)
-             "preferences.md", "recent.md", "mainlines.md", "map.md", "user.md", "soul.md", "identity.md", "tools.md", "heartbeat.md"}
+             "preferences.md", "recent.md", "mainlines.md", "map.md", "user.md", "soul.md", "identity.md", "tools.md", "heartbeat.md",
+             "tech.md"}     # context/TECH.md (techview index) attached to an M0155 verification
+JOBS = Path(__file__).resolve().parents[1] / "state" / "dispatch"
+WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch"}
+# Commands and script lines that only look at a file; a name the job meets only in these is someone else's report.
+READ_VERBS = {"ls", "cat", "grep", "rg", "find", "head", "tail", "sed", "stat", "wc", "file", "git", "du", "mdls", "shasum",
+              "md5", "pdftotext", "pdfinfo", "test", "[", "readlink", "realpath", "mdfind", "awk", "sort", "uniq", "cut", "xxd"}
+LOOK_RE = re.compile(r"\bprint\(|\.split\(|\.find\(|\bin str\(|\.count\(|\bgrep\b|\brg\b")
 SKIP_DIRS = {"node_modules", "__pycache__", "venv", "site-packages", "state", "var", "logs", "tests", "archive"}
 MAX_FILES = 3
 MAX_BYTES = 20 * 1024 * 1024        # core/rich.py's cap on one attachment
@@ -67,7 +75,55 @@ def _older(path, t0) -> bool:
     return bool(added) and min(added) < t0
 
 
-def reports(job, since=None) -> list:
+def _authored(job):
+    """Names of the files JOB itself wrote, from its own tool calls (its stream-json log); None when the log holds no tool
+ call to judge by. another job's PDF made during this one, only listed by it, was attached as its report."""
+    log = job.get("log") or (JOBS / f"{job['id']}.log" if job.get("id") else None)
+    try:
+        lines = jobfiles.read_text(log).splitlines() if log else []
+    except OSError:
+        return None
+    writes, shells, seen = [], [], False
+    for line in lines:
+        if '"tool_use"' not in line:
+            continue
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        for c in (ev.get("message") or {}).get("content") or [] if isinstance(ev, dict) else []:
+            if not isinstance(c, dict) or c.get("type") != "tool_use":
+                continue
+            seen, inp = True, c.get("input") or {}
+            if c.get("name") in WRITE_TOOLS:
+                writes.append(json.dumps(inp, ensure_ascii=False))     # the path and any script it writes
+            elif isinstance(inp.get("command"), str):
+                shells.append(inp["command"])
+    if not seen:
+        return None
+    return writes, shells
+
+
+def _wrote(path, authored) -> bool:
+    """PATH is this job's own: named by a write tool, or met in a shell line that is not only a look (ls / grep / a print)."""
+    writes, shells = authored
+    stem = Path(path).stem
+    if any(stem in w for w in writes):
+        return True
+    for sh in shells:
+        for seg in re.split(r"[;&|\n]+", sh):
+            if stem in seg:
+                head = (seg.split() or [""])[0].rsplit("/", 1)[-1]
+                if head not in READ_VERBS and not LOOK_RE.search(seg):
+                    return True
+    return False
+
+
+def _attached(text, path):
+    return f"](<{path}>)" in text or (not re.search(r"\s", str(path)) and f"]({path})" in text)
+
+
+def reports(job, since=None, *, body="") -> list:
     """Report files JOB produced in its project folder, newest first: a.pdf written or a.md created at or after it
  started; a.md beside a same-named.pdf is left out (the PDF is the report)."""
     root = Path(job.get("cwd") or "")
@@ -94,6 +150,29 @@ def reports(job, since=None) -> list:
             break
     pdfs = {p.with_suffix("") for _, p in found if p.suffix.lower() == ".pdf"}
     out = [p for _, p in sorted(found, reverse=True) if not (p.suffix.lower() == ".md" and p.with_suffix("") in pdfs)]
+    authored = _authored(job) if found else None
+    if authored is not None:
+        out = [p for p in out if _wrote(p, authored)]
+    # Concurrent jobs share a project. A timestamp alone cannot identify the owning matter.
+    def matter(path):
+        parts = path.relative_to(root).parts
+        if len(parts) >= 3 and parts[0] == "reports" and re.fullmatch(r"M[0-9]{4,}", parts[1]):
+            return parts[1]
+        if len(parts) == 2 and parts[0] == "reference":
+            match = re.match(r"^(M[0-9]{4,})(?=[-_.])", parts[1])
+            return match.group(1) if match else None
+        return None
+
+    explicit = {p for p in out if _attached(body or "", p)}
+    selected = {matter(p) for p in explicit if matter(p)}
+    if selected:
+        # Another job may use a session directory instead of a matter ID.
+        # Scope before MAX_FILES so its newer files cannot displace the named report.
+        out = [p for p in out if p in explicit or matter(p) in selected]
+    else:
+        mentioned = set(re.findall(r"(?<![A-Za-z0-9])M[0-9]{4,}(?![A-Za-z0-9])", job.get("prompt") or ""))
+        if mentioned:
+            out = [p for p in out if matter(p) is None or matter(p) in mentioned]
     kept = []
     for p in out:
         if len(kept) == MAX_FILES:
@@ -142,7 +221,7 @@ def substantive(final_text, log) -> str:
 def attach(text, files) -> str:
     """`![name](<path>)` lines (core/rich.py sends each as a file) for FILES the text does not already attach."""
     text = text or ""
-    shown = [p for p in files if f"](<{p}>)" in text or (not re.search(r"\s", str(p)) and f"]({p})" in text)]
+    shown = [p for p in files if _attached(text, p)]
     lines = [f"![{p.name}](<{p}>)" for p in files if p not in shown]   # a bare path with spaces never renders
     return (i18n.t("server.deliver.attach") + "\n".join(lines)) if lines else ""
 

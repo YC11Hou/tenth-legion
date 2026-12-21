@@ -57,7 +57,7 @@ def now_line(now=None):
     return i18n.t("prompts.voice.quick.now_line", place=place, t=t, WEEK=WEEK[t.weekday()])
 
 
-FLAGS = ["--model", MODEL, "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--system-prompt",
+FLAGS = ["--effort", "medium", "--model", MODEL, "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--system-prompt",
          owner.fill(SYSTEM), "--no-session-persistence", "--disable-slash-commands", "--json-schema", json.dumps(SCHEMA)]
 
 

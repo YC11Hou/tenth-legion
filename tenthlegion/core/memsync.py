@@ -81,6 +81,30 @@ def _shown(rel, line):
     return line if len(line) <= LINE_MAX else line[:LINE_MAX] + "…"
 
 
+def _changes(added, removed):
+    """Ignore only exact plain/code pairs. Never mask numbers or collapse distinct edits.
+ The privacy sweep can rewrite the snapshot between scans. Compare only candidate
+ changes, using the already loaded book, without waiting for key access.
+ """
+    if not added or not removed:
+        return added, removed
+    # An already swept journal can contain an identical line on both sides.
+    a, r = set(added) - set(removed), set(removed) - set(added)
+    if not a or not r:
+        return [line for line in added if line in a], [line for line in removed if line in r]
+    from . import veil
+    book = veil.book()
+    if book is None:
+        return [line for line in added if line in a], [line for line in removed if line in r]
+    for lines, other in ((a, r), (r, a)):
+        for line in tuple(lines):
+            code = book.coded(line)
+            if code != line and code in other:
+                lines.remove(line)
+                other.remove(code)
+    return [line for line in added if line in a], [line for line in removed if line in r]
+
+
 def scan(workspace):
     """Journal what changed in the tracked files since the last scan (any conversation's). Returns new entries."""
     ws, new = Path(workspace), []
@@ -98,6 +122,7 @@ def scan(workspace):
             old, cur = set(was), set(now)
             added = [l for l in now if l not in old]
             removed = [l for l in was if l not in cur]
+            added, removed = _changes(added, removed)
             if added or removed:
                 new.append({"t": stamp(), "file": rel, "added": added, "removed": removed})
         if new or first:
@@ -150,11 +175,15 @@ def render(entries):
     rows, more = [], set()
     for e in entries:
         lab = LABEL.get(e["file"], e["file"])
-        for sign, lines in (("+", e.get("added") or []), ("−", e.get("removed") or [])):
+        # Also handle old journal entries that a dormant conversation has not read.
+        added, removed = _changes(e.get("added") or [], e.get("removed") or [])
+        for sign, lines in (("+", added), ("−", removed)):
             for line in lines:
                 if len(rows) < NOTE_LINES:
                     rows.append(f"{sign} [{lab}] {_shown(e['file'], line)}")
                 else:
                     more.add(e["file"])
+    if not rows:
+        return ""
     tail = i18n.t("prompts.memsync.more", join=i18n.t('prompts.memsync.list_sep').join(sorted(more))) if more else ""
     return (i18n.t("prompts.memsync.note_head") + "\n".join(rows) + tail + "]")

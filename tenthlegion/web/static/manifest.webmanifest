@@ -3,7 +3,7 @@
   "short_name": "Tenth Legion",
   "start_url": "/#today",
   "display": "standalone",
-  "background_color": "#f7f7f5",
+  "background_color": "#f9f8f7",
   "theme_color": "#c15f3c",
   "icons": [
     {"src": "/static/icons/icon-180.png", "sizes": "180x180", "type": "image/png"},

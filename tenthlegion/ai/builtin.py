@@ -20,7 +20,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-from . import faults, gate, responses, store
+from . import effort, faults, gate, responses, store
 from .request import images_in, in_parts, structured
 
 CONTEXT_CHARS = 360_000         # about 100k tokens
@@ -151,11 +151,21 @@ def detail(text: str) -> str:
         return " ".join(text.split())[:300]
 
 
+def public_history(messages):
+    """Keep reasoning in the active tool exchange only, including on intermediate saves."""
+    return [{k: v for k, v in m.items() if k not in ("reasoning_items", "reasoning_content")} for m in messages]
+
+
+def add_usage(total, usage):
+    for key in ("input_tokens", "output_tokens"):
+        total[key] = total.get(key, 0) + (usage.get(key) or 0)
+
+
 class Builtin:
     def __init__(self, route, req, emit, sid, history, cwd):
         self.route, self.req, self.emit, self.sid, self.cwd = route, req, emit, sid, cwd
-        self.model = route.pick(req.get("--model") or "")
-        self.messages = history.get("messages") or []
+        self.model = route.pick(req.model)
+        self.messages = public_history(history.get("messages") or [])
         self.gate = gate.Gate(req.settings, cwd, sid)
         self.allowed = gate.limits(route.caps, req.tools)
         self.tools = [n for n in TOOLS if self.allowed is None or n in self.allowed]
@@ -188,24 +198,51 @@ class Builtin:
         pics = images_in(text) if self.images and "Read" in self.tools else []
         return {"role": "user", "content": [{"type": "text", "text": text}, *map(picture, pics)] if pics else text}
 
-    def save(self):
-        if self.req.persist:
-            store.save_session(self.sid, {"provider": self.route.provider, "runtime": "builtin", "messages": self.messages})
+    def save(self, pending=()):
+        if not self.req.persist:
+            return
+        messages = public_history(self.messages)
+        # Only the recovery copy needs placeholders. Never replay calls after an interruption.
+        messages.extend({"role": "tool", "tool_call_id": tc["id"],
+                         "content": "Interrupted before results were saved. Outcome unknown. Verify before retrying."}
+                        for tc in pending)
+        store.save_session(self.sid, {"provider": self.route.provider, "runtime": "builtin", "messages": messages})
 
-    def compact(self):
-        """Replace all but the newest messages with a summary; never split a tool call from its result."""
+    def compact(self, usage=None):
+        """Summarize every part in order. Commit only after every part has an answer."""
         cut = len(self.messages) - KEEP_MESSAGES
         while 0 < cut < len(self.messages) and self.messages[cut]["role"] == "tool":
             cut += 1
         if cut <= 0:
             return
-        old = "\n".join(f"[{m['role']}] {plain(m)}" for m in self.messages[:cut])[-CONTEXT_CHARS:]
-        ask = [{"role": "user", "content": "Summarize this conversation for its own continuation: decisions, facts, file paths, what is "
-                                           "done, what is open, what the user asked for in their words.\n\n" + old}]
-        with call(self.route, {"model": self.model, "messages": ask}, stream=False, session=self.sid) as r:
-            got = json.load(r)
-            text = responses.text(got) if responses.used(self.route) else got["choices"][0]["message"].get("content") or ""
-        self.messages = [{"role": "user", "content": "[Summary of the conversation so far]\n" + text}] + self.messages[cut:]
+        old = "\n".join(f"[{m['role']}] {plain(m)}" for m in self.messages[:cut])
+        instruction = ("Summarize this conversation for its own continuation: decisions, facts, file paths, what is "
+                       "done, what is open, what the user asked for in their words.\n\n")
+        summaries = []
+        # Balance the windows so a small overflow does not become a context-free fragment.
+        count = (len(old) + CONTEXT_CHARS - 1) // CONTEXT_CHARS
+        width = (len(old) + count - 1) // count
+        for start in range(0, len(old), width):
+            ask = [{"role": "user", "content": instruction + old[start:start + width]}]
+            with call(self.route, {"model": self.model, "messages": ask}, stream=False, session=self.sid) as r:
+                try:
+                    got = json.load(r)
+                    u = got.get("usage") or {}
+                    if usage is not None:
+                        add_usage(usage, {"input_tokens": u.get("prompt_tokens", u.get("input_tokens")),
+                                          "output_tokens": u.get("completion_tokens", u.get("output_tokens"))})
+                    if responses.used(self.route):
+                        text = responses.text(got) if got.get("status", "completed") == "completed" else ""
+                    else:
+                        choice = got["choices"][0]
+                        text = choice["message"].get("content") if choice.get("finish_reason") in (None, "stop") else ""
+                    if got.get("error") or not isinstance(text, str) or not text.strip():
+                        raise ApiError("Incomplete conversation summary")
+                except (ValueError, KeyError, IndexError, TypeError, AttributeError) as e:
+                    raise ApiError("Invalid conversation summary") from e
+            summaries.append(text)
+        summary = "[Summary of the conversation so far]\n" + "\n\n".join(summaries)
+        self.messages = [{"role": "user", "content": summary}] + self.messages[cut:]
         self.save()
 
     def turn(self, prompt: str):
@@ -213,24 +250,31 @@ class Builtin:
         schema = self.req.schema
         if schema:
             prompt += "\n\nReply with one JSON object only, no other text, matching this JSON schema:\n" + json.dumps(schema, ensure_ascii=False)
-        wanted = (self.req.tools or set()) - set(TOOLS)
+        wanted = set(self.req.tools or ()) - set(TOOLS)
         if wanted:
             return "", f"{', '.join(sorted(wanted))} is not available with {self.route.provider}", None, {}
         mark, usage, text = len(self.messages), {}, ""
         try:
             if sum(len(plain(m)) for m in self.messages) > CONTEXT_CHARS:
-                self.compact()
+                self.compact(usage)
                 mark = len(self.messages)
             self.messages.append(self.user(prompt))
-            for n in range(int(self.req.get("--max-turns") or MAX_ROUNDS)):
-                msg, usage = self.ask()
+            for n in range(int(self.req.max_turns or MAX_ROUNDS)):
+                msg, step = self.ask()
+                add_usage(usage, step)
                 self.messages.append(msg)
                 text = msg.get("content") or ""
-                if self.stopping or not msg.get("tool_calls"):
+                if not msg.get("tool_calls"):
                     break
+                calls = msg["tool_calls"]
+                self.save(pending=calls)
                 pics = []
-                for tc in msg["tool_calls"]:
+                for tc in calls:
+                    if self.stopping:
+                        return "", "Interrupted during tool execution", None, usage
                     self.messages.append(self.run(tc, pics))
+                if self.stopping:
+                    return "", "Interrupted during tool execution", None, usage
                 self.messages += pics           # only after every tool answer: the API wants those together
                 self.save()
                 for more in self.incoming():
@@ -240,7 +284,8 @@ class Builtin:
             answer = structured(text, schema) if schema else None
             if schema and answer is None:
                 self.messages.append({"role": "user", "content": "That was not the JSON object asked for. Reply with that object only."})
-                msg, usage = self.ask()
+                msg, step = self.ask()
+                add_usage(usage, step)
                 self.messages.append(msg)
                 text = msg.get("content") or ""
                 answer = structured(text, schema)
@@ -254,13 +299,16 @@ class Builtin:
         return text, "" if text.strip() else f"{self.route.provider} gave an empty answer", answer, usage
 
     def ask(self):
-        """One streamed model call: (assistant message, usage); thinking and text are shown as they come."""
+        """One streamed model call: (assistant message, usage); only public text is streamed."""
         body = {"model": self.model, "messages": [{"role": "system", "content": self.system()}, *self.messages]}
         if self.tools:
             body["tools"] = [{"type": "function", "function": {"name": n, "description": TOOLS[n][0], "parameters": {
                 "type": "object", "properties": TOOLS[n][1], "required": TOOLS[n][2]}}} for n in self.tools]
         text, think, calls, usage, open_, ended, sealed, got = "", "", {}, {}, {}, False, [], False
         self.emit.message_start()
+
+        if responses.used(self.route):
+            body["reasoning"] = {"effort": effort.supported(self.req.effort, ("medium", "high"))}
 
         def show(kind, piece):
             if kind not in open_:
@@ -278,7 +326,6 @@ class Builtin:
                         sealed += delta.get("reasoning_items") or []
                         if delta.get("reasoning_content"):
                             think += delta["reasoning_content"]
-                            show("thinking", delta["reasoning_content"])
                         if delta.get("content"):
                             text += delta["content"]
                             show("text", delta["content"])
@@ -295,8 +342,6 @@ class Builtin:
         if not ended:
             raise ApiError("API Error: Connection lost mid-response") if got else odd("no answer in the stream")
         use = {"input_tokens": usage.get("prompt_tokens") or 0, "output_tokens": usage.get("completion_tokens") or 0}
-        if think:
-            self.emit.assistant([{"type": "thinking", "thinking": think}], use)
         if text.strip():
             self.emit.text(text, use)
         msg = {"role": "assistant", "content": text or None}
@@ -323,6 +368,11 @@ class Builtin:
         else:
             why = "" if name in self.tools else gate.NO_GATE.format(tool=name) if "gates" not in self.route.caps else f"no tool named {name}"
         self.emit.tool(tid, name, inp)
+        if not why and name == "Bash":
+            if not isinstance(inp.get("command"), str) or not inp["command"].strip():
+                why = "A non-empty command is required."
+            elif any(inp.get(k, False) is not False for k in ("run_in_background", "background", "tty")):
+                why = "This shell supports foreground commands only. No command was started."
         why = why or self.gate.before(name, inp, tid)
         if why:
             out, bad = why, True

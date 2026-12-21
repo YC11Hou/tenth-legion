@@ -291,8 +291,7 @@ def fix_whatsapp():
 
 
 def fix_wechat():
-    if subprocess.run(["pgrep", "-x", "WeChat"], capture_output=True).returncode != 0:
-        run(["open", "-g", "-a", "WeChat"], timeout=10)
+    """Only restore the local reader. An offline client stays offline."""
     root = mcps_root() / "chat-mcp"
     code, out = run([sys.executable, "-c", "from wechat import reader; reader.ensure_server()"], timeout=20, cwd=str(root))
     return "started chat-reader through chat-mcp" if code == 0 else f"chat-reader start failed: {out}"

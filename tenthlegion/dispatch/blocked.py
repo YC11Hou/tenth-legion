@@ -99,6 +99,7 @@ sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core
 from core import home as jvhome  # noqa: E402 (the data root)
 from core import localtz  # noqa: E402 the user's local zone: what he is shown; records stay on TZ
 from core import i18n, owner  # noqa: E402 interface language of the chat lines and reminders
+from core import quiet as pushfilter  # noqa: E402 what reaches his chat carries no technical detail
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parent))
 import livecheck  # noqa: E402 the matter's live sources, read right before any nag (rule 12)
@@ -157,6 +158,8 @@ _DATE = r"(?<![\d./-])(?P<m>1[0-2]|0?[1-9])\s*[/\u6708]\s*(?P<d>3[01]|[12]\d|0?[
         r"(?:\s*(?P<h>[01]?\d|2[0-3])[:\uff1a](?P<mi>[0-5]\d))?"
 DUE_RES = (re.compile("(?:" + i18n.pattern("patterns.blocked.due_word") + r")[^\n\uff0c,\u3002\uff1b;\d]{0,12}" + _DATE, re.I),
            re.compile(_DATE + r"\s*(?:" + i18n.pattern("patterns.blocked.due_after") + ")", re.I))
+NOT_HIS_TAG = "says he is not needed: "
+NOT_NEEDED = re.compile(i18n.heard("patterns.blocked.not_needed"), re.I)
 LIVE_CODE = re.compile(r"(?:https?://)?[^\s<>()\uff08\uff09]*(?:qrlogin|swk_qr|singpass\.gov)[^\s<>()\uff08\uff09]*", re.I)
 
 
@@ -398,7 +401,11 @@ def admit(state, b, job) -> str:
 
 
 def not_his(rec) -> str:
-    """Rule 14: why this block is no step of his at all (a home-screen / Web Push ask while a native app is paired)."""
+    """Rule 14: why this block is no step of his at all (a home-screen / Web Push ask while a native app is paired, or the
+ agent's own words say the user is not needed:)."""
+    said = NOT_NEEDED.search(" ".join(str(rec.get(k) or "") for k in ("subject", "reason")))
+    if said:
+        return NOT_HIS_TAG + said.group(0)
     return pushroute.wrong_ask(" ".join(str(rec.get(k) or "") for k in ("channel", "subject", "reason", "entry")))
 
 
@@ -899,8 +906,11 @@ def drop_reminders(state, now=None, unremind=None) -> list:
 
 
 def tell_line(rec) -> str:
-    entry = i18n.t("server.blocked.entry", entry=no_code(rec['entry'])) if no_code(rec.get("entry")) else i18n.t("server.blocked.entry_none")
-    tried = i18n.t("server.blocked.tried", tried=rec['tried']) if rec.get("tried") else ""
+    """The chat line for a block: no job id, path or command in it, an entry only as a web link."""
+    link = URL.search(no_code(rec.get("entry")))
+    entry = i18n.t("server.blocked.entry", entry=link.group(0)) if link else i18n.t("server.blocked.entry_none")
+    tried = pushfilter.untech(rec.get("tried") or "")
+    tried = i18n.t("server.blocked.tried", tried=tried) if tried else ""
     who = i18n.t("server.blocked.who", project=rec['project'], job=rec['job']) if rec.get("job") else ""
     return i18n.t("server.blocked.tell", channel=rec['channel'], who=who, entry=entry, tried=tried,
                   reason=rec.get('reason') or i18n.t("server.blocked.reason"),
@@ -912,8 +922,10 @@ def settled_line(r) -> str:
     if not s:
         return i18n.t("server.blocked.recovered", channel=r['channel'])
     what = i18n.t("server.blocked.done") if s["kind"] == "done" else i18n.t("server.blocked.void")
-    return i18n.t("server.blocked.settled", subject=r.get('subject') or r['channel'], job=s['job'], what=what,
-                  evidence=s['evidence'][:60])
+    job = s['job'] if re.match(r"J\d{8}-", str(s.get('job') or "")) else ""
+    evidence = i18n.t("server.blocked.not_his_said") if str(s.get('evidence') or "").startswith(NOT_HIS_TAG) else s['evidence'][:60]
+    return i18n.t("server.blocked.settled", subject=r.get('subject') or r['channel'], job=job, what=what,
+                  evidence=pushfilter.untech(evidence))
 
 
 def note_closed(r):
@@ -988,11 +1000,11 @@ def tick(state, now=None, remind=None, unremind=None, recount=None) -> list:
                         if not r["reminder"].get("delete_told"):
                             r["reminder"]["delete_told"] = now
                             out.append((r.get("origin"), i18n.t("server.blocked.undelete", settled=settled_line(r),
-                                                                list=REMIND_LIST, title=rem['title'], detail=detail[-120:])))
+                                                                list=REMIND_LIST, title=pushfilter.untech(rem['title']), detail=detail[-120:])))
                         continue
                     r["reminder"]["deleted_at"] = rem.get("deleted_at") or now
                     out.append((r.get("origin"), i18n.t("server.blocked.deleted", settled=settled_line(r), list=REMIND_LIST,
-                                                        title=rem['title'])))
+                                                        title=pushfilter.untech(rem['title']))))
                 elif r.get("told_at"):
                     out.append((r.get("origin"), i18n.t("server.blocked.no_login", settled=settled_line(r))))
                 r["status"] = "closed"

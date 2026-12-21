@@ -29,6 +29,24 @@ document.addEventListener("wheel", (e) => { if (e.ctrlKey) e.preventDefault(); }
 
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
+// The phone's one relay socket carries every request in turn: a 64 KB piece of a picture in front of the catch-up or a message
+// holds them for seconds on a slow uplink. Asks a person
+// waits on go through hold; an upload sends its next piece only once none is out (at most LANE_HOLD), and a retry asleep in
+// its backoff wakes when the page comes back to the front (wake), not up to 8 s later.
+const LANE_HOLD = 4000;
+const Lane = (() => {
+  let busy = 0;
+  const waiters = [], naps = [];
+  const free = () => { if (!busy) waiters.splice(0).forEach((f) => f()); };
+  return {
+    hold: (p) => { busy++; return Promise.resolve(p).finally(() => { busy--; free(); }); },
+    clear: () => (busy ? new Promise((ok) => { waiters.push(ok); setTimeout(ok, LANE_HOLD); }) : Promise.resolve()),
+    nap: (ms) => new Promise((ok) => { const t = setTimeout(ok, ms); naps.push(() => { clearTimeout(t); ok(); }); }),
+    wake: () => naps.splice(0).forEach((f) => f()),
+    uploading: 0,
+  };
+})();
+
 // One request with a deadline over headers and body: on a lossy path a stalled connection must fail, not hang for minutes.
 async function attempt(path, opt, timeout, signal) {
   const c = new AbortController(), t = timeout && setTimeout(() => c.abort(), timeout);
@@ -135,6 +153,7 @@ function showLogin() { $("#app").hidden = true; $("#login").hidden = false; }
 
 function go(page) {
   if (!Pages.of(page)) page = Phone.home();       // an old bookmark or an older app may name a page this version lacks
+  selectDraft(page === "chat" ? Convs.id : null);
   S.page = page;
   $("#app").dataset.page = page;
   TabBar.select(page);
@@ -315,7 +334,7 @@ function drawDial(d, now) {
   let g = arc(lo, hi, R, "var(--track)", 14) + arc(lo, hi, RP, "var(--track)", 4, 1, "round");
   for (let m = lo; m <= hi; m += 60) {
     const a = ang(m), major = (m - lo) % 120 === 0, [x0, y0] = pt(a, R + 10), [x1, y1] = pt(a, R + (major ? 15 : 13));
-    g += `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" style="stroke:var(--text-3)" stroke-opacity="${major ? 0.95 : 0.65}" stroke-width="1.5" stroke-linecap="round"/>`;
+    g += `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" style="stroke:var(--text-3);stroke-width:var(--line-icon)" stroke-opacity="${major ? 0.95 : 0.65}" stroke-linecap="round"/>`;
     if (major) {
       const [tx, ty] = pt(a, R + 31);
       g += `<text x="${tx}" y="${(+ty + 4.2).toFixed(1)}" text-anchor="middle" class="rg-h" style="fill:var(--text-2)" >${String(m / 60).padStart(2, "0")}</text>`;
@@ -328,7 +347,7 @@ function drawDial(d, now) {
   }
   if (d.today) {
     const a = ang(nowMin), [x1, y1] = pt(a, R);
-    g += `<circle cx="${x1}" cy="${y1}" r="9" style="fill:var(--live)" fill-opacity=".22"/><circle cx="${x1}" cy="${y1}" r="5" style="fill:var(--live);stroke:var(--surface)" stroke-width="2"/>`;
+    g += `<circle cx="${x1}" cy="${y1}" r="9" style="fill:var(--live)" fill-opacity=".22"/><circle cx="${x1}" cy="${y1}" r="5" style="fill:var(--live);stroke:var(--surface);stroke-width:var(--line-data)"/>`;
   }
   svg.innerHTML = g;
   const run = d.running[0];
@@ -432,7 +451,7 @@ function renderWeek() {
       `<div class="r-${r.status === "running" ? "run" : r.status}"><i class="g"></i><span class="tm">${r.status === "todo" ? (r.slot ? r.slot.slice(0, 5) : "") : r.segs.length ? r.segs[0][0] : r.done_at || ""}</span><span>${cjk(esc(r.base))}</span></div>`).join("");
     const cnt = [[d.counts.done, t("ui.app.wkDone")], [d.counts.running, t("ui.app.wkRunning")], [d.counts.todo, t("ui.app.wkTodo")]].filter(([n]) => n).map(([n, l]) => `<b>${n}</b> ${l}`).join(" · ");
     return `<div class="card wday ${d.today ? "today" : ""}" data-date="${d.date}"><div class="wh"><b>${dayHd(d.header)}${d.today ? `<em>${t("ui.app.today")}</em>` : ""}</b>
-      <span class="cnt">${cnt || t("ui.app.nothingPlanned")}</span></div>${bars ? `<div class="bar">${bars}</div><div class="bar-ax"><span style="left:0">08</span><span style="left:33.333%">12</span><span style="left:66.667%">16</span><span style="left:100%">20</span></div>` : '<div style="height:10px"></div>'}
+      <span class="cnt">${cnt || t("ui.app.nothingPlanned")}</span></div>${bars ? `<div class="bar">${bars}</div><div class="bar-ax"><span style="left:0">08</span><span style="left:33.333%">12</span><span style="left:66.667%">16</span><span style="left:100%">20</span></div>` : '<div style="height:var(--sp-2)"></div>'}
       <div class="wrows">${rows || `<span class="muted small">${t("ui.app.empty")}</span>`}${d.rows.length > 8 ? `<span class="more small">${t("ui.app.moreRows", { n: d.rows.length - 8 })}</span>` : ""}</div>
       ${d.summary ? `<div class="sum">${t("ui.app.summary")}${cjk(esc(d.summary))}</div>` : ""}</div>`;
   }).join("");
@@ -465,7 +484,7 @@ function renderPrefs() {
   $("#mem").innerHTML = Object.entries(p.categories).map(([k, title]) => {
     const list = items.filter((x) => x.category === k).sort((a, b) => b.date.localeCompare(a.date));
     if (!list.length) return "";
-    return `<div class="mem-cat">${esc(title.replace(/^\S+\s/, ""))}</div>` + list.map((x) => `<div class="card pref ${x.status !== "active" ? "off" : ""}" data-id="${x.id}" style="margin-bottom:10px">
+    return `<div class="mem-cat">${esc(title.replace(/^\S+\s/, ""))}</div>` + list.map((x) => `<div class="card pref ${x.status !== "active" ? "off" : ""}" data-id="${x.id}" style="margin-bottom:var(--sp-2)">
       <div class="rule">${cjk(esc(x.rule))}</div>
       <div class="meta"><span class="pid">${x.id}</span><span class="nb">${x.date}</span><span class="tag">${esc(x.source)}</span>${x.scopes.map((s) => `<span class="tag">${esc(scopeName(s))}</span>`).join("")}${x.status !== "active" ? `<span class="nb">${x.status === "superseded" ? t("ui.app.supersededBy", { id: x.superseded_by }) : t("ui.app.retired")}</span>` : ""}</div>
       ${x.status === "active" ? `<div class="acts"><button class="btn ghost small" data-p="edit">${t("ui.app.rewrite")}</button><button class="btn ghost danger small" data-p="retire">${t("ui.app.retire")}</button></div>` : ""}</div>`).join("");
@@ -577,6 +596,46 @@ function attsHtml(atts) {
 // The answer as ChatGPT / Grok stream it: each lane's answer (mind.js) is drawn under the reasoning box as the reply
 // itself and revealed a few characters per frame (the server sends 0.2 s batches), so it flows in instead of jumping.
 // `shown` maps an answer step to how much of it is on screen; the reply that ends the turn waits until it is all out.
+// Only an unambiguous foreground round from this device. Never send message text or a client id.
+let replyClock = null;
+function timeReply(item) {
+  const c = replyClock;
+  if (!c) return;
+  if (item.role === "user") {
+    if (item.cid !== c.cid || item.inserted) replyClock = null;
+    else if (!c.id) { c.id = item.id; c.ack = Math.round(performance.now() - c.start); }
+    return;
+  }
+  if (!c.id || !item.trace || item.notice || item.job || item.voice || c.done != null) return;
+  if (S.turn && Mind.lanes(S.turn).some((lane) => lane !== "main")) { replyClock = null; return; }
+  c.done = Math.round(performance.now() - c.start);
+  c.reply = item.id;
+  visibleReply();
+}
+function visibleReply() {
+  const c = replyClock;
+  if (!c?.id || c.checking || (c.first != null && c.done == null)) return;
+  c.checking = true;
+  // Recheck after a paint opportunity. A hidden tab, a held answer and a trace are not visible output.
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    c.checking = false;
+    if (replyClock !== c) return;
+    if (document.hidden || S.page !== "chat") { replyClock = null; return; }
+    if (c.first == null) {
+      const el = c.reply ? document.querySelector('.msg.tenthlegion[data-mid="' + CSS.escape(c.reply) + '"] > :is(p,ul,ol,pre,blockquote,h1,h2,h3)')
+        : document.querySelector('#turn .answer[data-lane="main"]:not(.held)');
+      const r = el?.getBoundingClientRect();
+      if (r?.width && r.height && r.bottom > 0 && r.top < innerHeight && r.left < innerWidth && r.right > 0 && el.textContent.trim())
+        c.first = Math.round(performance.now() - c.start);
+    }
+    if (c.done == null) return;
+    replyClock = null;
+    fetch("/api/client/metrics", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "replyTiming", id: c.id, ack: c.ack, first: c.first ?? null, done: c.done }) }).catch(() => {});
+  }));
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) replyClock = null; });
+
 const Typer = { shown: new Map(), frame: 0, waits: [] };
 const typed = (st) => (Typer.shown.has(st.id) ? Math.min(Typer.shown.get(st.id), st.text.length) : st.text.length);
 // Several lanes answering at once: each slot names its lane. Held text (not final yet) is faded with its reason.
@@ -613,6 +672,7 @@ function paintAnswer(st) {
   const el = S.page === "chat" && $(`#turn .answer[data-sid="${CSS.escape(st.id)}"]`);
   if (!el || el.classList.contains("held")) return renderTurn();
   el.innerHTML = md(st.text.slice(0, typed(st)));
+  visibleReply();
   followChat();
 }
 
@@ -733,7 +793,7 @@ function msgHtml(m, lazy) {   // lazy: the chat list, whose traces are drawn as 
     // a message still in the outbox (outbox.js): spinner, or a red "!" to tap, on the left of the bubble
     const ob = !m.ob ? "" : m.ob === "err" ? `<button type="button" class="ob-st err" data-ob="${esc(m.cid)}" aria-label="${t("ui.app.obRetryAria")}" title="${esc(t("ui.app.obRetryTitle", { err: m.obErr || t("ui.app.obNotSent") }))}">!</button>`
       : `<span class="ob-st spin" role="img" aria-label="${t("ui.app.sending")}"></span>`;
-    return `<div class="msg user${m.inserted ? " inserted" : ""}${m.ob ? " ob-" + m.ob : ""}" data-mid="${esc(m.id)}">${ob}${attsHtml(m.atts)}${m.text ? `<div class="tx">${esc(m.text).replace(/\n/g, "<br>")}</div>` : ""}
+    return `<div class="msg user${m.inserted ? " inserted" : ""}${m.ob ? " ob-" + m.ob : ""}" data-mid="${esc(m.id)}" data-cid="${esc(m.cid || "")}">${ob}${attsHtml(m.atts)}${m.text ? `<div class="tx">${esc(m.text).replace(/\n/g, "<br>")}</div>` : ""}
       <span class="ts">${m.voice ? VTAG : ""}${m.inserted ? `<span class="ins">${t("ui.app.inserted")}</span>` : ""}${wallHm(m.ts)}</span></div>`;
   }
   if (isNotice(m)) return `<div class="msg tenthlegion notice" data-mid="${esc(m.id)}"><span class="nt">${esc(noticeText(m.text))}</span><span class="ts">${wallHm(m.ts)}</span></div>`;
@@ -1015,6 +1075,7 @@ function renderTurn() {
     Trace.settle(el);
   });
   else renderChat();
+  visibleReply();
   followChat();
 }
 
@@ -1095,7 +1156,7 @@ async function loadChat(limit, opt) {
   const conv = Convs.id, seen = Jobs.at;   // the conversation on screen (convs.js); an answer for one switched away from is dropped
   let r;
   try { r = await api(`/api/chat?conv=${encodeURIComponent(conv)}` + (limit ? `&limit=${limit}` : "") + (Pics.on() ? "&brief=1" : "") + lite() + (opt === CHAT_ALL ? "&panel=0" : ""), undefined, opt); }
-  catch (e) { if (conv !== "home" && new RegExp(window.t("ui.pat.noConv")).test(e.message || "")) { Convs.open("home"); return; } throw e; }
+  catch (e) { if (conv === Convs.id && conv !== "home" && new RegExp(window.t("ui.pat.noConv")).test(e.message || "")) { Convs.open("home"); return; } throw e; }
   if (conv !== Convs.id || (r.conv && r.conv !== conv)) return;
   ChatCache.fresh();   // the cached list painted at start goes whole; this answer takes its place
   const held = new Map(S.chat.map((m) => [m.id, m]));
@@ -1147,6 +1208,7 @@ function onChatItem(item, how) {
   }
   const at = S.chat.findIndex((m) => m.id === item.id), fresh = at < 0;
   if (!fresh) item = Trace.kept(item, S.chat[at]);
+  if (fresh) timeReply(item);
   if (item.cid) Outbox.seen([item]);
   if (fresh) S.chat.push(item);
   else S.chat[at] = item;   // the same reply again: its background subagents reported more steps (server.py _fold_bg)
@@ -1174,6 +1236,7 @@ function onChatItem(item, how) {
 // keeps it, faded, until the new one replaces it in place; a lane that ends while others go on ("lane_end") keeps its
 // text until its reply lands; a turn ending with nothing sent marks its text so for a moment.
 function onTurn(ev) {
+  S.turnHeard = Date.now();   // catchUp: an answer asked before this is older than what the stream just said
   if (ev.op === "start") { S.turn = newTurn(ev.turn); Typer.shown.clear(); S.mindOpen = null; S.mindTab = null; }
   else if (ev.op === "recheck") {
     if (!S.turn) return;
@@ -1277,6 +1340,45 @@ function askPanel() {
 // Composer growth + task panel: the chat keeps clear of everything the dock holds, also when only the panel changed.
 const composeX = () => document.documentElement.style.setProperty("--compose-x", Math.max(0, $("#dock").offsetHeight - 52) + "px");
 
+// Only the visible draft lives in the dock. Park the rest in page memory, never in storage or metrics.
+// Today and Week share their own instruction box. Quoted text is part of the textarea value.
+const drafts = new Map();
+let draftOwner, composing = false, draftEpoch = 0;
+function parked(owner) {
+  if (!drafts.has(owner)) drafts.set(owner, { value: "", atts: [] });
+  return drafts.get(owner);
+}
+
+function draftBox(owner) {
+  return owner === draftOwner ? $("#say") : parked(owner);
+}
+
+function selectDraft(owner) {
+  if (owner === draftOwner) return;
+  const box = $("#say");
+  if (draftOwner !== undefined) {
+    if (composing || document.activeElement === box) box.blur();
+    composing = false;
+    Commands.close();
+    if (box.value || S.atts.length) drafts.set(draftOwner, {
+      value: box.value, atts: S.atts, start: box.selectionStart, end: box.selectionEnd
+    });
+  }
+  const next = drafts.get(owner);
+  drafts.delete(owner);
+  draftOwner = owner;
+  draftEpoch++;
+  S.atts = next?.atts || [];
+  box.value = next?.value || "";
+  if (next?.start != null) box.setSelectionRange(next.start, next.end);
+  renderTray();
+}
+
+function hasDraft(owner) {
+  const d = drafts.get(owner);
+  return owner === draftOwner ? !!($("#say").value || S.atts.length || composing || Voice.active()) : !!(d?.value || d?.atts.length);
+}
+
 function fitSay() {
   const t = $("#say");
   t.style.height = "auto";
@@ -1287,7 +1389,8 @@ function fitSay() {
 }
 
 // Every write to the box goes through here: typing and tray changes reach fitSay by their events, code calls setSay.
-function setSay(text) {
+function setSay(text, owner = draftOwner) {
+  if (owner !== draftOwner) { parked(owner).value = text; return; }
   $("#say").value = text;
   fitSay();
 }
@@ -1341,10 +1444,23 @@ async function sideDoor() {
 
 // Sends the file piece by piece: a lost connection costs one piece, and the tray shows how far it got.
 async function upload(a, b) {
+  Lane.uploading++;
+  try { return await uploadPieces(a, b); } finally { Lane.uploading--; }
+}
+async function uploadPieces(a, b) {
   const id = a.key.replace(/[^0-9a-z]/g, "") + Date.now().toString(36);
   let door = await sideDoor(), doorMiss = 0;
   if (!door && S.via === "funnel" && !S.routeNoted) { S.routeNoted = true; toast(ROUTE_NOTE, false, 7000); }
   for (let at = 0, miss = 0; ;) {
+    if (!door) {
+      await Lane.clear();
+      if (miss) {   // the last piece was cut: it may have landed, only its answer lost; ask before resending it
+        const q = new URLSearchParams({ id, at, name: a.name, last: "0", ask: "1" });
+        const had = await attempt("/api/chat/upload/chunk?" + q, { method: "POST", body: new ArrayBuffer(0) }, CHUNK_TIMEOUT).catch(() => null);
+        if (had && had.r.ok && had.data.files) return had.data.files[0];
+        if (had && had.r.ok && Number.isInteger(had.data.size) && had.data.size <= b.size) at = had.data.size;
+      }
+    }
     const end = Math.min(at + (door ? DOOR_CHUNK : CHUNK), b.size), last = end >= b.size;
     const q = new URLSearchParams({ id, at, name: a.name, last: last ? "1" : "0" });
     // An ArrayBuffer, not a Blob: WebKit hands a Blob body to the iPhone app's tenthlegion:// handler as empty.
@@ -1355,7 +1471,7 @@ async function upload(a, b) {
     catch (e) {
       if (door) { if (++doorMiss >= 2) { door = null; sideDoor.at = 0; } continue; }   // the tunnel failed: same piece over Funnel
       if (++miss >= CHUNK_TRIES) throw new Error(t("ui.app.netUnstable"));
-      await sleep(Math.min(1500 * miss, 8000));
+      await Lane.nap(Math.min(1500 * miss, 8000));
       continue;
     }
     if (door && got.r.status === 403) { door = null; sideDoor.at = 0; continue; }   // a new tunnel or token since: ask again later
@@ -1387,19 +1503,20 @@ function rememberPastes(atts) {
   try { localStorage.setItem(SENT_PASTES, JSON.stringify(sentPastes)); } catch (e) { /* kept in memory */ }
 }
 
-function addFiles(files, pasteKeys = []) {
+function addFiles(files, pasteKeys = [], owner = draftOwner) {
+  const tray = owner === draftOwner ? S.atts : parked(owner).atts;
   for (const [i, f] of files.entries()) {
-    if (S.atts.length >= MAX_ATTS) { toast(t("ui.app.maxAtts", { n: MAX_ATTS }), true); break; }
+    if (tray.length >= MAX_ATTS) { toast(t("ui.app.maxAtts", { n: MAX_ATTS }), true); break; }
     if (f.size > MAX_FILE) { toast(t("ui.app.tooBig", { name: f.name || t("ui.app.file") }), true); continue; }
     const img = (f.type || "").startsWith("image/");
     const a = { key: Math.random().toString(36).slice(2), name: f.name || (img ? "image.png" : "file"), state: "up", url: img ? URL.createObjectURL(f) : "", paste: pasteKeys[i] || "" };
     a.file = f;   // kept by the outbox (IndexedDB) while the message waits, so a reload can upload it again
     a.up = shrink(f, a).then((b) => upload(a, b));
     a.done = a.up.then((d) => { a.id = d.id; a.state = "ok"; })
-      .catch((e) => { a.state = "err"; toast(t("ui.app.uploadFailed", { msg: e.message }), true, 5000); }).finally(renderTray);
-    S.atts.push(a);
+      .catch((e) => { a.state = "err"; toast(t("ui.app.uploadFailed", { msg: e.message }), true, 5000); }).finally(() => { if (S.atts.includes(a)) renderTray(); });
+    tray.push(a);
   }
-  renderTray();
+  if (owner === draftOwner) renderTray();
 }
 
 // Images pasted or dropped on Today / Week are meant for Tenth Legion: switch to the chat and attach them there.
@@ -1420,12 +1537,17 @@ function dropAtt(key) {
 // A chat message goes into the outbox (outbox.js) and shows at once; the button and the box are free for the next one.
 function submitDock(e) {
   e.preventDefault();
-  if (sendable() && !Voice.thenSend(sendBox)) sendBox();
+  if (composing || !sendable()) return;
+  const epoch = draftEpoch;
+  // A delayed voice submit must never send the next box, even after a round trip.
+  if (!Voice.thenSend(() => { if (epoch === draftEpoch) sendBox(); })) sendBox();
 }
 
 function sendBox() {
+  const tap = Date.now();
   const text = $("#say").value.trim(), slash = S.page !== "chat" && text.startsWith("/");   // commands always go to the chat
   const chat = S.page === "chat" || slash, atts = chat ? S.atts.slice() : [];
+  if (S.page === "chat" && draftOwner !== Convs.id) return;
   if (!text && !atts.length) return;
   Voice.taken(text);
   if (!chat) return sayTimeline(text);
@@ -1434,16 +1556,21 @@ function sendBox() {
   renderTray();
   rememberPastes(atts);
   if (slash) go("chat");
-  Outbox.add(text, atts);
+  const start = performance.now(), sample = !replyClock && !S.turn && !Outbox.size && !document.hidden && !text.startsWith("/");
+  const sent = Outbox.add(text, atts, tap);
+  replyClock = sample ? { start, cid: sent.cid } : null;
+  visibleSend(sent, "feedback");
   scrollChat();   // sending is the one moment the page goes to the bottom on its own
 }
 
-// The server has a queued message: as the old direct send did, the placeholder card and dictation clean-up.
-function landed(r, text) {
-  // iOS dictation can put the words back after the box was cleared; once delivered they must not look unsent.
-  if ($("#say").value.trim() === text) setSay("");
+// The server has a queued message: the placeholder card, and dictation clean-up in its own conversation only.
+function landed(r, text, conv, tap) {
+  if (conv !== Convs.id) return;
+  // iOS dictation can put the words back after the box was cleared; words typed again since the tap are his next draft.
+  if (conv === draftOwner && !(S.typedAt > (tap || 0)) && $("#say").value.trim() === text) setSay("");
   if (!S.turn && !text.startsWith("/") && !r.dup) {
     const t = S.turn = newTurn({ pending: true });
+    S.turnHeard = Date.now();
     setTimeout(() => { if (S.turn === t) { S.turn = null; renderTurn(); } }, 20000);   // nothing started: drop the placeholder
   }
   if (r.item) onChatItem(r.item);
@@ -1461,7 +1588,7 @@ async function sayTimeline(text) {
   try {
     const r = await api("/api/timeline/say", { text, cid, date: S.day || sgtNow().date }, retry);
     S.unsent = null;
-    if ($("#say").value.trim() === text) setSay("");
+    if (draftBox(null).value.trim() === text) setSay("", null);
     if (r.dup) refreshWeek();
     else if (r.via === "direct") { S.week = r.week; toast(confirmText(r.action, r.args, r.lines)); renderAll(); }
     else toast(t("ui.app.handedOver"));
@@ -1471,7 +1598,7 @@ async function sayTimeline(text) {
     if (!(new RegExp(t("ui.pat.netError")).test(err.message || "") || err.message === t("ui.app.netUnstable"))) fetch("/api/client/metrics", { method: "POST", headers: { "Content-Type": "application/json" },   // i18n: data match on the error text
       body: JSON.stringify({ send_error: String(err.message), stack: String(err.stack || "").slice(0, 600), chat: S.chat.length, page: S.page, turn: !!S.turn }) }).catch(() => {});
     S.unsent = { text, cid };
-    if (!$("#say").value.trim()) setSay(text);
+    if (!draftBox(null).value.trim()) setSay(text, null);
   } finally { S.saying = null; }
 }
 
@@ -1479,6 +1606,10 @@ function wireChat() {
   if (typeof ResizeObserver === "function") new ResizeObserver(composeX).observe($("#dock"));   // the agent panel opening / closing 
   const say = $("#say");
   $("#dock").onsubmit = submitDock;
+  say.addEventListener("compositionstart", () => { composing = true; });
+  say.addEventListener("compositionend", () => { composing = false; });
+  say.addEventListener("blur", () => { composing = false; });   // an engine that misses compositionend never locks the send button
+  say.addEventListener("keydown", () => { S.typedAt = Date.now(); }, true);
   say.addEventListener("input", fitSay);
   say.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); $("#dock").requestSubmit(); }
@@ -1489,12 +1620,16 @@ function wireChat() {
     const files = cd ? [...cd.items].filter((i) => i.kind === "file").map((i) => i.getAsFile()).filter(Boolean) : [];
     if (!files.length || !$("#sheet").hidden || $("#app").hidden) return;
     if (!cd.getData("text/plain")) e.preventDefault();
+    const owner = Convs.id, epoch = draftEpoch;
     const keys = await Promise.all(files.map(fileKey)), fresh = files.map((f, i) => [f, keys[i]]).filter(([, k]) => !sentPastes.includes(k));
     if (fresh.length < files.length) toast(t("ui.app.pasteDup"), false, 5000);
+    if (epoch !== draftEpoch) return addFiles(fresh.map(([f]) => f), fresh.map(([, k]) => k), owner);
     attachHere(fresh.map(([f]) => f), fresh.map(([, k]) => k));
   });
   $("#btn-attach").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("#file-pick").click(); } };
-  $("#file-pick").onchange = (e) => { addFiles([...e.target.files]); e.target.value = ""; };
+  let pickerOwner;
+  $("#file-pick").onclick = () => { pickerOwner = draftOwner; };
+  $("#file-pick").onchange = (e) => { addFiles([...e.target.files], [], pickerOwner); pickerOwner = undefined; e.target.value = ""; };
   $("#att-tray").onclick = (e) => { const b = e.target.closest(".rm"); if (b) dropAtt(b.parentElement.dataset.k); };
   const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
   document.addEventListener("dragover", (e) => { if (!hasFiles(e)) return; e.preventDefault(); $("#drop-veil").hidden = false; });
@@ -1563,14 +1698,17 @@ function wireChat() {
 // A silently dead stream never fires onerror, so replies would stop arriving: the server pings every 20 s, a gap means reconnect.
 // Back from the background (iOS suspends the app and drops its sockets) the stream is reopened at once and the chat caught up.
 function watchEvents() {
-  const stale = () => { if (!document.hidden && S.es && Date.now() - S.sseAt > SSE_STALE) connectEvents(); };
+  beginFront();
+  const stale = () => { if (!document.hidden && S.es && Date.now() - S.sseAt > SSE_STALE) { streamMetric("down"); connectEvents(); } };
   setInterval(stale, 5000);
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) { S.hiddenAt = Date.now(); return; }
+    if (document.hidden) { streamMetric("background"); S.hiddenAt = Date.now(); return; }
+    beginFront();
     S.backAt = Date.now();
     S.uiOff = false; Fresh.again();
     if (S.hiddenAt && Date.now() - S.hiddenAt > SSE_SLEPT) connectEvents(); else stale();
     catchUp();
+    Lane.wake();   // an upload asleep in its backoff goes on, after the catch-up (Lane.clear)
   });
   addEventListener("pageshow", () => catchUp());
   addEventListener("online", () => catchUp());
@@ -1599,8 +1737,9 @@ function askAfter(conv, id) {
   const ask = () => {
     const c = new AbortController();
     stops.push(c);
-    const t0 = performance.now();
-    return api(`/api/chat?conv=${encodeURIComponent(conv)}&after=${encodeURIComponent(id)}` + (lite() && `&limit=${CHAT_FIRST}${lite()}`), undefined, { timeout: SYNC_WAIT, tries: 1, signal: c.signal }).then((r) => Object.assign(r, { net: Math.round(performance.now() - t0) }));
+    const t0 = performance.now(), asked = Date.now(), won = stops.length;   // won: 1 = the first ask, 2 = the one sent again after SYNC_HEDGE
+    return Lane.hold(api(`/api/chat?conv=${encodeURIComponent(conv)}&after=${encodeURIComponent(id)}` + (lite() && `&limit=${CHAT_FIRST}${lite()}`), undefined, { timeout: SYNC_WAIT, tries: 1, signal: c.signal }))
+      .then((r) => Object.assign(r, { net: Math.round(performance.now() - t0), asked, won }));
   };
   const again = async () => { await sleep(SYNC_HEDGE); if (done) throw new Error("answered"); return ask(); };
   const mine = { key };
@@ -1620,7 +1759,7 @@ function takeAfter(r, last) {
   if (r.more && r.items.length) S.gap = { after: S.gap ? S.gap.after : last.id, before: r.items[0].id, left: (r.left || 0) + (S.gap ? S.gap.left + before : 0) };
   onChatItems(r.items);
   r.drawn = Math.round(performance.now() - t0);
-  S.took = { net: r.net, draw: r.drawn };
+  S.took = { net: r.net, draw: r.drawn, won: r.won };
   S.fetched = (S.fetched || 0) + r.items.length;   // with fillGap: how many of the newest came from the server in a row
   return (r.added = S.chat.length - before);
 }
@@ -1680,18 +1819,25 @@ function catchUp() {
     takeAfter(r, last);
     if (S.gap) fillGap().catch(() => {});
     else if (r.more) loadChat(0, CHAT_ALL).catch(() => {});
-    if (!sseLive()) {   // no live stream to tell the turn's start / end: the answer's view of it stands
-      if (!r.turn && !r.pending && S.turn && !S.turn.ending) S.turn = null;
-      else if (r.turn && !S.turn) S.turn = newTurn(r.turn);
-      renderTurn();
-      if (Date.now() - Jobs.at > SYNC_IDLE) askPanel();   // nor to push the agents
-    }
+    // The answer's turn state stands unless the stream told something after it was asked: a stream that reopens never
+    // replays the end it missed while the app slept.
+    if (!sseLive() || (S.turnHeard || 0) <= r.asked) { syncTurn(r); renderTurn(); }
+    if (!sseLive() && Date.now() - Jobs.at > SYNC_IDLE) askPanel();   // no stream to push the agents either
   })().catch(() => { S.syncAt = Date.now() - SYNC_IDLE; }).finally(() => {   // failed (socket being swapped): again on the next tick
     if (S.syncing !== run) return;
     S.syncing = null;
     if (S.syncAgain) { S.syncAgain = false; catchUp(); }
   });
   return S.syncing;
+}
+
+// The live card from the server's own state: none there ends ours (a sent message's placeholder keeps its own 20 s), another
+// turn there replaces a stale one, the same turn keeps what this page streamed.
+function syncTurn(r) {
+  const t = S.turn;
+  if (r.turn) {
+    if (!t || t.pending || t.ending || Math.abs(t.started - r.turn.started) > 1) { S.turn = newTurn(r.turn); Typer.shown.clear(); }
+  } else if (t && !t.ending && !t.pending && !r.pending) S.turn = null;
 }
 
 function connectEvents() {
@@ -1701,6 +1847,8 @@ function connectEvents() {
   S.sseAt = Date.now();
   $("#live").classList.remove("on");
   es.onopen = () => {
+    if (es !== S.es) return;
+    streamMetric("open");
     S.sseAt = Date.now();
     Reach.fine();
     $("#live").classList.add("on");
@@ -1709,8 +1857,9 @@ function connectEvents() {
     const seen = Jobs.at;   // the server sends the agents on every open; a stream that did not is made up for
     setTimeout(() => { if (S.es === es && Jobs.at === seen) askPanel(); }, PANEL_DUE);
   };
-  es.onerror = () => { $("#live").classList.remove("on"); Jobs.lose(S.heardAt); Reach.trouble(); if (Date.now() - (S.syncAt || 0) > SYNC_DUE) catchUp(); };
+  es.onerror = () => { if (es !== S.es) return; streamMetric("down"); $("#live").classList.remove("on"); Jobs.lose(S.heardAt); Reach.trouble(); if (Date.now() - (S.syncAt || 0) > SYNC_DUE) catchUp(); };
   es.onmessage = async (e) => {
+    if (es !== S.es) return;
     S.sseAt = S.heardAt = Date.now();
     Reach.fine();
     const ev = JSON.parse(e.data);
@@ -1730,7 +1879,7 @@ function connectEvents() {
     }
     else if (ev.type === "timeline") { refreshWeek(); Modules.timeline(); }
     else if (ev.type === "heartbeat") Heartbeat.onNew();
-    else if (ev.type === "ui") { onUi(ev.v); onLang(ev.lang); Modules.stamp(ev.mods); }
+    else if (ev.type === "ui") { streamMetric("beat"); onUi(ev.v); onLang(ev.lang); Modules.stamp(ev.mods); }
   };
 }
 
@@ -1772,7 +1921,7 @@ function pageIdle() {
   const page = $("#page-" + S.page), still = Date.now() - (S.inputAt || 0) > UI_IDLE || (S.inputAt || 0) < (S.backAt || 0);   // or untouched since he came back
   const atEnd = S.stick && nearBottom();
   const placed = S.page === "chat" ? atEnd || !$("#chat .st.full") : document.body.scrollTop < 8 && !(page && page.querySelector("details[open]"));
-  if (!still || !placed || !$("#sheet").hidden || !$("#lightbox").hidden || Rich.viewing() || Rich.playing() || $("#say").value.trim() || Voice.active() || Incognito.active() || VoiceLog.active()) return false;
+  if (!still || !placed || !$("#sheet").hidden || !$("#lightbox").hidden || Rich.viewing() || Rich.playing() || $("#say").value.trim() || S.atts.length || [...drafts.values()].some((d) => d.value || d.atts.length) || Voice.active() || Incognito.active() || VoiceLog.active()) return false;
   return true;
 }
 
@@ -1785,6 +1934,7 @@ function reloadIfIdle() {
   }
   try {
     sessionStorage.setItem("jv-open-traces", JSON.stringify([...S.openTraces]));
+    sessionStorage.setItem("jv-reloaded", "1");   // the next cold open is this automatic reload, not one he made
     const line = $(".top").getBoundingClientRect().bottom;
     const on = S.page === "chat" && !atEnd && [...$$("#chat > [data-mid]")].find((m) => m.getBoundingClientRect().bottom > line);
     if (on) sessionStorage.setItem("jv-chat-place", JSON.stringify({ mid: on.dataset.mid, y: on.getBoundingClientRect().top }));
@@ -1877,6 +2027,7 @@ function wire() {
     }
   };
   wireChat();
+  Convs.init({ hasDraft, switched: switchConv, jump: jumpToMessage, buzz: (k) => typeof Phone !== "undefined" && Phone.buzz(k) });
   Jobs.wire();
   let shownDate = sgtNow().date;
   setInterval(() => {
@@ -1893,13 +2044,15 @@ function wire() {
 // With the device's store painted (chatcache.js) it only asks for what came after the store's newest message, appended in
 // place, never a whole replace.
 async function firstLoad() {
+  let kind = "cold";
+  try { if (sessionStorage.getItem("jv-reloaded")) kind = "reload"; sessionStorage.removeItem("jv-reloaded"); } catch { /* private storage */ }
   const t0 = performance.now(), stored = S.synced === chatConv() && S.chat.some((m) => m.id);
   if (stored) askPanel();   // the after= answer carries no panel; asked beside it, not once it is in (43 s on 12/15)
   for (let n = 1; ; n++) {
     try {
       const got = stored ? await syncFromStore() : null;
       if (got === null) await loadChat(CHAT_FIRST);
-      return openMetric("cold", stored ? (got === null ? "store-reset" : "store") : "server", t0, got ? got.added : 0, { at: Math.round(performance.now()), tries: n, ...(got && { net: got.net, draw: got.draw }) });
+      return openMetric(kind, stored ? (got === null ? "store-reset" : "store") : "server", t0, got ? got.added : 0, { at: Math.round(performance.now()), tries: n, ...(got && { net: got.net, draw: got.draw }) });
     } catch (e) { if (!$("#login").hidden) throw e; await sleep(Math.min(1000 * n, 5000)); }
   }
 }
@@ -1937,24 +2090,86 @@ const Stall = (() => {
   document.addEventListener("visibilitychange", () => (document.hidden ? stop() : watch()));
   return { watch, stop, take: () => { tick(); const w = Math.round(Math.max(0, worst)); worst = 0; return w; } };
 })();
+// Sample a painted frame. Never credit a hidden tab, offscreen bubble or a pending item as a delivered update.
+function visibleSend(e, stage) {
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (document.hidden || S.page !== "chat") return;
+    const bubble = document.querySelector('#chat [data-cid="' + CSS.escape(e.cid) + '"]');
+    if (!bubble || (stage === "updated" && bubble.dataset.mid.startsWith("ob-"))) return;
+    const box = bubble.getBoundingClientRect(), view = $("#chat").getBoundingClientRect();
+    if (box.width && box.height && box.bottom > Math.max(0, view.top) && box.top < Math.min(innerHeight, view.bottom))
+      report({ kind: stage, cid: e.cid, tap: e.t, ms: Date.now() - e.t });
+  }));
+}
+
+let frontId = "", frontAt = 0, lastBeat = 0, broken = false;
+function streamMetric(event) {
+  if (!frontId || document.hidden && event !== "background") return;
+  const now = Date.now(), gap = now - lastBeat;
+  if (event === "down" && broken) return;
+  if (event === "down") broken = true;
+  if (event === "open" || event === "beat") {
+    if (broken) event = "reconnect";
+    broken = false;
+    lastBeat = now;
+  }
+  report({ kind: "stream", event, gap, elapsed: now - frontAt });
+  if (event === "background") frontId = "";
+}
+function beginFront() {
+  if (document.hidden || frontId) return;
+  frontId = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  lastBeat = frontAt = Date.now();
+  broken = false;
+  streamMetric("front");
+}
+// A disconnect can also lose its diagnostic. Replay bounded metadata on the next healthy request.
+const missedMetrics = [], streamReports = [];
+let sendingStreamReport = false;
+async function postMetric(payload, retry) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    if (navigator.onLine === false) throw new Error("offline");
+    const r = await fetch("/api/client/metrics", { method: "POST", keepalive: true, credentials: "same-origin",
+      signal: controller.signal, headers: { "Content-Type": "application/json" }, body: payload });
+    if (!r.ok) throw new Error("metrics");
+    if (!retry && missedMetrics.length) postMetric(missedMetrics.shift(), true);
+  } catch {
+    if (missedMetrics.length < 24) missedMetrics.push(payload);
+  } finally { clearTimeout(timer); }
+}
+// Leave connection slots available for the chat POST and catch-up when foreground events arrive together.
+async function drainStreamReports() {
+  if (sendingStreamReport) return;
+  sendingStreamReport = true;
+  try {
+    while (streamReports.length) await postMetric(streamReports.shift(), false);
+  } finally { sendingStreamReport = false; }
+}
 function report(body) {
-  fetch("/api/client/metrics", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ dev: /iPhone/.test(navigator.userAgent) ? "iPhone" : "Mac", stall: Stall.take(), ...body }) }).catch(() => {});
+  const payload = JSON.stringify({ dev: /iPhone/.test(navigator.userAgent) ? "iPhone" : "Mac", sid: frontId,
+    stall: body.kind === "stream" ? 0 : Stall.take(), ...body });
+  if (body.kind !== "stream") return postMetric(payload, false);
+  if (streamReports.length < 24) streamReports.push(payload);
+  drainStreamReports();
 }
 
 // Open / foreground -> newest message on screen, in ms, one line in tenthlegion.log per open (real-device proof, read passively).
-// at: ms since the page began; net: from asking to the whole answer; draw: putting it on screen; stall: see Stall. Slow link or slow page is read off them.
+// at: ms since the page began; net: from asking to the whole answer; won: 1 the first ask, 2 the one sent again 2 s later;
+// draw: putting it on screen; stall: see Stall; away: ms out of sight; up: a picture was going up. Slow link or slow page is read off them.
 function openMetric(kind, via, t0, added, parts) {
   const body = { kind: "chat-open", open: kind, via, ms: Math.round(performance.now() - t0), added, n: S.chat.length,
-    shown: kind === "cold" ? (S.shownAt ? Math.round(S.shownAt) : null) : 0, ...parts };   // the stored chat is already up when returning
+    shown: kind !== "foreground" ? (S.shownAt ? Math.round(S.shownAt) : null) : 0, ...parts };   // the stored chat is already up when returning
   report(body);
 }
 function watchForeground() {
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) return;
-    const t0 = performance.now(), before = S.chat.length;
+    if (document.hidden) { S.awayAt = performance.now(); return; }
+    const t0 = performance.now(), before = S.chat.length, away = S.awayAt ? Math.round(t0 - S.awayAt) : null;
     S.took = null;
-    setTimeout(() => Promise.resolve(S.syncing).then(() => openMetric("foreground", "sync", t0, S.chat.length - before, S.took || {})), 0);
+    setTimeout(() => Promise.resolve(S.syncing).then(() => openMetric("foreground", "sync", t0, S.chat.length - before,
+      { at: Math.round(t0), away, up: Lane.uploading, ...(S.took || {}) })), 0);
   });
 }
 
@@ -1969,7 +2184,13 @@ function wireSend() {
   // The Mac out of reach (its own network down): a banner says so on this device; back, the queue goes at once (reach.js).
   Reach.init({ queued: () => Outbox.size, waiting: () => Outbox.waiting(), post: (p, b) => api(p, b),
     back: () => { Outbox.nudge(); connectEvents(); } });
-  Outbox.init({ attempt, upload, login: showLogin, landed, now: () => Clock.now(),
+  // a message going out is waited on: an upload holds its next piece until it is answered (Lane)
+  Outbox.init({ attempt: (p, o, ms) => Lane.hold(attempt(p, o, ms)), upload, login: showLogin, landed, now: () => Clock.now(),
+    confirm: (e, via) => {
+      report({ kind: "confirmed", cid: e.cid, via, ms: Date.now() - e.t });
+      visibleSend(e, "updated");
+    },
+    sent: (b) => report({ kind: "send", ...b }),
     // a send with no answer: the Mac may already have it (its answer was lost), the catch-up shows that and clears the "!"
     netFail: () => { Reach.trouble(); catchUp(); }, netOk: Reach.fine,
     paint: () => { Reach.paint(); if (S.page !== "chat") return prerenderChat(); renderChat(); followChat(); } });
@@ -1983,7 +2204,6 @@ async function start() {
   for (const t of ["pointerdown", "keydown", "wheel", "touchstart"]) addEventListener(t, () => (S.inputAt = Date.now()), { passive: true, capture: true });
   wireSend();
   Outbox.nudge();   // messages kept from before go out first; signed in anew, they go now
-  Convs.init({ switched: switchConv, jump: jumpToMessage, buzz: (k) => typeof Phone !== "undefined" && Phone.buzz(k) });
   Convs.refresh().catch(() => {});
   // Nothing waits for anything: the input box works while the week and the history are still on their way over a slow path.
   ChatCache.restore();
@@ -2006,6 +2226,8 @@ async function start() {
 
 // Another conversation opened (convs.js): its cached list shows at once, then its history; nothing of the last one stays.
 function switchConv() {
+  replyClock = null;
+  selectDraft(Convs.id);
   ChatCache.drop();
   S.chat = []; S.gap = null; S.fetched = 0; S.turn = null; S.unseen = 0; S.stick = true;
   S.chatParts = null;   // nothing of the other chat stays: swapped whole, not measured and matched block by block

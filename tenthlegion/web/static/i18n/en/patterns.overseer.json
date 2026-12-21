@@ -1,4 +1,9 @@
 {
+  "patterns.overseer.date_question": "\\b(?:when|what (?:time|date))\\b",
+  "patterns.overseer.date_result": "\\d{1,2}[:/]\\d{1,2}|\\b(?:today|tomorrow|yesterday|tonight|noon|midnight|next|last|not yet|unannounced|unknown|undecided|pending|tbd|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\b|\\d+\\s*(?:am|pm|minutes?|hours?|days?)\\b",
+  "patterns.overseer.ack_only": "^(?:ok(?:ay)?|got it|understood|noted|received|thanks|i(?:'ll| will) (?:check|look into it))[\\W_]*$",
+  "patterns.overseer.artifact": "\\b(?:attach|deliver|send|provide|create|make|generate|include)\\b.{0,48}\\b(?:pdf|attachment|file|screenshot|report|spreadsheet)\\b",
+  "patterns.overseer.question": "\\b(?:when|what|where|why|how|which|whether|explain|tell me)\\b|[?\\uff1f]",
   "patterns.overseer.clause": "[;,\\n]|(?<=\\D)\\.\\s",
   "patterns.overseer.forbids": "(?:\\d+\\.\\s*)?(?:and |but )?(?:do not|don't|never|no)\\b(?!.*\\b(?:but|then|just|instead)\\b)",
   "patterns.overseer.trial": "(?!.*\\b(?:to|HR|customer|cancel|decline|withdraw|e?mail)\\b).*\\b(?:test(?:ing)? the connection|streaming)\\b",

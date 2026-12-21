@@ -44,9 +44,13 @@ if __name__ == "__main__" and sys.version_info[:2] != (3, 9) and os.path.exists(
     os.execve(PY, [PY, *sys.argv], {**os.environ, "TENTHLEGION_SMOKE_PY": "1"})       # the vendored libraries need it
 sys.path[:0] = [str(TENTHLEGION), str(TENTHLEGION / "web")]
 from core import deploy, home as jvhome, i18n  # noqa: E402
+sys.path.append(str(TENTHLEGION / "dispatch"))
+from liveness import QUOTA  # noqa: E402 (the usage-limit words, one definition for the agents' and this check)
 WS, STATE = TENTHLEGION.parent, jvhome.own_state()
 
 LIMIT_S = 43.0
+LAT_N, LAT_P95_MS = 20, 1000      # signed requests per route in the latency check, and the p95 it must stay under
+LAST = "smoke-last.json"          # the latest run's rows and timings, readable by agents inside the fence
 SSE_S = 10.0
 BEAT_S = 60.0
 LABELS = ("ai.tenthlegion.bot", "ai.tenthlegion.link")
@@ -56,8 +60,15 @@ PROBE = ("import json, sys; sys.path[:0] = [{j!r}, {w!r}]\n"
          "from core import backlog\nfrom core.claude import ClaudeRunner, claude_env\nfrom core.config import load_config\n"
          "cfg = load_config(); env = claude_env(); cmd = ClaudeRunner(cfg).base_cmd()\n"
          "print('BUILT', len(env), cmd[0], flush=True)\n"
-         "print('PING ' + json.dumps(backlog.cli_ping(cfg['claude_bin'], env, {t})))\n")
+         "import ai\n"
+         "print('PING ' + json.dumps(backlog.cli_ping(ai.bin('chat', cfg['claude_bin']), env, {t})))\n")
 T = lambda key, **k: i18n.t("server.smoke." + key, **k)
+
+
+def spread(ms) -> dict:
+    m = sorted(ms)
+    return {"n": len(m), "median_ms": round(m[len(m) // 2], 1), "p95_ms": round(m[min(len(m) - 1, int(len(m) * .95))], 1),
+            "max_ms": round(m[-1], 1)}
 
 
 class Bad(Exception):
@@ -171,6 +182,20 @@ class Smoke:
         need(isinstance(chat.get("items"), list) and isinstance(jobs.get("items"), list), T("bad_lists"))
         return T("session_ok", jobs=len(jobs["items"]))
 
+    def latency(self):
+        """Signed /api/health and a one-row chat read, LAT_N times each, on the live service."""
+        took = {"health": [], "chat": []}
+        for _ in range(LAT_N):
+            for name, path in (("health", "/api/health"), ("chat", "/api/chat?limit=1")):
+                t = time.monotonic()
+                self.get(path)
+                took[name].append((time.monotonic() - t) * 1000)
+        self.lat = {k: spread(v) for k, v in took.items()}
+        worst = max(v["p95_ms"] for v in self.lat.values())
+        need(worst < LAT_P95_MS, T("latency_slow", ms=round(worst), line=LAT_P95_MS))
+        return T("latency_ok", health=self.lat["health"]["median_ms"], health95=self.lat["health"]["p95_ms"],
+                 chat=self.lat["chat"]["median_ms"], chat95=self.lat["chat"]["p95_ms"], n=LAT_N)
+
     def events(self):
         t = time.monotonic()
         r = self.open("/api/events", timeout=SSE_S)
@@ -194,6 +219,8 @@ class Smoke:
             return T("env_ok")
         m = re.search(r"^PING (.+)$", out, re.M)
         ok, text = json.loads(m[1]) if m else (False, f"rc {rc}")
+        if not ok and QUOTA.search(text or ""):     # the plan, not this code (/ 17:56: took a good batch back twice)
+            return T("claude_quota", text=text.strip()[:120])
         need(ok and "ok" in text.lower(), T("ping_bad", text=text[:200]))
         return T("claude_ok", text=text.strip()[:20])
 
@@ -240,12 +267,25 @@ class Smoke:
 
 
 CHECKS = {"service": Smoke.service, "page": Smoke.page, "session": Smoke.signed, "events": Smoke.events,
-          "claude": Smoke.claude, "message": Smoke.message, "connector": Smoke.connector, "discord": Smoke.discord}
+          "latency": Smoke.latency, "claude": Smoke.claude, "message": Smoke.message, "connector": Smoke.connector, "discord": Smoke.discord}
+
+
+def keep(rows, head, lat, state=None):
+    """Write the run's rows and timings to state/smoke-last.json (atomic; a failure to write never fails the check)."""
+    try:
+        path = Path(state or STATE) / LAST
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S"), "head": head, "latency": lat, "checks": rows},
+                                  ensure_ascii=False, indent=1))
+        os.replace(tmp, path)
+    except OSError:
+        pass
 
 
 def run(head="", only=None, model=True) -> list:
     """[{"check", "ok", "detail", "secs"}] in CHECKS order."""
     s, done = Smoke(head, model), {}
+    s.lat = {}
     names = [n for n in CHECKS if (not only or n in only) and (model or n != "message")]
 
     def one(name):
@@ -265,7 +305,9 @@ def run(head="", only=None, model=True) -> list:
         for t in threads:
             t.join(max(0.0, LIMIT_S - (time.monotonic() - s.t0)))
         late = {"ok": False, "detail": T("late", secs=round(LIMIT_S)), "secs": LIMIT_S}
-        return [done.get(n) or dict(late, check=n) for n in names]
+        rows = [done.get(n) or dict(late, check=n) for n in names]
+        keep(rows, head, s.lat)
+        return rows
     finally:
         s.close()
 

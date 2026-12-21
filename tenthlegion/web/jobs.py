@@ -30,6 +30,7 @@ import dispatch                          # noqa: E402
 import progress                          # noqa: E402 (what each agent is doing and how far: chain + brief)
 import eta                               # noqa: E402 (estimated remaining: remaining-time estimate from history + checklist)
 import replay                            # noqa: E402 (a round without a recording, drawn as terminal output from its log)
+import jobfiles                          # noqa: E402 (an ended job's log / recording may sit gzipped in the archive)
 import approval                          # noqa: E402 (an agent's permission dialog, answered from the page)
 import jobname                           # noqa: E402 (short title: the short name every form shows instead of the prompt)
 from core.stream import StreamMapper, without_pictures     # noqa: E402
@@ -216,7 +217,7 @@ class JobTraces:
         """Fold the log lines written since the last read; returns (changed steps, more bytes pending)."""
         path = dispatch.STATE / f"{jid}.log"
         try:
-            with open(path, "rb") as f:
+            with jobfiles.open(path) as f:
                 f.seek(j["off"])
                 chunk = f.read(READ_MAX)
                 size = f.seek(0, 2)
@@ -318,7 +319,7 @@ class JobTraces:
     def screen_of(rec) -> dict:
         """What the page's terminal shows REC in: its recording, or the same box drawn from its log (dispatch/replay.py)."""
         own = rec.get("tty")
-        return own if own and (dispatch.STATE / f"{rec['id']}.tty").exists() else dict(replay.GRID)
+        return own if own and jobfiles.exists(dispatch.STATE / f"{rec['id']}.tty") else dict(replay.GRID)
 
     def replayed(self, jid):
         """The bytes drawn for a job without a recording, None for one that has its own; b"" before it has begun."""
@@ -389,7 +390,7 @@ class JobTraces:
             off = drawn.find(b"\n", len(drawn) - tail) + 1 if tail and len(drawn) > tail else min(off, len(drawn))
             return drawn[off:off + TTY_MAX], len(drawn), off, None
         try:
-            with open(dispatch.STATE / f"{jid}.tty", "rb") as f:
+            with jobfiles.open(dispatch.STATE / f"{jid}.tty") as f:
                 size = f.seek(0, 2)
                 if tail and size > tail:
                     f.seek(size - tail)
@@ -409,7 +410,7 @@ class JobTraces:
  alone, or None when that takes the whole recording: a first open never waits for tens of MB to be gone through."""
         term = dispatch.terminal
         try:
-            with open(path, "rb") as f:
+            with jobfiles.open(path) as f:
                 size = f.seek(0, 2)
                 for more in LATEST_RAW:
                     start = size - more * tail
@@ -437,7 +438,7 @@ class JobTraces:
     def small(jid, ext) -> bool:
         """Whether job JID's log / recording is short enough to be gone through for a page that only might open it."""
         try:
-            return (dispatch.STATE / f"{jid}.{ext}").stat().st_size <= SMALL_RAW
+            return jobfiles.size(dispatch.STATE / f"{jid}.{ext}") <= SMALL_RAW
         except OSError:
             return False
 
@@ -465,7 +466,7 @@ class JobTraces:
             had = jid in DIGESTS
             body, done = DIGESTS.pop(jid, (b"", 0))
             try:
-                with open(path, "rb") as f:
+                with jobfiles.open(path) as f:
                     size = f.seek(0, 2)
                     f.seek(done)
                     fresh = f.read()

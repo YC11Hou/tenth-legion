@@ -418,6 +418,11 @@ def is_up() -> bool:
 def mark_down(error="", via="call"):
     """A real call failed on the network. A failure soon after the cheap probe said up makes the probe untrusted for
  this outage: from then on only the real claude ping (PING) can end it."""
+    # One channel's send failing while this Mac is online stops nothing else; a failed AI call still marks the outage,
+    # since the AI's own route (proxy) can be down while the open web answers, and only the real ping may end that.
+    if via.endswith("-send") and ai.faults.online():
+        log.warning("network reachable, isolated failure via %s: %s", via, ai.store.redact(error)[:120])
+        return
     now = time.time()
     with _locked() as d:
         n = d["net"]
@@ -489,7 +494,7 @@ def online(url=None, timeout=8) -> bool:
 
 def cli_ping(claude_bin, env=None, timeout=90):
     """One real one-turn claude call, the very path every turn uses -> (ok, text)."""
-    cmd = [claude_bin, "-p", "Reply with the single word OK.", "--output-format", "json", "--max-turns", "1",
+    cmd = [claude_bin, "-p", "Reply with the single word OK.", "--effort", "medium", "--output-format", "json", "--max-turns", "1",
            "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--no-session-persistence"]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env, stdin=subprocess.DEVNULL,
@@ -526,6 +531,11 @@ def _check(ping_now=False):
                 d["net"]["checked"] = now
         return
     ok, text = PING()
+    refused = not net_down(text) and ai.faults.kind(text) in {"plan", "balance", "rate", "key", "model"}
+    if not ok and (refused or ai.faults.discovery(text)):
+        log.warning("AI probe failed independently of network: %s", ai.store.redact(text)[:120])
+        mark_up("independent")
+        return
     log.info("net backlog: real claude ping -> %s %s", "up" if ok else "down", "" if ok else text[:100])
     if ok:
         mark_up("ping")
@@ -697,7 +707,8 @@ class Keeper(threading.Thread):
         for it in items(status="waiting"):
             if it["kind"] == "chat" or it["kind"] not in HANDLERS:
                 continue
-            self.settle(it)
+            if it.get("next_attempt", 0) <= now:
+                self.settle(it)
             if not is_up():
                 break
         self.tell_stuck()
@@ -731,6 +742,8 @@ class Keeper(threading.Thread):
             retry(it["id"], repr(e), net=net)
             if net:
                 mark_down(repr(e), via=it["kind"])
+                if is_up():
+                    update(it["id"], next_attempt=time.time() + PING_S[min(it.get("replays", 0), len(PING_S) - 1)])
             return
         if r == "done" or (isinstance(r, tuple) and r[0] == "done"):
             resolve(it["id"], r[1] if isinstance(r, tuple) else "done")

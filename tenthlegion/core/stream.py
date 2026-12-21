@@ -84,7 +84,7 @@ def tool_arg(name, inp):
     if name == "WebFetch":
         return first(inp.get("url"))
     if name == "WebSearch":
-        return f'"{first(inp.get("query"))}"'
+        return f'"{first(inp.get("query"))}"' if inp.get("query") else ""
     if name in AGENT_TOOLS:
         return first(inp.get("description") or inp.get("prompt"), 120)
     if name == "Skill":

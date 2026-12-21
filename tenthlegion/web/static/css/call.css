@@ -1,31 +1,31 @@
 /* SPDX-License-Identifier: MIT */
 /* The phone call view (call.js): full screen, the seal in the middle, what was heard and said, mute + hang-up keys. */
-.call-btn { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: transparent;
+.call-btn { display: grid; place-items: center; width: var(--sp-8); height: var(--sp-8); padding: 0; border: 0; border-radius: 50%; background: transparent;
   color: var(--text-2); cursor: pointer; }
 .call-btn[hidden] { display: none; }
 .call-btn:hover { color: var(--text); background: var(--track); }
 .call-btn svg { width: var(--icon-s); height: var(--icon-s); fill: none; stroke: currentColor; stroke-width: var(--line-s); stroke-linejoin: round; }
-.call { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 24px 16px calc(24px + env(safe-area-inset-bottom));
+.call { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: var(--sp-6) var(--sp-4) calc(var(--sp-6) + env(safe-area-inset-bottom));
   background: var(--bg); }
 .call[hidden] { display: none; }
-.c-card { width: min(420px, 100%); display: flex; flex-direction: column; align-items: center; gap: 20px; text-align: center; }
+.c-card { width: min(420px, 100%); display: flex; flex-direction: column; align-items: center; gap: var(--sp-5); text-align: center; }
 .c-seal { position: relative; width: 96px; height: 96px; display: grid; place-items: center; }
-.c-seal .seal { width: 64px; height: 64px; border-radius: var(--r-l); font-size: var(--fs-hero); }
-.c-ring { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--accent-line); opacity: 0; }
+.c-seal .seal { width: var(--sp-16); height: var(--sp-16); border-radius: var(--r-m); font-size: var(--fs-xl); }
+.c-ring { position: absolute; inset: 0; border-radius: 50%; border: var(--line-2) solid var(--accent-line); opacity: 0; }
 .call[data-mode="talk"] .c-ring, .call[data-mode="speak"] .c-ring { animation: c-pulse var(--t-pulse) var(--ease) infinite; }
 .call[data-mode="speak"] .c-ring { border-color: var(--accent); }
 @keyframes c-pulse { from { transform: scale(.75); opacity: .9; } to { transform: scale(1.15); opacity: 0; } }
-.c-state { font-size: var(--fs-body); font-weight: 600; color: var(--text); min-height: 22px; }
-.call[data-mode="err"] .c-state { color: var(--bad); font-weight: 500; font-size: var(--fs-ui); }
-.c-lines { width: 100%; min-height: 96px; display: flex; flex-direction: column; gap: 10px; }
-.c-lines p { margin: 0; font-size: var(--fs-ui); line-height: 1.5; overflow-wrap: anywhere; }
+.c-state { font-size: var(--fs-l); font-weight: 600; color: var(--text); min-height: var(--sp-6); }
+.call[data-mode="err"] .c-state { color: var(--bad); font-weight: 500; font-size: var(--fs-m); }
+.c-lines { width: 100%; min-height: 96px; display: flex; flex-direction: column; gap: var(--sp-2); }
+.c-lines p { margin: 0; font-size: var(--fs-m); line-height: 1.5; overflow-wrap: anywhere; }
 .c-me { color: var(--text-2); }
 .c-me:not(:empty)::before { content: var(--ui-css-callMe); color: var(--text-3); }
 .c-jv { color: var(--text); }
 .c-jv:not(:empty)::before { content: var(--ui-css-callTenthLegion); color: var(--accent-strong); }
 /* the keys under the lines, as on an iPhone call: a 64px grey mute toggle and the 64px red hang-up */
-.c-keys { display: flex; align-items: center; justify-content: center; gap: 32px; }
-.c-end, .c-mute { width: 64px; height: 64px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer;
+.c-keys { display: flex; align-items: center; justify-content: center; gap: var(--sp-8); }
+.c-end, .c-mute { width: var(--sp-16); height: var(--sp-16); padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer;
   -webkit-tap-highlight-color: transparent; transition: background var(--t-fast), transform var(--t-fast); }
 .c-end { background: var(--hang); color: var(--white); }
 .c-end svg { width: var(--icon-xl); height: var(--icon-xl); fill: currentColor; stroke: none; }

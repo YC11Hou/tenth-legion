@@ -21,7 +21,7 @@ const Convs = (() => {
   const BUCKETS = [t("ui.convs.today"), t("ui.convs.yesterday"), t("ui.convs.last7Days"), t("ui.convs.older")];
   const WEEK = [t("ui.convs.sun"), t("ui.convs.mon"), t("ui.convs.tue"), t("ui.convs.wed"), t("ui.convs.thu"), t("ui.convs.fri"), t("ui.convs.sat")];
 
-  let cur = store.get(KEY) || HOME;
+  let cur = store.get(KEY) || HOME, navigation = 0;
   let items = [];
   let loaded = false;
   let hooks = {};
@@ -103,11 +103,17 @@ const Convs = (() => {
     return p;
   }
   async function load() {
-    const done = settle;
+    const done = settle, requested = cur;
     pending = null; settle = null;
     try {
-      const j = await call(`${API}?keep=${enc(cur)}`);
-      items = order(Array.isArray(j.items) ? j.items : []);
+      const j = await call(`${API}?keep=${enc(requested)}`);
+      // The server omits empty chats except the requested one. An older response cannot decide
+      // that the newly selected chat disappeared. Keep local unsent chats reachable in Recent.
+      if (cur !== requested) { if (done) done(items.slice()); return; }
+      const rows = Array.isArray(j.items) ? j.items : [];
+      const listed = new Set(rows.map((it) => it.id));
+      const local = items.filter((it) => it.id !== cur && !it.n && !it.archived_at && !listed.has(it.id) && hooks.hasDraft?.(it.id));
+      items = order(rows.concat(local));
       loaded = true;
       noteSeen();
       paint();
@@ -126,9 +132,10 @@ const Convs = (() => {
   const changed = () => { try { document.dispatchEvent(new CustomEvent("convs:change")); } catch { /* old engines */ } };
   // The current conversation vanished from the live list (e.g. deleted on another device): stay only if it is archived.
   async function gone(id) {
+    const request = navigation;
     try {
       const j = await call(`${API}?archived=1`);
-      if (cur === id && !(j.items || []).some((x) => x.id === id && x.archived_at)) open(HOME);
+      if (navigation === request && cur === id && !(j.items || []).some((x) => x.id === id && x.archived_at)) open(HOME);
     } catch (e) { console.warn("[convs] check:", e.message); }
   }
 
@@ -403,6 +410,7 @@ const Convs = (() => {
   // MID: a message to show once its history is in (a search hit), handed to the page's jump hook.
   function open(id, mid) {
     if (!id) return;
+    navigation++;
     const prev = cur;
     const it = find(id);
     unread.delete(id);
@@ -417,14 +425,16 @@ const Convs = (() => {
     if (mid) { try { hooks.jump && hooks.jump(id, mid); } catch (e) { console.warn("[convs] jump:", e); } }
   }
   async function newChat() {
+    const request = ++navigation;
     const c = items.find((x) => x.id === cur);
-    if (c && c.id !== HOME && !c.n && !c.archived_at) return cur;   // already on an empty new chat
+    if (c && c.id !== HOME && !c.n && !c.archived_at && !hooks.hasDraft?.(cur)) return cur;   // already on an empty new chat
     try {
       const j = await call(API, "POST", {});
       const it = j.item;
       if (!it || !it.id) throw new Error(t("ui.convs.newFailed"));
       replace(it);
-      open(it.id);
+      if (navigation === request) open(it.id);   // A later selection wins over a slow create.
+      else repaintAll();
       return it.id;
     } catch (e) { fail(e); return null; }
   }
@@ -451,6 +461,15 @@ const Convs = (() => {
       + `<div class="cv-seg" role="tablist" aria-label="${t("ui.convs.categories")}"><button type="button" role="tab" data-tab="live">${t("ui.convs.chats")}</button><button type="button" role="tab" data-tab="arch">${t("ui.convs.archived")}</button></div>`
       + `<div class="cv-pbody" aria-live="polite"></div></section>`);
     const input = el.querySelector("input"), body = el.querySelector(".cv-pbody");
+    const edges = () => {   // the row the top or bottom edge cuts is hidden whole (12/18 C121)
+      const up = body.scrollTop > 2, r0 = body.getBoundingClientRect(), edge = r0.top + body.clientTop, foot = r0.bottom - body.clientTop;
+      const rows = [...body.querySelectorAll(".cv-row, .cv-hit, .cv-glabel")].map((e) => e.getBoundingClientRect()).filter((r) => r.height);
+      const over = up && rows.find((r) => r.top < edge && r.bottom > edge), under = rows.find((r) => r.top < foot && r.bottom > foot);
+      body.toggleAttribute("data-up", up); body.toggleAttribute("data-cut", !!under);
+      body.style.setProperty("--cv-top", `${over ? Math.round(over.bottom - edge) + 2 : 0}px`);
+      body.style.setProperty("--cv-bot", `${under ? Math.ceil(foot - under.top) : 0}px`);
+    };
+    body.addEventListener("scroll", edges, { passive: true }); new MutationObserver(edges).observe(body, { childList: true, subtree: true });
     panel = { el, input, body, tab: opt.tab === "arch" ? "arch" : "live", q: "", hits: null, arch: [], archLoaded: false, seq: 0, t: 0, phone, form: phone ? "phone" : "desktop" };
     let pop = null;
     panel.close = () => {
@@ -568,10 +587,10 @@ const Convs = (() => {
     if (panel.hits === null) return html + `<p class="cv-hint">${t("ui.convs.searchingMessages")}</p>`;
     if (panel.hits.length) {
       html += `<div class="cv-glabel">${t("ui.convs.messages")}<span class="cv-n">${panel.hits.length}</span></div><div class="cv-group">` + panel.hits.map((h) => {
-        const who = h.role === "user" ? t("ui.convs.you") : "Tenth Legion";
+        const who = h.role === "user" ? t("ui.convs.you") + " · " : "";   // Tenth Legion is the one who answers anyway: its name beside a title often "Tenth Legion" only repeated it (12/18 C119)
         return `<button type="button" class="cv-hit" data-conv="${esc(h.conv)}" data-mid="${esc(h.id)}">`
           + `<span class="cv-hl"><b>${esc(h.title || (h.conv === HOME ? "Tenth Legion" : t("ui.convs.newChatTitle")))}</b>${h.archived ? `<span class="cv-tag">${t("ui.convs.archived")}</span>` : ""}`
-          + `<small>${who} · ${esc(rel(when(h.ts)))}</small></span><span class="cv-snip">${snip(h.snippet, h.at, q.length)}</span></button>`;
+          + `<small>${who}${esc(rel(when(h.ts)))}</small></span><span class="cv-snip">${snip(h.snippet, h.at, q.length)}</span></button>`;
       }).join("") + "</div>";
     }
     if (!titles.length && !panel.hits.length) html = `<div class="cv-empty"><b>${t("ui.convs.notFound", { q: esc(q) })}</b><span>${t("ui.convs.notFoundHint")}</span></div>`;
@@ -586,10 +605,8 @@ const Convs = (() => {
     el.querySelector(".cv-new").addEventListener("click", () => newChat());
   }
 
-  function init(h = {}) {
-    hooks = h || {};
-    return refresh();
-  }
+  // Install before the cached chat appears. The first refresh still waits for authentication.
+  function init(h = {}) { hooks = h || {}; }
 
   return {
     get id() { return cur; },

@@ -7,6 +7,7 @@
   "patterns.blocked.ch_alipay": "alipay",
   "patterns.blocked.ch_bilibili": "bilibili",
   "patterns.blocked.ch_boss": "JobSite|jobsite.example",
+  "patterns.blocked.not_needed": "not\\s+(?:needed|required)\\s+from\\s+<NAME>|no\\s+(?:need|action)\\s+(?:for|from)\\s+<NAME>|<NAME>\\s+(?:is\\s+)?not\\s+needed",
   "patterns.blocked.ch_dingtalk": "dingtalk",
   "patterns.blocked.ch_douyin": "douyin",
   "patterns.blocked.ch_feishu": "lark|feishu",
@@ -169,6 +170,9 @@
   "patterns.pending.asking": "",
   "patterns.pending.assign": "Tenth ?Legion",
   "patterns.pending.cites": "",
+  "patterns.pending.still_blocked": "still (?:blocked|waiting|unavailable)|not (?:yet )?(?:cleared|resolved|restored|unblocked)|remains blocked|blocker unresolved",
+  "patterns.pending.archive_scope": "^(?:archived|closed|retired)\\b",
+  "patterns.pending.resolved": "\\b(?:cleared|resolved|unblocked|restored|recovered|available now|now available|passed|completed|succeeded|finished)\\b",
   "patterns.pending.clears": "GPU|USB|agent|<NAME_RX>",
   "patterns.pending.date_step": "",
   "patterns.pending.day": "\\d{1,2}\\s*[/-]\\s*\\d{1,2}",
@@ -221,6 +225,9 @@
   "patterns.proofshot.review": "review|summary|preview|before",
   "patterns.proofshot.sent_items": "Sent Items|sent folder",
   "patterns.proofshot.success": "success|submitted|confirmation|receipt|after",
+  "patterns.registry.closed": "^(?:archived|closed)\\b",
+  "patterns.registry.reopen": "reopen|unarchive|re-?enable",
+  "patterns.registry.reopen_not": "\\b(?:don'?t|do not|never|not)\\b",
   "patterns.registry.former": "formerly|renamed|former name",
   "patterns.remindcheck.deadline": "DDL|deadline|\\b(?:due|submit by)\\b",
   "patterns.remindcheck.login": "\\blog ?in\\b|sign ?in",
@@ -313,5 +320,9 @@
   "patterns.tripjob.month": "",
   "patterns.tripjob.negated": "(?:no need for|not up to|won't ask|will not ask|without asking) you[^,.;\\n]{0,8}",
   "patterns.tripjob.old": "originally|was|before the change",
-  "patterns.tripjob.zone": "Beijing time"
+  "patterns.tripjob.zone": "Beijing time",
+  "patterns.acctguard.flow_url": "forget[_-]?pwd|reset[_-]?pwd|findpwd|find[_-]?password|change[_-]?pwd",
+  "patterns.acctguard.flow_act": "reset\\s+pwd|confirm\\s+new\\s+password",
+  "patterns.acctguard.reset_mail": "(?!)",
+  "patterns.acctguard.negated": "\\b(?:don'?t|do not|never|stop|no more)\\b[^,.;\\n]{0,16}\\b(?:reset|change)"
 }

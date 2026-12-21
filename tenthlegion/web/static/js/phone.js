@@ -31,7 +31,7 @@ const Phone = (() => {
     gear: Icon("gear"),
   };
 
-  let drawer, scrim, width = 300, open = 0, drag = null;
+  let drawer, scrim, open = 0, drag = null;
 
   // ---------------------------------------------------------------- the drawer
 
@@ -74,8 +74,16 @@ const Phone = (() => {
       const on = list.scrollHeight - list.scrollTop - list.clientHeight > 34, edge = list.getBoundingClientRect().bottom;
       list.toggleAttribute("data-more", on);
       const cut = on && [...list.querySelectorAll("#md-recent .cv-row, #md-recent .cv-all, #md-agents-h, #md-agents .md-job, #md-agents .md-none")]
-        .map((e) => e.getBoundingClientRect()).find((r) => r.height && r.top < edge && r.bottom > edge - 12);
-      list.style.setProperty("--md-fade", `${cut ? Math.max(0, Math.round(edge - cut.top) + 2) : 0}px`);
+        .find((e) => { const r = e.getBoundingClientRect(); return r.height && r.top < edge && r.bottom > edge - 12; });
+      // the heading above a cut first row goes with it: the list never ends on a lone tasks heading (C195)
+      const lone = cut && cut.parentElement?.id === "md-agents" && !cut.previousElementSibling ? list.querySelector("#md-agents-h") : cut;
+      const box = lone && lone.getBoundingClientRect();
+      list.style.setProperty("--md-fade", `${box ? Math.max(0, Math.round(edge - box.top) + 2) : 0}px`);
+      const up = list.scrollTop > 2, head = list.getBoundingClientRect().top + list.clientTop;   // and the row under its top edge
+      list.toggleAttribute("data-up", up);
+      const over = up && [...list.querySelectorAll(".md-item, .md-rule, .md-label, #md-recent .cv-row, #md-recent .cv-all, #md-agents-h, #md-agents .md-job")]
+        .map((e) => e.getBoundingClientRect()).find((r) => r.height && r.top < head && r.bottom > head);
+      list.style.setProperty("--md-top", `${over ? Math.round(over.bottom - head) + 2 : 0}px`);
     };
     const lay = () => { fit(); fitPj(); more(); };
     layDrawer = lay;
@@ -99,23 +107,12 @@ const Phone = (() => {
     drawer.querySelector(".md-dot").hidden = $("#chat-badge")?.hidden !== false;
     paintAgents();
     paintState();
-    fit();
   }
 
   function paintState() {
     const live = $("#live")?.classList.contains("on");
     $("#md-state").textContent = live ? t("ui.phone.connected") : t("ui.phone.connecting");
     $("#md-state").classList.toggle("off", !live);
-  }
-
-  // As wide as its rows need, not a share of the screen: the widest row decides, between 216 px and the computer's 248 px (and
-  // never over two thirds of a small phone); a longer title ends in "…", so the conversation beside it stays in sight.
-  const MIN_W = 216, MAX_W = 248;
-  function fit() {
-    drawer.classList.add("md-fit");
-    const need = Math.ceil(drawer.getBoundingClientRect().width);
-    drawer.classList.remove("md-fit");
-    width = Math.min(Math.max(MIN_W, need), MAX_W, Math.round(innerWidth * 2 / 3));
   }
 
   // No list yet reads "loading", never "none running"; an agent the resource governor froze is marked paused. A list that can
@@ -206,7 +203,6 @@ const Phone = (() => {
     open = Math.max(0, Math.min(1, p));
     root.classList.toggle("m-anim", !!animate);
     root.style.setProperty("--m-open", open.toFixed(4));
-    root.style.setProperty("--m-dw", width + "px");
     if (open > 0) root.dataset.drawer = drag ? "drag" : "open";
   }
 
@@ -251,13 +247,14 @@ const Phone = (() => {
         // Only a mostly sideways drag in the drawer's direction takes over; anything else is a scroll.
         if (Math.abs(dx) < Math.abs(dy) * 1.4 || (drag.from === 0 && dx < 0) || (drag.from === 1 && dx > 0)) { drag = null; return; }
         drag.on = true;
+        drag.width = Math.max(1, drawer.offsetWidth);
         if (drag.from === 0) paint();
         drawer.inert = false;
       }
       e.preventDefault();
       const now = performance.now();
       drag.vx = (t.clientX - drag.lx) / Math.max(1, now - drag.lt); drag.lx = t.clientX; drag.lt = now;
-      set(drag.from + dx / width, false);
+      set(drag.from + dx / drag.width, false);
     }, { passive: false });
     const end = () => {
       if (!drag) return;
@@ -346,7 +343,7 @@ const Phone = (() => {
     nativeH = Math.max(0, Math.round(+webH || 0));
     kbNow("native"); [120, 300].forEach((ms) => setTimeout(kbNow, ms));
   }
-  function wireKeyboard() {
+  function wireKeyboard() { const pin = () => { if (root.dataset.kb && root.dataset.native === "ios" && scrollY > 0) scrollTo(0, 0); }; addEventListener("scroll", pin, { passive: true });   // the App's WKWebView shrinks the page for the keyboard and also scrolls it, pushing the header under the clock: keep it at the top (12/18 C117)
     const vv = window.visualViewport;
     if (!vv) return;
     // The layout viewport does not shrink for the keyboard in WKWebView: the band is lifted by the part of the layout viewport the
@@ -359,7 +356,7 @@ const Phone = (() => {
     let lift0 = -1;
     const kb = (why) => {
       const up = isPhone() && (innerHeight - vv.height > 120 || nativeKb > 120);
-      if (up) root.dataset.kb = "1"; else delete root.dataset.kb;
+      if (up) root.dataset.kb = "1"; else delete root.dataset.kb; pin();
       const byNative = nativeKb - (nativeH ? Math.max(0, nativeH - innerHeight) : 0);
       const lift = up ? Math.max(0, Math.round(Math.max(innerHeight - vv.height - vv.offsetTop, byNative))) : 0;
       // Test-only keyboard numbers (the Debug shell's -TenthLegionKbTrace sets tenthlegionKbTrace; tests/33-native).

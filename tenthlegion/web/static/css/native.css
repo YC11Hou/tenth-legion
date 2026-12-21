@@ -8,12 +8,12 @@
 /* Mac: the window itself is frosted, the page is a tint over it, and the header sits level with the traffic lights. */
 :root[data-native="mac"] { --bg: var(--page-glass); }
 :root[data-native="mac"], :root[data-native="mac"] body { background: transparent; }
-:root[data-native="mac"] .sheet-card { max-height: calc(100% - 64px); }
-:root[data-native="mac"] .toast { top: 60px; }
+:root[data-native="mac"] .sheet-card { max-height: calc(100% - var(--sp-16)); }
+:root[data-native="mac"] .toast { top: var(--sp-15); }
 /* The image viewer's bar sits level with the traffic lights and starts after them, like the file viewer's. */
-:root[data-native="mac"] .lb-bar { min-height: 52px; padding-left: var(--chrome-l, 84px); }
+:root[data-native="mac"] .lb-bar { min-height: var(--sp-13); padding-left: var(--chrome-l); }
 /* The file viewer's bar sits level with the traffic lights and starts after them. */
-:root[data-native="mac"] .fv-bar { padding-left: var(--chrome-l, 84px); }
+:root[data-native="mac"] .fv-bar { padding-left: var(--chrome-l); }
 /* Traffic lights end at x 78 at every width; the brand starts after them with the same 6 px gap the lights keep. */
 :root[data-native="mac"] { --chrome-l: 84px; }
 /* The window tint is see-through; the title bar keeps a near-solid one so scrolled text never shows behind the brand. */

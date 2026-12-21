@@ -7,6 +7,7 @@ from. A text it does not recognize comes back as it was. Claude's own errors are
 from __future__ import annotations
 
 import re
+import time
 import sys
 import urllib.error
 import urllib.request
@@ -66,13 +67,42 @@ def kind(text: str) -> str:
     return next((k for k, rx in KINDS if rx.search(text or "")), "")
 
 
+def discovery(text):
+    return "workspace routing discovery timed out" in (text or "").lower()
+
+
+def visible(worker, reply, result):
+    """Share a short fault window across lanes of one conversation."""
+    with worker.lock:
+        if result.get("ok"):
+            worker.last_failure = None
+        elif result.get("fault") and reply:
+            now = time.monotonic()
+            last = getattr(worker, "last_failure", None)
+            if last and last[0] == reply and now - last[1] < 60:
+                return ""
+            worker.last_failure = (reply, now)
+    return reply
+
+
 def online() -> bool:
     """Whether this Mac has a network at all, whoever the AI is."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    proxies = urllib.request.getproxies_environment()
+    def probe(url, via):
+        try:
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler(via))
+            with opener.open(url, timeout=2) as response:
+                return response.status == 204 or b"Success" in response.read(400)
+        except (OSError, ValueError):
+            return False
+    pool = ThreadPoolExecutor(max_workers=2)
     try:
-        with urllib.request.urlopen(ONLINE_URL, timeout=5) as r:
-            return b"Success" in r.read(400)
-    except (OSError, ValueError):
-        return False
+        direct = pool.submit(probe, ONLINE_URL, {})
+        other = pool.submit(probe, "https://www.gstatic.com/generate_204", proxies)
+        return any(done.result() for done in as_completed((direct, other)))
+    finally:
+        pool.shutdown(wait=False)
 
 
 def explain(route, text: str, here=False, role="chat") -> str:
@@ -80,6 +110,8 @@ def explain(route, text: str, here=False, role="chat") -> str:
  HERE: shown beside the fields to fix."""
     spec, words = catalog.PROVIDERS.get(route.provider) or {}, " ".join(store.redact(text).split())
     what = kind(words)
+    if route.runtime == "codex" and discovery(words):
+        return i18n.t("ai.fault.discovery")
     if not what or route.provider == "claude":
         return text
     program = route.runtime == "acp" or route.runtime == "codex" and not route.key       # signed in through its own program

@@ -39,5 +39,9 @@
   "server.smoke.service_ok": "pid {pid}, version {head}",
   "server.smoke.session_ok": "reads the chat and the jobs ({jobs} rows)",
   "server.smoke.some_bad": "{bad} of {n} checks failed, {secs} s",
-  "server.smoke.uncommitted": "; uncommitted edits not loaded: {files}"
+  "server.smoke.uncommitted": "; uncommitted edits not loaded: {files}",
+  "server.smoke.claude_quota": "not tried: this Mac's AI plan is out of usage ({text}); the environment built, calls work again once it resets",
+  "server.smoke.name.latency": "Live latency",
+  "server.smoke.latency_ok": "signed, {n} each: /api/health median {health} ms, p95 {health95} ms; chat read median {chat} ms, p95 {chat95} ms",
+  "server.smoke.latency_slow": "too slow: p95 {ms} ms, over {line} ms"
 }

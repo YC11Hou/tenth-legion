@@ -7,8 +7,8 @@ from core import i18n, localtz
 
 from . import ledger, planner, view
 
-GROUPS = (("him", ("him",)), ("stuck", ("broken", "frozen", "idle")), ("verify", ("verify",)),
-          ("doing", ("check", "doing", "paused", "wait")), ("done", ("done",)))
+GROUPS = (("him", ("him",)), ("stuck", ("broken", "frozen", "idle")), ("verify", ("verify", "check")),
+          ("doing", ("doing",)), ("paused", ("paused",)), ("wait", ("wait",)), ("notyet", ("notyet",)), ("done", ("done",)))
 
 
 def index() -> dict:
@@ -21,7 +21,8 @@ def index() -> dict:
         if key == "done":
             rows.sort(key=lambda r: (r.get("closed") or {}).get("at") or r["updated"], reverse=True)
         out.append({"key": key, "rows": rows})
-    return {"at": idx["at"], "abbr": localtz.abbr(), "groups": out, "open": sum(r["status"] != "done" for r in idx["rows"])}
+    n = view.tally(idx["rows"])                     # the same count as the head line and MAINLINES
+    return {"at": idx["at"], "abbr": localtz.abbr(), "groups": out, "open": n["open"], "backlog": n["backlog"]}
 
 
 def matter(mid) -> dict:

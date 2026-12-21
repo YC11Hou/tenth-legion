@@ -605,7 +605,7 @@ def judge(item, cfg):
     if item.get("security"):
         request += ("\nChecked by the system: no Tenth Legion job running or ended in the last 2 h and no chat in that window "
                     "touched this account, so it was not Tenth Legion's own operation.")
-    cmd =[ai.bin("judge", cfg["claude_bin"]), "-p", request, "--model", (cfg.get("inbox_watch") or {}).get("model", MODEL),
+    cmd =[ai.bin("judge", cfg["claude_bin"]), "-p", request, "--effort", "medium", "--model", (cfg.get("inbox_watch") or {}).get("model", MODEL),
            "--tools", "", "--strict-mcp-config", "--system-prompt", owner.fill(SYSTEM), "--no-session-persistence",
            "--disable-slash-commands", "--output-format", "json", "--json-schema", json.dumps(SCHEMA)]
     from .claude import claude_env

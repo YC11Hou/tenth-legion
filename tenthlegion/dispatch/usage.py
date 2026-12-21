@@ -107,7 +107,8 @@ def breakdown(procs=None, jobs=None, guard=None, exes=None) -> dict:
         jobs = dispatch.live_jobs()
     if guard is None:
         import governor  # noqa: E402
-        guard = governor.guarded()
+        # from the same snapshot: a process started between two ps calls (a lane's claude) read as left over (M0007)
+        guard = governor.guarded(rows=[(p, v[0], v[2]) for p, v in procs.items()])
     kids = {}
     for pid, (ppid, _, _) in procs.items():
         kids.setdefault(ppid, []).append(pid)

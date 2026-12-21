@@ -44,7 +44,7 @@
   "_open_system_settings_doc": "false = the setup guide never opens System Settings on this Mac, it lists the steps instead (core/privacy.py); for a Mac that grants permissions from the command line: ./tenthlegionctl fda --grant",
   "session_reset_hour": 4,
   "chat_timeout_min": 60,
-  "chat_effort": "high",
+  "chat_effort": "medium",
   "auto_reload": true,
   "nightly_tests": {
     "enabled": true,

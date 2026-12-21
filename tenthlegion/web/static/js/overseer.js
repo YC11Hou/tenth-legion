@@ -13,7 +13,7 @@ const Ledger = (() => {
 
   function bar() {
     if (!data || !data.open) return "";
-    const him = group("him").length, stuck = group("stuck").length;
+    const him = group("him").length, stuck = data.backlog || 0;
     const tail = [him ? t("ui.overseer.nHim", { n: him }) : "", stuck ? t("ui.overseer.nStuck", { n: stuck }) : ""].filter(Boolean).join(" · ");
     return `<button type="button" class="ov-bar" data-ledger><b>${t("ui.overseer.title")}</b><span>${t("ui.overseer.nOpen", { n: data.open })}${tail ? ` · ${tail}` : ""}</span></button>`;
   }

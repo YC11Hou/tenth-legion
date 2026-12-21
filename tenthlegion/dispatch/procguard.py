@@ -262,9 +262,19 @@ def look_verdict(command):
         return None
 
 
+def acct_verdict(command):
+    """No password reset / change on any of his accounts without his words."""
+    try:
+        sys.path.insert(0, str(HERE))
+        import acctguard
+        return acctguard.command(command)
+    except Exception:                           # noqa: BLE001 (fail open)
+        return None
+
+
 def verdict(command):
     """None to allow, or the reason a Bash command is denied."""
-    other = phone_verdict(command) or settings_verdict(command) or browser_verdict(command) or look_verdict(command)
+    other = phone_verdict(command) or settings_verdict(command) or browser_verdict(command) or look_verdict(command) or acct_verdict(command)
     if other:
         return other
     if not KILLERS.search(command):

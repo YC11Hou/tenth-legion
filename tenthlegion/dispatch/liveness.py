@@ -34,8 +34,8 @@ Two layers, each where it can see the failure:
  a chain of timeouts got), and then goes to the patrol like any exhausted chain.
 
 6. A session that "belongs to another account" (he signed in to another one, 2026-12-16) is neither silent nor lost: the
- worker sees Claude Code's own line and goes on with the option for it, or ends the job at once with `lost = account`
- until he has spoken of the switch (accountswitch.py).
+ worker sees Claude Code's own line and goes on with the option for a switch he spoke of, else in a new session of the
+ account signed in now (dispatch.rehome); `lost = account` is only on records from before 2026-12-21.
 
 Python 3.9 compatible (imported by the Tenth Legion service).
 """
@@ -47,6 +47,7 @@ import re
 import time
 import sys
 from pathlib import Path
+from datetime import datetime
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
 from core import i18n  # noqa: E402 interface language (core/i18n.py)
@@ -61,7 +62,39 @@ RESUMABLE = ("vanished", "exited", "timeout")
 KIND_ZH = i18n.Words({"api_error": "server.liveness.api_error", "stall": "server.liveness.stall", "vanished": "server.liveness.vanished", "exited": "server.liveness.exited",
            "timeout": "server.liveness.timeout", "quota": "server.liveness.quota", "worker": "server.liveness.worker", "turn": "server.liveness.turn",
            "account": "server.liveness.account"})
-QUOTA = re.compile(r"usage limit|hit your (usage )?limit|limit reached|credit balance|out of (extra )?usage", re.I)
+QUOTA = re.compile(r"usage limit|hit your (\w+ )?limit|limit reached|credit balance|out of (extra )?usage", re.I)
+
+
+EXHAUSTED = re.compile(r"hit your (?:weekly |usage )?limit\b|(?:weekly|usage) limit (?:reached|exceeded)|out of (?:extra )?usage credits", re.I)
+CODEX_RESET = re.compile(r"\b(\d\d)-(\d\d) (\d\d):(\d\d) ([A-Z]{2,6})\b")
+
+
+def quota_hold(text, now=None):
+    """Only provider errors enter here. An unknown reset still allows an explicit same-session follow."""
+    from core import localtz
+    import quota
+    now = now or datetime.now(localtz.zone())
+    hold = {"lost": "quota"}
+    try:
+        reset = quota.parse_reset(text, now)
+        match = CODEX_RESET.search(text)
+        if match:
+            month, day, hour, minute = map(int, match.groups()[:4])
+            reset = now.replace(year=now.year + (month < now.month), month=month, day=day,
+                                hour=hour, minute=minute, second=0, microsecond=0)
+            if localtz.abbr(reset, now.tzinfo) != match[5]:
+                return hold
+        if reset and 0 < (reset - now).total_seconds() <= 8 * 86400:
+            hold["quota_until"] = reset.timestamp()
+    except (ValueError, OverflowError):
+        pass
+    return hold
+
+
+def quota_wait(job, now):
+    """The overseer and patrol must not spend a retry while the provider is closed."""
+    lv = job.get("liveness") or {}
+    return job.get("status") == "failed" and lv.get("lost") == "quota" and now < lv.get("quota_until", float("inf"))
 
 
 def at_work(last, cap_sec, transcript=None, now=None) -> bool:
@@ -173,6 +206,8 @@ def end_reason(job):
     lv, text = job.get("liveness") or {}, (job.get("result") or "").strip()
     if job.get("status") not in ("failed", "aborted"):
         return None
+    if lv.get("lost") == "quota" or (job["status"] == "failed" and EXHAUSTED.search(text[:400])):
+        return "quota", False
     if lv.get("lost") in RESUMABLE:
         return lv["lost"], True
     if lv.get("lost") == "account":             # goes on once he spoke of the switch (dispatch.account_tick)
@@ -184,11 +219,21 @@ def end_reason(job):
     if lv.get("last_kind") in ("api_error", "stall") and lv.get("pushes", 0) >= MAX_RETYPE \
             and text.startswith(KIND_ZH[lv["last_kind"]]):
         return lv["last_kind"], False
-    if QUOTA.search(text[:400]):
+    if QUOTA.search(text[:400]) or used_up(text[:1500]):
         return "quota", False
     if text.startswith(i18n.t("server.liveness.worker_error")):
         return "worker", False
     return "turn", False
+
+
+def used_up(text) -> bool:
+    """Does TEXT carry Tenth Legion's own words for a plan or balance used up (ai/faults.py USED_UP, in any language pack)?"""
+    for key in ("ai.fault.codex_plan", "ai.fault.plan", "ai.fault.balance"):
+        for code in i18n.LANGS:
+            frag = max(re.split(r"\{\w+\}", i18n.t(key, code)), key=len).strip()
+            if len(frag) >= 8 and frag in text:
+                return True
+    return False
 
 
 def end_line(job) -> str:

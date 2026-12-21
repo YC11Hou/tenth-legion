@@ -161,6 +161,10 @@ job on its own turn; the step one job could not finish and another job unblocked
  (`not_his`), whatever path stored it. The Bilibili / X video itself (posting, which one, editing its description;
  outward.promo_video) is a `decide` item with `release` platforms: Tenth Legion decides and sends it through the release gate
  (release.py check / register / go), never with --no-outward and never asks him (rule 24 d, same words).
+25. Not started is not held: a step of a job whose ledger matter waits for his schedule (overseer
+ ledger.notyet, `cli.py next ID notyet`) is no held step: capture keeps none for it (one line says so), ready brings
+ none back, the panel and `pending list` do not count it, the patrol leaves it. His own part (payment, face, signature)
+ still goes to him as before.
 
 Python 3.9 compatible (imported by the Tenth Legion service).
 """
@@ -363,6 +367,8 @@ def onboard_doc(x) -> bool:
 def time_only(x) -> bool:
     """Rule 11: a step that only waits for a date or a later publication, with nothing that will answer or be built."""
     b, step = x.get("blocked_on") or "", x.get("step") or ""
+    if x.get("depends_on"):
+        return False
     if onboard_doc(x):
         return True
     if b:
@@ -393,7 +399,7 @@ def _projects() -> list:
 def agent_wait(x) -> bool:
     """Rule 18: whether step X waits only on another agent / job delivering (or on nothing, so it goes back at once)."""
     b = x.get("blocked_on") or ""
-    if not b.strip():
+    if x.get("depends_on") or not b.strip():
         return True
     if AGENT_WORK.search(b):
         return True
@@ -514,6 +520,22 @@ def _matter_of(job) -> str:
         ids = view.roots(dispatch, dispatch.read_job(job["id"]))
         return next((it["id"] for it in ledger.items() if not it.get("closed") and (it["id"] in ids or ids & set(it["jobs"]))), "")
     except Exception:                                # noqa: BLE001 (no job record, no ledger: the decision is logged by worklog)
+        return ""
+
+
+def notyet_of(job_id) -> str:
+    """Rule 25: the ledger matter that has not started yet (his own future plan) JOB_ID belongs to, "" when none. Reads
+ index.json first, so nothing more is opened while no matter waits for his schedule."""
+    try:
+        import dispatch
+        from overseer import ledger, view
+        rows = (ledger.read_json(ledger.home() / "index.json") or {}).get("rows") or []
+        its = [it for it in (ledger.load(r["id"]) for r in rows if r.get("status") == "notyet") if ledger.notyet(it)]
+        if not its:
+            return ""
+        ids = view.roots(dispatch, dispatch.read_job(job_id))
+        return next((it["id"] for it in its if it["id"] in ids or ids & set(it["jobs"])), "")
+    except Exception:                                # noqa: BLE001 (no ledger, no record: held as before)
         return ""
 
 
@@ -642,11 +664,78 @@ def leftovers(job) -> list:
     return out
 
 
+def still_blocked(why) -> bool:
+    return bool(re.search(i18n.pattern("patterns.pending.still_blocked"), why or "", re.I))
+
+
+def clearance(why) -> bool:
+    """A proposed next move is not evidence that a blocker has gone away."""
+    return bool(why and not still_blocked(why)
+                and re.search(i18n.pattern("patterns.pending.resolved"), why, re.I))
+
+
+def archived(project):
+    """Use the registry's lifecycle predicate when available, including older purpose-only rows."""
+    import registry
+    try:
+        row = next((r for r in registry.projects() if r["name"] == project), None)
+    except (OSError, ValueError, registry.DispatchError):
+        return False
+    if not row:
+        return False
+    if hasattr(registry, "archived"):
+        return registry.archived(row)
+    return bool(row.get("archived") is True or row.get("status") in ("archived", "closed", "retired", "ended")
+                or re.search(i18n.heard("patterns.pending.archive_scope"), row.get("purpose") or "", re.I))
+
+
+def priority(it):
+    """Review returned work before dispatch; then prefer explicit deadlines and oldest ready work."""
+    return (not bool(it.get("reports") or it.get("delivery")), str(it.get("deadline") or it.get("due") or "9999"),
+            it.get("ready_at") or it.get("created") or "", it["id"])
+
+
+_MATTERS = [None, None]
+
+
+def _matters():
+    """The ledger, read again only when a matter file was written (atomic renames touch the folder): retired runs
+ for every held step of a tick, 89 matter files each."""
+    from overseer import ledger
+    folder = ledger.home() / "items"
+    try:
+        key = (str(folder), folder.stat().st_mtime_ns)
+    except OSError:
+        key = None
+    if key is None or _MATTERS[0] != key:
+        _MATTERS[:] = [key, ledger.items()]
+    return _MATTERS[1]
+
+
+def retired(it, d) -> bool:
+    """A stopped continuation or a settled parent cannot be restarted by a stray held step."""
+    from overseer import view
+    ids = set(it.get("from_jobs") or []) | {it["job"]}
+    latest = it.get("resumed_as") or it["job"]
+    try:
+        job = d.read_job(latest)
+    except (OSError, KeyError, ValueError, d.DispatchError):
+        return True
+    if archived(job.get("project") or it.get("project")):
+        return True
+    if job.get("status") == "aborted" and not (job.get("liveness") or {}).get("lost"):
+        return True
+    ids.update(view.roots(d, job))
+    parents = [m for m in _matters() if ids.intersection(m["jobs"])]
+    return view.settled_parents(parents)
+
+
 def ready(it) -> bool:
     """An item an agent may do and that waits on nothing goes back at once, unless only his word may start it or it
  waits for his answer (rule 14)."""
-    return (it["status"] == "open" and it["who"] == "agent" and not it.get("blocked_on")
-            and not it.get("waits_answer") and not gated(it))
+    return (it["status"] == "open" and it.get("tries", 0) < MAX_TRIES and not it.get("closed") and not it.get("depends_on")
+            and it["who"] == "agent" and not it.get("blocked_on")
+            and not it.get("waits_answer") and not gated(it) and not notyet_of(it["job"]))
 
 
 def gated(it) -> list:
@@ -703,7 +792,7 @@ def hold_back(state) -> list:
         if gated(it) and (it["status"] == "stuck" or not it.get("blocked_on")):
             out.append((it.get("origin"), gate(state, it)))
             continue
-        if it["status"] != "open" or it.get("who") != "agent":
+        if it["status"] != "open" or it.get("who") != "agent" or it.get("blocked_on"):
             continue
         rec = awaiting(state, it, recs)
         q = (rec.get("question") or rec.get("step") or "")[:120] if rec else ""
@@ -793,7 +882,44 @@ def unproven(it, job) -> str:
     return "" if res["ok"] else i18n.t("server.pending.sep").join(res["problems"][:3])
 
 
-def capture(state, job) -> tuple:
+def _settled_return(job, held, dispatcher):
+    """Only discard automated leftovers linked exclusively to settled matters."""
+    from overseer import ledger, view
+    ids = view.roots(dispatcher, job)
+    for item in held:
+        ids.add(item["job"])
+        ids.update(item.get("from_jobs") or [])
+    return view.settled_parents([m for m in ledger.items() if ids.intersection(m["jobs"])])
+
+
+def identity(step):
+    # Do not fold numbers, path case, accounts or release targets.
+    return tuple(" ".join(str(step.get(k) or "").split()).rstrip(".\u3002")
+                 for k in ("step", "blocked_on", "who", "kind", "deadline", "due", "question", "options"))
+
+
+def retain(state, job, x, dispatcher=None):
+    """Serialize lookup plus insert across the watcher and patrol. Keep receipts and retry budgets."""
+    from overseer import view
+    ancestors = view.roots(dispatcher, job) if dispatcher is not None else {job["id"], (job.get("decision") or {}).get("of")}
+    ancestors.discard(None)
+    home(state).mkdir(parents=True, exist_ok=True)
+    with (home(state) / "retain.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        for it in items(state, ("open", "stuck", "resumed")):
+            if it.get("project") != job["project"] or it.get("closed") or not ancestors.intersection(
+                    [it.get("job"), *it.get("from_jobs", [])]):
+                continue
+            if not any(identity(row) == identity(x) for row in [it, *it.get("sources", [])]):
+                continue
+            if job["id"] not in it.setdefault("from_jobs", []):
+                it["from_jobs"].append(job["id"])
+                save(state, it)
+            return it, False
+        return new_item(state, job, x, "open"), True
+
+
+def capture(state, job, dispatcher=None) -> tuple:
     """On a job's end: settle the items it was working on, store its new leftovers. Returns (items touched, chat lines).
  Idempotent per job (job id recorded on every item it created or settled)."""
     seen = any(job["id"] in (it.get("from_jobs") or []) for it in items(state, None))
@@ -801,14 +927,31 @@ def capture(state, job) -> tuple:
     if seen and not held:
         return [], []
     left, touched, lines = leftovers(job), list(held), []
+    if (left or held) and archived(job.get("project")):
+        for it in held:
+            it.update(status="dropped", closed=now_iso(), closed_by="archived")
+            save(state, it)
+        return touched, []
+    # A late verdict can rephrase dropped steps as brand new zero-attempt holds.
+    # Keep the verdict itself; neither accept it nor spend another retry.
+    if (dispatcher is not None and (job.get("pending_items") or job.get("pending_item"))
+            and left and all(x["who"] == "agent" for x in left)
+            and _settled_return(job, held, dispatcher)):
+        for it in held:
+            it.update(status="dropped", closed=now_iso(), closed_by="settled_parent")
+            save(state, it)
+        return touched, []
     ok = job.get("status") == "done" and (job.get("supervise") or {}).get("verdict") in ("done", None)
-    if len(held) == 1:              # one item: every leftover of this turn is about it
+    if len(held) == 1 and len(left) <= 1 and not (left and left[0]["who"] == "agent"
+            and left[0].get("blocked_on") and held[0].get("blocked_on") == left[0]["blocked_on"]
+            and not match(held[0], left)):
         lines += settle(state, job, held[0], ok, left)
         return touched, [x for x in lines if x]
+    partial = bool(left)
     for it in held:                 # several: each takes the leftover that restates it, the rest are new steps
         m = match(it, left)
         left = [x for x in left if x is not m]
-        lines += settle(state, job, it, ok, [m] if m else [])
+        lines += settle(state, job, it, ok and not partial, [m] if m else [])
     if seen:
         return touched, [x for x in lines if x]
     approve = [x["step"] for x in left if x["who"] == "block"]
@@ -820,6 +963,7 @@ def capture(state, job) -> tuple:
             lines.append(mine)
             left = [y for y in left if y is not x and (not y.get("follows") or selfdo.personal(y))]
     line = job.get("standing")     # the mark standing.tick stamps on every round its line owns
+    parked = notyet_of(job["id"]) if any(x["who"] not in ("done", "block", "user") for x in left) else ""
     for x in left:
         if x["who"] == "done":
             lines.append(i18n.t("server.pending.checked", step=x['step']))
@@ -830,6 +974,9 @@ def capture(state, job) -> tuple:
             continue
         if x["who"] == "user":
             lines.append(ask(state, job, x))
+            continue
+        if parked:                                       # rule 25: not started, his schedule starts it
+            lines.append(i18n.t("server.pending.notyet", step=x["step"], id=parked))
             continue
         if x["who"] == "tenthlegion" and not x["blocked_on"]:     # rule 9: done by Tenth Legion now, its result is the line
             touched.append(new_item(state, job, x, "duty"))
@@ -852,7 +999,9 @@ def capture(state, job) -> tuple:
         if outside(x):                                         # rule 18: only another agent's delivery is held
             lines.append(defer(state, job, x))
             continue
-        it = new_item(state, job, x, "open")
+        it, created = retain(state, job, x, dispatcher)
+        if not created:
+            continue
         touched.append(it)
         if gated(it) and not it["blocked_on"]:      # rule 14: asked, never brought back by itself
             lines.append(gate(state, it, job))
@@ -1428,9 +1577,26 @@ def apply_verdicts(state, open_items, job, answer) -> list:
     """Store the judge's answer: returns [(item, 'done' | 'unblocked', why)] for the items it moved."""
     by = {it["id"]: it for it in open_items}
     moved = []
-    for a in (answer or {}).get("items") or []:
+    for a in sorted((answer or {}).get("items") or [], key=lambda v: v.get("state") != "done"):
         it = by.get(a.get("id"))
         if not it or a.get("state") not in ("done", "unblocked"):
+            continue
+        try:
+            current = load(state, it["id"])
+            fields = ("job", "step", "blocked_on", "who", "tries", "from_jobs", "history", "resumed_as")
+            if current.get("status") != "open" or current.get("closed") or any(
+                    current.get(k) != it.get(k) for k in fields):
+                continue
+            it = current
+            if it.get("depends_on") and load(state, it["depends_on"]).get("status") != "done":
+                continue
+        except (OSError, ValueError):
+            continue
+        if a["state"] == "unblocked" and (it.get("tries", 0) >= MAX_TRIES or
+                still_blocked(a.get("why")) or not a.get("why") or
+                (it.get("blocked_on") and a["why"].strip() == it["blocked_on"].strip())):
+            continue
+        if any(h.get("job") == job["id"] for h in it.get("history", [])):
             continue
         it["history"] = (it.get("history") or []) + [{"at": now_iso(), "job": job["id"], "state": a["state"],
                                                        "why": a.get("why") or ""}]
@@ -1443,7 +1609,8 @@ def apply_verdicts(state, open_items, job, answer) -> list:
             it.update(status="done", closed=now_iso(), closed_by=job["id"])
         else:
             # What made it his alone is gone, so an agent may do it now.
-            it.update(cleared_from=it.get("blocked_on") or "", blocked_on="", cleared_by=job["id"], cleared_why=a.get("why") or "",
+            it.pop("depends_on", None)
+            it.update(ready_at=now_iso(), cleared_from=it.get("blocked_on") or "", blocked_on="", cleared_by=job["id"], cleared_why=a.get("why") or "",
                       who="tenthlegion" if it.get("who") == "tenthlegion" else "agent")
         save(state, it)
         moved.append((it, a["state"], a.get("why") or ""))
@@ -1498,7 +1665,7 @@ def latest(job_id, read, cont):
         return nxt
 
 
-def sweep(state, read, cont, ended) -> list:
+def sweep(state, read, cont, ended, dispatcher=None) -> list:
     """Open agent items whose job was continued now go with that session (rule 10: resumed into the latest
  continuation, silently). Resumed items whose job ended without settling them (a capture that missed them, or one
  that ran before every return was settled): when a continuation took that session over the item follows it, else
@@ -1506,7 +1673,7 @@ def sweep(state, read, cont, ended) -> list:
  that continued it or None, ENDED = ended job statuses. Returns [(origin, chat line)]."""
     out, rows = [], None            # rows: one reading of every item for the jobs with nothing left to settle
     for it in items(state, ("open",)):
-        if it.get("who") == "tenthlegion":           # rule 9: never silently into a session
+        if it.get("who") == "tenthlegion" or it.get("depends_on") or (it.get("blocked_on") and (it.get("sources") or it.get("tries"))):
             continue
         nxt = latest(it["job"], read, cont)
         if nxt and nxt not in (it.get("from_jobs") or []):       # that one ended and left it open: it would wait there for good (M0007,)
@@ -1530,7 +1697,7 @@ def sweep(state, read, cont, ended) -> list:
             if not held_for(state, job, rows) and any(job["id"] in (x.get("from_jobs") or []) for x in rows):
                 continue                     # settled before (capture would find nothing): 44 such a round, 2026-12-16
             rows = None
-            out += [(it.get("origin"), x) for x in capture(state, job)[1]]
+            out += [(it.get("origin"), x) for x in capture(state, job, dispatcher)[1]]
     return out
 
 
@@ -1541,6 +1708,7 @@ def panel_rows(state, live=None) -> list:
     groups = {}
     for it in items(state, SHOWN):
         groups.setdefault(it["job"], []).append(it)
+    groups = {j: its for j, its in groups.items() if any(x["who"] == "user" for x in its) or not notyet_of(j)}     # rule 25
     out = []
     for job, its in groups.items():
         its.sort(key=lambda x: x.get("created") or "")

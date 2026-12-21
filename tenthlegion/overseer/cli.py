@@ -11,6 +11,8 @@
  cli.py unlink ID JOB "WHY" a job that is none of this matter: off it for good, what it proved is judged again
  cli.py req ID N met|open|him|claimed|void [--how H --result R --ref REF --asked HIS_WORDS --shown WHAT_IT_SHOWS]
  cli.py next ID tenthlegion|agent|him|none "WHAT"
+ cli.py next ID notyet "WHAT" [--until "YYYY-MM-DD[ HH:MM]"] [--key WORD]... not started: his own future plan, waits
+ until he schedules it (a Timeline row naming it), says to start, or UNTIL
  cli.py close ID "WHY" | reopen ID "WHY" | merge ID INTO
  cli.py liked|disliked ID IMAGE --words HIS_WORDS the version he approved / turned down, held beside later drafts
  cli.py judged CID pass|back --why WHAT_YOU_SAW your own verdict on a waiting picture (the day's looks are used up)
@@ -93,7 +95,8 @@ def main(argv=None):
     q.add_argument("state", choices=ledger.STATES)
     for flag in ("--how", "--result", "--ref", "--asked", "--shown"):
         q.add_argument(flag, default="")
-    q = sub.add_parser("next"); q.add_argument("id"); q.add_argument("who", choices=("tenthlegion", "agent", "him", "none")); q.add_argument("what", nargs="?", default="")
+    q = sub.add_parser("next"); q.add_argument("id"); q.add_argument("who", choices=("tenthlegion", "agent", "him", "none", ledger.NOTYET)); q.add_argument("what", nargs="?", default="")
+    q.add_argument("--until", default=""); q.add_argument("--key", action="append", default=[])
     for name in ("close", "reopen"):
         q = sub.add_parser(name); q.add_argument("id"); q.add_argument("why")
     q = sub.add_parser("unlink"); q.add_argument("id"); q.add_argument("job"); q.add_argument("why")
@@ -133,8 +136,16 @@ def main(argv=None):
                 it = ledger.add_job(a.id, j, by_hand=True)
         elif a.cmd == "req":
             it = ledger.set_req(a.id, a.n, a.state, a.how, a.result, a.ref, asked=a.asked, shown=a.shown)
+        elif a.cmd == "next" and a.who == ledger.NOTYET:
+            if not a.what.strip():
+                raise ledger.LedgerError("next ID notyet needs WHAT: what waits for his schedule")
+            until = ledger.until_iso(a.until)
+            it = ledger.update(a.id, lambda x: x.update(next=ledger.not_yet(a.what, until, len(x["said"]), a.key)),
+                               f"not started: waits for his schedule{' until ' + until if until else ''}", wake=True)
         elif a.cmd == "next":
-            it = ledger.update(a.id, lambda x: x.update(next=None if a.who == "none" else {"who": a.who, "what": ledger._clip(a.what, 80)}))
+            if a.until or a.key:
+                raise ledger.LedgerError("--until / --key go with notyet only")
+            it = ledger.update(a.id, lambda x: x.update(next=None if a.who == "none" else {"who": a.who, "what": ledger._clip(a.what, 80)}), wake=True)
         elif a.cmd == "close":
             it = ledger.close(a.id, a.why)
             keeper.tell(a.id, "done@" + it["closed"]["at"][:16], None)      # Tenth Legion closed it in a turn: it says so itself

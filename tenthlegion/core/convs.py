@@ -516,7 +516,7 @@ def name_from(text, claude_bin, current="", model=TITLE_MODEL):
     from .claude import claude_env
     env = {**claude_env(), "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
     prompt = i18n.t("prompts.convs.title") + (i18n.t("prompts.convs.current", v1=current) if current else "") + text
-    cmd = [ai.bin("judge", claude_bin), "-p", prompt, "--model", model, "--tools", "", "--strict-mcp-config",
+    cmd = [ai.bin("judge", claude_bin), "-p", prompt, "--effort", "medium", "--model", model, "--tools", "", "--strict-mcp-config",
            "--no-session-persistence", "--disable-slash-commands", "--output-format", "json"]
     usage = {}
     try:

@@ -31,6 +31,7 @@ for _p in (HERE, HERE.parent):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 import supervise                                  # noqa: E402 (the no-tools model call, the job's checklist)
+import jobfiles                                   # noqa: E402 (an ended job's log may sit gzipped in the archive)
 from core.stream import tool_arg, tool_label      # noqa: E402 (Claude Code's own tool names)
 from core import localtz  # noqa: E402 record clock (config record_timezone)
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
@@ -69,7 +70,7 @@ def chain(jid) -> dict:
  last item, "last": label of the newest call, "n": items ever seen, "active": epoch of the log's last write}."""
     path = state_dir() / f"{jid}.log"
     try:
-        size, mtime = path.stat().st_size, path.stat().st_mtime
+        size, mtime = jobfiles.size(path), jobfiles.mtime(path)
     except OSError:
         return {"items": [], "calls": 0, "since": 0, "last": "", "n": 0, "active": None}
     with LOCK:
@@ -77,7 +78,7 @@ def chain(jid) -> dict:
         if c is None or size < c["off"]:
             c = CACHE[jid] = {"off": 0, "items": [], "calls": 0, "since": 0, "tools": [], "last": "", "n": 0}
         if size > c["off"]:
-            with open(path, "rb") as f:
+            with jobfiles.open(path) as f:
                 f.seek(c["off"])
                 data = f.read(size - c["off"])
             end = data.rfind(b"\n") + 1

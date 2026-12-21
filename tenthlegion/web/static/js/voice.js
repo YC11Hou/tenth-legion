@@ -131,7 +131,7 @@ const Voice = (() => {
   const secsOf = (r) => r.pieces.reduce((n, p) => n + p.data.length / p.rate, 0);
 
   function make(id) {
-    return { id: id || newId(), pieces: [], acked: 0, again: false, finals: [], partial: "", busy: false, fails: 0, last: 0,
+    return { owner: draftOwner, id: id || newId(), pieces: [], acked: 0, again: false, finals: [], partial: "", busy: false, fails: 0, last: 0,
              ended: false, text: undefined, err: "", base: "", shown: "", heardShown: "", sent: false, t0: Date.now(), tries: 0, gone: false };
   }
 
@@ -221,7 +221,7 @@ const Voice = (() => {
       const n = r.pieces.reduce((a, p) => a + p.data.length, 0), buf = new Uint8Array(n);
       let o = 0;
       for (const p of r.pieces) { buf.set(p.data, o); o += p.data.length; }
-      return tx("readwrite", (s) => s.put({ id: r.id, t0: r.t0, ended: r.ended, base: r.base, shown: r.shown, heardShown: r.heardShown, sent: r.sent,
+      return tx("readwrite", (s) => s.put({ owner: r.owner, id: r.id, t0: r.t0, ended: r.ended, base: r.base, shown: r.shown, heardShown: r.heardShown, sent: r.sent,
         lens: r.pieces.map((p) => p.data.length), rates: r.pieces.map((p) => p.rate), buf: buf.buffer }, r.id));
     };
     const all = () => tx("readonly", (s) => s.getAll()).then((v) => v || []);
@@ -232,7 +232,7 @@ const Voice = (() => {
     const r = make(v.id), buf = new Uint8Array(v.buf);
     let o = 0;
     v.lens.forEach((n, i) => { r.pieces.push({ data: buf.slice(o, o + n), rate: v.rates[i] }); o += n; });
-    Object.assign(r, { t0: v.t0, ended: true, base: v.base || "", shown: v.shown || "", heardShown: v.heardShown || "", sent: !!v.sent });
+    Object.assign(r, { owner: v.owner === undefined ? "home" : v.owner, t0: v.t0, ended: true, base: v.base || "", shown: v.shown || "", heardShown: v.heardShown || "", sent: !!v.sent });
     return r;
   }
 
@@ -257,6 +257,7 @@ const Voice = (() => {
   // Send pressed while words are still coming: the recording ends, its last words land in the box, then go sends the box;
   // not back within SEND_MAX (a weak network), what is shown goes. False: nothing to wait for.
   function thenSend(go) {
+    if (rec && rec.owner !== draftOwner) return false;
     if (after) return true;
     if (st === "live") finish(false);
     if (st !== "sending") return false;
@@ -268,26 +269,26 @@ const Voice = (() => {
 
   // The box was sent with a recording's words in it: when its final words come, only what was said after those is still his to send.
   function taken(text) {
-    for (const r of [rec, ...held]) if (r && r.heardShown && text.includes(r.heardShown)) { r.sent = true; store.put(r); }
+    for (const r of [rec, ...held]) if (r && r.owner === draftOwner && r.heardShown && text.includes(r.heardShown)) { r.sent = true; store.put(r); }
   }
   function unsent(r, text) {
     const rest = text.startsWith(r.heardShown) ? text.slice(r.heardShown.length) : "";
-    if (/[\p{L}\p{N}]/u.test(rest)) setSay(join($("#say").value.trimEnd(), rest));
+    if (/[\p{L}\p{N}]/u.test(rest)) setSay(join(draftBox(r.owner).value.trimEnd(), rest), r.owner);
   }
 
   // The words are back: into the box, in place of what was shown while talking (if it is still there as it was).
   function landed(r) {
     if (r === rec && st === "sending") { settle(); return sendNow(); }
     if (r === rec) return;
-    const say = $("#say"), text = r.text || "";
+    const say = draftBox(r.owner), text = r.text || "";
     if (!text && r.err) return failed(r);
     forget(r);
     report(r, "late");
     if (r.sent) return unsent(r, text);
     if (!text) return toast(t("ui.voice.noSpeech"), true, 6000);
-    if (r.shown && say.value === r.shown) setSay(join(r.base, text));
-    else if (r.heardShown && say.value.includes(r.heardShown)) setSay(say.value.replace(r.heardShown, text));
-    else setSay(join(say.value.trimEnd(), text));
+    if (r.shown && say.value === r.shown) setSay(join(r.base, text), r.owner);
+    else if (r.heardShown && say.value.includes(r.heardShown)) setSay(say.value.replace(r.heardShown, text), r.owner);
+    else setSay(join(say.value.trimEnd(), text), r.owner);
     toast(t("ui.voice.recovered"), false, 5000);
   }
 
@@ -416,10 +417,10 @@ const Voice = (() => {
     if (drop) return dropClip();
     if (ms < MIN_MS) { dropClip(); return toast(t("ui.voice.tooShort")); }
     if (!loud && !heard()) { dropClip(); return toast(t("ui.voice.noSound")); }
-    const say = $("#say"), r = rec;
+    const r = rec, say = draftBox(r.owner);
     r.base = say.value.trimEnd();
     r.ended = true;
-    if (heard()) { r.heardShown = heard(); r.shown = join(r.base, r.heardShown); setSay(r.shown); }
+    if (heard()) { r.heardShown = heard(); r.shown = join(r.base, r.heardShown); setSay(r.shown, r.owner); }
     store.put(r);
     st = "sending";
     show("busy", r.fails ? t("ui.voice.reuploading") : t("ui.voice.finishing"));
@@ -444,15 +445,15 @@ const Voice = (() => {
     rec = null;
     st = "idle";
     hide();
-    const say = $("#say"), text = r.text || "";
+    const say = draftBox(r.owner), text = r.text || "";
     if (!text && r.err) return failed(r);
     forget(r);
     report(r, r.again || r.fails ? "retried" : "ok");
     if (r.sent) unsent(r, text);
-    else if (text && (!r.shown || say.value === r.shown)) setSay(join(r.base, text));
-    else if (text && r.heardShown && say.value.includes(r.heardShown)) setSay(say.value.replace(r.heardShown, text));
+    else if (text && (!r.shown || say.value === r.shown)) setSay(join(r.base, text), r.owner);
+    else if (text && r.heardShown && say.value.includes(r.heardShown)) setSay(say.value.replace(r.heardShown, text), r.owner);
     else if (!text && !r.shown) toast(r.err ? t("ui.voice.failedWhy", { error: r.err }) : t("ui.voice.missed"), !!r.err, 5000);
-    if (!coarse() && text) say.focus();   // on a phone the keyboard stays down, so the words and the send button are in view
+    if (!coarse() && text && r.owner === draftOwner) say.focus();   // on a phone the keyboard stays down, so the words and the send button are in view
     sync();
   }
 
@@ -542,5 +543,5 @@ const Voice = (() => {
     });
   }
 
-  return { wire, sync, active: () => st !== "idle", hint: () => "", held: () => held.length, nudge, saying: () => (rec && !rec.sent ? heard() : ""), thenSend, taken };
+  return { wire, sync, active: () => st !== "idle", hint: () => "", held: () => held.length, nudge, saying: () => (rec && rec.owner === draftOwner && !rec.sent ? heard() : ""), thenSend, taken };
 })();

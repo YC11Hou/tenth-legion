@@ -38,6 +38,8 @@ def body(chat: dict, stream: bool) -> dict:
             items += [{"type": "function_call", "call_id": t["id"], "name": t["function"]["name"], "arguments": t["function"]["arguments"]}
                       for t in m.get("tool_calls") or []]
     out = {"model": chat["model"], "input": items, "store": False, "stream": stream}
+    if "reasoning" in chat:
+        out["reasoning"] = chat["reasoning"]
     if any(system):
         out["instructions"] = "\n\n".join(x for x in system if x)
     if chat.get("tools"):

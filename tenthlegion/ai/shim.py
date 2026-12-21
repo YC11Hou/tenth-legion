@@ -1,13 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""`claude`, spoken by any AI: entry/<role> runs this with Claude Code's own arguments.
-
-A Claude Code runtime is exec'd with the provider's address and key in its environment (never in argv). The other
-runtimes get one turn per message, from the prompt argument or stream-json lines on stdin, and answer in Claude Code's
-stream-json. A session id unknown to the chosen AI fails as Claude Code does, so callers start a fresh session.
-"""
+"""Route Tenth Legion requests to native adapters, accepting older CLI clients at the boundary."""
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import queue
@@ -20,7 +16,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 if str(HERE.parent) not in sys.path:
     sys.path.insert(0, str(HERE.parent))
-from ai import catalog, request, store                     # noqa: E402
+from ai import catalog, effort, request, store, runtime                     # noqa: E402
 from ai.appserver import Lost                              # noqa: E402
 from ai.events import Emitter                              # noqa: E402
 
@@ -96,11 +92,12 @@ def blind(route, args: list):
 
 def with_guards(req):
     """A run with tools but no settings of its own still gets the ledger that stops double and unasked sends."""
-    if req.get("--settings") or (req.tools is not None and not req.tools - {"Read"}):
+    if req.settings or (req.tools is not None and not set(req.tools) - {"Read"}):
         return
     sys.path.insert(0, str(HERE.parent / "dispatch"))
     import sendguard
-    req.opts["--settings"] = json.dumps({"hooks": sendguard.merge({}, sys.executable)})
+    import wechatguard
+    req.settings = {"hooks": wechatguard.merge(sendguard.merge({}, sys.executable), sys.executable)}
 
 
 def adapter(route):
@@ -110,6 +107,8 @@ def adapter(route):
     if route.runtime == "acp":
         from ai.acp import Acp
         return Acp
+    if route.runtime != "builtin":
+        raise store.NotReady("Unsupported runtime")
     from ai.builtin import Builtin
     return Builtin
 
@@ -130,6 +129,27 @@ def anew(cwd: str, sid: str, prompt: str) -> str:
     return ("[Tenth Legion: this task was started on another AI, or its conversation is gone, and you have no memory of it. "
             + (f"Its full transcript (JSON lines) is {old}: read the end of it first." if old.exists() else
                "Its transcript is gone: check the state of the files before continuing.") + "]\n\n" + prompt)
+
+
+def foreign(sid: str) -> dict:
+    """The record of SID when an AI other than Claude Code started it ({} otherwise): Claude Code cannot resume it."""
+    rec = store.session(sid) if sid else {}
+    return rec if rec.get("runtime") not in (None, "", "claude-code") else {}
+
+
+def handback(args: list, sid: str, rec: dict) -> list:
+    """Claude Code ARGS continuing SID, which RECord's AI started: a new Claude session under the same id, the prompt
+ told where the earlier work is written down (that AI's own transcript when it kept one)."""
+    out = list(args)
+    out[out.index("--resume"):out.index("--resume") + 2] = ["--session-id", sid]
+    at = out.index("-p") + 1 if "-p" in out else 0
+    if at < len(out) and not out[at].startswith("-"):
+        hits = sorted((Path.home() / ".codex/sessions").glob(f"*/*/*/rollout-*-{rec['thread']}.jsonl")) if rec.get("thread") else []
+        where = (f"Its transcript from {rec.get('provider')} is {hits[-1]}: read the end of it first." if hits else
+                 "Its transcript is not readable here: check the state of the files before continuing.")
+        out[at] = ("[Tenth Legion: this task was started on another AI and you have no memory of it. " + where + "]\n\n"
+                   + out[at])
+    return out
 
 
 def unknown(sid: str) -> int:
@@ -155,8 +175,14 @@ def serve(ai, req, emit, first: str, box: queue.Queue, role: str) -> int:
     rc, text = 0, first
     while True:
         if text is None:
-            text = box.get()
+            try:
+                text = box.get(timeout=60 if getattr(ai, "_warm", None) else None)
+            except queue.Empty:
+                ai.idle(lambda: not box.empty())
+                continue
             if text is END:
+                if getattr(ai, "_warm", None):
+                    ai.stop()
                 return rc
             if not text.strip().startswith("/"):
                 text = "\n\n".join([text, *waiting()])
@@ -169,13 +195,24 @@ def serve(ai, req, emit, first: str, box: queue.Queue, role: str) -> int:
                 print(f"compact failed: {type(e).__name__}", file=sys.stderr)
             emit.idle()
         elif cmd == "/usage":
-            emit.result("Plan usage cannot be read with this AI.")
+            if ai.route.runtime == "codex" and "usage" in ai.route.caps:
+                from datetime import datetime
+                from ai import plan
+                from core import i18n, localtz
+                q = plan.read(ai.route, datetime.now(localtz.zone()))
+                emit.result(plan.summary(q, i18n.t), error=not bool(q.get("seven_day")))
+            else:
+                emit.result("Plan usage cannot be read with this AI.")
         else:
             if ai.route.runtime in ("codex", "acp"):
                 emit.message_start()            # tells a live reader that a turn began
             try:
                 try:
+                    # Re-evaluate each message, including resumes on a long-lived stream.
+                    req.effort = effort.for_turn(role, text, bool(request.IMAGE.search(text)))
                     reply, error, answer, usage = ai.turn(text)
+                    if role == "chat" and ai.route.runtime == "codex":
+                        ai.recovery = None
                 except Lost:                    # only its own program knew it: a task goes on from the transcript, a chat is opened again by Tenth Legion
                     if role != "dispatch":
                         return unknown(ai.sid)
@@ -204,27 +241,50 @@ def main(argv: list) -> int:
     resume = args[args.index("--resume") + 1] if "--resume" in args[:-1] else None
     emit = None
     try:
+        req = None
+        if args[:1] == [runtime.WIRE]:
+            if len(args) != 2:
+                raise request.Unsupported("Invalid Tenth Legion request")
+            req = runtime.Call(**json.loads(args[1]))
+            resume = req.resume
         route = store.route(role, resume if role == "dispatch" else None)
         check(route)
-        blind(route, args)
+        if req and route.runtime == "claude-code":
+            if req.connectors is not None:
+                req.mcp = runtime.scope(req, role, os.getcwd(), req.prompt)
+            args = req.claude()
+        if not req or route.runtime == "claude-code":
+            blind(route, args)
+        elif "images" not in route.caps and req.tools == ["Read"] and request.images_in(req.prompt):
+            raise store.NotReady("This AI cannot read pictures")
         if route.runtime == "claude-code":
+            if role == "dispatch" and resume and foreign(resume):
+                args = handback(args, resume, foreign(resume))
+                resume = None
             os.execve(route.bin, [route.bin, *claude_argv(route, args)], claude_env(route, dict(os.environ), resume or (args[args.index("--session-id") + 1] if "--session-id" in args[:-1] else "")))
-        req = request.parse(args)
+        req = req or runtime.Call.legacy(request.parse(args))
+        if route.runtime == "codex":
+            # Judge usage is already accounted for by its callers.
+            if role == "dispatch":
+                req.usage_source = "follow" if resume else "job"
+            elif role == "chat":
+                req.usage_source = "chat" if req.streaming else "heartbeat"
         with_guards(req)
-        sid, cwd = resume or req.get("--session-id") or str(uuid.uuid4()), os.getcwd()
+        sid, cwd = resume or req.session or str(uuid.uuid4()), os.getcwd()
         history = store.session(sid)
         if history.get("provider") != route.provider or history.get("runtime") != route.runtime:
             history = {}
-        emit = Emitter(req, sid, route.pick(req.get("--model") or "") or route.provider)
+        emit = Emitter(req, sid, route.pick(req.model) or route.provider)
         if resume and not history:
             if role != "dispatch":
                 return unknown(sid)
             req.prompt = anew(cwd, sid, req.prompt)
-        elif history and not resume and req.get("--session-id"):
+        elif history and not resume and req.session:
             print(f"Error: Session ID {sid} is already in use.", file=sys.stderr)
             return 1
         ai = adapter(route)(route, req, emit, sid, history, cwd)
-    except (store.NotReady, request.Unsupported, OSError, ValueError) as e:
+        ai.role = role
+    except (store.NotReady, request.Unsupported, OSError, ValueError, TypeError) as e:
         why = store.redact(e)
         print(why, file=sys.stderr)
         (emit or Emitter(request.Request(), "", "")).result(why, True)
@@ -241,6 +301,16 @@ def main(argv: list) -> int:
         def pump():
             for line in sys.stdin:
                 text = said(line)
+                if text and role == "chat" and route.runtime == "codex":
+                    with contextlib.suppress(ValueError, AttributeError):
+                        log = json.loads(line).get("tenthlegion_log")         # this conversation's log, read only if the thread is renewed
+                        if isinstance(log, str) and log:
+                            ai.log = log
+                if text and role == "chat" and route.runtime == "codex" and resume and not getattr(ai, "_read_first", False):
+                    ai._read_first = True
+                    past = json.loads(line).get("tenthlegion_recovery")
+                    if isinstance(past, str):
+                        ai.recovery = past
                 if text:
                     box.put(text)
             box.put(END)

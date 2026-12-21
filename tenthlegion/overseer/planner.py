@@ -10,7 +10,7 @@ decides the next step and gives it to someone.
  out, so what comes back is planned from there: plan -> dispatch -> verify (keeper.settle) -> plan again.
 3. No spinning, checked by code: a plan that moved no requirement counts as idle. PLAIN_MAX resumes as they were, then
  only a way of working not used yet is accepted; MAX_IDLE idle plans in a row -> he is told once what was tried, and
- nothing starts until he says something new about the matter.
+ Tenth Legion reassesses after a cooldown without handing him the work.
 4. A step that sends to the outside or resumes a paused line is never started and never put to him: it becomes Tenth Legion's own step, told that the outward part is not sent (it records
  why and hands on only the inside work); `him` stands only for
  his own part (selfdo.his_part: a payment, a face check, a signature, a login only he approves, a fact only he knows,
@@ -28,6 +28,8 @@ from core import i18n, localtz
 from . import intake, ledger, view
 
 KEEP, MAX_IDLE, PLAIN_MAX = 12, 4, 2
+IDLE_BACKOFF, IDLE_GAP_S = 2, 4 * 3600   # after 2 idle agent steps the next waits 4 h (12/18: 13 of 24 moved nothing, 551M)
+INFRA = ("quota", "api_error", "stall", "worker")    # a step that ended on these was never tried: it is not idle
 GAP_S = 600
 TALK_S, TALK_N = 6 * 3600, 14      # the chat read before planning
 OWN_LOST_S = 3600               # an own step not back after this counts as ended
@@ -54,16 +56,35 @@ def moved(it, plan) -> bool:
     return any(RANK[r["state"]] > RANK.get(plan["before"].get(str(r["n"])), 2) for r in it["reqs"])
 
 
-def idle(it) -> list:
-    """The latest plans in a row that moved nothing since they were made, newest last; his new words start afresh."""
-    out = []
+def broke(d, job) -> bool:
+    """JOB ended on the plan, the network or the machine, not on its work (quota, API, Codex routing)."""
+    r = d.liveness.end_reason(job)
+    return bool(r and r[0] in INFRA) or "routing discovery timed out" in (job.get("result") or "")
+
+
+def idle(it, d=None, jobs=()) -> list:
+    """The latest plans in a row that moved nothing since they were made, newest last; his new words start afresh.
+ With D and JOBS, a step whose job broke off (broke) is not counted."""
+    out, by = [], {j["id"]: j for j in jobs or ()}
     for p in reversed(it.get("plans") or []):
-        if p["action"] in ("him", "told") or p["words"] < len(it["said"]) or moved(it, p):
+        if p["action"] == "him" or p["words"] < len(it["said"]) or moved(it, p):
             break
         unborn = p["action"] in ("resume", "dispatch") and not p.get("job") and not p.get("failed")      # the service went down first: never tried
-        if p["action"] != "wait" and not unborn:    # waiting neither helps nor hides a standstill
+        if d and p.get("job") in by and broke(d, by[p["job"]]):
+            continue
+        if p["action"] not in ("wait", "told") and not unborn:    # waiting neither helps nor hides a standstill
             out.insert(0, p)
     return out
+
+
+def backoff(d, it, jobs, now) -> bool:
+    """IDLE_BACKOFF agent steps in a row moved nothing: the next one waits IDLE_GAP_S after the last ended."""
+    steps = [p for p in idle(it, d, jobs) if p["action"] in ("resume", "dispatch") and p.get("job")]
+    if len(steps) < IDLE_BACKOFF:
+        return False
+    by = {j["id"]: j for j in jobs}
+    last = max((ledger.ts_of(ended(by[p["job"]])) for p in steps if p["job"] in by), default=0)
+    return bool(last) and now - last < IDLE_GAP_S
 
 
 def record(it, action, method, text, reqs, why="", nxt=None, **kw):
@@ -102,12 +123,20 @@ def mark(mid, **kw):
 def waiting(it, now, jobs=()) -> bool:
     """The last plan is still going on, or only his word / its time can start the next one. New words of his or a job
  somebody else put on the matter since then end the wait."""
+    if ledger.notyet(it, now):                      # not started, his own future plan: only keeper.wake ends it
+        return True
     p = (it.get("plans") or [None])[-1]
+    if p and p["action"] == "wait" and any(j.get("result") and (j.get("finished") or "") > p["at"] for j in jobs):
+        return False
     if ((it.get("next") or {}).get("until") or "") > ledger.now_iso(now):
         return not p or p["words"] >= len(it["said"])
     if not p or p["words"] < len(it["said"]):
         return False
-    if p["action"] in ("him", "told") and (it.get("next") or {}).get("who") == "him":
+    if p["action"] == "told":
+        # A verified advance or a new handoff supersedes the old cooldown.
+        return (not moved(it, p) and not any(j["created"] > p["at"] for j in jobs)
+                and now < ledger.ts_of(p["at"]) + 3600)
+    if p["action"] == "him" and (it.get("next") or {}).get("who") == "him":
         return not any(j["created"] > p["at"] for j in jobs)
     if p["action"] == "wait":
         return now < ledger.ts_of(p["until"])
@@ -144,18 +173,20 @@ def request(d, it, jobs, facts, now=None) -> str:
     said = "\n".join(f"- {s['at'][5:16].replace('T', ' ')} {s['words']}" for s in it["said"][-12:])
     reqs = "\n".join(f"{r['n']}. ({r['state']}) {r['text']}" + (f"\n   proof: {r['proof']['how']} -> {r['proof']['result']} [{r['proof']['ref']}]" if r.get("proof") else "")
                      for r in it["reqs"])
+    rows = d.registry.active_projects()
+    active = {p["name"] for p in rows}
     live = "\n".join(f"- {j['id']} ({j['project']}): {ledger._clip(j.get('prompt'), 300)}" + "".join(
         f" | supplement: {ledger._clip(f['text'], 300)}" for f in (j.get("followups") or [])[-4:])
-        for j in d.live_jobs() if not j.get("confine") and j["id"] not in {x["id"] for x in jobs})[:9000] or "(none)"
+        for j in d.live_jobs() if j["project"] in active and not j.get("confine") and j["id"] not in {x["id"] for x in jobs})[:9000] or "(none)"
     plans = "\n".join(f"- {p['at'][5:16].replace('T', ' ')} {p['action']} · method \"{p['method']}\" · for {p['reqs']} · "
                       + ("moved something" if moved(it, p) else "moved NOTHING") + (f" · came back: {p['back']}" if p.get("back") else "")
                       for p in (it.get("plans") or [])) or "(none yet)"
-    chain = "\n".join(f"- {j['id']} ({j['project']}, {view.job_state(d, j)}): {(j.get('result') or j.get('progress') or '')[-1800:]}" for j in sorted(jobs, key=ended)[-3:]) or "(none)"
+    chain = "\n".join(f"- {j['id']} ({j['project']}, {view.job_state(d, j)}): {(j.get('result') or j.get('progress') or '')[-1800:]}" for j in sorted((j for j in jobs if j["project"] in active), key=ended)[-3:]) or "(none)"
     others = "\n".join(f"- {r['id']} {r['title']} ({r['status']})" for r in ((ledger.read_json(ledger.home() / "index.json") or {}).get("rows") or [])
                        if r["id"] != it["id"] and not r.get("closed"))[:3000] or "(none)"
     return i18n.t("prompts.overseer.plan_request", others=others, title=it["title"], said=said, reqs=reqs, plans=plans, jobs=chain, facts=facts,
                   live=live, timed=d.scheduled.list_text(d.STATE) or "(none)", talk=talk(now or time.time()) or "(none)",
-                  planned=(it.get("next") or {}).get("what") or "-", now=datetime.now(localtz.STORE).strftime("%Y-%m-%d %H:%M"), projects=d.registry_prompt()[:6000])
+                  planned=(it.get("next") or {}).get("what") or "-", now=datetime.now(localtz.STORE).strftime("%Y-%m-%d %H:%M"), projects=d.registry_prompt(it["title"], rows)[:6000])
 
 
 def outward(d, text) -> bool:
@@ -177,9 +208,14 @@ def task(it, p, n) -> str:
 
 def give_up(it, now) -> str:
     """The one line he gets when MAX_IDLE plans in a row moved nothing."""
-    tried = list(dict.fromkeys(p["method"] for p in idle(it)))
+    attempts = idle(it)
+    tried = list(dict.fromkeys(p["method"] for p in attempts))
     left = next(r["text"] for r in it["reqs"] if r["state"] in ("open", "claimed"))
-    record(it, "told", "", "", [], nxt={"who": "him", "what": left})
+    last = attempts[-1] if attempts else {}
+    reason = ledger._clip(last.get("failed") or last.get("why") or "", 120)
+    if reason:
+        left = i18n.t("server.overseer.stall_detail", left=left, reason=reason)
+    record(it, "told", "", "", [], why=reason, nxt={"who": "tenthlegion", "what": left}, at=ledger.now_iso(now))
     return i18n.t("server.overseer.stuck", title=it["title"], n=MAX_IDLE, left=left, tried=i18n.t("server.overseer.brief_join").join(tried))
 
 
@@ -189,7 +225,8 @@ def plan(d, it, jobs, ask, facts, now) -> dict:
     used = {ledger.norm(p["method"]) for p in idle(it)}
     body, p = request(d, it, jobs, facts, now), {}
     for again in ("", "refused"):
-        p = ask(i18n.t("prompts.overseer.plan_system"), body + (i18n.t("prompts.overseer.plan_again", method=p["method"]) if again else ""), PLAN)
+        p = ask(i18n.t("prompts.overseer.plan_system") +
+                "\nOnly dispatch or resume within a listed project's purpose. If none fits, dispatch to NEW:<slug>.", body + (i18n.t("prompts.overseer.plan_again", method=p["method"]) if again else ""), PLAN)
         if p.get("action") in ("wait", "him", "own") or ledger.norm(p.get("method")) not in used:
             break
     else:
@@ -214,6 +251,40 @@ def plan(d, it, jobs, ask, facts, now) -> dict:
     return p
 
 
+def target(registry, it, p, jobs):
+    """(project, job to follow or None) for step P of matter IT (M0181, 2026-12-20 robot-sim): never an archived project
+ or a job of one; a project the title alone names wins over a stale choice; NEW:<slug> creates one."""
+    rows = registry.projects()
+    active = {r["name"]: r for r in rows if not registry.archived(r)}
+    canon = {n.lower(): r["name"] for r in rows for n in [r["name"], *r.get("aliases", [])]}
+    name = str(p.get("project") or "").strip()
+    name = name if name.startswith("NEW:") else canon.get(name.lower(), name)     # an alias is its project
+    job = None
+    if p["action"] == "resume" and jobs:
+        job = next((j for j in jobs if j["id"] == p.get("job")), None)
+        if not p.get("job"):
+            job = max(jobs, key=ended)
+        if job:
+            name = job["project"]
+    # a project the matter's title alone names wins over a stale choice, even one still open
+    title = it["title"]
+    matches = [r["name"] for r in active.values() if registry.names_scope(r, title)]
+    if len(matches) == 1 and matches[0] != name:
+        return matches[0], None
+    if name in active:
+        return name, job
+    if name.startswith("NEW:"):
+        return registry.create(name[4:], title[:registry.PURPOSE_MAX])["name"], None
+
+    owners = {j["project"] for j in jobs}
+    if not matches and len(owners) == 1 and owners <= active.keys() and p["action"] == "dispatch" and not any(
+            registry.archived(r) and name == r["name"] for r in rows):
+        return owners.pop(), None
+    if not matches and not name and not jobs and p["action"] == "dispatch" and "tenthlegion-workspace" in active:
+        return "tenthlegion-workspace", None     # no project named and no chain: the overseer's own home, as before
+    raise registry.DispatchError("No matching active project. Replan with dispatch.py new (NEW:<slug>).")
+
+
 def carry_out(d, it, p, jobs, origin) -> str:
     """Start what was planned; returns the id of the job on it now, '' when no agent is involved."""
     if p["action"] == "him":
@@ -233,13 +304,13 @@ def carry_out(d, it, p, jobs, origin) -> str:
         return ""
     text = task(it, p, len(it.get("plans") or []) + 1)
     try:
-        if p["action"] == "resume":
-            job = next((j for j in jobs if j["id"] == p.get("job")), None) or max(jobs, key=ended)
+        name, job = target(d.registry, it, p, jobs)
+        if d.pending.archived(name):            # M0102's guard, kept as a backstop to target
+            raise d.DispatchError(f"Archived project: {name}")
+        if job:
             r = d.follow(job["id"], text)
             new = (r.get("continued") or r["job"])["id"]
         else:
-            known = {x["name"] for x in d.registry.projects()}
-            name = p.get("project") if p.get("project") in known else (jobs[0]["project"] if jobs else "tenthlegion-workspace")
             why = f"overseer {it['id']}: {p['method']}"
             try:
                 new = d.submit(name, text, origin=origin, new=why)["id"]

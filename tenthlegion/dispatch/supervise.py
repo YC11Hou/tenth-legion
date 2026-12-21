@@ -90,6 +90,7 @@ from datetime import datetime
 from pathlib import Path
 
 import deliver
+import jobfiles
 import donecheck
 import outward
 import checkpoint
@@ -101,7 +102,7 @@ import testskip
 import sys
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
-from core import i18n, owner, tokens  # noqa: E402 interface language (core/i18n.py), token use (core/tokens.py)
+from core import i18n, owner, rich, tokens  # noqa: E402 interface language (core/i18n.py), token use (core/tokens.py)
 
 MAX_ROUNDS = int(os.environ.get("DISPATCH_SUPERVISE_MAX") or 3)    # "not done yet" nudges before the job is given up
 JUDGE_MODEL = "sonnet"
@@ -224,7 +225,7 @@ def _ask(claude, system, request, schema, timeout=JUDGE_TIMEOUT_S, model=JUDGE_M
     env = {k: v for k, v in os.environ.items()
            if not (k == "CLAUDECODE" or k.startswith("CLAUDE_CODE_") or k == "DISPATCH_JOB")}
     env.update(CLAUDE_CODE_DISABLE_CLAUDE_MDS="1", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1")
-    cmd = [claude, "-p", request, "--model", model, "--tools", "", "--strict-mcp-config", "--system-prompt",
+    cmd = [claude, "-p", request, "--effort", "medium", "--model", model, "--tools", "", "--strict-mcp-config", "--system-prompt",
            system, "--no-session-persistence", "--disable-slash-commands", "--output-format", "json",
            "--json-schema", json.dumps(schema)]
     r = subprocess.run(cmd, cwd=tempfile.gettempdir(), env=env, stdin=subprocess.DEVNULL, capture_output=True,
@@ -460,7 +461,7 @@ def _tools(log: Path, limit=40) -> str:
     """Files the main agent edited and commands it ran in this job (from <job>.log, stream-json)."""
     edited, cmds, count = [], [], {}
     try:
-        lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+        lines = jobfiles.read_text(log).splitlines()
     except OSError:
         lines = []
     for line in lines:
@@ -525,7 +526,7 @@ def check(job, final_text, log: Path, claude, can_wait=True, transcript=None, si
     if pending and can_wait:
         return {"verdict": "wait", "pending": pending, "at": time.time()}
     sup = job.get("supervise") or {}
-    files = deliver.reports(job)
+    files = deliver.reports(job, body=final_text)
     crit = "\n".join(f"{i}. {c}" for i, c in enumerate(sup.get("criteria") or [], 1)) or i18n.t("prompts.supervise.no_criteria")
     fu = "\n".join(f"#{f['n']} {f['text'][:1500]}" for f in job.get("followups") or []) or i18n.t("prompts.supervise.nothing")
     rounds = "\n".join(i18n.t("prompts.supervise.round_line", i=i, join=i18n.t("prompts.supervise.sep").join(r.get('missing') or [])) for i, r in enumerate(
@@ -543,7 +544,7 @@ def check(job, final_text, log: Path, claude, can_wait=True, transcript=None, si
     if pending and out.get("verdict") == "done":
         out.update(verdict="continue", missing=(out.get("missing") or []) + [i18n.t("prompts.supervise.bg_unreported", join=', '.join(pending))])
     body = deliver.substantive(final_text, log)
-    out = self_prob(job, self_report(self_deploy(job, self_do(out, final_text), final_text), files, body), files, body)
+    out = self_prob(job, self_report(job, self_deploy(job, self_do(out, final_text), final_text), files, body), files, body)
     out = self_reqs(job, self_done(job, self_proof(job, out, final_text, body, log), final_text, body, log), log)
     out = self_look(job, out)
     return {**out, "at": time.time()}
@@ -583,15 +584,71 @@ def self_deploy(job, out, final_text) -> dict:
     return out
 
 
-def self_report(out, files, body) -> dict:
-    """Rule 6: a job that wrote a report whose relay (BODY + FILES) lacks the conclusion or cannot attach the file is
- sent back to deliver it."""
+def _declared_plain(text):
+    markers = {i18n.t("prompts.supervise.report_plain", code) for code in ("zh-CN", "en")}
+    return any(line.strip().rstrip(".\u3002") in markers for line in text.splitlines())
+
+
+def _inline_attachments(text, root):
+    for match in rich.IMAGE_RE.finditer(text):
+        src = (match[2] or match[3]).strip()
+        if "://" in src and not src.startswith("file://"):
+            continue
+        try:
+            path = rich._local(src, root)
+            if path and path.stat().st_size:
+                yield match[1].lower(), path
+        except (OSError, ValueError, RuntimeError):
+            continue
+
+
+def _inline_image(text, root):
+    return any(rich.kind_of(path) == "image" for _, path in _inline_attachments(text, root))
+
+
+def _illustrated(path):
+    """Inspect the delivered PDF itself, never a possibly newer Markdown source."""
+    if path.suffix.lower() == ".md":
+        text = probability.report_text(path)
+        return _declared_plain(text) or _inline_image(text, path.parent)
+    try:
+        for tool, args in (("pdfimages", ["-list", str(path)]), ("pdftotext", [str(path), "-"])):
+            result = subprocess.run([tool, *args], capture_output=True, text=True, errors="replace", timeout=5)
+            if result.returncode:
+                continue
+            if tool == "pdfimages":
+                if re.search(r"^\s*\d+\s+\d+\s+image\s", result.stdout, re.M):
+                    return True
+            elif _declared_plain(result.stdout):
+                return True
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return False
+
+
+def self_report(job, out, files, body) -> dict:
+    """Rule 6: keep the conclusion and attachment checks for every job, K-report-2 for reports."""
     miss = deliver.lacking(body, files)
+    kinds = (job.get("requirements") or {}).get("kinds") or []
+    why = i18n.t("prompts.supervise.report_why")
+    # An explicitly attached report can live outside deliver.reports' scan (e.g. state/).
+    root = Path(job.get("cwd") or ".")
+    reports = list(files) if "report" in kinds else []
+    if "![" in (body or ""):
+        labels = [i18n.t("prompts.supervise.report_label", code) for code in ("zh-CN", "en")]
+        for caption, path in _inline_attachments(body, root):
+            if path.suffix.lower() in deliver.REPORT_EXT and path not in reports and (
+                    "report" in kinds or any(label in caption for label in labels)):
+                reports.append(path)
+    if (reports and not _declared_plain(body or "") and not _inline_image(body or "", root)
+            and not any(_illustrated(p) for p in reports)):
+        why = i18n.t("prompts.supervise.report_image")
+        miss.append(why)
     if not miss:
         return out
     out = dict(out, missing=(out.get("missing") or []) + miss)
     if out.get("verdict") in ("done", "need_user"):
-        out.update(verdict="continue", need="", why=i18n.t("prompts.supervise.report_why"))
+        out.update(verdict="continue", need="", why=why)
     return out
 
 

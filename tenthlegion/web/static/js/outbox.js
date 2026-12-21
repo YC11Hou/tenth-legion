@@ -66,8 +66,8 @@ const Outbox = (() => {
 
   // ------------------------------------------------------------ queue
   // ATTS: the dock's tray entries ({ key, name, id?, state, up?, file?, url? }); called synchronously by the submit.
-  function add(text, atts) {
-    const e = { cid: Math.random().toString(36).slice(2) + Date.now().toString(36), conv: here(), text, at: deps.now(), t: Date.now(), added: Date.now(), tries: 0, dead: false, err: "",
+  function add(text, atts, tap = Date.now()) {
+    const e = { cid: Math.random().toString(36).slice(2) + Date.now().toString(36), conv: here(), text, at: deps.now(), t: tap, added: Date.now(), tries: 0, dead: false, err: "",
       atts: atts.map((a) => ({ key: a.key, name: a.name, id: a.state === "ok" ? a.id : null, kind: a.url ? "Image" : "File" })),
       ...(typeof Device !== "undefined" ? { client: Device.client(), fix: Device.snapshot() } : {}) };   // which device, where (device.js)
     for (const a of atts) {
@@ -95,7 +95,10 @@ const Outbox = (() => {
   // The server has these items (answer, event stream or history): their pending bubbles go.
   function seen(chatItems) {
     const got = new Set(chatItems.map((m) => m.cid).filter(Boolean)), gone = list.filter((e) => got.has(e.cid));
-    gone.forEach(drop);
+    for (const e of gone) {
+      drop(e);
+      if (deps.confirm) deps.confirm(e, "sync");
+    }
     if (gone.length) { paint(); if (list.length) { clearTimeout(timer); pump(); } }   // the next one goes now, not after the backoff
     return gone.length;
   }
@@ -130,6 +133,7 @@ const Outbox = (() => {
 
   // "ok" | "net" (try again later, keep order) | "dead" (this one needs a tap; the rest go on).
   async function sendOne(e) {
+    const t0 = Date.now();
     try {
       for (const a of e.atts) if (!a.id) { a.id = await upId(a); save(); }
     } catch (err) {
@@ -139,6 +143,7 @@ const Outbox = (() => {
     e.tries++;
     save();   // the try count survives a reload
     let got;
+    const posted = Date.now();
     try {
       got = await deps.attempt("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: e.text, cid: e.cid, conv: e.conv || "home", try: e.tries, attachments: e.atts.map((a) => ({ id: a.id, name: a.name })),
@@ -149,9 +154,17 @@ const Outbox = (() => {
     if (deps.netOk) deps.netOk();   // the Mac answered (reach.js)
     if (got.r.status === 401) { deps.login(); return "net"; }
     if (!got.r.ok) { e.err = got.data.error || t("ui.app.httpErr", { n: got.r.status }); return "dead"; }
-    drop(e);
+    const ack = Date.now();
+    if (list.includes(e)) {
+      drop(e);
+      if (deps.confirm) deps.confirm(e, "http");
+    }
     stall = 0;
-    deps.landed(got.data, e.text);
+    deps.landed(got.data, e.text, e.conv || "home", e.t || e.added);
+    // The receipt, one line per message: tap -> the server's answer here (ms), of it waiting behind earlier ones (queue),
+    // its pictures going up (up), the post itself (net); e.t is the tap, kept across a reload.
+    if (deps.sent) deps.sent({ cid: e.cid, tap: e.t || e.added, ms: ack - (e.t || e.added), queue: Math.max(0, t0 - (e.t || e.added)), up: posted - t0,
+      net: ack - posted, tries: e.tries, atts: e.atts.length });
     return "ok";
   }
 
@@ -165,6 +178,7 @@ const Outbox = (() => {
         const e = list.find((x) => !x.dead);
         if (!e) break;
         const r = await sendOne(e);
+        if (!list.includes(e)) { paint(); continue; }   // sent, or a stream confirmation won the race with a lost HTTP answer
         if (r === "dead") { e.dead = true; save(); paint(); continue; }
         if (r === "net") {
           if (!stall) stall = Date.now();
@@ -186,7 +200,7 @@ const Outbox = (() => {
   // The messages still waiting here and when each was queued (epoch ms), for reach.js's report after an outage.
   const waiting = () => list.map((e) => ({ cid: e.cid, at: e.t || e.added }));
 
-  // DEPS: { attempt(path, opt, timeout), upload(att, blob), login, landed(data, text), paint, now, netFail?, netOk? }.
+  // DEPS: { attempt(path, opt, timeout), upload(att, blob), login, landed(data, text, conv, tap), paint, now, netFail?, netOk?, sent?(receipt) }.
   function init(d) {
     deps = d;
     list = read().map((e) => ({ ...e, added: Date.now(), atts: e.atts || [] }));

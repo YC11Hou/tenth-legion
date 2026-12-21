@@ -73,6 +73,7 @@ STORE = Path(os.environ.get("TENTHLEGION_DRAFTS") or jvhome.own_state("drafts.js
 MAIL_ROOT = Path(os.path.expanduser("~/Library/Mail"))
 CLAUDE_JSON = Path(os.path.expanduser("~/.claude.json"))
 PROJECTS = Path(os.path.expanduser("~/.claude/projects"))
+CODEX_SESSIONS = Path(os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")) / "sessions"
 EVERY_MIN = 15
 MIN_GAP_S = 120
 HIS_SLACK_S = 180           # Graph stamps lastModified a little after the call that wrote it
@@ -562,16 +563,20 @@ def tick(full=False, poked=False, now=None, ol_reader=None, gm_reader=None, ol_r
 
 # ---------------------------------------------------------------- adoption of drafts made before the ledger
 
-def adopt(dry=False, ol=None, projects=None, now=None) -> list:
+def adopt(dry=False, ol=None, projects=None, now=None, codex=None) -> list:
     """Outlook drafts written before the ledger: those whose id stands in a Claude Code transcript's mail tool call
- (create / reply / update) of the last ADOPT_DAYS days; touched_at = that call's time."""
+ (create / reply / update) of the last ADOPT_DAYS days, or in a Codex rollout's (CODEX, default ~/.codex/sessions
+ when PROJECTS is the default too: an McpToolCall item line carries tool and result, an exec call's code carries
+ tools.mcp__mail__mail_update_draft and its id); touched_at = that call's time."""
     now = now or now_ts()
     ol = ol or outlook_read()
     st = load()
     want = {d["id"]: d for d in ol["drafts"] if d["id"] not in st["entries"]}
     if not want:
         return []
-    files = [p for p in Path(projects or PROJECTS).rglob("*.jsonl") if now - p.stat().st_mtime < ADOPT_DAYS * 86400]
+    codex = codex or (CODEX_SESSIONS if projects is None else None)
+    files = [p for root in (Path(projects or PROJECTS), *([Path(codex)] if codex else [])) for p in root.rglob("*.jsonl")
+             if now - p.stat().st_mtime < ADOPT_DAYS * 86400]
     found = {}
     for p in files:
         try:

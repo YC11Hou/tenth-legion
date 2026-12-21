@@ -350,6 +350,46 @@ def trusted(it) -> str:
     return ""
 
 
+NOTYET = "notyet"
+
+
+def until_iso(text) -> str:
+    """--until as the record clock writes it: YYYY-MM-DD (that day's start) or YYYY-MM-DD HH:MM[:SS]; "" when empty."""
+    text = str(text or "").strip().replace(" ", "T")
+    if not text:
+        return ""
+    if not re.match(r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?)?$", text):
+        raise LedgerError(f"--until {text!r}: want YYYY-MM-DD or 'YYYY-MM-DD HH:MM'")
+    text = text if "T" in text else text + "T00:00"
+    return text if text.count(":") == 2 else text + ":00"
+
+
+def not_yet(what, until="", words=0, keys=()) -> dict:
+    """`next` of a matter that has not started: his own future plan, never stuck.
+ His words said after it (spoke_since; WORDS = how many it holds now, for older records), a row of his Timeline (title
+ or KEYS) or UNTIL wakes it (keeper.wake)."""
+    keys = [_clip(k, 20) for k in keys if str(k).strip()]
+    return dict({"who": NOTYET, "what": _clip(what, 80), "words": int(words), "at": now_iso()},
+                **({"until": until} if until else {}), **({"keys": keys} if keys else {}))
+
+
+def spoke_since(it) -> bool:
+    """His words on IT said after it was marked not started; a message he sent before the mark and filed into the matter
+ only later (intake runs in the keeper's round) wakes nothing."""
+    nx = it.get("next") or {}
+    if nx.get("at"):
+        return any(str(s.get("at") or "")[:19] > str(nx["at"])[:19] for s in it.get("said") or [])
+    return len(it.get("said") or []) > int(nx.get("words") or 0)
+
+
+def notyet(it, now=None) -> bool:
+    """IT waits for him to schedule it: not stuck, not held, nobody is to continue or plan it until it wakes."""
+    nx = it.get("next") or {}
+    if it.get("closed") or nx.get("who") != NOTYET or spoke_since(it):
+        return False
+    return not nx.get("until") or str(nx["until"])[:19] > now_iso(now)
+
+
 def _clip(text, n) -> str:
     text = " ".join(str(text or "").split())
     return text if len(text) <= n else text[:n - 1] + "…"
@@ -394,14 +434,19 @@ def new(title, said, reqs, jobs=(), created=None, nxt=None, due=None, closed=Non
         return it
 
 
-def update(mid, fn, what="") -> dict:
-    """Read-modify-write one matter under the lock; FN edits it in place. A record written by newer code is refused."""
+def update(mid, fn, what="", wake=False) -> dict:
+    """Read-modify-write one matter under the lock; FN edits it in place. A record written by newer code is refused.
+ A matter that has not started (notyet) keeps its `next`: only WAKE (keeper.wake: his words, his row, its date; or
+ Tenth Legion's own `cli.py next`) moves it, never a settle, a plan or an own step (M0180)."""
     with locked():
         it = load(mid)
         if it["v"] > VERSION:
             raise LedgerError(f"{mid} was written by a newer version ({it['v']}); read only here")
         before = json.dumps(it, sort_keys=True)
+        held = None if wake else (it.get("next") if notyet(it) else None)
         fn(it)
+        if held and not it.get("closed") and it.get("next") != held:
+            it["next"] = held
         if json.dumps(it, sort_keys=True) == before:
             return it
         if what:
@@ -437,14 +482,23 @@ def add_said(mid, rows, reqs=(), void=()) -> dict:
     """Put a later supplement or correction into the matter it belongs to."""
     def go(it):
         have = {s["msg"] for s in it["said"] if s["msg"]}
-        it["said"] += [s for s in rows if not s["msg"] or s["msg"] not in have]
+        fresh = [s for s in rows if not s["msg"] or s["msg"] not in have]
+        previous = {norm(s["words"]) for s in it["said"]}
+        it["said"] += fresh
+        closed = (it.get("closed") or {}).get("at")
+        if rows and (not fresh or closed and all(
+                (s["msg"] and 0 < ts_of(s["at"]) <= ts_of(closed)) or norm(s["words"]) in previous for s in fresh)):
+            note(it, "historical or repeated words retained with the original acceptance")
+            return
         for r in it["reqs"]:
             if r["n"] in void:
                 r["state"] = "void"
-        texts = {r["text"] for r in it["reqs"]}
+        texts = {norm(r["text"]) for r in it["reqs"]}
         for x in reqs:
             x = x if isinstance(x, dict) else {"text": x}
-            if _clip(x.get("text"), REQ_MAX) not in texts:
+            key = norm(_clip(x.get("text"), REQ_MAX))
+            if key and key not in texts:
+                texts.add(key)
                 it["reqs"].append(req(max([r["n"] for r in it["reqs"]] or [0]) + 1, x.get("text"),
                                       probe=x.get("probe")))
         if any(r["state"] not in SETTLED for r in it["reqs"]):

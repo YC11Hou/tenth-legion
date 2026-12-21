@@ -244,7 +244,7 @@ class Acp:
     def turn(self, prompt: str):
         """One turn: (text, error text or "", structured answer or None, usage)."""
         name = store.catalog.PROVIDERS[self.route.provider]["name"]
-        other = (self.req.tools or set()) - set(TOOLS)
+        other = set(self.req.tools or ()) - set(TOOLS)
         if other:
             return "", f"{', '.join(sorted(other))} is not available with {name}", None, {}
         if not self.stand and not prove(self.agent, self.route.bin):
@@ -256,7 +256,7 @@ class Acp:
         with tempfile.TemporaryDirectory(prefix="tenthlegion-acp-") as tmp:
             try:
                 server = Tools(self.tools, Path(tmp)) if self.tools else None
-                self.app = start(self.agent, self.route.bin, self.cwd, Path(tmp), self.route.pick(self.req.get("--model") or ""), self.tools,
+                self.app = start(self.agent, self.route.bin, self.cwd, Path(tmp), self.route.pick(self.req.model), self.tools,
                                  **(self.stand or {}))
                 if server:
                     server.inbox = self.app.inbox
@@ -305,8 +305,6 @@ class Acp:
             nonlocal kind
             if part.strip() and kind == "text":
                 self.emit.text(part)
-            elif part.strip() and kind:
-                self.emit.assistant([{"type": "thinking", "thinking": part}])
             kind = ""
         while True:
             ev = self.app.next(BEAT_S)
@@ -343,7 +341,7 @@ class Acp:
                 return part if was == "text" else "", "" if why in ("end_turn", None) else f"{self.app.NAME} stopped: {why}"
             elif ev.get("method") == "session/update":
                 u = (ev.get("params") or {}).get("update") or {}
-                now = {"agent_message_chunk": "text", "agent_thought_chunk": "thinking"}.get(u.get("sessionUpdate"))
+                now = {"agent_message_chunk": "text"}.get(u.get("sessionUpdate"))
                 piece = (u.get("content") or {}).get("text") if now else None
                 if piece:
                     if now != kind:

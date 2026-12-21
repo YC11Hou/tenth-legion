@@ -79,6 +79,20 @@ def parse_usage(text, now):
 
 def read(claude, now):
     """One free /usage call. ok=False (with `error`) whenever the weekly number could not be read."""
+    import ai
+    if Path(claude).parent == ai.ENTRY:
+        try:
+            route = ai.route("dispatch")
+        except ai.store.NotReady:
+            return {"ok": False, "at": now.isoformat(), "error": "No dispatch route"}
+        if "usage" not in route.caps:
+            return {"ok": False, "at": now.isoformat(), "error": "No subscription telemetry"}
+        if route.runtime == "codex":
+            from ai import plan
+            return plan.read(route, now)
+        if route.provider != "claude" or not route.bin:
+            return {"ok": False, "at": now.isoformat(), "error": "Unknown subscription"}
+        claude = route.bin
     env = {k: v for k, v in os.environ.items()
            if not (k == "CLAUDECODE" or k.startswith("CLAUDE_CODE_") or k == "DISPATCH_JOB")}
     cmd = [claude, "-p", "/usage", "--strict-mcp-config", "--no-session-persistence", "--output-format", "json"]

@@ -377,6 +377,8 @@ def record(d, row, p, now):
     """A new promise, or the new time of an open one: a promise moved is the same record."""
     conv = row.get("conv") or row.get("chat") or "home"
     chan = {"channel": row["chan"], "chat_id": row["chat"]} if row.get("chan") else {"channel": "web", "chat_id": "web" if conv == "home" else conv}
+    me = {"id": p["same"], "what": p["what"], "said": ledger.ts_of(row["ts"]), "chat": conv}
+    p = dict(p, files=[f for f in p["files"] if owns(me, f, leaf(d, p) if p["job"] else None, now=now)])
 
     def go(x):
         old = next((r for r in x["rows"] if r["state"] in OPEN and (r["id"] == p["same"] or r["msg"] == row["id"] and r["what"] == p["what"])), None)
@@ -459,18 +461,18 @@ def pieces(r, job) -> list:
     return new or places(r, job)
 
 
-def agree(d, r, job):
+def agree(d, r, job, now=None):
     """No place known for a live job: files of its task that fit, else its newest finished piece, else it is told once."""
     if r["files"] or r["kind"] != "file" or not job:
         return r
-    rivals = [x for x in open_rows() if x["id"] != r["id"] and x.get("job") == r["job"]]
-    fits = lambda name: like(r["what"], name) > max([like(x["what"], name) for x in rivals] or [0])     # noqa: E731
-    files = [f for f in told_files(job) if fits(Path(f).name)]
+    others = rivals(r, now)
+    files = [f for f in told_files(job) if owns(r, f, job, others, now)]
     cp = d.checkpoint
     key = cp.key_of(job["id"])
-    for c in reversed(cp.rows_of(key) if key else []):
-        if c["stage"] == "final" and ledger.ts_of(c["at"]) >= r["said"] and (not rivals or fits(c["note"][:40])):
-            files = c["src"][:1]
+    for c in reversed(cp.rows_of(key) if key else []):      # took C136's storyboard of the same job
+        mine = [f for f in c["src"] if owns(r, f, job, others, now)] if c["stage"] == "final" and ledger.ts_of(c["at"]) >= r["said"] else []
+        if mine:
+            files = mine[:1]
             break
     if files:
         return put(r["id"], files=files[:1]) or r
@@ -506,7 +508,8 @@ def found(d, r, now):
     out = []
     for name in NAME.findall(job.get("result") or ""):
         out += [p for p in expand(name, job) if "/" in name and p.is_file() and p.stat().st_mtime >= made]
-    out = list(dict.fromkeys(out))
+    others = rivals(r, now)
+    out = [p for p in dict.fromkeys(out) if owns(r, p, job, others, now)]
     pick = [p for p in out if like(r["what"], p.stem) > 0] or [p for p in out if p.suffix.lower() in TEXT and _p("text").search(r["what"])]
     return put(r["id"], files=[str(pick[0])]) or r if pick else r
 
@@ -518,6 +521,46 @@ def settling(r, job, now) -> bool:
         if max(st.st_mtime, st.st_ctime) >= r["said"] and (not seen or now - seen[1] < PLAIN_S + 30):
             return True
     return False
+
+
+def lineage(rows, r) -> set:
+    """R and the promises that correct it or that it corrects: versions of one piece."""
+    ids = {x for x in (r.get("id"), r.get("fixes")) if x}
+    while True:
+        more_ = {x["id"] for x in rows if x.get("fixes") in ids} | {x["fixes"] for x in rows if x["id"] in ids and x.get("fixes")}
+        if more_ <= ids:
+            return ids
+        ids |= more_
+
+
+def rivals(r, now=None) -> list:
+    """The other pieces owed or just handed over in R's conversation: a file that fits one of them better is theirs."""
+    rows, now = load()["rows"], now or time.time()
+    kin = lineage(rows, r)
+    return [x for x in rows if x["id"] not in kin and x.get("chat") == r.get("chat") and x.get("kind") == "file"
+            and (x["state"] in OPEN or x["state"] == "sent" and now - ledger.ts_of((x.get("sent") or {}).get("at") or "") < MORE_S)]
+
+
+def task(job) -> str:
+    return " ".join([job.get("prompt") or ""] + [f.get("text") or "" for f in job.get("followups") or []])
+
+
+def owns(r, f, job=None, others=None, now=None) -> bool:
+    """File F is R's own piece (bound to the B-site page of another matter, 22:30 sent's
+ storyboard inherited it): anything in R's own folder; elsewhere never a file that plainly fits another piece of
+ the conversation better; then one whose name says it is R, a text piece when R is one, or a file R's own work (its
+ task fits R) was told to make or made after the word."""
+    p = Path(str(f))
+    if r.get("id") and p.parent == folder(r):
+        return True
+    mine = like(r["what"], p.stem)
+    if any(like(x["what"], p.stem) > max(mine, FIT - 0.01) for x in (rivals(r, now) if others is None else others)):
+        return False
+    if mine > 0 or p.suffix.lower() in TEXT and _p("text").search(r["what"] or ""):
+        return True
+    if not job or like(r["what"], task(job)) < FIT:
+        return False
+    return str(p) in told_files(job) or not p.exists() or fresh(p, r["said"])       # a place agreed before it is made
 
 
 def one_clock(d, r):
@@ -731,6 +774,9 @@ def send(d, r, files, c, tell, now):
 def again(d, r, c, tell, now):
     """The look found faults in a piece he already has: the corrected one is promised too, and he is told when."""
     at = round_up(now + 45 * 60)
+    what = i18n.t("server.promise.fixed", what=r["what"])
+    me = dict(r, id="", fixes=r["id"], what=what, said=now)
+    keep = [f for f in r["files"] if owns(me, f, leaf(d, r), now=now)]
 
     def go(x):
         for old in x["rows"]:
@@ -739,7 +785,7 @@ def again(d, r, c, tell, now):
         if any(y["state"] in OPEN and y.get("fixes") == r["id"] for y in x["rows"]):
             return None
         x["n"] += 1
-        new = dict(r, shas=[], id=f"P{x['n']}", what=i18n.t("server.promise.fixed", what=r["what"]), at=at, first=at, said=now, state="open", moves=[], slips=0, looked=0, sent=None, look=None, fixes=r["id"], sha="")
+        new = dict(r, shas=[], id=f"P{x['n']}", what=what, files=keep, at=at, first=at, said=now, state="open", moves=[], slips=0, looked=0, sent=None, look=None, fixes=r["id"], sha="")
         x["rows"].append(new)
         return dict(new)
     if edit(go):
@@ -874,6 +920,8 @@ def late(d, r, job, tell, now):
         job, refused = resume(d, r, job)
         if job:
             a = dict(a, state="resumed", why=i18n.t("server.promise.why_bound" if job.get("bound") else "server.promise.why_resumed", project=job["project"], id=job["id"]))
+    if r.get("other"):
+        a = dict(a, why=i18n.t("server.promise.why_other", files=i18n.t("server.promise.sep").join(r["other"]), why=a["why"]))
     if refused or r["slips"] >= SLIPS_MAX:
         return stuck(d, r, job, refused or a["why"], tell, now)
     at = round_up(max(a["at"], now + STEP_MIN * 60))
@@ -948,12 +996,19 @@ def one_step(d, r, tell, busy, ask, now):
     job = leaf(d, r)
     if r["state"] == "sending":                     # the service went down in the middle: what the chat shows decides
         r = put(r["id"], state="landed", landed=r.get("landed") or now) or r
-    r = agree(d, r, job) if not r["files"] else r
+    others = rivals(r, now)
+    keep = [f for f in r["files"] if owns(r, f, job, others, now)]
+    if keep != r["files"]:                          # bound to another piece's file: taken off, said in its late line
+        r = put(r["id"], files=keep, other=[Path(f).name for f in r["files"] if f not in keep][:3]) or r
+    r = agree(d, r, job, now) if not r["files"] else r
     lead = min(LEAD_S, max(60, (r["at"] - r["said"]) / 2))
     if now >= r["at"] - lead and (not job or job["status"] not in d.LIVE) and not r["files"]:
         r = found(d, r, now)
         job = leaf(d, r)
-    files = [p for p in ready(r, job, now) if sha(p) != r.get("held")]
+    cands = [p for p in ready(r, job, now) if sha(p) != r.get("held")]
+    files = [p for p in cands if owns(r, p, job, others, now)]
+    if cands != files:
+        r = put(r["id"], other=list(dict.fromkeys((r.get("other") or []) + [p.name for p in cands if p not in files]))[:3]) or r
     if files and unsettled(r, job, files, now):
         files = []
     if files:

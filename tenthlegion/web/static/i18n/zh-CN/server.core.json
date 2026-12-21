@@ -284,6 +284,7 @@
   "server.localtz.zone.Australia/Sydney": "悉尼时间",
   "server.localtz.zone.Europe/London": "伦敦时间",
   "server.localtz.zone.Pacific/Auckland": "新西兰时间",
+  "server.notify.title": "Tenth Legion 提醒",
   "server.notify.body": "{title}：{text}",
   "server.ops.reminders_list_arg": " 重要事项 2>&1 | head -2",
   "server.preview.label_file": "文件",
@@ -336,6 +337,7 @@
   "server.router.why_timeline": "没点名，按当天时间表 {v1}行「{name}」派到 {proj}",
   "server.router.why_unrelated": "与该项目进行中的任务都无关",
   "server.scrub_secret.mask": "[已存入保险库]",
+  "server.secretgate.mask": "〔密码已移入 password-vault: {}〕",
   "server.starve.why_sep": "；",
   "server.timeline_auto.adopted": "{id} 现为「{stem}」，含 {jobs} 个任务；并入 {absorbed}",
   "server.timeline_auto.auto_mark": "自动记",
@@ -470,5 +472,6 @@
   "server.modules.ask": "打开吗？[y/N] ",
   "server.modules.not_enabled": "没有打开。",
   "server.modules.enabled": "{name} 已打开。",
-  "server.modules.disabled": "{id} 已关掉，数据留着。"
+  "server.modules.disabled": "{id} 已关掉，数据留着。",
+  "server.timeline_auto.chat_detail": "对话讨论"
 }

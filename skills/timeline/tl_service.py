@@ -22,6 +22,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -758,8 +759,19 @@ def header(d: date) -> str:
     return f"{i18n.t('server.timeline.week.weekdays').split(chr(10))[d.weekday()]} ({d.month}/{d.day})"
 
 
+def _read_body(read, nid):
+    """Retry one Notes handler failure on the same week. Never replay a write or use a stale snapshot."""
+    try:
+        return read(nid)
+    except (ActionError, note_write.Refused) as error:
+        if notes_store.is_local(nid) or "(-10000)" not in str(error):
+            raise
+    time.sleep(0.2)
+    return read(nid)
+
+
 def body_of(nid: str) -> str:
-    return _of(nid).body(nid)
+    return _read_body(_of(nid).body, nid)
 
 
 def plaintext_of(nid: str) -> str:
@@ -1028,7 +1040,7 @@ def settled_read(day: date):
         try:
             with note_write.locked(n["id"]):
                 if not note_write.moved_to(n["id"]):
-                    stamp, body = note_write.live(n["id"])
+                    stamp, body = _read_body(note_write.live, n["id"])
                     return n, stamp, body
         except note_write.Refused as err:
             raise ActionError(i18n.t("server.timeline.err.busy", err=err))
@@ -1070,6 +1082,41 @@ def rows_between(first: date, last: date) -> list:
                                      for d in tl_line.parse_body(body).days if tl_line.day_part(d.header) in days for r in d.rows if r.name not in tl_line.PLACEHOLDERS])
         out += ROWS[n["id"]][1]
     return [r for r in out if first.isoformat() <= r["day"] <= last.isoformat()]
+
+
+def arrived(row, now) -> bool:
+    """Whether ROW of today has come: ◐ begun, or ○ whose slot has started (no slot: once the work day has begun). A row
+ planned for a later day or a later hour of today is his plan for then, not a start now (M0180,)."""
+    if row.status == "running":
+        return True
+    at = now.hour * 60 + now.minute
+    return row.status == "todo" and at >= (tl_line.hm(row.slot[:5]) if row.slot else tl_line.WINDOWS[0][0])
+
+
+def arrived_rows(now=None) -> list:
+    """Names of his own rows of today that have come (arrived): what wakes a matter that had not started."""
+    now = now or tl_line.rec_now()
+    n = note_for(list_notes(), now.date())
+    if not n:
+        return []
+    _, _, body = settled_read(n["start"])
+    want = tl_line.day_part(header(now.date()))
+    return [r.name for d in tl_line.parse_body(body).days if tl_line.day_part(d.header) == want for r in d.rows
+            if arrived(r, now) and not tl_line.is_auto(r) and r.name not in tl_line.PLACEHOLDERS]
+
+
+def plan_hits(names, wants) -> dict:
+    """{key: row} for every WANTS {key: [title, word...]} that a row of NAMES is: the same matter as the title
+ (same_matter on its plan_name, or two words naming the thing in common), or a row holding one of the words (case ignored)."""
+    out = {}
+    for key, (title, *words) in wants.items():
+        for name in names:
+            low, mine = name.lower(), plan_name(name)
+            if same_matter(mine, title) or len((name_tokens(mine) & name_tokens(title)) - GENERIC_TOKENS) >= 2 \
+                    or any(w.strip() and w.strip().lower() in low for w in words):
+                out[key] = name
+                break
+    return out
 
 
 def row_details(view: dict) -> dict:

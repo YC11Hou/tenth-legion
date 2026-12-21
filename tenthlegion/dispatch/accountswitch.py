@@ -13,8 +13,9 @@ is the one place that says when either may be used; dispatch.py, core/claude.py 
 2. state(cwd, sid): `same`; `allowed` (he spoke of this switch: flags gives the option); `ask` (he did not).
 3. The register, state/account_switch.json: one row per switch {from, to, words, msg, at}. His own message of the last
  WORDS_HOURS that says he changes accounts (says) authorizes one pair, once; never every account, never "don't ask
- again". With no such message he is asked one line per pair (notices); his answer, or allow with his words, opens it.
-4. A job stopped by this waits in the register and goes on in its own session once the switch is allowed (due).
+ again". With no such message a dispatched job is re-homed by dispatch.rehome (a new session of the account signed in
+ now, the task handed over;, 2026-12-21), never asked; allow with his words still opens the old session itself.
+4. A job stopped by this before 2026-12-21 waits in the register and goes on by itself (dispatch.account_tick, due).
 
  accountswitch.py show [CWD SESSION] | allow --said "<his words>" | drop ID
 Python 3.9 compatible (imported by dispatch.py and the service).

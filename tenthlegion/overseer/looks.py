@@ -218,7 +218,7 @@ def ask_default(d):
     def ask(system, text, schema, cwd, images):
         env = {k: v for k, v in os.environ.items() if not (k == "CLAUDECODE" or k.startswith("CLAUDE_CODE_") or k == "DISPATCH_JOB")}
         env.update(CLAUDE_CODE_DISABLE_CLAUDE_MDS="1", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1")
-        r = subprocess.run([d.supervise.judge_bin(d.claude_bin()), "-p", text, "--model", MODEL, "--tools", "Read", "--allowedTools=Read", "--max-turns",
+        r = subprocess.run([d.supervise.judge_bin(d.claude_bin()), "-p", text, "--effort", "medium", "--model", MODEL, "--tools", "Read", "--allowedTools=Read", "--max-turns",
                             str(4 + images), "--strict-mcp-config", "--system-prompt", system, "--no-session-persistence", "--disable-slash-commands",
                             "--output-format", "json", "--json-schema", json.dumps(schema)],
                            cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=TIMEOUT_S)

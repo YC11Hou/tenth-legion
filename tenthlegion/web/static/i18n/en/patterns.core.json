@@ -1,4 +1,6 @@
 {
+  "patterns.quiet.dangling": "(?i:results? (?:are )?in|status file|log|see|each round's record|record)\\s*:?\\s*(?=[;,.)]|$)",
+  "patterns.quiet.his_command": "run\\s+(?:this|a|one)\\s+(?:line|command)\\s+(?:yourself|in\\s+(?:the\\s+)?terminal)|in\\s+(?:the|a)\\s+terminal\\s+yourself|I(?:'ll| will)?\\s+run\\s+it\\s+myself",
   "patterns.backlog_audit.last_output": "Last output:",
   "patterns.backlog_audit.net_back": "✅ The network",
   "patterns.chat.again": "again|repeat",
@@ -103,6 +105,7 @@
   "patterns.router.hold_talk_to_me": "(need to|should) (talk|check) with me first",
   "patterns.router.hold_your_reading": "tell me (your understanding|what you understand|your requirements)",
   "patterns.router.hold_your_view": "(give|send|tell) me your (understanding|take)",
+  "patterns.router.chat_only": "(?:hello|hi|the wake phrase|are you there)[!?., ]*",
   "patterns.router.initiative_words": "free-time work|proactive work",
   "patterns.router.tenthlegion_target": "tenth ?legion itself",
   "patterns.router.misroute": "wrong project|misrouted|routed (it )?wrong|sent (it )?to the wrong",

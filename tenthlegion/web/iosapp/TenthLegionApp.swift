@@ -40,8 +40,9 @@ private let tabs: [(page: String, title: String, symbol: String)] = [
     ("heartbeat", "native.tab.heartbeat", "bolt"), ("initiative", "native.tab.initiative", "sparkles"), ("memory", "native.tab.memory", "bookmark"),
     ("chat", "native.tab.chat", "bubble.left"),
 ]
-let tenthlegionPaper = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.102, green: 0.102, blue: 0.102, alpha: 1)
-                                                           : UIColor(red: 0.969, green: 0.969, blue: 0.961, alpha: 1) }
+// The page's own --bg (tokens.css #1e1d1d / #f9f8f7), so status bar, load and overscroll show one colour (12/18 dark status bar).
+let tenthlegionPaper = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.118, green: 0.114, blue: 0.114, alpha: 1)
+                                                           : UIColor(red: 0.976, green: 0.973, blue: 0.969, alpha: 1) }
 let tenthlegionAccent = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.878, green: 0.541, blue: 0.427, alpha: 1)
                                                               : UIColor(red: 0.757, green: 0.373, blue: 0.235, alpha: 1) }
 let tenthlegionSoft = UIColor { UIColor.label.resolvedColor(with: $0).withAlphaComponent(0.72) }     // body text, above 4.5:1
@@ -202,6 +203,8 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
         web.backgroundColor = tenthlegionPaper
         web.scrollView.backgroundColor = tenthlegionPaper
         web.scrollView.contentInsetAdjustmentBehavior = .never
+        // The page draws its own header and dims under its own sheets; the system's soft top edge stayed lit over them (12/18).
+        if #available(iOS 26.0, *) { web.scrollView.topEdgeEffect.isHidden = true }
         LocationSense.shared.web = web
         LocationSense.shared.promptAllowed = simOrigin == nil || ProcessInfo.processInfo.arguments.contains("-TenthLegionSimLocationPrompt")
         if #available(iOS 16.4, *) { web.isInspectable = !Front.on }

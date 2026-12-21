@@ -205,7 +205,10 @@ def _mem_mb(s) -> float:
 
 def processes() -> dict:
     """{pid: (ppid, footprint MB, command)} for every process (top's MEM = physical footprint incl. compressed)."""
-    top = subprocess.run(["top", "-l", "1", "-stats", "pid,mem"], capture_output=True, text=True).stdout
+    try:
+        top = subprocess.run(["top", "-l", "1", "-stats", "pid,mem"], capture_output=True, text=True).stdout
+    except OSError:                                   # setuid top is refused inside the agent fence (M0007, 2026-12-21)
+        top = ""
     mem = {int(f[0]): _mem_mb(f[1]) for f in (ln.split() for ln in top.splitlines()) if len(f) == 2 and f[0].isdigit()}
     ps = subprocess.run(["ps", "-axo", "pid=,ppid=,command="], capture_output=True, text=True).stdout
     out = {}
@@ -213,7 +216,22 @@ def processes() -> dict:
         f = line.split(None, 2)
         if len(f) == 3:
             out[int(f[0])] = (int(f[1]), mem.get(int(f[0]), 0.0), f[2])
+    if not mem:
+        out = {p: (pp, footprint_mb(p), cmd) for p, (pp, _, cmd) in out.items()}
     return out
+
+
+def footprint_mb(pid) -> float:
+    """PID's physical footprint in MB (the figure top shows as MEM) from proc_pid_rusage; 0.0 when not ours to read."""
+    import ctypes
+    import struct
+    global _LIBC
+    _LIBC = _LIBC or ctypes.CDLL(None)
+    buf = ctypes.create_string_buffer(256)            # rusage_info_v0; phys_footprint is the uint64 at offset 72
+    return struct.unpack_from("Q", buf, 72)[0] / 2 ** 20 if _LIBC.proc_pid_rusage(int(pid), 0, buf) == 0 else 0.0
+
+
+_LIBC = None
 
 
 def tree(root, procs) -> list:

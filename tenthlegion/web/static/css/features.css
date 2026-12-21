@@ -2,8 +2,8 @@
 /* Feature switches in Settings (js/features.js): the row is shell.css.dk-set, this adds only the state line. */
 .ft-row .dk-switch { flex: none; }
 .ft-row .dk-switch:disabled { opacity: var(--off); cursor: default; }
-.dk-set small.ft-state { display: flex; gap: 8px; margin-top: 6px; }
-.ft-state i { flex: none; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--text-2); opacity: .45; }
+.dk-set small.ft-state { display: flex; gap: var(--sp-2); margin-top: var(--sp-2); }
+.ft-state i { flex: none; width: var(--mark); height: var(--mark); margin-top: var(--sp-2); border-radius: 50%; background: var(--text-2); opacity: .45; }
 .ft-row[data-phase="on"] .ft-state i { background: var(--good); opacity: 1; }
 .ft-row[data-phase="failed"] .ft-state i { background: var(--bad); opacity: 1; }
 .ft-row[data-phase="starting"] .ft-state i, .ft-row[data-phase="stopping"] .ft-state i { opacity: 1; animation: ft-breathe var(--t-pulse) ease-in-out infinite; }

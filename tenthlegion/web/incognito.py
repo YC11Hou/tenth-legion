@@ -40,6 +40,8 @@ def settings() -> str:
     """--settings for an incognito stream: every file-edit tool denied everywhere; the dispatch guard still checks Bash."""
     hook = {"type": "command", "command": f"{shlex.quote(sys.executable)} {shlex.quote(str(GUARD))}", "timeout": 20}
     hooks = {"PreToolUse": [{"matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash", "hooks": [hook]}]}
+    import wechatguard
+    wechatguard.merge(hooks, sys.executable)
     return json.dumps({"permissions": {"deny": ["Edit", "Write", "MultiEdit", "NotebookEdit"]}, "hooks": hooks})
 
 

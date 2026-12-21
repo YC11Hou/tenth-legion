@@ -53,6 +53,98 @@ def projects() -> list:
     return items
 
 
+# Ended projects: a row with `archived: true`, a
+# closed `status`, or a purpose that says so stays in the table and readable, but is
+# never routed to, dispatched into or continued; only his own words reopen it (reopen). An elapsed deadline alone
+# or a read-only analysis task is not a closed project.
+_CLOSED = re.compile(i18n.heard("patterns.registry.closed"), re.I)
+CLOSED_STATUS = {"archived", "closed", "ended", "completed", "retired"}
+REOPEN_WORDS = re.compile(i18n.heard("patterns.registry.reopen"), re.I)
+REOPEN_NOT = re.compile(i18n.heard("patterns.registry.reopen_not"), re.I)
+REOPEN_WINDOW_S = 1800     # his words must be this recent
+
+
+class Archived(DispatchError):
+    """The project is ended: read only, never dispatched into or continued."""
+
+
+def archived(row) -> bool:
+    return (row.get("archived") is True or str(row.get("status") or "").lower() in CLOSED_STATUS or
+            bool(_CLOSED.search(row.get("purpose") or "")))
+
+
+def active_projects() -> list:
+    return [p for p in projects() if not archived(p)]
+
+
+def names_scope(row, title) -> bool:
+    """Whether TITLE names ROW: its name or an alias (4+ characters), or a registered phrase (several words, or 4+
+ CJK characters); never one short related keyword."""
+    names = [row["name"], *row.get("aliases", [])]
+    if any(len(n) >= 4 and _mentions(title, n) for n in names):
+        return True
+    return any(w.casefold() in title.casefold() and (len(w.split()) >= 2 or len(w) >= 4 and not w.isascii())
+               for w in row.get("routes", []))
+
+
+def require_active(row) -> dict:
+    if archived(row):
+        raise Archived(i18n.t("server.registry.archived", name=row["name"]))
+    return row
+
+
+def check_job(job):
+    """Raise Archived when JOB belongs to an ended project, by its project name or alias or by its working folder
+ (a job recorded under an older name). A missing or unreadable table blocks nothing."""
+    try:
+        data = _raw()
+    except (DispatchError, OSError, ValueError):
+        return
+    try:
+        row = _row_of(data, str(job.get("project") or ""))
+    except DispatchError:
+        row = None
+    if row:
+        require_active(row)
+    cwd = job.get("cwd")
+    if not cwd:
+        return
+    real = os.path.realpath(os.path.expanduser(cwd))
+    if row and os.path.realpath(os.path.expanduser(row["path"])) == real:
+        return
+    for other in data.get("projects", []):
+        if archived(other) and os.path.realpath(os.path.expanduser(other["path"])) == real:
+            require_active(other)
+
+
+def reopen(name, purpose, said, messages=None) -> dict:
+    """Reopen the ended project NAME with a new PURPOSE, only on SAID: his own chat message of the last
+ REOPEN_WINDOW_S that names the project and says to reopen it, without a negation. MESSAGES: [(at, role, text)]
+ (tests); default the chat log (livecheck)."""
+    import time
+    purpose, want = " ".join(str(purpose or "").split()), " ".join(str(said or "").split())
+    if messages is None:
+        import livecheck
+        messages = livecheck.messages()
+    with _locked():
+        data = _raw()
+        row = _row_of(data, name)
+        if not archived(row):
+            raise DispatchError(i18n.t("server.registry.not_archived", name=row["name"]))
+        if not purpose or len(purpose) > PURPOSE_MAX or _CLOSED.search(purpose):
+            raise DispatchError(f"--purpose is required: one line of at most {PURPOSE_MAX} characters, not a closed one")
+        names = [row["name"], *row.get("aliases", [])]
+        ok = bool(want) and REOPEN_WORDS.search(want) and not REOPEN_NOT.search(want) and any(_mentions(want, n) for n in names)
+        at = next((t for t, role, text in reversed(messages) if role == "user" and want and want in " ".join(str(text).split())
+                   and 0 <= time.time() - t <= REOPEN_WINDOW_S), 0) if ok else 0
+        if not at or at <= row.get("reopened_at", 0):
+            raise DispatchError(i18n.t("server.registry.reopen_unheard", name=row["name"]))
+        row.pop("archived", None)
+        row.update(status="active", purpose=purpose, reopened_at=at, reopened_said=want[:200])
+        _write(data)
+        return row
+
+
 def scan_roots() -> list:
     """Folders whose subdirectories count as projects even when unregistered (registry key `scan_roots`)."""
     env = os.environ.get("DISPATCH_SCAN_ROOTS")
@@ -230,7 +322,7 @@ def route(text) -> list:
     """Projects whose name, alias or route keyword appears in TEXT, best match first; unregistered folders under
  scan_roots whose name appears come last, marked registered=False."""
     scored = []
-    for p in projects():
+    for p in active_projects():
         names = [p["name"]] + p.get("aliases", [])
         score = sum(len(w) for w in names if w and _mentions(text, w))
         score += sum(len(w) for w in p.get("routes", []) if w and w.lower() in text.lower())
@@ -268,16 +360,24 @@ def check() -> list:
     return problems
 
 
-def prompt_rows() -> str:
-    """The table as Tenth Legion reads it in its system prompt: one line per project."""
+def prompt_rows(title="", items=None) -> str:
+    """The table as Tenth Legion reads it in its system prompt: one line per open project (those TITLE names first, so a cut
+ keeps them), then one line naming the archived ones (read only, never dispatched). ITEMS: rows to list instead."""
+    closed = []
     try:
-        items = projects()
+        if items is None:
+            every = projects()
+            items, closed = [p for p in every if not archived(p)], [p["name"] for p in every if archived(p)]
+        if title:
+            items = sorted(items, key=lambda row: not names_scope(row, title))
     except DispatchError:
         return ""
     lines = []
     for p in items:
         words = p.get("aliases", []) + p.get("routes", [])
         lines.append(f"- {p['name']} — {p['purpose']}" + (i18n.t("server.registry.words", join=i18n.t("server.registry.join").join(words)) if words else ""))
+    if closed:
+        lines.append(i18n.t("server.registry.closed_line", names=i18n.t("server.registry.join").join(closed)))
     return "\n".join(lines)
 
 
@@ -293,7 +393,7 @@ def rows() -> dict:
         path = p["path"]
         out.append({"name": p["name"], "path": "~" + path[len(home):] if path.startswith(home + os.sep) else path,
                     "purpose": p.get("purpose", ""), "routes": p.get("routes", []),
-                    "aliases": p.get("aliases", []), "auto": bool(p.get("auto"))})
+                    "aliases": p.get("aliases", []), "auto": bool(p.get("auto")), "archived": archived(p)})
     return {"projects": out, "problems": check()}
 
 

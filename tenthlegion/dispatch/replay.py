@@ -19,6 +19,7 @@ if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))
 from core import i18n  # noqa: E402
 from core.stream import StreamMapper  # noqa: E402
+import jobfiles  # noqa: E402 (an ended job's log may sit gzipped in the archive)
 
 GRID = {"cols": 120, "rows": 36, "resizable": False, "marks": False, "replay": True}     # a record's `tty` for such a round
 KEEP, READ = 6, 8 << 20
@@ -45,6 +46,10 @@ class _Job:
         except ValueError:
             return
         if isinstance(data, dict):
+            if data.get("type") == "terminal_output":
+                for row in clean(data.get("text") or "").splitlines():
+                    self.say("    " + row)
+                return
             for ev in self.mapper.map(data):
                 self.event(ev)
 
@@ -94,7 +99,7 @@ def screen(job_id, path):
     with _lock:
         job = _drawn.pop(job_id, None) or _Job()
         try:
-            with open(path, "rb") as fh:
+            with jobfiles.open(path) as fh:
                 size = fh.seek(0, 2)
                 if size < job.off:              # another log under this name: drawn again from its start
                     job = _Job()

@@ -32,7 +32,7 @@ if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
 from core import i18n, owner  # noqa: E402 interface language (core/i18n.py)
 
-FRONT_MATCHER = ("Bash|mcp__agent-browser__.*|mcp__wechat__wechat_send_.*|mcp__computer-use__.*|mcp__remote-devices__.*"
+FRONT_MATCHER = ("Bash|mcp__agent-browser__.*|mcp__wechat__.*|mcp__computer-use__.*|mcp__remote-devices__.*"
                  "|mcp__claude-in-chrome__.*|mcp__Claude_Browser__.*")
 FRONT_HOOK_TIMEOUT = 43200          # frontgate.HOOK_TIMEOUT: the gate hook may wait hours for the user to be free
 HOOK_ENV = "DISPATCH_JOB"          # the worker sets this for claude; the hook reads it to find its job
@@ -72,6 +72,9 @@ def add(job, text, origin=None, at=None) -> dict:
 def take(job, via, at) -> list:
     """Mark every pending follow-up of JOB delivered (in place) and return them, oldest first."""
     out = pending(job)
+    if out and job.get("project"):
+        import registry
+        registry.check_job(job)
     for f in out:
         f.update(delivered=at, via=via)
     return out
@@ -111,6 +114,8 @@ def hook_settings(python, script, turn_hook=False) -> str:
     draftcheck.merge(hooks, python)
     from core import publicgate  # whatever makes something public passes the one privacy gate first
     publicgate.merge(hooks, python)
+    import acctguard            # no password reset / change on his accounts without his words
+    acctguard.merge(hooks, python)
     from core import ctxbudget  # a compaction keeps the task, his words and the checklist word for word
     ctxbudget.merge(hooks, python)
     return json.dumps({"hooks": hooks})

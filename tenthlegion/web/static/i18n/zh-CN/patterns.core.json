@@ -1,4 +1,6 @@
 {
+  "patterns.quiet.dangling": "(?:结果在|状态文件|日志|详见|每轮记录|记录)\\s*[：:]?\\s*(?=[；;，,。）)]|$)",
+  "patterns.quiet.his_command": "(?:你|您)(?:自己)?[^。\\n]{0,10}(?:终端|命令行)[^。\\n]{0,10}(?:跑|运行|执行|敲)|我自己跑",
   "patterns.backlog_audit.last_output": "最后输出：",
   "patterns.backlog_audit.net_back": "✅ 网络|✅ The network",
   "patterns.chat.again": "再说一遍|再说一次|再念|重复一下|重新说|没听清|again|repeat",
@@ -103,6 +105,7 @@
   "patterns.router.hold_talk_to_me": "(要|得|该)(先)?(跟|和|同)我沟通",
   "patterns.router.hold_your_reading": "告诉我你的(理解|要求)",
   "patterns.router.hold_your_view": "你的理解(给我|发我|发给我|告诉我|说给我|讲给我)",
+  "patterns.router.chat_only": "(?:你好|在吗|你在吗|在不在|你在不在|听得到吗|能听到吗|hello|hi|唤醒词|are you there)[？?！!。., ]*",
   "patterns.router.initiative_words": "主动做|闲时主动|主动调研|闲时做",
   "patterns.router.tenthlegion_target": "tenth ?legion本职|本职",
   "patterns.router.misroute": "派错|分错|派回|什么都(并|派|转|丢)",

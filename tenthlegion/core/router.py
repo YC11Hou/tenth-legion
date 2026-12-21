@@ -77,6 +77,7 @@ def _p(name):
     return "(?:" + i18n.pattern("patterns.router." + name) + ")"
 
 
+CHAT_ONLY = re.compile(_p("chat_only"), re.I)
 INITIATIVE_WORDS = ("initiative",) + tuple(i18n.pattern("patterns.router.initiative_words").split("|"))
 NEW_TARGET = "NEW"                    # the classifier's project for work no project owns
 # His words keeping work with Tenth Legion itself: the whole message (no project named), or the projects named in HOLD_ONE.
@@ -140,7 +141,9 @@ SCHEMA = {
         "duty": {"type": "string"},
         "work": {"type": "array", "items": {"type": "object", "properties": {
             "project": {"type": "string"}, "follow": {"type": "string"}, "task": {"type": "string"},
-            "background": {"type": "string"}, "problem": {"type": "string"}, "goal": {"type": "string"},
+            "background": {"type": "string", "description": "State the task context in Chinese (at least 6 Chinese characters, no placeholders)."},
+            "problem": {"type": "string", "description": "Describe the specific issue or constraint in Chinese (at least 6 Chinese characters, no placeholders)."},
+            "goal": {"type": "string", "description": "State the requested outcome in Chinese (at least 6 Chinese characters, no placeholders)."},
             "why": {"type": "string"}, "new_name": {"type": "string"}, "new_purpose": {"type": "string"},
             "new_routes": {"type": "array", "items": {"type": "string"}}},
             "required": ["project", "follow", "task", "background", "problem", "goal", "why"]}},
@@ -173,7 +176,7 @@ def _registry():
         with_sync = getattr(registry, "sync", None)
         if with_sync:
             with_sync()
-        return registry.prompt_rows(), [p["name"] for p in registry.projects()]
+        return registry.prompt_rows(), [p["name"] for p in registry.active_projects()]
     except ImportError:
         return dispatch.registry_prompt(), [p["name"] for p in dispatch.projects()]
 
@@ -202,24 +205,57 @@ def _jobs_table(jobs):
                      + f": {' '.join(j['prompt'].split())[:200]}" for j in jobs) or "(none)"
 
 
+def _routing_result(r):
+    """Validate the final judge response before any project or task is resolved."""
+    if r.returncode or not r.stdout.strip():
+        raise ValueError("judge process failed or returned no result")
+    data = json.loads(r.stdout.strip().splitlines()[-1])
+    if (not isinstance(data, dict) or data.get("is_error") or data.get("error")
+            or data.get("type", "result") != "result" or data.get("subtype", "success") != "success"):
+        raise ValueError("judge did not complete successfully")
+    out = data.get("structured_output")
+    if out is None:
+        res = data.get("result")
+        if not isinstance(res, str):
+            raise ValueError("missing judge answer")
+        out = json.loads(res[res.find("{"):res.rfind("}") + 1])
+    if not isinstance(out, dict) or not isinstance(out.get("duty"), str) or not isinstance(out.get("work"), list):
+        raise ValueError("invalid routing decision")
+    item = SCHEMA["properties"]["work"]["items"]
+    unique, seen = [], set()
+    for part in out["work"]:
+        if not isinstance(part, dict) or not all(key in part for key in item["required"]):
+            raise ValueError("incomplete routing task")
+        for key, spec in item["properties"].items():
+            if key not in part:
+                continue
+            value = part[key]
+            if spec["type"] == "array":
+                if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+                    raise ValueError("invalid routing list")
+            elif not isinstance(value, str):
+                raise ValueError("invalid routing field")
+        # Some judges repeat a task in one answer. Never merge distinct briefs or follow targets.
+        identity = json.dumps(part, sort_keys=True, ensure_ascii=False)
+        if identity not in seen:
+            seen.add(identity)
+            unique.append(part)
+    return data, {**out, "work": unique}
+
+
 def model_classify(cfg, text, recent, table, jobs, timeline=""):
-    """One small claude -p call with no tools; returns the parsed decision dict, or raises."""
+    """Ask the selected tool-free judge for a routing decision, or raise."""
     home = (cfg.get("initiative") or {}).get("home_project") or INITIATIVE_PROJECT
     system = SYSTEM.format(duties=DUTIES, table=table, initiative=home)          # stable across calls, so it stays cached
     request = REQUEST.format(jobs=_jobs_table(jobs), recent=recent or "(none)", timeline=timeline or "(none)", text=text)
-    cmd = [ai.bin("judge", cfg["claude_bin"]), "-p", request, "--model", cfg.get("router_model", ROUTER_MODEL),
-           "--tools", "", "--strict-mcp-config", "--system-prompt", system, "--no-session-persistence",
-           "--disable-slash-commands", "--output-format", "json", "--json-schema", json.dumps(SCHEMA)]
+    cmd = ai.Call(prompt=request, model=cfg.get("router_model", ROUTER_MODEL), effort="medium", system=system,
+                  connectors=[], persist=False, schema=SCHEMA).command(ai.bin("judge", cfg["claude_bin"]))
     from .claude import claude_env
     # No CLAUDE.md, memory or skills: they are ~25K tokens rewritten into the cache on every call (~$0.10 vs ~$0.005).
     env = {**claude_env(), "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
     r = subprocess.run(cmd, cwd=tempfile.gettempdir(), env=env, stdin=subprocess.DEVNULL,
                        capture_output=True, text=True, timeout=cfg.get("router_timeout_s", ROUTER_TIMEOUT_S))
-    data = json.loads(r.stdout.strip().splitlines()[-1])
-    out = data.get("structured_output")
-    if out is None:
-        res = data.get("result") or ""
-        out = json.loads(res[res.find("{"):res.rfind("}") + 1])
+    data, out = _routing_result(r)
     u = data.get("usage") or {}
     log.info("router classify cost=%s dur=%sms in=%s cache_w=%s cache_r=%s", data.get("total_cost_usd"),
              data.get("duration_ms"), u.get("input_tokens"), u.get("cache_creation_input_tokens"),
@@ -318,6 +354,8 @@ def plainly_duty(text, msg):
  said by voice (the user a spoken turn is one conversation with Tenth Legion, never cut up and sent to
  projects piecemeal; the chat session still dispatches what it decides is project work)."""
     if text.startswith("/") or msg.get("sender_id") == "timeline" or msg.get("forced_duty") or msg.get("channel") == "voice":
+        return True
+    if not msg.get("attachments") and CHAT_ONLY.fullmatch(text.strip()):
         return True
     if features.named(text):                 # Turning the wake phrase on or off: the chat session flips the switch itself
         return True
@@ -761,8 +799,8 @@ class Router:
             return {"duty": text, "work": [], "by": "talk", "hint": self.TALK_HINT, "asks": questions(text)[0]}
         try:
             table, names = _registry()
-            live_jobs = self.live()
-            jobs = live_jobs + self.stopped() + self.waiting()
+            live_jobs = [j for j in self.live() if j["project"] in names]
+            jobs = live_jobs + [j for j in self.stopped() + self.waiting() if j["project"] in names]
             focus = self.focus(msg, text, projects)
             out = self.classify(text, self.recent_text(), table, jobs, focus_line(focus))
         except Exception as e:
@@ -862,7 +900,11 @@ class Router:
                                                    live_jobs)
             hints.append(gate_hint or self.thin_hint(work[0]["project"], [l for _, l in dispatch.BRIEF],
                                                      why="the router's classifier failed, so nobody wrote"))
-        log.warning("router failed, message goes to the chat session: %r", err)
+        # Subprocess exceptions include argv, which can contain the message and recent history.
+        if isinstance(err, subprocess.TimeoutExpired) and type(err.timeout) in (int, float):
+            log.warning("router timed out after %s s, message goes to the chat session", err.timeout)
+        else:
+            log.warning("router failed (%s), message goes to the chat session", type(err).__name__)
         return {"duty": text, "work": [], "by": "fallback", "hint": "\n".join(h for h in hints if h)}
 
     # ------------------------------------------------------------ carrying out

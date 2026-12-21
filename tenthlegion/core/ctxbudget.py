@@ -45,6 +45,7 @@ WINDOW = {"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000"}     # the CLI compacts ~3
 CHAT_WINDOW = {"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "500000"}   # ~467K, above chat.COMPACT_AT: only a turn that never pauses meets it
 PART, PARTS = 9_300, 8
 TASK_MAX, EARLIER_MAX, SAID_MAX, NOTE_MAX = 14_000, 6_000, 2_500, 4_000   # characters put back of one text of each kind, once the whole does not fit
+CHAIN_DEPTH, NEAR, OLDER_MAX = 30, 3, 1_500    # a job chain of one session (12/18: 17 jobs, the 3 nearest alone came back); older tasks head and tail
 CHAT_KEEP, NOTES_ALL, FILES_KEEP = 12, 24_000, 60
 ENVELOPE = re.compile(r"^Conversation info \(untrusted metadata\):\n```json\n.*?\n```\n\n", re.S)
 HEADER = re.compile(r"Conversation info \(untrusted metadata\):\n```json\n(.*?)\n```\n\n", re.S)
@@ -198,12 +199,14 @@ def _job(j, title, n) -> list:
     return out
 
 
-def job_block(job, earlier=(), big=False) -> list:
-    """The records of a dispatched JOB that its session needs back, with the jobs it continues before it."""
+def job_block(job, earlier=(), big=False, dropped=0) -> list:
+    """The records of a dispatched JOB that its session needs back, with the jobs it continues before it: the NEAR
+ nearest at EARLIER_MAX, older ones at OLDER_MAX, DROPPED oldest only named."""
     whole = 10 ** 6
-    out = []
-    for e in earlier:
-        out += _job(e, f"The earlier job this one continues ({e.get('id')}): its task still holds", whole if big else EARLIER_MAX)
+    out = [f"## {dropped} still earlier jobs of this chain are in the full record"] if dropped else []
+    for i, e in enumerate(earlier):
+        n = whole if big else EARLIER_MAX if i >= len(earlier) - NEAR else OLDER_MAX
+        out += _job(e, f"The earlier job this one continues ({e.get('id')}): its task still holds", n)
     out += _job(job, "The task, as it was given (a later follow-up wins over an earlier line)", whole if big else TASK_MAX)
     sup = job.get("supervise") or {}
     if sup.get("criteria"):
@@ -302,9 +305,14 @@ def gather(payload, environ, big=False) -> str:
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dispatch"))
         import dispatch                              # its reader: the record on disk holds codes
         job = dispatch.read_job(name)
-        body = job_block(job, dispatch.chain(job), True)
-        if not big and len("\n".join(body)) > PART * (PARTS - 2):     # only what cannot fit whole is shortened
-            body = job_block(job, dispatch.chain(job))
+        earlier = dispatch.chain(job, depth=CHAIN_DEPTH)
+        body = job_block(job, earlier, True)
+        room, cut = PART * (PARTS - 2), 0
+        while not big and len("\n".join(body)) > room:   # only what cannot fit whole is shortened, then the oldest named
+            body = job_block(job, earlier[cut:], dropped=cut)
+            if cut >= len(earlier) - NEAR:
+                break
+            cut += 1
     else:
         said, ledger = slim(w["came"][-CHAT_KEEP:]) if not big and tokens.on("slim") else \
             ([("", t) for t in (w["said"] if big else w["said"][-CHAT_KEEP:])], [])

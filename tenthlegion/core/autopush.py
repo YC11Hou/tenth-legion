@@ -843,7 +843,10 @@ class AutoPush(threading.Thread):
 
     def tell(self, text):
         from .heartbeat import broadcast
-        broadcast(self.channels, text)          # every channel, the web / App chat included: he reads it there
+        from . import quiet
+        text = quiet.gate(text, "autopush")    #: a gate refusal stays off the chat, a push failure once per cause
+        if text:
+            broadcast(self.channels, text)          # every channel, the web / App chat included: he reads it there
 
     def tell_gate(self, st, now):
         """Relay what the public gate refused, wherever on this Mac it did."""

@@ -284,6 +284,7 @@
   "server.localtz.zone.Australia/Sydney": "Sydney time",
   "server.localtz.zone.Europe/London": "London time",
   "server.localtz.zone.Pacific/Auckland": "New Zealand time",
+  "server.notify.title": "Tenth Legion notification",
   "server.notify.body": "{title}: {text}",
   "server.ops.reminders_list_arg": " Important 2>&1 | head -2",
   "server.preview.label_file": "File",
@@ -336,6 +337,7 @@
   "server.router.why_timeline": "No project named; dispatched to {proj} by today's Timeline {v1} row \"{name}\"",
   "server.router.why_unrelated": "Unrelated to every running task of this project",
   "server.scrub_secret.mask": "[stored in vault]",
+  "server.secretgate.mask": "[password moved to password-vault: {}]",
   "server.starve.why_sep": "; ",
   "server.timeline_auto.adopted": "{id} is now \"{stem}\" with {jobs} jobs; absorbed {absorbed}",
   "server.timeline_auto.auto_mark": "auto",
@@ -470,5 +472,6 @@
   "server.modules.ask": "Turn it on? [y/N] ",
   "server.modules.not_enabled": "Not turned on.",
   "server.modules.enabled": "{name} is on.",
-  "server.modules.disabled": "{id} is off. Its data stays."
+  "server.modules.disabled": "{id} is off. Its data stays.",
+  "server.timeline_auto.chat_detail": "discussed in chat"
 }

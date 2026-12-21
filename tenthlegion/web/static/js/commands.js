@@ -63,7 +63,27 @@ const Commands = (() => {
     P.box.hidden = false;
     P.ta.setAttribute("aria-expanded", "true");
     mark(true);
-    halo();
+    fit();
+    halo(); setTimeout(refit, 400);
+  }
+
+  // The list ends on a whole row (12/18 review: the last command showed half): measured at the CSS height cap, the panel
+  // is cut back to the last row that fits; scrolling shows the rest.
+  const refit = () => { if (P.box && !P.box.hidden) { fit(); halo(); } }; window.visualViewport?.addEventListener("resize", () => { refit(); requestAnimationFrame(refit); setTimeout(refit, 400); });   // again once the composer has moved up with the keyboard
+  function fit() {
+    const b = P.box;
+    b.style.maxHeight = ""; b.style.removeProperty("--pal-slack");
+    const r = b.getBoundingClientRect(), hdr = document.querySelector("header.top"), vv = window.visualViewport, edge = b.offsetHeight - b.clientHeight;
+    const vtop = vv && vv.offsetTop + vv.height <= innerHeight + 1 ? vv.offsetTop : 0, safe = hdr ? parseFloat(getComputedStyle(hdr).paddingTop) || 0 : 0;   // never above the header's lower edge, nor under the status bar with the keyboard up (the App's WKWebView reports a page offset as offsetTop, 12/18)
+    const ceil = hdr ? Math.max(hdr.getBoundingClientRect().bottom, vtop ? vtop + hdr.offsetHeight : safe) + (parseFloat(getComputedStyle(b).getPropertyValue("--sp-2")) || 0) : 0;
+    const phone = document.documentElement.dataset.form === "phone", room = r.bottom - ceil - edge, lim = phone ? room : Math.min(b.clientHeight, room), pad = parseFloat(getComputedStyle(b).paddingBottom) || 0, top = r.top - b.scrollTop;
+    if (phone ? b.scrollHeight <= b.clientHeight + 1 && b.scrollHeight <= lim + 2 : b.scrollHeight <= lim + 2 && lim >= b.clientHeight) return;   // phone: the room up to the header is the limit, not the CSS cap
+    let end = 0;
+    for (const el of b.querySelectorAll(".cmd-opt")) { const y = el.getBoundingClientRect().bottom - top; if (y + pad <= lim + 0.5) end = y; }   // ends on a command, never on a lone group heading
+    if (!end) return;
+    const slack = phone && end + pad < b.scrollHeight - 1 ? Math.max(0, Math.floor(room - (end + pad))) : 0;   // phone: the room up to the header is painted page colour, no strip of chat above it (12/18 C118)
+    if (slack) b.style.setProperty("--pal-slack", slack + "px");
+    b.style.maxHeight = Math.ceil(end + pad + edge) + "px";
   }
 
   // The palette's top edge never slices a line of text: the line it cuts is covered whole in the page colour (--halo on the
@@ -80,7 +100,7 @@ const Commands = (() => {
       for (let n; (n = w.nextNode());) {
         if (!n.data.trim()) continue;
         rg.selectNodeContents(n);
-        for (const q of rg.getClientRects()) if (q.top < top - 0.5 && q.bottom > top + 0.5) cut = Math.max(cut, top - q.top);
+        for (const q of rg.getClientRects()) if (q.top < top - 0.01 && q.bottom > top + 0.5) cut = Math.max(cut, top - q.top);   // even a sliver above the edge is covered whole
       }
     }
     b.style.setProperty("--halo", `${cut ? Math.ceil(cut) + 4 : 0}px`);
@@ -169,7 +189,7 @@ const Commands = (() => {
     P.ta.addEventListener("focus", () => load());
     P.ta.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== P.ta) close(); }, 0));
     dock.addEventListener("submit", close, true);
-    addEventListener("scroll", () => { if (!P.box.hidden) halo(); }, { capture: true, passive: true });
+    addEventListener("scroll", () => { if (!P.box.hidden) { if (scrollY) fit(); halo(); } }, { capture: true, passive: true });   // the page itself scrolls when the App's keyboard comes up: refit then
     P.box.addEventListener("animationend", halo);
     P.box.addEventListener("pointerdown", (e) => e.preventDefault());      // keep focus (and the iOS keyboard) in the textarea
     P.box.addEventListener("click", (e) => { const o = e.target.closest(".cmd-opt"); if (o) complete(+o.dataset.i, false); });

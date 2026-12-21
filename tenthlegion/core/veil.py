@@ -279,13 +279,26 @@ def _joined(gap) -> bool:
     return bool(NAMED.search(gap)) or not (APART.search(gap) or OTHER.search(gap))
 
 
-def _in_row(text_, a, z) -> bool:
-    """Whether the pair at A..Z stands in a longer list of bare numbers that is no point with a height and no box of
- two points (2026-12-17: the widths of a page's columns were zeroed)."""
+CURSOR = re.compile(r"(?:\x1b|\\+(?:u001[bB]|x1b|033))\[\d*[CG]")
+QUOTING = re.compile(r"""\\+(?=["'])""")
+
+
+def _display_parts(text_, a, z):
+    """Read a bounded display window without moving either offset in the original record."""
     t = text_[max(0, a - 200):z + 200]
     t = t.decode("latin-1") if isinstance(t, (bytes, bytearray)) else t
     at = min(a, 200)
-    left, right = t.rfind("[", 0, at), t.find("]", at + z - a)
+    return tuple(QUOTING.sub("", CURSOR.sub(" ", part))
+                 for part in (t[:at], t[at:at + z - a], t[at + z - a:]))
+
+
+def _in_row(parts) -> bool:
+    """Whether the pair at A..Z stands in a longer list of bare numbers that is no point with a height and no box of
+ two points (2026-12-17: the widths of a page's columns were zeroed)."""
+    before, pair, after = parts
+    t = before + pair + after
+    at = len(before)
+    left, right = t.rfind("[", 0, at), t.find("]", at + len(pair))
     if left < 0 or right < 0 or not ROW.fullmatch(t[left + 1:right]):
         return False
     try:
@@ -301,15 +314,13 @@ RAW = re.compile(r"\d+\.\d{12,}(?:\s|\\+[nrt]|(?:\x1b|\\+(?:u001[bB]|x1b))\[\d*[
 LISTED = re.compile(r"([A-Za-z_]\w{2,})[\s\"'\\]*[:=]\s*\[[\s\"'\\]*\d{1,3}\.\d+[\s,\"'\\]+$")    # second of a named list
 
 
-def _ranges(text_, a, z) -> bool:
+def _ranges(parts) -> bool:
     """Whether one of the two numbers is an end of a span (68.3333-75.5667), or the pair only meets where one couple of
  bare numbers ends and the next begins, its neighbours of the same kind far off (2026-12-17: the times of a film's
  pieces were zeroed; the box of a place has its neighbours close by). Two unrounded results side by side (sizes in
  GB printed by a script) are no place either: a recorded fix is named or has a comma. A list named after something else is none."""
-    t = text_[max(0, a - 48):z + 48]
-    t = t.decode("latin-1") if isinstance(t, (bytes, bytearray)) else t
-    at = min(a, 48)
-    left, pair, right = t[:at], t[at:at + z - a], t[at + z - a:]
+    left, pair, right = parts
+    left, right = left[-48:], right[:48]
     first, second = (re.match(r"[\d.]+", pair).group(0), re.search(r"[\d.]+$", pair).group(0))
     if re.search(r"\d-$", left) or re.match(r"-\d", right) or pair == first + "-" + second \
             or RAW.fullmatch(pair):
@@ -332,9 +343,10 @@ def _coord_spans(matches):
         v, text_, a = float(m.group(0)), m.string, m.start()
         sign = text_[a - 1:a] in ("-", b"-") and not text_[max(0, a - 2):max(0, a - 1)].isdigit()
         kind = None if sign else "lat" if LAT[0] <= v <= LAT[1] else "lon" if LON[0] <= v <= LON[1] else None
-        if kind and prev and prev[0] != kind and _joined(text_[prev[1].end():a]) \
-                and not _in_row(text_, prev[1].start(), m.end()) and not _ranges(text_, prev[1].start(), m.end()):
-            out.update({prev[1].span(), m.span()})
+        if kind and prev and prev[0] != kind and _joined(text_[prev[1].end():a]):
+            parts = _display_parts(text_, prev[1].start(), m.end())
+            if not _in_row(parts) and not _ranges(parts):
+                out.update({prev[1].span(), m.span()})
         prev = (kind, m) if kind else None
     return out
 

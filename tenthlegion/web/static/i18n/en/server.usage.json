@@ -7,6 +7,8 @@
   "server.tokens.none": "no token records for {day}",
   "server.tokens.by_source": "By source:",
   "server.tokens.by_project": "By project:",
+  "server.tokens.by_ai": "By AI:",
+  "server.tokens.codex_part": " (Codex {total}M, {calls} calls)",
   "server.tokens.by_session": "Biggest sessions:",
   "server.tokens.source.chat": "main session and lanes",
   "server.tokens.source.job": "dispatched jobs",

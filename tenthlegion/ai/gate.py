@@ -27,6 +27,11 @@ CODEX_READ = frozenset({"view_image", "update_plan", "list_mcp_resources", "list
                         "tool_search"})
 DEFAULT_TIMEOUT = 60
 NO_GATE = "Tenth Legion's safety checks cannot run on this AI, so it may only read: {tool} was not run."
+# Codex's own parallel helpers (multi-agent tools): refused, and the model is told plainly so it stops asking again
+# (12/19-12/21: 1049 refused spawn_agent calls in 54 sessions, up to 202 in one).
+HELPER = re.compile(r"spawn_agent|wait_agent|send_input|close_agent|interrupt_agent|followup_task|list_agents|collaboration", re.I)
+HELPERS_OFF = (". Parallel helpers are not available in Tenth Legion on this AI; every such call is refused. Do not call it again: "
+               "do the work yourself in this thread.")
 
 
 def limits(caps, asked):
@@ -173,11 +178,25 @@ def codex_calls(d: dict, cwd: str, servers=()) -> list:
     inp = inp if isinstance(inp, dict) else {"input": inp}
     if name == "apply_patch":
         return patch_calls(inp.get("command") or inp.get("input") or "", cwd) or None
-    for s in servers:           # the guards know connectors by the names Tenth Legion gave them
-        head = f"mcp__{codex_name(s)}__"
-        if name.startswith(head):
-            return [(f"mcp__{s}__{name[len(head):]}", inp)]
-    if name == "Bash" or name.startswith("mcp__") or name in CODEX_READ:
+    if name.startswith("mcp__"):
+        # Normalization can introduce the separator inside a server name.
+        # Never select a policy by mount order when two names match.
+        matches = []
+        for server in servers:
+            head = f"mcp__{codex_name(server)}__"
+            if name.startswith(head):
+                tool = name[len(head):]
+                if not tool.strip():
+                    return None
+                matches.append((f"mcp__{server}__{tool}", inp))
+        return matches if len(matches) == 1 else None
+    if name == "Bash":
+        # This adapter has no owner for detached jobs or interactive input.
+        if not isinstance(inp.get("command"), str) or not inp["command"].strip():
+            return None
+        if any(inp.get(k, False) is not False for k in ("run_in_background", "background", "tty")):
+            return None
+    if name == "Bash" or name in CODEX_READ:
         return [(name, inp)]
     return None         # a tool the guards do not know (typing into a running shell, a new Codex tool)
 
@@ -207,7 +226,7 @@ def codex_hook(state: Path) -> int:
             note = "\n\n".join(x for x in (gate.after(n, i, d.get("tool_response"), d.get("tool_use_id") or "") for n, i in calls or []) if x)
             reason = ""
         elif calls is None:
-            reason = f"{d.get('tool_name')} is not a tool Tenth Legion's safety checks cover"
+            reason = f"{d.get('tool_name')} is not a tool Tenth Legion's safety checks cover" + (HELPERS_OFF if HELPER.search(str(d.get("tool_name"))) else "")
         elif not alive(conf["owner"]):
             reason = "the Tenth Legion run this belongs to has ended"     # Codex left over after its adapter was killed
         else:

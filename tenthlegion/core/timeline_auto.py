@@ -24,8 +24,8 @@ dispatch job records, because every such matter he hands over becomes a job:
  row "<matter> (<detail>; ...; dispatch <project> #<n>; auto-recorded)": the stem says what the user is doing, everything about the
  dispatches sits in the details bracket, the marker closes it (a detail is what he was dealing with,
  never the "-> fix" plan); segments = clusters of the user's messages on the matter (a gap
- of 10 min or more breaks; agents' background time never counts; times quoted in the briefs, SAID_RE,
- since the router that logged each message is off), minus minutes another row of his already
+ of 10 min or more breaks; agents' background time never counts; chat turns matched to jobs, quotes
+ in briefs and legacy router records), minus minutes another row of his already
  holds (tl_service.clip_busy: no voice-fix stretch over his own voice session),
  open while the user is still talking, then done when the jobs are done, cancelled while they still run (agent running), stopped
  (interrupted) or ended waiting on the user (your call); a job stopped and carried on elsewhere is no interruption of the matter;
@@ -41,6 +41,8 @@ dispatch job records, because every such matter he hands over becomes a job:
  tl_line keeps auto rows out of reflow obstacles and review-line idle holes, so the user's own plan is untouched;
  our row is found by its stem (the details grow); a row he edits (any change to what we last wrote, name
  included) or deletes is left alone from then on
+
+Matters he only talks through in a conversation, never dispatched, are recorded the same way by timeline_chat (12/21).
 
 Runs as a thread in the service (main.py, cfg "timeline_auto", default on); `cd tenthlegion && python3 -m
 core.timeline_auto tick [--dry] | status | adopt <day> <stem> <thread id>...` runs one round / binds threads by hand.
@@ -196,7 +198,7 @@ def model_title(job, claude_bin, known=()):
     env = {**claude_env(), "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
     label = project_label(job.get("project"))
     listed = "\n".join(f"- {k}" for k in known) or i18n.t("prompts.timeline_auto.none")
-    cmd = [claude_bin, "-p", TITLE_PROMPT.format(label=label, known=listed) + request_text(job)[:1500], "--model", "haiku", "--tools", "",
+    cmd = [claude_bin, "-p", TITLE_PROMPT.format(label=label, known=listed) + request_text(job)[:1500], "--effort", "medium", "--model", "haiku", "--tools", "",
            "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands", "--output-format", "json"]
     try:
         r = subprocess.run(cmd, cwd=tempfile.gettempdir(), env=env, stdin=subprocess.DEVNULL, capture_output=True,
@@ -410,16 +412,172 @@ def his_times(thread, jobs, said):
     return sorted(set(t.replace(second=0, microsecond=0) for t in times))
 
 
-def desired(thread, jobs, now, waiting=lambda j: "", said=None, carried=frozenset()):
+# the main conversation's messages carry chat id "web" but live in conv/home.jsonl (web/server.py Room.chat_id)
+MAIN_CHAT_ID, MAIN_LOG = "web", "home"
+
+
+def chat_times(threads, by_id, directory, now, taken=None):
+    """Resolve web turns on the recorder thread. Keep only user minutes, never chat text in state. TAKEN (a dict) receives
+ {moment of each of his messages placed on a dispatched matter: its thread id} (timeline_chat leaves those alone)."""
+    rooms, result = {}, {}
+    for thread in threads.values():
+        if thread["state"] == "merged" or thread["day"] != now.date().isoformat():
+            continue
+        for jid in thread["jobs"]:
+            job = by_id.get(jid)
+            if not job or blip(job):
+                continue
+            origin = job.get("origin") or {}
+            if not isinstance(origin, dict) or origin.get("channel") != "web":
+                continue
+            room = origin.get("chat_id")
+            room = MAIN_LOG if room == MAIN_CHAT_ID else room
+            if isinstance(room, str) and re.fullmatch(r"[\w-]+", room):
+                rooms.setdefault(room, {}).setdefault(thread["id"], []).append(job)
+    unavailable = set()
+    for room, groups in rooms.items():
+        try:
+            with (directory / (room + ".jsonl")).open(encoding="utf-8", errors="replace") as stream:
+                _room_times(stream, groups, now, result, taken)
+        except OSError:
+            # Do not shorten a previously observed interval on a transient read failure.
+            for key in groups:
+                if (threads[key].get("written") or {}).get("observed"):
+                    unavailable.add(key)
+    result.update(dict.fromkeys(unavailable))
+    return result
+
+
+def _room_times(stream, groups, now, result, taken=None):
+    # A quote or message id beats context. A project name alone is ambiguous with two matters.
+    refs, projects = [], {}
+    for key, jobs in groups.items():
+        for job in jobs:
+            projects.setdefault(job["project"], set()).add(key)
+            refs.append((key, rec_time(job["created"]), job.get("prompt") or ""))
+            for f in job.get("followups") or ():
+                if isinstance(f, dict) and f.get("at") and isinstance(f.get("text"), str):
+                    try:
+                        refs.append((key, rec_time(f["at"]), f["text"]))
+                    except (TypeError, ValueError):
+                        continue
+    # An older quote in the background of a brief is not part of this handover.
+    earliest = {key: min(rec_time(j["created"]) for j in jobs) - BREAK for key, jobs in groups.items()}
+    spans = {}
+    for key, jobs in groups.items():
+        for j in jobs:
+            try:
+                end = rec_time(j["finished"]) if j.get("finished") else now
+            except (TypeError, ValueError):
+                end = now
+            spans.setdefault((key, j["project"]), []).append((rec_time(j["created"]) - BREAK, end + BREAK))
+    seq, pending = [], []       # seq: [at, minute, key | AMBIGUOUS | None] for each of his messages, in order
+
+    def own(entry, key):
+        result.setdefault(key, set()).add(entry[1])
+        if taken is not None:
+            taken[entry[0]] = key
+        entry[2] = key
+    context = None
+    window = timedelta(minutes=2)
+    start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    date_keys = {t.astimezone(localtz.STORE).date().isoformat() for t in (start, now)}
+    for line in stream:
+        if not any(d in line for d in date_keys):
+            continue
+        try:
+            item = json.loads(line)
+            at = rec_time(item["ts"])
+            if not start <= at <= now:
+                continue
+        except (KeyError, TypeError, ValueError):
+            continue
+        text = item.get("text") or ""
+        if not isinstance(text, str):
+            continue
+        if item.get("role") == "user":
+            mid = item.get("id")
+            hits = {key for key, stamp, brief in refs if earliest[key] < at <= stamp <= now and stamp - at <= QUOTE_BACK
+                    and ((isinstance(mid, str) and len(mid) >= 8 and mid in brief)
+                         or (8 <= len(text) <= len(brief) and text in brief))}
+            if not hits:
+                # A spoken project name may be transcribed with spaces instead of hyphens.
+                spoken = re.sub(r"[-_ ]+", "", text.casefold())
+                # Named while one of that project's jobs of the matter was being handed over or still running.
+                hits = {key for p, keys in projects.items() if p and "-" in p
+                        and re.sub(r"[-_ ]+", "", p.casefold()) in spoken
+                        for key in keys if any(lo < at <= hi for lo, hi in spans.get((key, p), ()))}
+            entry = [at, at.replace(second=0, microsecond=0), None]
+            seq.append(entry)
+            if hits:
+                context = None
+                pending.clear()
+                if len(hits) == 1:
+                    own(entry, hits.pop())
+                else:
+                    entry[2] = AMBIGUOUS
+            elif context and timedelta() <= at - context[0] <= window:
+                own(entry, context[1])
+            else:
+                pending.append(entry)
+        elif item.get("role") == "tenthlegion" and item.get("trace") and not NOTICE.match(text):
+            # Only a direct turn can identify nearby follow-ups. Background notices cannot.
+            hits = {key for p, keys in projects.items() if p and p in text for key in keys}
+            if not hits:
+                continue  # Other fragments of a reply do not restart or cancel the two-minute window.
+            context = None
+            if len(hits) == 1:
+                key = hits.pop()
+                if any(rec_time(j["created"]) - BREAK <= at for j in groups[key]):
+                    for entry in pending:
+                        if timedelta() <= at - entry[0] <= window:
+                            own(entry, key)
+                    context = (at, key)
+            pending.clear()
+    _continuity(seq, own, window)
+
+
+AMBIGUOUS = "?"
+NOTICE = re.compile(r"\s*(?:[\u23f3\u23f8\u23f9\u25b6\u26a0\u2705\u274c\U0001f501\U0001f9ed]|\S{0,3}\s*\[[\w.-]+\] )")
+
+
+def _continuity(seq, own, window):
+    """his unplaced messages between two of the same matter, every gap under BREAK, are that stretch too; so are
+ the ones that follow a placed message at reply pace (each within WINDOW of the one before). Another matter's message
+ or an ambiguous one is never crossed."""
+    placed = [i for i, e in enumerate(seq) if e[2] is not None]
+    for i, j in zip(placed, placed[1:]):
+        key = seq[i][2]
+        if j > i + 1 and key != AMBIGUOUS and seq[j][2] == key \
+                and all(seq[n + 1][0] - seq[n][0] < BREAK for n in range(i, j)):
+            for n in range(i + 1, j):
+                own(seq[n], key)
+    for i, e in enumerate(seq):
+        if e[2] in (None, AMBIGUOUS):
+            continue
+        for n in range(i + 1, len(seq)):
+            if seq[n][2] is not None or seq[n][0] - seq[n - 1][0] > window:
+                break
+            own(seq[n], e[2])
+
+
+def desired(thread, jobs, now, waiting=lambda j: "", said=None, carried=frozenset(), chat=()):
     """(segs, status, tail) the thread's row should show now: only the time he spends on it
  counts. Segments = clusters of his messages on the matter (a gap of BREAK or more starts a new one), each from its first
- message to one minute after its last; the agents' background run time is never his. ◐ while he is still in a
+ message through its last observed chat minute (one minute for a singleton or legacy marker).
+ The agents' background run time is never his. ◐ while he is still in a
  cluster; then done when the jobs are done, cancelled "your call" / interrupted, or cancelled "agent running" while they still run without the user. A job in
  CARRIED (stopped and carried on by another job) never decides the status: its stop is no interruption of the matter."""
     mine = sorted((j for j in jobs if j["id"] in thread["jobs"] and not blip(j)), key=lambda j: j["created"])
     if not mine:
         return None
-    times = [t for t in his_times(thread, jobs, said or {}) if t.strftime("%Y-%m-%d") == thread["day"]]
+    if chat:
+        # Real observations supersede synthetic dispatch starts, including retries.
+        times = sorted(set(chat).union(t.replace(second=0, microsecond=0) for j in mine
+                       for t in (said or {}).get(j["id"], []) + said_at(j)))
+    else:
+        times = his_times(thread, jobs, said or {})
+    times = [t for t in times if t.strftime("%Y-%m-%d") == thread["day"]]
     if not times:
         return None
     spans = [[times[0], times[0]]]
@@ -429,7 +587,8 @@ def desired(thread, jobs, now, waiting=lambda j: "", said=None, carried=frozense
         else:
             spans[-1][1] = t
     day_end = datetime.fromisoformat(thread["day"]).replace(tzinfo=localtz.zone()) + timedelta(hours=23, minutes=59)
-    segs = [[a.strftime("%H:%M"), min(b + timedelta(minutes=1), day_end).strftime("%H:%M")] for a, b in spans]
+    segs = [[a.strftime("%H:%M"), min(b if b in chat and a < b else b + timedelta(minutes=1),
+                                      day_end).strftime("%H:%M")] for a, b in spans]
     talking = now - spans[-1][1] < BREAK
     ended = all(j.get("status") in ENDED for j in mine)
     last = max([j for j in mine if j["id"] not in carried] or mine, key=lambda j: j.get("finished") or j["created"])
@@ -513,6 +672,7 @@ def name_threads(threads, jobs, now, titler, by_id, known_for, waiting, said, ca
             matter = fallback_matter(title, t["project"], known)
         t["title"], t["matter"], t["details"] = title, matter, [short_detail(title, t["project"])]
         into = next((e for e in sorted(threads.values(), key=lambda x: x["id"]) if e is not t and e["day"] == t["day"]
+                     and e.get("kind") != "chat"   # a chat matter a dispatch takes up is merged the other way (timeline_chat)
                      and e["state"] not in ("removed", "merged") and _key(thread_matter(e)) == _key(matter)), None)
         if into is not None:
             absorb(into, t)
@@ -524,9 +684,10 @@ def name_threads(threads, jobs, now, titler, by_id, known_for, waiting, said, ca
 
 
 def tick(jobs, now=None, state_file=STATE_FILE, titler=None, writer=write_row, waiting=lambda j: "", dry=False, said=None,
-         stems=None):
-    """One round over the dispatch job records; returns report lines. TITLER(job, known) names a new thread (known = the
- day's row stems: STEMS(day) from the note, plus today's matters)."""
+         stems=None, chat_dir=None, labeler=None):
+    """One round over the dispatch job records and, with CHAT_DIR, the matters he only talks through (timeline_chat;
+ LABELER(prompt) -> answer labels his messages); returns report lines. TITLER(job, known) names a new thread (known =
+ the day's row stems: STEMS(day) from the note, plus today's matters)."""
     now = now or localtz.now()
     state = read_json(state_file, {})
     state.setdefault("since", now.replace(hour=0, minute=0, second=0, microsecond=0).strftime("%Y-%m-%dT%H:%M:%S"))
@@ -542,13 +703,29 @@ def tick(jobs, now=None, state_file=STATE_FILE, titler=None, writer=write_row, w
             cache[day] = list(dict.fromkeys(mine + list(stems(day) if stems else [])))
         return cache[day]
     out = name_threads(threads, jobs, now, titler, by_id, known_for, waiting, said, carried)
+    taken = {}
+    observed = chat_times(threads, by_id, chat_dir, now, taken) if chat_dir else {}
+    if chat_dir:
+        from . import timeline_chat
+        today = now.strftime("%Y-%m-%d")
+        extra = timeline_chat.update(state, threads, timeline_chat.scan(chat_dir, now), taken, known_for(today),
+                                     labeler, now, thread_matter)
+        for tid, minutes in extra.items():
+            if tid not in observed or observed[tid] is not None:
+                observed[tid] = set(observed.get(tid) or ()) | minutes
     for t in sorted(threads.values(), key=lambda x: x["id"]):
         if t["state"] == "merged" and t.get("written"):
             want = ([], None, "")             # merged into the thread it carries on: take back its own row
         elif t["state"] != "active":
             continue
+        elif t.get("kind") == "chat":
+            from . import timeline_chat
+            want = timeline_chat.desired(t, now)
         else:
-            want = desired(t, jobs, now, waiting, said, carried)
+            turns = observed.get(t["id"], ())
+            if turns is None:
+                continue
+            want = desired(t, jobs, now, waiting, said, carried, turns)
         if want is None:
             if t.get("written") and all(by_id.get(i) and by_id[i].get("status") in ENDED for i in t["jobs"]):
                 want = ([], None, "")         # only blips left: take back the row written for it
@@ -556,18 +733,24 @@ def tick(jobs, now=None, state_file=STATE_FILE, titler=None, writer=write_row, w
                 continue
         if not t["title"]:
             continue                          # not named yet (name_threads retries a failed title call)
-        t["refs"] = dispatch_refs(t, by_id)
+        chat_row = t.get("kind") == "chat"
+        t["refs"] = "" if chat_row else dispatch_refs(t, by_id)
         cur = t.get("written")
         if cur and (cur.get("want", cur["segs"]), cur["status"], cur.get("tail", "")) == (want[0], want[1], want[2]):
             continue
-        first = rec_time(min(by_id[i]["created"] for i in t["jobs"] if i in by_id))
+        if chat_row:
+            from . import timeline_chat
+            first = timeline_chat.first_time(t) if t.get("times") else now
+        else:
+            first = rec_time(min(by_id[i]["created"] for i in t["jobs"] if i in by_id))
         if not cur and (want[1] is None or (now - first).total_seconds() < GRACE_S):
             continue
         lo = max(first - COVER_BEFORE, first.replace(hour=0, minute=0))
         hi = min(now, lo.replace(hour=23, minute=59))
         near = min(first + COVER_BEFORE, hi)
-        want = want + ((t["project"], lo.strftime("%H:%M"), hi.strftime("%H:%M"), t["title"], near.strftime("%H:%M")),
-                       plan_text(t, by_id, said))
+        # a chat matter names no project: only a row of the same matter nearby covers it, never a word in a row name
+        want = want + (("\0" if chat_row else t["project"], lo.strftime("%H:%M"), hi.strftime("%H:%M"), t["title"],
+                        near.strftime("%H:%M")), None if chat_row else plan_text(t, by_id, said))
         res = writer(t, want, dry) if writer else "dry"
         res, shown, held = (tuple(res) + (None,))[:3] if isinstance(res, tuple) else (res, None, None)
         out.append(f"{t['day']} {t['title']}: {res}")
@@ -579,6 +762,7 @@ def tick(jobs, now=None, state_file=STATE_FILE, titler=None, writer=write_row, w
             t["written"], t["state"] = None, "removed"
         elif res in ("written", "same", "joined"):
             t["written"] = {"segs": [list(x) for x in shown] if shown is not None else want[0], "want": want[0],
+                            **({"observed": True} if observed.get(t["id"]) else {}),
                             "status": want[1], "tail": want[2], "name": row_label(t) + want[2],
                             "details": row_parts(t), **({"hand": True} if res == "joined" or (cur or {}).get("hand") else {}),
                             **({"held": held} if held else {})}
@@ -595,11 +779,13 @@ def tick(jobs, now=None, state_file=STATE_FILE, titler=None, writer=write_row, w
 
 def live_tick(cfg=None, dry=False):
     import dispatch
+    from . import timeline_chat
     bin_ = ai.bin("judge", (cfg or {}).get("claude_bin") or dispatch.claude_bin())
     today = localtz.now().strftime("%Y-%m-%d")
     jobs = [j for j in dispatch.all_jobs() if (j.get("created") or "") >= today]
     return tick(jobs, titler=None if dry else (lambda j, known: model_title(j, bin_, known)), waiting=dispatch.waiting_on_him,
-                dry=dry, said=route_times(ROUTES_FILE), stems=note_stems)
+                dry=dry, said=route_times(ROUTES_FILE), stems=note_stems, chat_dir=STATE_DIR / "web" / "conv",
+                labeler=None if dry else (lambda text: timeline_chat.model_label(text, bin_)))
 
 
 def note_stems(day):

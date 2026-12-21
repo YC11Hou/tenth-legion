@@ -25,7 +25,8 @@ CAPABILITIES = {
 _FULL = frozenset(CAPABILITIES)
 RUNTIMES = {
     "claude-code": _FULL,
-    "codex": frozenset({"tools", "gates", "resume", "stream", "steer", "mcp", "images", "search"}),
+    # Codex exposes webrun, but Tenth Legion's PreToolUse gate rejects it even for a read-only open.
+    "codex": frozenset({"tools", "gates", "resume", "stream", "steer", "mcp", "images"}),
     "builtin": frozenset({"tools", "gates", "resume", "stream", "steer"}),
     "acp": frozenset({"tools", "gates", "resume", "stream"}),
 }

@@ -207,6 +207,15 @@ class PromptBuilder:
                    where=i18n.t("prompts.prompts.timeline_where") if timeline_conf.in_notes() else ""))
 
     @staticmethod
+    def _fans_out() -> bool:
+        """Whether the chat's AI has parallel helpers Tenth Legion lets through (Claude Code's Agent tool; not Codex)."""
+        try:
+            import ai
+            return ai.has("chat", "subagents")
+        except Exception:       # no ai package (tests importing prompts standalone): Claude Code, as before
+            return True
+
+    @staticmethod
     def _parallel_block():
         return (
             "## Parallel subagents for independent work\n"
@@ -286,7 +295,7 @@ class PromptBuilder:
                      + self._dispatch_block(bool(self.cfg.get("router"))))
             if not heartbeat:
                 from .rich import PROMPT as rich_prompt   # here, not at the top: tests import prompts standalone
-                body += self._thinking_block() + self._parallel_block() + self._timeline_details_block() + rich_prompt
+                body += self._thinking_block() + (self._parallel_block() if self._fans_out() else "") + self._timeline_details_block() + rich_prompt
                 from . import onboard                     # a fresh install: guide first-run setup in the chat
                 note = onboard.chat_note()
                 body += f"## First-run setup\n{note}\n" if note else ""

@@ -1,18 +1,58 @@
 # SPDX-License-Identifier: MIT
-"""Writes the stream-json lines of `claude -p` for an adapter, so every reader in Tenth Legion stays the same."""
+"""Public event sink. Only this compatibility writer knows the historical transcript layout."""
 from __future__ import annotations
 
 import json
+import re
 import sys
 import time
 import uuid
 
 
+_CREDENTIAL = re.compile(
+    r"""(?ix)(?:\b(?:password|secret|(?:access[_-]?|refresh[_-]?)?token|api[_-]?key|authorization|cookie)"""
+    r"""["']?\s*[:=]\s*\S|\bbearer\s+\S)""")
+
+
+_PRIVATE_BLOCKS = frozenset(("thinking", "redacted_thinking", "reasoning", "thinking_delta",
+                             "reasoning_delta", "signature_delta"))
+
+
+def public_event(data):
+    """Remove provider-private blocks from a public copy, never from the CLI's resume history."""
+    if not isinstance(data, dict):
+        return data
+    event = data.get("event")
+    if isinstance(event, dict):
+        for key in ("content_block", "delta"):
+            block = event.get(key)
+            if isinstance(block, dict) and block.get("type") in _PRIVATE_BLOCKS:
+                return None
+    message = data.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    if isinstance(content, list):
+        kept = [b for b in content if not isinstance(b, dict) or b.get("type") not in _PRIVATE_BLOCKS]
+        if len(kept) != len(content):
+            return {**data, "message": {**message, "content": kept}}
+    return data
+
+
+def display_result(text: str) -> str:
+    """Filter only the transcript copy, without persisting tool output in the vault."""
+    if not text:
+        return text
+    from core import vault
+    from . import store
+    return store.redact("\n".join("***" if _CREDENTIAL.search(line) or vault.find(line) else line
+                                  for line in text.split("\n")))
+
+
 class Emitter:
     def __init__(self, req, session: str, model: str, out=None):
         self.req, self.session, self.model, self.out = req, session, model, out or sys.stdout
-        self.lines = req.get("--output-format") == "stream-json"
-        self.partial = "--include-partial-messages" in req.opts
+        from .runtime import Call
+        call = Call.legacy(req)
+        self.lines, self.partial = call.lines, call.partial
         self.n, self.t0, self.index = 0, time.time(), 0
 
     def line(self, data: dict):
@@ -55,9 +95,16 @@ class Emitter:
         self.assistant([{"type": "tool_use", "id": tid, "name": name, "input": inp}])
 
     def tool_result(self, tid: str, text: str, error=False, detail=None):
+        visible = display_result(text)
+        if isinstance(detail, dict):
+            detail = detail.copy()
+            for key in ("stdout", "stderr", "content"):
+                value = detail.get(key)
+                if isinstance(value, str):
+                    detail[key] = visible if value == text else display_result(value)
         self.line({"type": "user", "parent_tool_use_id": None, "tool_use_result": detail,
                    "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tid,
-                                                            "content": text, "is_error": bool(error)}]}})
+                                                            "content": visible, "is_error": bool(error)}]}})
 
     def result(self, text: str, error=False, structured=None, usage=None, cost=None):
         data = {"type": "result", "subtype": "error_during_execution" if error else "success", "is_error": bool(error),

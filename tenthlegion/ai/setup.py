@@ -64,6 +64,34 @@ def local_models(url: str):
         return None
 
 
+def capability_view(route, lang=None, signed=None, tested=False):
+    """Use the resolved execution route. Never infer an entitlement from a model name."""
+    states = {name: "available" if name in route.caps else "unconnected" for name in catalog.CAPABILITIES}
+    if route.runtime == "codex":
+        states["command_output"] = "stream" if signed and tested else "unverified"
+    notes = []
+    for name in catalog.lost(route.caps):
+        key = "ai.lose." + name
+        if route.runtime == "codex" and name in ("subagents", "terminal", "background"):
+            key = "ai.codex." + name
+            states[name] = "policy" if name != "terminal" else "unconnected"
+        elif name == "background" and "tools" in route.caps and route.runtime in ("builtin", "acp"):
+            key = "ai.foreground"
+        elif route.runtime == "codex" and name == "usage":
+            key = "ai.plan.key" if route.key else "ai.plan.login"
+            states[name] = "api_key" if route.key else "authorization"
+        notes.append(i18n.t(key, lang))
+    if route.runtime == "codex" and "usage" in route.caps:
+        logged_in = signed is True
+        states["usage"] = "checked_on_read" if logged_in else "authorization" if signed is False else "unverified"
+        notes.append(i18n.t("ai.plan.login" if signed is False else "ai.plan.check", lang))
+    if signed is False or not tested:
+        for name, state in states.items():
+            if state == "available":
+                states[name] = "authorization" if signed is False else "unverified"
+    return {"capabilities": states, "lose": notes}
+
+
 def _option(pid: str, lang) -> dict:
     spec, own = catalog.PROVIDERS[pid], (store.settings().get("providers") or {}).get(pid) or {}
     r = store.resolve(pid)
@@ -89,7 +117,7 @@ def _option(pid: str, lang) -> dict:
     return {"id": pid, "name": name, "kind": spec["kind"], "group": spec["group"],
             "installed": installed, "signed_in": signed, "detail": detail,
             "runtime": r.runtime, "need": i18n.t(f"ai.need.{_need(pid, spec)}", lang, name=name, install=spec.get("install", "")),
-            "lose": [i18n.t(f"ai.lose.{c}", lang) for c in catalog.lost(r.caps)], "login": spec.get("login", ""), "install": spec.get("install", ""),
+            **capability_view(r, lang, signed, tested.get("print") == _fingerprint(pid)), "login": spec.get("login", ""), "install": spec.get("install", ""),
             "key_url": spec.get("key_url", ""), "accepts_key": spec["kind"] == "key" or bool(spec.get("accepts_key")),
             "free_key": bool(spec.get("local") or spec.get("free_key")), "needs_url": bool(spec.get("needs_url")), "url_hint": spec.get("url_hint", ""), "needs_model": bool(spec.get("needs_model")),
             "base_url": own.get("base_url") or spec.get("openai_url", ""), "model": r.model, "models": models,
@@ -245,7 +273,7 @@ def test(provider, key=None, **given) -> dict:
         if provider != "claude":
             env["CLAUDE_CODE_MAX_RETRIES"] = "1"        # its usual ten tries make a wrong key wait for minutes
         cmd = [sys.executable, str(Path(shim.__file__)), "judge", "-p", f"Reply with exactly this word and nothing else: {word}",
-               "--model", "opus", "--tools", "" if provider == "claude" else "Read", "--strict-mcp-config", "--no-session-persistence", "--output-format", "json"]
+               "--effort", "medium", "--model", "opus", "--tools", "" if provider == "claude" else "Read", "--strict-mcp-config", "--no-session-persistence", "--output-format", "json"]
         if provider == "claude":
             cmd[cmd.index("--model") + 1] = r.model or store.config().get("model") or "opus"
         try:
@@ -282,7 +310,7 @@ def choose(provider, roles=ROLES) -> dict:
     for r in roles:
         ai.setdefault("roles", {})[r] = {"provider": provider}
     store.save_settings(ai)
-    return {"ok": True, "error": "", "lose": [i18n.t(f"ai.lose.{c}") for c in catalog.lost(store.resolve(provider).caps)]}
+    return {"ok": True, "error": "", **capability_view(store.resolve(provider), signed=True, tested=True)}
 
 
 def main(argv) -> int:

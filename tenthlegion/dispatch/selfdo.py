@@ -69,7 +69,7 @@ if str(Path(__file__).resolve().parents[1]) not in sys.path:
 from core import i18n, owner  # noqa: E402 interface language (core/i18n.py)
 
 RULE = (
-    i18n.t("prompts.selfdo.rule_a"))
+    i18n.t("prompts.selfdo.rule_a") + i18n.t("prompts.selfdo.rule_accounts"))
 PERMS = (
     i18n.t("prompts.selfdo.rule_b"))
 TESTS = (

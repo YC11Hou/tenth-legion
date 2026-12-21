@@ -495,11 +495,23 @@ def hook(raw, env=None, poll=POLL) -> int:
     env = os.environ if env is None else env
     jid = env.get("DISPATCH_JOB")
     payload = json.loads(raw or "{}")
+    sys.path.insert(0, str(HERE))
+    import wechatguard                               # WeChat UI: only a send he asked for, in every lane (M0174)
+    try:
+        kind = wechatguard.action(payload.get("tool_name") or "", payload.get("tool_input") or {},
+                                  payload.get("cwd") or "", sys.modules[__name__])
+        ok = not kind or wechatguard.authorized(kind, payload, env, sys.modules[__name__])
+    except Exception:                                # noqa: BLE001 (fails closed only for a call that names WeChat)
+        ok = not wechatguard.WX.search(raw or "")
+    if not ok:
+        _deny("WeChat", "WeChat UI requires his explicit instruction. Use the read-only chat-reader API.")
+        return 0
+    if not jid:
+        return 0
     shut = by_words()
     what = grabs(payload.get("tool_name"), {"cwd": payload.get("cwd"), **(payload.get("tool_input") or {})}, strict=bool(shut))
-    if not jid or not what:
+    if not what:
         return 0
-    sys.path.insert(0, str(HERE))
     if shut:                                         # no exemption but his own later ask; never waits, never freezes
         try:
             import dispatch as d

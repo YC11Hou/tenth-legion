@@ -132,7 +132,7 @@ class Subs:
             json.dump({"subs": subs}, f, ensure_ascii=False, indent=1)
         os.replace(tmp, self.path)
 
-    def add(self, sub: dict, form: str = "", standalone: bool = False, ua: str = "") -> dict:
+    def add(self, sub: dict, form: str = "", standalone: bool = False, ua: str = "", sess: str = "") -> dict:
         sub = sub if isinstance(sub, dict) else {}
         end, keys = str(sub.get("endpoint") or ""), sub.get("keys") if isinstance(sub.get("keys"), dict) else {}
         if not end.startswith("https://") or len(end) > 1024:
@@ -140,7 +140,7 @@ class Subs:
         if len(unb64u(keys.get("p256dh"))) != 65 or len(unb64u(keys.get("auth"))) != 16:
             raise ValueError("bad keys")
         rec = {"endpoint": end, "keys": {"p256dh": keys["p256dh"], "auth": keys["auth"]}, "form": str(form or "")[:20],
-               "standalone": bool(standalone), "ua": str(ua or "")[:160], "at": int(time.time())}
+               "standalone": bool(standalone), "ua": str(ua or "")[:160], "sess": str(sess or "")[:24], "at": int(time.time())}
         with self.lock:
             subs = [s for s in self.read() if s.get("endpoint") != end]
             self._write((subs + [rec])[-MAX_SUBS:])
@@ -189,10 +189,13 @@ class WebPush:
             async with s.post(url, headers=headers, data=data) as r:
                 return r.status, (await r.text())[:200]
 
-    async def push(self, payload: dict) -> list:
+    async def push(self, payload: dict, want=None) -> list:
+        """Push PAYLOAD to every subscription WANT (sub -> bool) keeps (default all): a browser whose page is in front is left out."""
         data = json.dumps(payload, ensure_ascii=False).encode()
         out = []
         for sub in self.subs.read():
+            if want and not want(sub):
+                continue
             end, host = sub["endpoint"], urlparse(sub["endpoint"]).netloc
             try:
                 body = encrypt(data, sub["keys"]["p256dh"], sub["keys"]["auth"])
@@ -205,7 +208,7 @@ class WebPush:
             gone = status in (404, 410)
             if gone:
                 self.subs.remove(end)
-            out.append({"host": host, "form": sub.get("form"), "standalone": sub.get("standalone"), "status": status,
+            out.append({"host": host, "form": sub.get("form"), "ua": sub.get("ua", "")[:40], "standalone": sub.get("standalone"), "status": status,
                         "ok": 200 <= status < 300, "gone": gone, **({} if 200 <= status < 300 else {"reason": text})})
         return out
 

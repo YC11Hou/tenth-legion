@@ -26,6 +26,7 @@ from zoneinfo import ZoneInfo
 
 from .config import CONFIG_FILE, MEDIA_DIR, log, read_json
 from . import i18n
+from . import secretgate  # a known secret never goes out in a send
 from . import localtz  # record clock (config record_timezone)
 
 MAX_BYTES = 20 * 1024 * 1024        # same cap as web uploads
@@ -519,6 +520,7 @@ def missed_note(reply):
 def deliver(ch, chat_id, text, workspace):
     """Send a reply on CH: unchanged text goes through ch.send, anything with media through ch.send_rich. Returns the
  composed Reply, whose `missed` lists images that did not go out (marked in the text sent)."""
+    text = secretgate.outbound(text, "send")
     try:
         reply = compose(text, workspace)
     except Exception:

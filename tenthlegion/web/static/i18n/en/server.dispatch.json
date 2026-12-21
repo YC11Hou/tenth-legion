@@ -3,7 +3,7 @@
   "server.account.nothing": "no account change is waiting for an answer",
   "server.account.resume_failed": "[{project}] #{seq} could not go on in its session after the account change: {e}",
   "server.account.resumed": "🔁 [{project}] #{seq} was in a session of the earlier account and now continues it on the current one (new job {id}).",
-  "server.account.stopped": "the session belongs to the account used before, nothing was sent; it goes on in the same session once you say to switch accounts and go on",
+  "server.account.stopped": "The session belongs to the account used before; nothing was sent. It goes on in a new session of the account signed in now",
   "server.account.unheard": "no message after the question holds those words: \"{words}\"",
   "server.account.used": "those words already cover another account change: \"{words}\"",
   "server.approval.asks": "asks you a question",
@@ -253,7 +253,7 @@
   "server.livecheck.progress": "{id} progress: {s}",
   "server.livecheck.src_said": "<NAME>'s own words",
   "server.liveness.account": "the Claude account changed and the session still belongs to the earlier one",
-  "server.liveness.account_did": "it goes on in the same session by itself once you reply \"switch accounts and go on\"",
+  "server.liveness.account_did": "it goes on in a new session of the account signed in now, the task handed over",
   "server.liveness.api_error": "API connection lost",
   "server.liveness.ended": "Liveness monitor: ended by \"{KIND_ZH}\", {did}.",
   "server.liveness.exited": "claude in the terminal exited unexpectedly",
@@ -471,5 +471,9 @@
   "server.usage.system": "macOS system",
   "server.usage.top": ": {top}",
   "server.usage.wine": "CrossOver (Windows programs)",
-  "server.drills.mark": "drill"
+  "server.drills.mark": "drill",
+  "server.registry.archived": "{name} is archived (read only): never dispatched into or continued. Send new work to the project whose purpose fits, or create one; only the owner's own words reopen it.",
+  "server.registry.not_archived": "{name} is not archived; nothing to reopen",
+  "server.registry.reopen_unheard": "{name} reopens only on the owner's own message of the last 30 minutes saying to reopen {name} (--said: their words)",
+  "server.registry.closed_line": "- Archived (read only, never dispatched or continued): {names}"
 }

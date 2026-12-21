@@ -11,6 +11,7 @@ with the project folder as its working directory, in a detached worker, so no te
 nothing appears on screen. The session is saved in that project's history exactly like a terminal session:
 `cd <project> && claude --resume <session>` (or `claude -c`) opens it in the normal UI.
 
+ dispatch.py reopen NAME --purpose P --said "<his words>" an archived project, only on his own recent words (M0181)
  dispatch.py projects [--check] registry: name, folder, purpose, routes (--check: rule violations)
  dispatch.py sync register new project folders under scan_roots
  dispatch.py new NAME --purpose P [--route R]... [--alias A]...
@@ -119,6 +120,7 @@ from zoneinfo import ZoneInfo
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import inbox  # noqa: E402 (follow-ups to running jobs)
 import terminal  # noqa: E402 (the job runs in the real Claude Code terminal; its bytes are kept as is)
+import jobfiles  # noqa: E402 (an ended job's.log /.tty gzipped into archive/YYYY-MM after 7 days, read transparently)
 import checkpoint  # noqa: E402 (Checkpoint: visual work is looked at as a draft, before the render and when finished)
 import supervise  # noqa: E402 (supervise: checklist at the start, verdict at every turn end, sent back until done)
 import liveness  # noqa: E402 (liveness: a job that stopped without ending its turn is pushed on or resumed)
@@ -156,7 +158,7 @@ import twice  # noqa: E402 (one matter, one job: a second lane's dispatch or sup
 import testskip  # noqa: E402 
 import standing  # noqa: E402 (standing dispatch: a project kept running all day as a dispatched agent, shown on the panel)
 import registry  # noqa: E402 (the routing table)
-from registry import (DispatchError, REGISTRY, _key, _mentions, project, projects, route,  # noqa: E402,F401
+from registry import (DispatchError, REGISTRY, _key, _mentions, project, projects, active_projects, route,  # noqa: E402,F401
                       scan_roots, sync, unregistered)
 
 HERE = Path(__file__).resolve().parent
@@ -172,6 +174,12 @@ LIVE = ("queued", "running")
 ENDED = ("done", "failed", "aborted")
 MODEL = "opus"             # alias that always tracks the newest Opus release
 EFFORT = "medium"          # thinking effort for every dispatched agent; pinned so no settings file decides it
+
+
+def effort_for(prompt) -> str:
+    """Medium floor; only a hard task's own words raise this one job."""
+    from ai import effort
+    return effort.choose("dispatch", prompt or "")
 # Follow or split off: the one wording of the urgency rule, shown to both deciders (router classifier, chat session).
 # A fix for a wrong answer in a document the user was working through was once followed into the project's
 # job 1, which was still reformatting that document, so the fix waited behind it and the user's work stalled.
@@ -237,9 +245,15 @@ def lang_word() -> str:
     return "Chinese" if i18n.is_zh() else i18n.NAMES.get(i18n.lang(), "English")
 
 
-def system_note() -> str:
-    """SYSTEM_NOTE with the relay language following the interface language (core/i18n.py), plus its reply rule."""
+PARALLEL = re.compile(r"Parallel subagents:.*?(?=\n\n|\Z)", re.S)
+
+
+def system_note(parallel=True) -> str:
+    """SYSTEM_NOTE with the relay language following the interface language (core/i18n.py), plus its reply rule.
+ PARALLEL false: the AI behind the job has no parallel helpers Tenth Legion lets through (Codex's spawn_agent is refused by
+ the gate), so the fan-out paragraph becomes one telling it to work alone instead of trying again and again."""
     note = SYSTEM_NOTE if i18n.is_zh() else SYSTEM_NOTE.replace("write it in Chinese,", f"write it in {lang_word()},")
+    note = note if parallel else PARALLEL.sub(lambda _: i18n.t("prompts.dispatch.no_parallel"), note, count=1)
     return "\n\n".join((note, i18n.t("prompts.dispatch.screen_note"), proofshot.MAIL_RULE, i18n.reply_rule()))
 
 
@@ -309,9 +323,42 @@ def job_path(job_id):
     return STATE / f"{job_id}.json"
 
 
+_READ_CACHE: "OrderedDict" = None   # path -> ((ino, mtime_ns, size), marshal of the plain record), newest last
+_READ_LOCK = threading.Lock()
+READ_CACHE_N = 1024                 # records kept decoded; the overseer's round reads ~900 chain records several times
+
+
 def read_job(job_id) -> dict:
+    """The plain record, a fresh copy each call. An unchanged file comes from a stat-keyed
+ cache: the overseer's rounds re-read and re-decoded the same records ~360 times a second."""
+    global _READ_CACHE
+    import marshal
+    p = job_path(job_id)
     try:
-        job = json.loads(job_path(job_id).read_text(encoding="utf-8"))
+        st = p.stat()
+    except FileNotFoundError:
+        raise DispatchError(f"no job {job_id}")
+    key, sig = str(p), (st.st_ino, st.st_mtime_ns, st.st_size)
+    with _READ_LOCK:
+        if _READ_CACHE is None:
+            from collections import OrderedDict
+            _READ_CACHE = OrderedDict()
+        hit = _READ_CACHE.get(key)
+        if hit is not None and hit[0] == sig:
+            _READ_CACHE.move_to_end(key)
+            return marshal.loads(hit[1])
+    job = _read_plain(p, job_id)
+    with _READ_LOCK:
+        _READ_CACHE[key] = (sig, marshal.dumps(job))   # sig taken before the read: a newer file is read again next time
+        _READ_CACHE.move_to_end(key)
+        while len(_READ_CACHE) > READ_CACHE_N:
+            _READ_CACHE.popitem(last=False)
+    return job
+
+
+def _read_plain(p, job_id) -> dict:
+    try:
+        job = json.loads(p.read_text(encoding="utf-8"))
     except FileNotFoundError:
         raise DispatchError(f"no job {job_id}")
     if veil.sealed(job.get("_sealed")):
@@ -558,11 +605,29 @@ def note_liveness(job_id, **fields) -> dict:
         return job
 
 
+def quota_elsewhere(job) -> bool:
+    """JOB stopped on the usage limit of an AI that is no longer the one chosen for agents (after Claude was chosen again): it is continued, never put to the user for a decision."""
+    sid = job.get("session") or job.get("resume") or ""
+    owner = (ai.store.session(sid) if sid else {}) or {}
+    try:
+        now = ai.store.route("dispatch")
+    except Exception:           # noqa: BLE001 no AI ready: nothing to continue on
+        return False
+    return (owner.get("provider") or "claude") != now.provider
+
+
+def quota_closed(job, now) -> bool:
+    """JOB waits for its own AI's plan to reset: no retry before then, unless another AI is chosen now."""
+    return liveness.quota_wait(job, now) and not quota_elsewhere(job)
+
+
 def recover_lost(job):
     """Continue the session of a job whose worker or claude was lost or that timed out (not one Tenth Legion stopped) as a new
  job, at most liveness.resume_cap times along one chain (no cap for a standing round's timeout while its line wants
  a round). Returns the continuation record, or None (report it)."""
     lv, why = job.get("liveness") or {}, liveness.end_reason(job)
+    if why == ("quota", False) and quota_elsewhere(job):
+        why = ("quota", True)                           #: the AI chosen now takes it over (ai/shim.py handback)
     if not why or not why[1] or continued_to(job):
         return None
     cap = liveness.resume_cap(job, why[0])
@@ -584,27 +649,46 @@ def recover_lost(job):
 
 def account_gate(job_id, job, stuck=False, prompt=None):
     """Before JOB goes on in a session of an earlier sign-in (accountswitch): "" when it is the same account, ACCOUNT when
- he spoke of this switch (work_terminal then answers its dialog, -p takes the option), True when he did not: the job ends here, its PROMPT kept."""
+ he spoke of this switch (work_terminal then answers its dialog, -p takes the option), else the job itself re-homed:
+ a new session of the account signed in now, handed the original task, his words and the last round's result
+."""
+    registry.check_job(job)  # every launch, reconnects and account changes included
     now = accountswitch.state(job["cwd"], job.get("resume"), stuck=stuck)
     if now != "ask":
         return ACCOUNT if stuck or now == "allowed" else ""
-    if not job.get("standing"):                 # a standing line starts a fresh round by itself
-        accountswitch.wait(job_id, job["prompt"] if prompt is None else prompt)
-    note_liveness(job_id, lost="account")
-    update_job(job_id, status="failed", finished=now_iso(), model=job.get("model") or MODEL,    # a model: follow resumes
-               result=i18n.t("server.account.stopped"))
-    return True
+    return rehome(job_id, job, prompt)
+
+
+def rehome(job_id, job, prompt=None) -> dict:
+    """JOB's session belongs to an account he left: a fresh session id, the chain's task and last result put before this
+ round (once; a prompt already handed over keeps its text), written on the record. Returns the job to run."""
+    old = job.get("resume") or job.get("session") or ""
+    cur = read_job(job_id)
+    this = cur.get("prompt") or job.get("prompt") or ""
+    said = job.get("prompt") if prompt is None else prompt
+    if said and said != this and said != i18n.t("prompts.account.resume") and said not in this:
+        this += "\n\n[Then:]\n" + said           # a follow-up typed into the stopped session is not lost
+    if not cur.get("handover"):
+        parts = handover_parts(job_id, old, "[Tenth Legion: this task's session belongs to a Claude account the user has since left; it "
+                               "goes on here in a new session of the account signed in now, without its memory. The original "
+                               "task, his words in it, and what the last round reported follow; check the files before going on.]")
+        this = "\n\n".join([*parts, "[This round:]\n" + this])
+    sid = str(uuid.uuid4())
+    moved = ((cur.get("rehomed") or []) + [{"at": now_iso(), "from": old}])[-10:]
+    log_line = {"type": "system", "subtype": "account_rehome", "from": old, "session": sid}
+    print(json.dumps(log_line), flush=True)
+    return update_job(job_id, prompt=this, resume=None, session=sid, handover=cur.get("handover") or "account", rehomed=moved)
 
 
 def account_tick() -> list:
     """Jobs stopped by an account switch go on in their own sessions once he spoke of it; until then he is asked once.
  Returns [(origin, chat line)]."""
-    def may(jid):
+    def may(jid):            # every one goes on now: a switch he did not speak of re-homes it (account_gate)
         try:
             job = read_job(jid)
         except DispatchError:
             return None
-        return None if continued_to(job) or job["status"] in LIVE else accountswitch.state(job["cwd"], job["session"], stuck=True)
+        return None if continued_to(job) or job["status"] in LIVE else "same"
     out = []
     for it in accountswitch.due(may):
         job = read_job(it["id"])
@@ -614,12 +698,12 @@ def account_tick() -> list:
             out.append((job.get("origin"), i18n.t("server.account.resumed", project=job["project"], seq=job.get("seq") or "?", id=nxt["id"])))
         except (DispatchError, TypeError) as e:
             out.append((job.get("origin"), i18n.t("server.account.resume_failed", project=job["project"], seq=job.get("seq") or "?", e=e)))
-    return out + [({"channel": "web"}, t) for t in accountswitch.notices()]
+    return out          # no question to him any more (accountswitch.notices: only the chat lane's own record)
 
 
 def pending_capture(job) -> list:
     """On a job's end (dispatch watcher): settle the pending item it worked on, keep its leftovers; chat lines."""
-    return pending.capture(STATE, job)[1]
+    return pending.capture(STATE, job, sys.modules[__name__])[1]
 
 
 def pending_tick(ended, judge=None, ask=True) -> list:
@@ -628,7 +712,7 @@ def pending_tick(ended, judge=None, ask=True) -> list:
  (pending.migrate), all new ones in one message per chat, each once (pending.asks; ASK=False leaves them to the
  caller, the patrol's digest); a resumed step whose job ended without settling it is settled now (pending.sweep).
  Returns [(origin, chat line)]."""
-    out, again = pending.duty_notices(STATE) + pending.migrate(STATE) + pending.sweep(STATE, read_job, continued_to, ENDED), []
+    out, again = pending.duty_notices(STATE) + pending.migrate(STATE) + pending.sweep(STATE, read_job, continued_to, ENDED, sys.modules[__name__]), []
     for jid in pending.retry(STATE):
         with contextlib.suppress(OSError, ValueError, KeyError):
             again.append(read_job(jid))
@@ -647,8 +731,8 @@ def pending_tick(ended, judge=None, ask=True) -> list:
             if state == "done":
                 out.append((it.get("origin"), pending.notice_done_elsewhere(it, job, why)))
     out += pending.hold_back(STATE)                  # rule 14: only his word starts a send / a paused line
-    for it in pending.items(STATE):
-        if not pending.ready(it):
+    for it in sorted(pending.items(STATE), key=pending.priority):
+        if not pending.ready(it) or pending.retired(it, sys.modules[__name__]):
             continue
         it["tries"] = it.get("tries", 0) + 1
         try:
@@ -683,10 +767,18 @@ def run_duty(it) -> dict:
     hook = {"type": "command", "command": f"{shlex.quote(sys.executable)} {shlex.quote(str(Path(__file__).with_name('guard.py')))}",
             "timeout": 20}
     settings = {"hooks": {"PreToolUse": [{"matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash", "hooks": [hook]}]}}
+    import wechatguard
+    wechatguard.merge(settings["hooks"], sys.executable)
+    import acctguard            # no password reset / change on his accounts without his words
+    acctguard.merge(settings["hooks"], sys.executable)
     env = privacy.guarded({k: v for k, v in os.environ.items() if not (k == "CLAUDECODE" or k.startswith("CLAUDE_CODE_") or k == "DISPATCH_JOB")})
+    if it.get("kind") == "authorized":
+        import sendguard
+        sendguard.merge(settings["hooks"], sys.executable)
+        env["TENTHLEGION_WECHAT_DUTY"] = it["id"]
     # A step he handed to Tenth Legion (pending rule 16, e.g. a WeChat send) gets the MCP servers it needs; others get none.
     mcp = toolset.flags(WORKSPACE, toolset.servers(WORKSPACE, it.get("step") or "")) if it.get("kind") == "authorized" else []
-    cmd = [os.environ.get("DISPATCH_DUTY_BIN") or claude_bin("dispatch"), "-p", pending.duty_request(it, job), "--model", "opus",
+    cmd = [os.environ.get("DISPATCH_DUTY_BIN") or claude_bin("dispatch"), "-p", pending.duty_request(it, job), "--effort", "medium", "--model", "opus",
            "--permission-mode", "bypassPermissions", "--settings", json.dumps(settings), "--no-session-persistence",
            "--output-format", "json", "--json-schema", json.dumps(pending.DUTY_SCHEMA)] + (mcp or ["--strict-mcp-config"])
     r = subprocess.run(cmd, cwd=str(WORKSPACE), env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
@@ -737,7 +829,7 @@ def pending_cli(a) -> str:
         except ValueError as e:
             raise DispatchError(str(e)) from None
     if a.action == "list":
-        return "\n".join(f"{it['id']} {it['status']:8} [{it['project']}] {it['step']}"
+        return "\n".join(f"{it['id']} {'notyet' if it['who'] != 'user' and pending.notyet_of(it['job']) else it['status']:8} [{it['project']}] {it['step']}"
                          + (i18n.t("server.dispatch.stuck_on", blocked_on=it['blocked_on']) if it.get("blocked_on") else "")
                          for it in pending.items(STATE, pending.SHOWN)) or "no pending steps"
     if not a.id:
@@ -946,7 +1038,7 @@ def submit(project_name, prompt, resume=None, cont=False, origin=None, new=None,
  CONFINE (see confined) restricts what the agent's process may do; only Initiative uses it. MCP: server names to
  load on top of what the task needs (toolset.py; "all" = no scoping). ALSO: why it is different work although its
  words were just handed to another job, which is otherwise refused (Duplicate)."""
-    p = project(project_name)
+    p = registry.require_active(project(project_name))
     if cont:
         resume = last_session(p["name"])
         if not resume:
@@ -1046,8 +1138,8 @@ def mcp_scope(job) -> dict:
             parent = read_job(of)
             inherited = list((parent.get("mcp") or {}).keys())
             log = STATE / f"{of}.log"     # a job from before scoping has no set: keep the MCP servers it really called
-            if not parent.get("mcp") and log.exists():
-                inherited = sorted(set(re.findall(r'"name": ?"mcp__([A-Za-z0-9_-]+?)__', log.read_text(errors="ignore"))))
+            if not parent.get("mcp") and jobfiles.exists(log):
+                inherited = sorted(set(re.findall(r'"name": ?"mcp__([A-Za-z0-9_-]+?)__', jobfiles.read_text(log, errors="ignore"))))
         except (DispatchError, ValueError, OSError):
             pass
     extra = list(job.get("mcp_extra") or []) + (["all"] if "*" in inherited else [])
@@ -1095,6 +1187,7 @@ def follow(job_id, text, origin=None, mcp=(), urgent=False, also=None) -> dict:
     if not text.strip():
         raise DispatchError("empty follow-up")
     job = read_job(job_id)
+    registry.check_job(job)
     reconcile(job)
     urgent, also, words, had = bool(urgent) and not line_of(job), (also or "").strip(), text, None
     with contextlib.suppress(Exception):             # these words turn a running job into visual work
@@ -1158,12 +1251,17 @@ def inbox_hook():
     with locked():
         job = read_job(jid)
         items = inbox.take(job, "hook", now_iso()) if job["status"] in LIVE else []
-        nudge = supervise.pace(job, payload.get("tool_name"), time.time()) if job["status"] in LIVE else ""
+        nudge = supervise.pace(job, payload.get("tool_name"), time.time()) if job["status"] in LIVE and fans_out(job) else ""
         write_job(job)              # pace keeps its tool-call counters on the record
     if items or nudge:
         text = "\n\n".join(x for x in (inbox.render(job, items) if items else "", nudge) if x)
         print(inbox.hook_output(text, "\n".join(x for x in (inbox.notice(items) if items else "",
                                                              i18n.t("server.dispatch.pace_nudge") if nudge else "") if x)))
+
+
+def fans_out(job) -> bool:
+    """Whether the AI running JOB has parallel helpers (catalog: Claude Code yes, Codex and the others no)."""
+    return ai.has("dispatch", "subagents", job.get("resume"))
 
 
 def busy_note() -> str:
@@ -1244,6 +1342,14 @@ def progress_text(ev, text, job) -> str:
     return (ai.step("dispatch", text, job.get("session")) if accountswitch.synthetic(ev) else text)[-600:]
 
 
+def quota_stop(job_id, session, said, **fields):
+    """Keep the session and the reset from the original error before localization."""
+    note_liveness(job_id, **liveness.quota_hold(said))
+    update_job(job_id, status="failed", finished=now_iso(), session=session,
+               result=ai.explain("dispatch", said, session=session) or said, **fields)
+    return True
+
+
 def hopeless(said, session) -> bool:
     """SAID is another AI's failure that asking again cannot change: its key, its balance, its model, its address."""
     return ai.faults.kind(said) in ai.faults.FATAL and ai.explain("dispatch", said, session=session) != said
@@ -1279,8 +1385,9 @@ def turn_end(job_id, ok, session, text, fields, can_wait=True, transcript=None, 
         if not more and not again and cur["status"] in LIVE:
             cur.update(status="done" if ok else "failed", finished=now_iso(), result=text, **fields)
             if ok:      # the relay: the last substantive report (not a timer note) + the report files as attachments
-                files = deliver.reports(cur)
-                cur.update(result=deliver.substantive(text, STATE / f"{job_id}.log"), reports=[str(p) for p in files])
+                result = deliver.substantive(text, STATE / f"{job_id}.log")
+                files = deliver.reports(cur, body=result)
+                cur.update(result=result, reports=[str(p) for p in files])
         write_job(cur)
     if more or again:
         return "\n\n".join(x for x in (inbox.render(cur, more) if more else "", supervise.nudge(cur) if again else "") if x)
@@ -1320,6 +1427,7 @@ def unpark(job_id, live, **state):
     cur = read_job(job_id)
     if cur["status"] not in LIVE:
         return None
+    registry.check_job(cur)
     since = ((cur.get("paused_log") or [{}])[-1].get("since") or "")
     at, text = live.get("typed") or (0, "")
     try:
@@ -1386,7 +1494,7 @@ def worker_note(job) -> str:
         from_prefs = pref_service.untraced(from_prefs) if ctxbudget.tokens.on("prefs_once") else from_prefs
     with contextlib.suppress(Exception):
         reqs = requirements.for_job(job, full=from_prefs if ctxbudget.tokens.on("prefs_once") else "")["block"]
-    return "\n\n".join(x for x in (system_note(), testskip.system_note(job), deploy_note(job), inbox.system_note(job), supervise.system_note(job) if job.get("supervise")
+    return "\n\n".join(x for x in (system_note(fans_out(job)), testskip.system_note(job), deploy_note(job), inbox.system_note(job), supervise.system_note(job) if job.get("supervise")
                                    else "", checkpoint.system_note(job), longrun.system_note(Path(__file__).resolve()),
                                    blocked.system_note(Path(blocked.__file__).resolve()), sibling_note(job),
                                    toolset.system_note(job["mcp"]), localtz.note(), reqs, from_prefs) if x)
@@ -1400,9 +1508,11 @@ def work(job_id):
     back = read_job(job_id).get("wait") or {}        # this worker was waiter.py until now (step_aside)
     proc, last_text, live = None, "", {k: back[k] for k in ("typed", "text") if back.get(k)}
     try:
+        registry.check_job(read_job(job_id))
         if back:
             update_job(job_id, wait=None)
         job = read_job(job_id) if back.get("at") in ("ready", "parked") else prepare(job_id, back)
+        job = handed_over(job_id, job)
         note = worker_note(job)
         env = privacy.guarded({k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")})
         env[inbox.HOOK_ENV] = job_id
@@ -1412,6 +1522,7 @@ def work(job_id):
             governor.wait_admitted(sys.modules[__name__], job_id, aside=lambda: step_aside(job_id, "ready"))
         if read_job(job_id)["status"] not in LIVE:
             return
+        registry.check_job(job)
         timed_out, deadline = threading.Event(), was.get("deadline") or time.time() + JOB_TIMEOUT_MIN * 60
         if was.get("tty") or (not was and terminal.enabled() and ai.has("dispatch", "terminal", job["resume"])):
             job = in_terminal(job_id, job, note, env, deadline, timed_out, live, parked_=bool(was))
@@ -1428,13 +1539,26 @@ def work(job_id):
             gate = account_gate(job_id, dict(job, resume=resume, prompt=prompt), stuck=switch)
             if gate is True:
                 return
-            cmd = [claude_bin("dispatch", resume), "-p", prompt, "--dangerously-skip-permissions", "--model", MODEL, "--effort", EFFORT,
-                   "--output-format", "stream-json", "--verbose", "--append-system-prompt", note,
-                   "--settings", inbox.hook_settings(sys.executable, Path(__file__).resolve())]
-            cmd += ["--resume", resume] if resume else ["--session-id", job["session"]]
-            cmd += [accountswitch.FLAG] if gate == ACCOUNT else []
-            cmd = confined(job, cmd)
-            cmd += toolset.flags(job["cwd"], job["mcp"])     # last: --mcp-config takes several values
+            if isinstance(gate, dict):              # re-homed: a new session of the account signed in now
+                job, prompt, resume, switch, gate = gate, gate["prompt"], None, False, ""
+            program = claude_bin("dispatch", resume)
+            summaries = ai.native_summaries("dispatch", resume)
+            policy = job.get("confine") or {}
+            settings = json.loads(inbox.hook_settings(sys.executable, Path(__file__).resolve()))
+            if policy:
+                settings["permissions"] = {"deny": policy.get("deny") or []}
+                for event, rows in (policy.get("hooks") or {}).items():
+                    settings.setdefault("hooks", {}).setdefault(event, []).extend(rows)
+            selected = job.get("mcp")
+            call = ai.Call(prompt=prompt, system=note, model=policy.get("model") or MODEL, effort=effort_for(prompt),
+                           tools=None, lines=True, settings=settings, switch=gate == ACCOUNT,
+                           session="" if resume else job["session"], resume=resume or "",
+                           connectors=list(selected) if isinstance(selected, dict) else ["*"])
+            if program != str(ai.ENTRY / "dispatch"):
+                call.connectors = None
+            cmd = [*(policy.get("wrap") or []), *call.command(program)]
+            if call.connectors is None:
+                cmd += toolset.flags(job["cwd"], selected)
             proc = subprocess.Popen(cmd, cwd=job["cwd"], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT, text=True)
             update_job(job_id, claude_pid=proc.pid)
@@ -1445,12 +1569,23 @@ def work(job_id):
             result, model = None, None
             for line in proc.stdout:
                 seen[0], line = time.time(), ai.store.hide(line)
-                sys.stdout.write(veil.text(line))     # stream log holds codes; LINE stays plain here
-                sys.stdout.flush()
                 try:
                     ev = json.loads(line)
                 except ValueError:
+                    if summaries:
+                        print(veil.text(line), end="", flush=True)
                     continue
+                if not isinstance(ev, dict):
+                    continue
+                if not summaries:
+                    public = ai.public_event(ev)
+                    if public is None:
+                        continue
+                    if public is not ev:
+                        ev = public
+                        line = json.dumps(ev, ensure_ascii=False) + "\n"
+                sys.stdout.write(veil.text(line))
+                sys.stdout.flush()
                 if ev.get("type") == "system" and ev.get("subtype") == "init":
                     model, result = ev.get("model"), None     # another turn of the same claude: what ended before is not its end
                     update_job(job_id, model=model, session=ev.get("session_id") or job["session"])
@@ -1488,6 +1623,8 @@ def work(job_id):
                 resume, switch = session, True      # he changed accounts under this session: the same message once more
                 continue
             said = result.get("result") or last_text
+            if not ok and liveness.EXHAUSTED.search(said[:400]):
+                return quota_stop(job_id, session, said, cost_usd=cost or None, turns=turns)
             why = "" if ok else ai.explain("dispatch", said, session=session)
             if not ok and why != said and ai.faults.kind(said) in ai.faults.FATAL:         # a key, a balance, a model: asking again changes nothing
                 update_job(job_id, status="failed", finished=now_iso(), cost_usd=cost or None, turns=turns, result=why)
@@ -1542,7 +1679,9 @@ def in_terminal(job_id, job, note, env, deadline, timed_out, live, parked_=False
             if job is None:
                 return None
         gate = account_gate(job_id, job, stuck=stuck)
-        res = gate if gate is True else work_terminal(job_id, job, note, env, deadline, timed_out, live, switch=gate == ACCOUNT)
+        if isinstance(gate, dict):                  # re-homed: a new session of the account signed in now
+            job, gate, stuck = gate, "", False
+        res = work_terminal(job_id, job, note, env, deadline, timed_out, live, switch=gate == ACCOUNT)
         if res == ACCOUNT:          # he changed accounts under this terminal: the same session in a new one
             job, stuck = dict(job, **live.pop("account")), True
         elif not res:
@@ -1570,11 +1709,12 @@ def work_terminal(job_id, job, note, env, deadline, timed_out, live, switch=Fals
  of this account switch, so its dialog is answered and the job goes on in the copy Claude Code makes."""
     tty_path, turns_path = STATE / f"{job_id}.tty", STATE / f"{job_id}.turns"
     session = job["resume"] or job["session"]
-    cmd = [claude_bin("dispatch", job["resume"]), job["prompt"], "--dangerously-skip-permissions", "--model", MODEL, "--effort", EFFORT, "--append-system-prompt",
+    cmd = [claude_bin("dispatch", job["resume"]), job["prompt"], "--dangerously-skip-permissions", "--model", MODEL, "--effort", effort_for(job["prompt"]), "--append-system-prompt",
            note, "--settings", inbox.hook_settings(sys.executable, Path(__file__).resolve(), turn_hook=True)]
     cmd += ["--resume", job["resume"]] if job["resume"] else ["--session-id", job["session"]]
     cmd = confined(job, cmd)
     cmd += toolset.flags(job["cwd"], job.get("mcp"))   # last: --mcp-config takes several values
+    summaries = ai.native_summaries("dispatch", job["resume"])
     tr = terminal.Transcript(terminal.transcript_path(job["cwd"], session), session)
     ended = terminal.turns(turns_path)
     cols, rows = terminal.start_size(STATE / terminal.LAST_SIZE)
@@ -1584,6 +1724,7 @@ def work_terminal(job_id, job, note, env, deadline, timed_out, live, switch=Fals
     typer = term.type
 
     def typed(text, *a, **k):   # remembered: what was typed into a tree frozen and then parked is typed again
+        registry.check_job(job)  # A long-lived terminal can outlast its project.
         live["typed"] = (time.time(), text)
         return typer(text, *a, **k)
     term.type = typed
@@ -1606,6 +1747,10 @@ def work_terminal(job_id, job, note, env, deadline, timed_out, live, switch=Fals
             update_job(job_id, session=session)
         evs = tr.events()
         for ev in evs:
+            if not summaries:
+                ev = ai.public_event(ev)
+                if ev is None:
+                    continue
             m = ev["message"]
             watch.saw(ev)
             if ev["type"] == "user" and not isinstance(m.get("content"), list):
@@ -1621,6 +1766,7 @@ def work_terminal(job_id, job, note, env, deadline, timed_out, live, switch=Fals
                     update_job(job_id, progress=progress_text(ev, st["text"], dict(job, session=session)))
                 st["n"] += 1
                 st["error"] = bool(ev.get("is_error"))
+                st["quota"] = st["error"] and any(liveness.EXHAUSTED.search(t[:400]) for t in texts if t)
                 if accountswitch.synthetic(ev):
                     st["stuck"] = any(map(accountswitch.stuck, texts))
                 else:
@@ -1708,6 +1854,8 @@ def work_terminal(job_id, job, note, env, deadline, timed_out, live, switch=Fals
                 waiting, queued = None, []      # a new turn is running (a background task reported back)
                 if ask and time.time() - ask["at"] > 1:
                     close_ask(answered or "gone")   # the tool ran or was refused: the dialog is over
+            if st.get("quota"):
+                return quota_stop(job_id, session, st["text"], turns=st["n"])
             if st.get("stuck") and not over and not copied and not held.now:    # nothing was sent, and whatever is typed now would answer its dialog
                 at, text = live.get("typed") or (0, "")
                 lost = text if at > st.get("real", 0) else ""
@@ -1775,6 +1923,8 @@ def work_terminal(job_id, job, note, env, deadline, timed_out, live, switch=Fals
             if not open_ or not term.alive():
                 term.pump(0.2)
                 drain()
+                if st.get("quota"):
+                    return quota_stop(job_id, session, st["text"], turns=st["n"])
                 if not timed_out.is_set() and parked(job_id):
                     return PARKED
                 note_liveness(job_id, **(cut(watchdog) if timed_out.is_set() else {"lost": "exited"}))
@@ -1833,6 +1983,7 @@ def abort(job_id, reason=i18n.t("server.dispatch.abort_default")) -> dict:
 def restart(job_id, text=i18n.t("server.dispatch.restart_default"), origin=None) -> dict:
     """Stop a live job and continue its session at once as a new job (same context, fresh process: picks up new
  Tenth Legion code, e.g. the web terminal). Same as `abort` then `follow`; returns follow's record."""
+    registry.check_job(read_job(job_id))
     abort(job_id, i18n.t("server.dispatch.restart_resume"))
     return follow(job_id, text, origin)
 
@@ -1956,6 +2107,7 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     q = sub.add_parser("projects"); q.add_argument("--check", action="store_true")
     sub.add_parser("sync")
+    q = sub.add_parser("reopen"); q.add_argument("name"); q.add_argument("--purpose", required=True); q.add_argument("--said", required=True)
     q = sub.add_parser("new"); q.add_argument("name"); q.add_argument("--purpose", required=True)
     q.add_argument("--route", action="append", default=[]); q.add_argument("--alias", action="append", default=[])
     q = sub.add_parser("route"); q.add_argument("text")
@@ -2036,7 +2188,9 @@ def main():
                 print("\n".join(problems) or "registry ok")
                 sys.exit(1 if problems else 0)
             for p in projects():
-                print(f"{p['name']:24} {p['path']}\n{'':24} {p['purpose']}" + (f"\n{'':24} routes: {', '.join(p['routes'])}" if p.get("routes") else ""))
+                print(f"{p['name']:24} {p['path']}" + ("  [archived]" if registry.archived(p) else "") + f"\n{'':24} {p['purpose']}" + (f"\n{'':24} routes: {', '.join(p['routes'])}" if p.get("routes") else ""))
+        elif a.cmd == "reopen":
+            print("reopened", registry.reopen(a.name, a.purpose, a.said)["name"])
         elif a.cmd == "sync":
             added = sync()
             print("\n".join(f"registered {r['name']}\t{r['path']}\t{r['purpose']}" for r in added) or "nothing new")
@@ -2075,7 +2229,7 @@ def main():
         elif a.cmd == "run" and a.at:
             text = handed_brief(a)
             try:
-                r = scheduled.add(STATE, a.at, project(a.project)["name"], text, title=jobname.initial(a.prompt)["name"] or a.prompt.strip().splitlines()[0][:80], resume=a.resume,
+                r = scheduled.add(STATE, a.at, registry.require_active(project(a.project))["name"], text, title=jobname.initial(a.prompt)["name"] or a.prompt.strip().splitlines()[0][:80], resume=a.resume,
                                   cont=a.cont, origin=parse_origin(a.origin), new=a.new, mcp=a.mcp,
                                   urgent=asked_now(a.urgent), pressing=a.urgent)
             except ValueError as e:

@@ -225,11 +225,13 @@ def main():
     if cfg.get("timeline_voice", True):
         VoiceRecord(cfg).start()    # voice work on a plan row opens and pauses that row by itself (core/timeline_voice.py)
     heartbeat = Heartbeat(cfg, channels, runner, prompts)
+    initiative = Initiative(cfg, channels=channels)
+    heartbeat.initiative_wake = initiative.wake
     heartbeat.start()
     Starve(cfg, channels, freeze=freeze_agents, watch_disk=True).start()   # starvation and a full disk (core/starve.py, core/disk.py)
     every = AllWorkers(workers, hub)
     start_net_backlog(cfg, channels, every, heartbeat)   # Network backlog: collect, audit, finish
-    Initiative(cfg).start()
+    initiative.start()
     Nightly(cfg, channels).start()      # the full benchmark suite once a night, failures to chat (core/nightly.py)
     AutoPush(cfg, channels).start()     # periodic GitHub push with privacy check, only with headroom
     mergeq.Keeper(lambda text: broadcast([c for c in channels if c.name != "web"] or channels, text)).start()   # handed-in branches go up together

@@ -2,25 +2,25 @@
 /* ---- tab bar (liquid glass) ---- */
 /* Liquid Glass for the two bottom bars (tab bar + composer capsule) and the tab bar's draggable lens pill; driven by tabbar.js.
  The rim is two offset inset highlights (top-left catch light, bottom-right bounce) so no pseudo-element is needed on either bar. */
-:root { --pill-x: 0px; --pill-y: 4px; }
+:root { --pill-x: 0px; --pill-y: var(--sp-1); }
 .tabs, .dock .composer { background: var(--lg-bg); box-shadow: var(--lg-shadow); -webkit-backdrop-filter: var(--lg-fx); backdrop-filter: var(--lg-fx); }
 .dock .composer:focus-within { box-shadow: var(--lg-shadow), 0 0 0 3px var(--accent-wash); }
 
 .tabs { position: fixed; z-index: 7; left: 50%; transform: translateX(-50%); bottom: var(--tabs-b); width: var(--barw); height: var(--tabh);
   display: grid; grid-template-columns: repeat(3, 1fr); padding: 0 calc(var(--pill-y) - var(--pill-x)); border-radius: calc(var(--tabh) / 2);
   touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; --lift: 0; }
-.tabs button, .tab-ghost { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 100%;
-  font: 500 var(--fs-tag)/1 var(--sans); letter-spacing: .01em; }
+.tabs button, .tab-ghost { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-1); height: 100%;
+  font: 500 var(--fs-s)/1 var(--sans); letter-spacing: .01em; }
 .tabs button { appearance: none; border: 0; background: none; color: var(--text-2); padding: 0; cursor: pointer; border-radius: calc(var(--tabh) / 2 - var(--pill-y)); }
 /* The lens copy paints the tint while the pill is held, so the old selection goes back to plain at once. */
 .tabs:not(.dragging) button.on { color: var(--accent-strong); font-weight: 600; }
-.tabs button { -webkit-mask-image: linear-gradient(90deg, #000 var(--ha, 0), transparent var(--ha, 0) var(--hb, 0), #000 var(--hb, 0));
-  mask-image: linear-gradient(90deg, #000 var(--ha, 0), transparent var(--ha, 0) var(--hb, 0), #000 var(--hb, 0)); }
+.tabs button { -webkit-mask-image: linear-gradient(90deg, var(--white) var(--ha, 0), transparent var(--ha, 0) var(--hb, 0), var(--white) var(--hb, 0));
+  mask-image: linear-gradient(90deg, var(--white) var(--ha, 0), transparent var(--ha, 0) var(--hb, 0), var(--white) var(--hb, 0)); }
 .tabs button:focus { outline: none; }
 /* Focus sits on the selected tab (roving tabindex), which the pill covers, so the ring is drawn on the pill. */
 .tabs:has(button:focus-visible) .tab-pill { outline: var(--focus-line); outline-offset: 2px; }
 .tabs svg { width: var(--icon-l); height: var(--icon-l); fill: none; stroke: currentColor; stroke-width: var(--line-l); stroke-linecap: round; stroke-linejoin: round; }
-.tabs em { position: absolute; z-index: 3; top: 9px; left: calc(50% + 10px); width: var(--dot); height: var(--dot); border-radius: 50%; background: var(--accent);
+.tabs em { position: absolute; z-index: 3; top: var(--sp-2); left: calc(50% + var(--sp-2)); width: var(--dot); height: var(--dot); border-radius: 50%; background: var(--accent);
   box-shadow: 0 0 0 1.5px var(--lg-tint); }
 
 /* The pill: a tinted glass chip at rest; pressed (--lift 0..1) it clears, grows and casts a shadow like a lens held above the bar. */
@@ -39,13 +39,13 @@
   .tabs, .dock .composer { background: var(--glass-solid); }
 }
 /* A narrow phone: a smaller radius and label keep the longest label whole in the lens. */
-@media (max-width: 430px) { .tabs button, .tab-ghost { font-size: var(--fs-tag); letter-spacing: 0; } .tab-pill { border-radius: var(--r-l); } }
-@media (max-width: 350px) { .tabs button, .tab-ghost { font-size: var(--fs-tag); } }
+@media (max-width: 430px) { .tabs button, .tab-ghost { font-size: var(--fs-s); letter-spacing: 0; } .tab-pill { border-radius: var(--r-m); } }
+@media (max-width: 350px) { .tabs button, .tab-ghost { font-size: var(--fs-s); } }
 
 /* The header's page switch (js/pages.js): the pages of one entry side by side, in every form. */
-.page-seg { display: inline-flex; flex: none; gap: 2px; height: 32px; padding: 2px; border-radius: var(--r-m); background: var(--track); }
+.page-seg { display: inline-flex; flex: none; gap: var(--sp-1); height: var(--sp-8); padding: var(--sp-1); border-radius: var(--r-s); background: var(--track); }
 .page-seg[hidden] { display: none; }
-.page-seg button { appearance: none; height: 28px; padding: 0 12px; border: 0; border-radius: var(--r-s); background: none; font: 500 var(--fs-ui)/28px var(--sans); color: var(--text-2);
+.page-seg button { appearance: none; height: var(--sp-7); padding: 0 var(--sp-3); border: 0; border-radius: var(--r-s); background: none; font: 500 var(--fs-m)/var(--lh-body) var(--sans); color: var(--text-2);
   white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background var(--t-fast), color var(--t-fast); }
 .page-seg button:hover { color: var(--text); }
 .page-seg button[aria-selected="true"] { background: var(--seg-on); color: var(--text); box-shadow: var(--sh-1); }

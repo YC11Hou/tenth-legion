@@ -1,15 +1,15 @@
 /* SPDX-License-Identifier: MIT */
 /* Routing overview (routes.js): the project routing table on the Memory page */
-.routes summary { cursor: pointer; font-weight: 600; font-size: var(--fs-ui); list-style: none; display: flex; align-items: center; gap: 8px; height: 48px; }
+.routes summary { cursor: pointer; font-weight: 600; font-size: var(--fs-m); list-style: none; display: flex; align-items: center; gap: var(--sp-2); height: var(--sp-12); }
 .routes summary::-webkit-details-marker { display: none; }
-.routes summary::after { margin: 0 2px 0 auto; }
+.routes summary::after { margin: 0 var(--sp-1) 0 auto; }
 .rt-list { list-style: none; margin: 0; padding: 0; }
-.rt-row { padding: 10px 0; border-top: 1px solid var(--hair); }
-.rt-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
-.rt-name { font-weight: 600; font-size: var(--fs-ui); }
-.rt-purpose { font-size: var(--fs-ui); color: var(--text-2); line-height: 1.5; overflow-wrap: anywhere; }
-.rt-words { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-.rt-words .tag { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: var(--r-full); background: var(--track); color: var(--text-2); font-size: var(--fs-note); }
-.rt-path { font-size: var(--fs-note); color: var(--text-3); margin-top: 4px; overflow-wrap: anywhere; }
+.rt-row { padding: var(--sp-2) 0; border-top: var(--line-1) solid var(--hair); }
+.rt-head { display: flex; gap: var(--sp-2); align-items: baseline; flex-wrap: wrap; }
+.rt-name { font-weight: 600; font-size: var(--fs-m); }
+.rt-purpose { font-size: var(--fs-m); color: var(--text-2); line-height: 1.5; overflow-wrap: anywhere; }
+.rt-words { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-2); }
+.rt-words .tag { display: inline-flex; align-items: center; height: var(--sp-5); padding: 0 var(--sp-2); border-radius: var(--r-full); background: var(--track); color: var(--text-2); font-size: var(--fs-s); }
+.rt-path { font-size: var(--fs-s); color: var(--text-3); margin-top: var(--sp-1); overflow-wrap: anywhere; }
 .rt-row.auto .rt-purpose { color: var(--accent); }
-.rt-warn { color: var(--bad); margin: 4px 0 8px; line-height: 1.6; }
+.rt-warn { color: var(--bad); margin: var(--sp-1) 0 var(--sp-2); line-height: 1.6; }

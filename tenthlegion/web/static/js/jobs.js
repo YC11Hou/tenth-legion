@@ -139,12 +139,14 @@ const Jobs = (() => {
   // Its chip names it a step of that job, never a second agent of the same number; a resumed step is listed by the server
   // only while the job it went back into is live, and then names that job.
   const HELD = { "pending-open": t("ui.jobs.held"), "pending-resumed": t("ui.jobs.heldResumed"), "pending-stuck": t("ui.jobs.heldStuck") };
+  // Its first clause stands on the row whole; the full words are its tooltip and its sheet.
+  const head = (s) => { const m = String(s || "").match(/^(.{6,}?)[\uff0c\uff1b\u3002,;]/); return m ? m[1] : String(s || ""); };
   function heldRow(r) {
     const why = r.who === "user" ? t("ui.jobs.needsYou") : r.blocked ? t("ui.jobs.blockedOn", { what: esc(r.blocked) }) : r.status === "pending-resumed" ? t("ui.jobs.resumedBy", { job: esc(r.job) }) : t("ui.jobs.resumeSoon");
     const heldEl = `<span class="jd-el" title="${t("ui.jobs.heldFor")}"><span class="mono" data-jel="${r.started}">${mins(Live.secs(r.started, 60))}</span></span>`;
     const src = r.seq ? t("ui.jobs.heldSrcNo", { project: r.project, n: r.seq }) : t("ui.jobs.heldSrc", { project: r.project });
     return `<li class="jd-row held ${r.status} dot-${r.who === "user" ? "warn" : "idle"}" data-open-job="${esc(r.job)}" role="button" tabindex="0" title="${esc(r.task)}">
-      ${rowName(src, t("ui.jobs.heldTitle", { id: r.id, job: r.job }))}<span class="jd-task"><span class="jd-held">${HELD[r.status] || t("ui.jobs.held")}</span>${esc(r.task)}</span>
+      ${rowName(src, t("ui.jobs.heldTitle", { id: r.id, job: r.job }))}<span class="jd-task"><span class="jd-held">${HELD[r.status] || t("ui.jobs.held")}</span>${esc(head(r.task))}</span>
       ${inRail ? "" : heldEl}<span class="jd-now"><span class="jd-doing">${why}</span>${inRail ? heldEl : ""}</span></li>`;
   }
 
@@ -274,6 +276,17 @@ const Jobs = (() => {
     el.classList.toggle("rail", side);
     syncRail(first);
     if (top && $(".jd-list", el)) $(".jd-list", el).scrollTop = top;   // a redraw keeps the reader's place in a long list
+    listEdge($(".jd-list", el));
+    if (!el.dataset.edge) { el.dataset.edge = "1"; el.addEventListener("scroll", (e) => e.target.matches?.(".jd-list") && listEdge(e.target), true); }
+  }
+  // A row the list's bottom edge would cut is hidden from its top down with a short fade above it, so the strip ends on
+  // whole rows like the drawer; none when scrolled to the end.
+  function listEdge(l) {
+    if (!l) return;
+    const on = l.scrollHeight - l.scrollTop - l.clientHeight > 2, edge = l.getBoundingClientRect().bottom;
+    const cut = on && [...l.children].map((e) => e.getBoundingClientRect()).find((r) => r.height && r.top < edge && r.bottom > edge - 1);
+    l.toggleAttribute("data-more", on);
+    l.style.setProperty("--jd-fade", `${cut ? Math.max(0, Math.round(edge - cut.top)) : 0}px`);
   }
 
   // The event stream sends only the rows that changed and the order of all (web/lean.py): merged into the last full list.

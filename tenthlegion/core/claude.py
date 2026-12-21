@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 import ai
+from ai import effort
 
 from . import i18n, privacy
 from .config import log
@@ -110,10 +111,14 @@ def chat_settings(workspace):
     import sendguard            # one shared send ledger across lanes and jobs (double send)
     hooks = sendguard.merge({"PreToolUse": [{"matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash", "hooks": [hook]}]},
                             sys.executable)
+    import wechatguard
+    wechatguard.merge(hooks, sys.executable)
     import draftcheck           # drafts the chat writes are kept in the draft ledger (stale drafts piled up before)
     draftcheck.merge(hooks, sys.executable)
     from . import publicgate    # whatever makes something public passes the one privacy gate first
     publicgate.merge(hooks, sys.executable)
+    import acctguard            # no password reset / change on his accounts without his words
+    acctguard.merge(hooks, sys.executable)
     from . import ctxbudget     # what a compaction must keep
     ctxbudget.merge(hooks, sys.executable)
     return json.dumps({"permissions": {"deny": deny}, "hooks": hooks})
@@ -148,8 +153,12 @@ class ClaudeRunner:
 
     def run(self, prompt, cwd, system_prompt=None, session_id=None, resume=False,
             timeout_min=60, strict_mcp=False, on_tick=None):
+        import wechatguard
+        import acctguard
+        hooks = acctguard.merge(wechatguard.merge({}, sys.executable), sys.executable, bash=True)
         # niced with all it starts, as agents are: a heartbeat step's WeChat scan took a whole core at normal priority (2026-12-16)
-        cmd = [*NICED, *self.base_cmd(system_prompt, session_id, resume, strict_mcp, cwd), prompt, "--output-format", "json"]
+        cmd = [*NICED, *self.base_cmd(system_prompt, session_id, resume, strict_mcp, cwd), prompt, "--effort", "medium", "--output-format", "json",
+               "--settings", json.dumps({"hooks": hooks})]
         log.info("claude start cwd=%s resume=%s session=%s prompt=%r", cwd, resume, session_id, prompt[:80])
         proc = subprocess.Popen(cmd, cwd=cwd, env=claude_env(), stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -217,15 +226,22 @@ class ClaudeStream:
         self.on_event = on_event
         self.resume = resume
         self.ai = ai.signature("chat")
+        self.native_summaries = self.ai.startswith("claude|")
         self.persist = persist      # False (web/incognito.py): no transcript on disk, no prompt text in the log
         self.subagent_model = runner.cfg.get("chat_subagent_model", "opus")
         self.mapper = StreamMapper(self.subagent_model, role="chat")
-        cmd = runner.base_cmd(system_prompt, session_id, resume) + [
-            "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-            "--include-partial-messages", "--thinking-display", "summarized", "--forward-subagent-text",
-            "--effort", runner.cfg.get("chat_effort", "high"), "--settings", settings or chat_settings(cwd)]
-        if not persist:
-            cmd.append("--no-session-persistence")
+        self.effort = effort.DEFAULT
+        program = ai.bin("chat", runner.cfg["claude_bin"])
+        switch = False
+        if session_id and resume:
+            import accountswitch
+            switch = bool(accountswitch.flags(cwd or runner.cfg["workspace"], session_id, "chat"))
+        cmd = ai.Call(model=runner.cfg["model"], system=system_prompt or "", tools=None,
+                      session="" if resume else session_id, resume=session_id if resume else "", switch=switch,
+                      streaming=True, lines=True, partial=True, persist=persist,
+                      effort=effort.DEFAULT,
+                      settings=json.loads(settings or chat_settings(cwd))).command(program)
+        self.native = program != str(ai.ENTRY / "chat")     # Claude Code itself; another AI raises a turn in ai/shim.py
         from . import ctxbudget
         env = {**claude_env(), **ctxbudget.env(chat=True), "CLAUDE_CODE_SUBAGENT_MODEL": self.subagent_model,   # chat only, never the heartbeat
                "DISPATCH_FROM_CHAT": "1"}   # dispatch.py asked_now: what it dispatches here is the user's own
@@ -260,13 +276,41 @@ class ClaudeStream:
         """Still the AI chosen for the chat (ai/): after a switch an idle stream is replaced at the next message."""
         return getattr(self, "ai", None) in (None, ai.signature("chat"))
 
+    def _set_effort(self, level):
+        """Caller holds the lock. Claude Code's own control request changes the effort of later API calls in this
+ process; no restart, the session stays."""
+        if not getattr(self, "native", False) or level == getattr(self, "effort", effort.DEFAULT):
+            return
+        self.effort = level
+        self.proc.stdin.write(json.dumps({"type": "control_request", "request_id": f"effort-{time.time_ns()}",
+                                          "request": {"subtype": "apply_flag_settings", "settings": {"effortLevel": level}}}) + "\n")
+        log.info("claude stream effort=%s session=%s", level, self.sid)
+
+    def settle_effort(self):
+        """Back to the medium floor once the hard turn has its result."""
+        if getattr(self, "effort", effort.DEFAULT) == effort.DEFAULT:
+            return
+        with self.lock:
+            if self.alive():
+                self._set_effort(effort.DEFAULT)
+                self.proc.stdin.flush()
+
     def send(self, text):
-        line = json.dumps({"type": "user", "message": {"role": "user", "content": text}}, ensure_ascii=False)
+        message = {"type": "user", "message": {"role": "user", "content": text}}
+        if getattr(self, "recovery", None) is not None:
+            message["tenthlegion_recovery"] = self.recovery
+            self.recovery = None
+        if getattr(self, "log", None):
+            message["tenthlegion_log"] = self.log       # read by a Codex chat only when its thread is renewed (ai/codex.py renew)
+        line = json.dumps(message, ensure_ascii=False)
         with self.lock:
             if self.turn_started is None:
                 self.turn_started = time.time()
             self.last_out = time.time()
             self.queued = self.queued or self.compacting
+            level = effort.for_turn("chat", text)     # only up here: a plain word steered into a hard turn keeps it hard
+            if effort.LEVELS.index(level) > effort.LEVELS.index(getattr(self, "effort", effort.DEFAULT)):
+                self._set_effort(level)
             self.proc.stdin.write(line + "\n")
             self.proc.stdin.flush()
         log.info("claude stream send session=%s prompt=%r", self.sid, text[:80] if self.persist else "<incognito>")
@@ -345,6 +389,11 @@ class ClaudeStream:
                 data = json.loads(ai.store.hide(line))     # a service may repeat the key it refuses
             except ValueError:
                 continue
+            if not getattr(self, "native_summaries", False):
+                data = ai.public_event(data)
+                if data is None:
+                    self.last_out = time.time()
+                    continue
             if isinstance(data.get("message"), str):
                 data = {**data, "message": None}     # a notice of the CLI, no turn's message; it ended this thread and the lane went deaf
             self.track(data)
@@ -398,6 +447,7 @@ class ClaudeStream:
             log.info("claude stream result turns=%s cost=%s dur=%sms", data.get("num_turns"),
                      data.get("total_cost_usd"), data.get("duration_ms"))
             started, self.turn_started = self.turn_started, None
+            self.settle_effort()
             self.mapper.open.clear()
             self.mapper.unclosed.clear()
             self.got_result = True

@@ -142,6 +142,8 @@ def lines(d) -> list:
     """(key "<project>/<line>", project row, project standing config, line config) for every line kept running."""
     try:
         rows = d.projects()
+        closed = getattr(getattr(d, "registry", None), "archived", None)
+        rows = [r for r in rows if not (closed and closed(r))]     # an ended project keeps no line (M0181)
     except Exception:            # no / broken registry (a fresh clone, the page tests): nothing is kept running
         return []
     out = []

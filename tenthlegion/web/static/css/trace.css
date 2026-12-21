@@ -1,41 +1,41 @@
 /* SPDX-License-Identifier: MIT */
 /* ---- execution traces (static/js/trace.js): actor chips, subagent and dispatched-job nesting ---- */
-.actor { display: inline-flex; align-items: center; gap: 6px; flex: none; max-width: 100%; min-width: 0; padding: 0 8px 0 8px;
-  border-radius: var(--r-m); font: 500 var(--fs-note)/20px var(--sans); color: var(--text-2); background: var(--track);
+.actor { display: inline-flex; align-items: center; gap: var(--sp-2); flex: none; max-width: 100%; min-width: 0; padding: 0 var(--sp-2) 0 var(--sp-2);
+  border-radius: var(--r-s); font: 500 var(--fs-s)/var(--lh-m) var(--sans); color: var(--text-2); background: var(--track);
   overflow-wrap: anywhere; white-space: normal; }
 
-.turn-head .actor { margin-top: 1px; }
+.turn-head .actor { margin-top: var(--sp-px); }
 details.trace summary .actor, .trace-line .actor { flex: none; }
 details.trace summary .sum, .trace-line .sum { min-width: 0; overflow-wrap: anywhere; }
-details.trace summary { flex-wrap: wrap; row-gap: 4px; }
-.trace-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0 0 8px; font-size: var(--fs-sub); color: var(--text-3); }
+details.trace summary { flex-wrap: wrap; row-gap: var(--sp-1); }
+.trace-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin: 0 0 var(--sp-2); font-size: var(--fs-s); color: var(--text-3); }
 
-.steps .st.agent > .body > .hd .actor { margin-left: 8px; vertical-align: 1px; font-family: var(--sans); }
+.steps .st.agent > .body > .hd .actor { margin-left: var(--sp-2); vertical-align: 1px; font-family: var(--sans); }
 
-.job { margin: 8px 0 4px; padding: 8px 12px; border-radius: var(--r-m); min-width: 0; background: var(--surface); box-shadow: 0 0 0 1px var(--hair); }
-.job-hd { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.job-hd .dur { margin-left: auto; font-size: var(--fs-note); color: var(--text-2); font-variant-numeric: tabular-nums; }
-.jst { flex: none; padding: 0 8px; border-radius: var(--r-m); font: 600 var(--fs-tag)/18px var(--sans); color: var(--text-2); background: var(--track); }
+.job { margin: var(--sp-2) 0 var(--sp-1); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-s); min-width: 0; background: var(--surface); box-shadow: 0 0 0 1px var(--hair); }
+.job-hd { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.job-hd .dur { margin-left: auto; font-size: var(--fs-s); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.jst { flex: none; padding: 0 var(--sp-2); border-radius: var(--r-s); font: 600 var(--fs-s)/var(--lh-m) var(--sans); color: var(--text-2); background: var(--track); }
 .jst.running { color: var(--live); background: var(--live-wash); }
 .jst.failed { color: var(--bad); background: color-mix(in srgb, var(--bad) 13%, transparent); }
-.jid { margin-top: 2px; font: var(--fs-tag)/1.4 var(--mono); color: var(--text-3); overflow-wrap: anywhere; }
-.job-note { margin-top: 4px; font-size: var(--fs-note); color: var(--text-3); }
-.job > .job-steps { margin: 6px 0 0; padding-left: 0; }
-.pins { margin: 8px 0 2px; }
-.pins .job { margin: 6px 0 0; }
+.jid { margin-top: var(--sp-1); font: var(--fs-s)/1.4 var(--mono); color: var(--text-3); overflow-wrap: anywhere; }
+.job-note { margin-top: var(--sp-1); font-size: var(--fs-s); color: var(--text-3); }
+.job > .job-steps { margin: var(--sp-2) 0 0; padding-left: 0; }
+.pins { margin: var(--sp-2) 0 var(--sp-1); }
+.pins .job { margin: var(--sp-2) 0 0; }
 .job-hd[data-open-job] { cursor: pointer; }
-.pins .job { padding-bottom: 8px; }
+.pins .job { padding-bottom: var(--sp-2); }
 .steps .st.tool.done > .dot, .steps .st.agent.done > .dot { background: var(--idle); }   /* green is for the step at work */
 .steps .out.pre { white-space: normal; overflow: visible; }
 .steps .out.pre .ln { display: flex; flex-direction: column; min-width: 0; }
 .steps .out.pre .ln > span { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
-.steps .todos { list-style: none; margin: 1px 0 0 3ch; padding: 0; color: var(--text-2); }
-.steps .todos li { display: flex; gap: 6px; overflow-wrap: anywhere; }
-.steps .todos .bx { flex: none; width: 10px; height: 10px; margin-top: calc((1lh - 10px) / 2); border: 1.3px solid var(--text-3); border-radius: var(--r-full);
+.steps .todos { list-style: none; margin: var(--sp-px) 0 0 3ch; padding: 0; color: var(--text-2); }
+.steps .todos li { display: flex; gap: var(--sp-2); overflow-wrap: anywhere; }
+.steps .todos .bx { flex: none; width: var(--sp-3); height: var(--sp-3); margin-top: calc((1lh - var(--sp-3)) / 2); border: var(--line-icon) solid var(--text-3); border-radius: var(--r-full);
   box-sizing: border-box; font-size: 0; position: relative; }
 .steps .todos .in_progress { color: var(--text); font-weight: 600; }
 .steps .todos .in_progress .bx { border-color: var(--text); }
 .steps .todos .completed .bx { border-color: var(--diff-add); background: var(--diff-add); }
-.steps .todos .completed .bx::after { content: ""; position: absolute; left: 2.6px; top: .4px; width: 2.6px; height: 5px;
-  border: solid var(--surface); border-width: 0 1.4px 1.4px 0; transform: rotate(45deg); }
+.steps .todos .completed .bx::after { content: ""; position: absolute; left: var(--sp-1); top: var(--sp-1); width: var(--line-2); height: var(--line-2);
+  border: solid var(--surface); border-width: 0 var(--line-icon) var(--line-icon) 0; transform: rotate(45deg); }
 .steps .todos .completed { color: var(--text-3); text-decoration: line-through; }

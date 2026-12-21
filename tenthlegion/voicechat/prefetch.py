@@ -79,7 +79,7 @@ def ask(d, q, run=subprocess.run):
     files = files_of(d)
     dirs = sorted({str(Path(f).expanduser().resolve().parent) for f in files})
     prompt = PROMPT.format(task=d.get("task") or "exam revision", files="\n".join(files), question=q)
-    cmd = [ai.bin("judge", str(CLAUDE) if CLAUDE.exists() else "claude"), "-p", prompt, "--model", "opus", "--output-format", "json",
+    cmd = [ai.bin("judge", str(CLAUDE) if CLAUDE.exists() else "claude"), "-p", prompt, "--effort", "medium", "--model", "opus", "--output-format", "json",
            "--allowedTools=Read,Grep,Glob", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
            "--no-session-persistence", *[a for x in dirs for a in ("--add-dir", x)]]
     t0 = time.time()
