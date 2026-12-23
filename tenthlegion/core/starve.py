@@ -81,7 +81,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core.config import CONFIG_FILE, STATE_DIR  # noqa: E402
-from core import batchguard, disk, i18n, outlet  # noqa: E402
+from core import batchguard, disk, examtime, i18n, outlet  # noqa: E402
 
 log = logging.getLogger("tenthlegion")
 
@@ -792,6 +792,9 @@ class Starve(threading.Thread):
 
     def send_imessage(self, to, text):
         try:
+            if examtime.active():           # told with the rest once his test or interview is over
+                examtime.hold([{"text": text}])
+                return
             ok, detail = self.imessage(to).send(text)
             (log.info if ok else log.warning)("starve: iMessage %s %s", "sent" if ok else "NOT sent", detail[:200])
         except Exception:

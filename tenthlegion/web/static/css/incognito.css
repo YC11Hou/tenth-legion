@@ -52,9 +52,10 @@
   /* its composer is the main one: same solid pill, ring and neutral send key (grey while empty), not the old clay disc */
   :root:not([data-form="phone"]) .inc-dock .composer { border-radius: var(--r-l); background: light-dark(var(--surface), var(--surface-2));
     box-shadow: var(--sh-2); }
-  :root:not([data-form="phone"]) .inc-dock .compose-row { min-height: var(--sp-14); align-items: center; padding: 0 var(--sp-2) 0 var(--sp-2); }
+  :root:not([data-form="phone"]) .inc-dock .compose-row { min-height: var(--sp-14); align-items: end; padding: 0 var(--sp-2) 0 var(--sp-2); }
   :root:not([data-form="phone"]) .inc-dock textarea { height: auto; min-height: var(--sp-6); padding: var(--sp-4) var(--sp-2) var(--sp-4) var(--sp-3); font-size: var(--fs-l); line-height: var(--lh-l); }
-  :root:not([data-form="phone"]) .inc-dock .composer .send { width: var(--sp-9); height: var(--sp-9); margin: 0; background: var(--text); opacity: 1; }
+  :root:not([data-form="phone"]) .inc-dock .composer textarea { padding-top: var(--sp-4); padding-bottom: var(--sp-4); }   /* over shell.css, whose composer leaves room under its row */
+  :root:not([data-form="phone"]) .inc-dock .composer .send { width: var(--sp-9); height: var(--sp-9); margin: 0 0 calc((var(--sp-14) - var(--sp-9)) / 2); background: var(--text); opacity: 1; }
   :root:not([data-form="phone"]) .inc-dock .composer .send svg { stroke: var(--bg); }
   :root:not([data-form="phone"]) .inc-dock .composer:has(textarea:placeholder-shown) .send { background: var(--track); opacity: 1; }
   :root:not([data-form="phone"]) .inc-dock .composer:has(textarea:placeholder-shown) .send svg { stroke: var(--text-3); }

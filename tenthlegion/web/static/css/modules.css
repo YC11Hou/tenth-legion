@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* The user's own modules (js/modules.js): their pages, the forms they ask for, their rows in Settings, and the header's "more" menu. */
 .page-seg.fits { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; }
-:root:not([data-form="phone"]) .page-seg.fits { margin-right: var(--sp-2); }
+:root:not([data-form="phone"]) .top:has(> .page-seg.fits:not([hidden])) > .top-right { margin-left: var(--sp-2); }
 .page-seg.fits button:not([hidden]) { flex: none; }
 .page-seg button[hidden] { display: none; }
 .page-seg .seg-more { display: inline-flex; align-items: center; }
@@ -50,11 +50,11 @@
 .dk-set.mo-row b { display: flex; align-items: center; gap: var(--sp-2); }
 .mo-row small { overflow-wrap: anywhere; }
 .dk-set small.mo-state { display: flex; gap: var(--sp-2); margin-top: var(--sp-2); }
-.mo-state i { flex: none; width: var(--mark); height: var(--mark); margin-top: var(--sp-2); border-radius: 50%; background: var(--text-2); opacity: .45; }
+.mo-state i { flex: none; width: var(--mark); height: var(--mark); margin-top: calc((var(--lh-m) - var(--mark)) / 2); border-radius: 50%; background: var(--text-2); opacity: .45; }
 .mo-row[data-phase="on"] .mo-state i { background: var(--good); opacity: 1; }
 .mo-row[data-phase="changed"] .mo-state i { background: var(--warm); opacity: 1; }
 .mo-row[data-phase="broken"] .mo-state i { background: var(--bad); opacity: 1; }
-.mo-move { flex: none; width: var(--sp-7); height: var(--sp-7); padding: var(--sp-2); border: 0; border-radius: var(--r-s); background: none; color: var(--text-2); cursor: pointer; }
+.mo-move { flex: none; width: var(--sp-7); height: var(--sp-7); padding: calc((var(--sp-7) - var(--icon-s)) / 2); border: 0; border-radius: var(--r-s); background: none; color: var(--text-2); cursor: pointer; }
 .mo-move + .mo-move { margin-left: calc(var(--sp-2) * -1); }
 .mo-move:hover { background: var(--track); color: var(--text); }
 .mo-move:disabled { opacity: var(--off); background: none; cursor: default; }
@@ -69,5 +69,5 @@
 .mo-keys .mo-yes.dk-pill { background: var(--text); color: var(--bg); }
 [data-modules]:not(:empty) { min-width: 0; }
 :root[data-form="phone"] .dk-set.mo-row:has(> .dk-switch) { flex-wrap: wrap; align-items: flex-start; }
-:root[data-form="phone"] .mo-row > .dk-switch { margin-top: var(--sp-1); }
-:root[data-form="phone"] .mo-row .mo-move { width: var(--sp-8); height: var(--sp-8); margin-top: calc(var(--sp-1) * -1); padding: var(--sp-2); }
+:root[data-form="phone"] .mo-row > .dk-switch { margin-top: calc((1.4 * var(--fs-l) - var(--sp-5)) / 2); }
+:root[data-form="phone"] .mo-row .mo-move { width: var(--sp-8); height: var(--sp-8); margin-top: calc((1.4 * var(--fs-l) - var(--sp-8)) / 2); padding: var(--sp-2); }

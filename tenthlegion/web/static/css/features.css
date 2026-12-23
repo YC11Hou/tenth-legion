@@ -3,7 +3,7 @@
 .ft-row .dk-switch { flex: none; }
 .ft-row .dk-switch:disabled { opacity: var(--off); cursor: default; }
 .dk-set small.ft-state { display: flex; gap: var(--sp-2); margin-top: var(--sp-2); }
-.ft-state i { flex: none; width: var(--mark); height: var(--mark); margin-top: var(--sp-2); border-radius: 50%; background: var(--text-2); opacity: .45; }
+.ft-state i { flex: none; width: var(--mark); height: var(--mark); margin-top: calc((var(--lh-m) - var(--mark)) / 2); border-radius: 50%; background: var(--text-2); opacity: .45; }
 .ft-row[data-phase="on"] .ft-state i { background: var(--good); opacity: 1; }
 .ft-row[data-phase="failed"] .ft-state i { background: var(--bad); opacity: 1; }
 .ft-row[data-phase="starting"] .ft-state i, .ft-row[data-phase="stopping"] .ft-state i { opacity: 1; animation: ft-breathe var(--t-pulse) ease-in-out infinite; }

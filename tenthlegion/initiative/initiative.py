@@ -61,6 +61,7 @@ import quota  # noqa: E402
 import sources  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from core import home as jvhome  # noqa: E402 (the data root)
+from core import examtime  # noqa: E402 nothing new starts while he is in a test or an interview
 from core import localtz  # noqa: E402 record clock (config record_timezone)
 from core import i18n  # noqa: E402 notices and agent orders in the interface language
 
@@ -77,6 +78,7 @@ TZ = localtz.STORE
 POLL_S = 30               # how often the service thread looks for a run-now request
 MAX_ATTEMPTS = 2
 SAMPLES_KEPT = 48         # readings the burn breaker looks back over
+NEAR_STOP_PCT = 3         # this close to the week's stop line a running job is watched every tick
 DECISIONS_KEPT = 300      # changes of mind kept for the web page
 ORIGIN = {"channel": "initiative", "chat_id": ""}
 NEW_REASON = i18n.t("server.initiative.main.new_reason")
@@ -85,6 +87,7 @@ DEFAULTS = {
     "enabled": False,
     "tick_minutes": 5,
     "idle_quota_minutes": 15,   # with none of our jobs running a reading this recent is used again (0 = read every tick)
+    "live_quota_minutes": 15,   # the same while one runs; near the stop lines every tick reads (recent_quota)
     # Where: the folder (a dispatch project of its own, so `home_project` is its registry row).
     "home": "~/Tenth Legion/Initiative",
     "home_project": "INITIATIVE",
@@ -314,14 +317,16 @@ class Initiative(threading.Thread):
 
     def _tick(self, b, force):
         now, c = self.clock(), self.c
-        ran = bool(b.having("running"))       # a job that ended since the last tick still spent this interval
+        ran = self.spending(b)       # a job that ended since the last tick still spent this interval
         self.sync(b, now)
-        live = b.having("running")
+        live, burning = b.having("running"), self.spending(b)
+        ours = b.data["ours"] = bool(ran or burning or b.data.get("ours"))      # kept until a reading is taken
         tripped = (b.data["cycle"].get("tripped") if b.data["cycle"].get("key") == self.cycle_key(now) else "")
         act = self.act()
         mode, why = ("night", "") if force else window(now, act, c)
-        q = self.recent_quota(b, now, ran or bool(live)) or self.read_quota(b, now, ran or bool(live))
-        if self.daily and c["explore_enabled"]:
+        q = self.recent_quota(b, now, burning) or self.read_quota(b, now, ours)
+        exam = {} if force else examtime.active()
+        if self.daily and c["explore_enabled"] and not exam:
             daily.tick(self, b, now, q, mode, dispatch)
             live = b.having("running")
         stop = self.must_stop(b, q, now)
@@ -335,6 +340,9 @@ class Initiative(threading.Thread):
             return self.keep(b, now, {"go": False, "reason": i18n.t("server.initiative.main.tripped_now", len=len(live), stop=stop)}, q)
         if tripped:
             return self.keep(b, now, {"go": False, "reason": i18n.t("server.initiative.main.tripped", tripped=tripped)}, q)
+        if exam:
+            until = datetime.fromtimestamp(exam["until"], localtz.zone()).strftime("%H:%M")
+            return self.keep(b, now, {"go": False, "reason": i18n.t("server.initiative.main.exam", until=until)}, q)
         if not mode:
             return self.keep(b, now, {"go": False, "reason": why}, q)
         seen = [m for m in (act.get("hid_idle"), act.get("chat_idle")) if m is not None]
@@ -348,9 +356,15 @@ class Initiative(threading.Thread):
         weigh = lambda: quota.decide(q, mode, now, c, b.data["cycle"].get("spent", 0.0), b.data["week"].get("own", 0.0),     # noqa: E731
                                      min(seen) if seen else 0, b.data.get("samples") or [])
         d = weigh()
-        if d["go"] and q.get("reused"):          # nothing starts on an old reading
-            q = self.read_quota(b, now, False)
-            d = weigh()
+
+        def still():
+            """Nothing starts on an old reading: take a new one right before a start and decide again."""
+            nonlocal q, d
+            if q.get("reused"):
+                q = self.read_quota(b, now, ours)
+                d = weigh()
+            return d["go"] and len(live) < d["slots"] and (force or not examtime.active())
+        held = lambda: self.keep(b, now, {**out, "go": False, "reason": d["reason"], "pace": d["pace"]}, q)     # noqa: E731
         out = {"mode": mode, "go": d["go"], "reason": d["reason"], "pace": d["pace"], **({"day": day["facts"]} if day else {})}
         if day and d["go"]:
             out["reason"] = i18n.t("server.initiative.main.two_reasons", reason=day['reason'], reason2=d['reason'])
@@ -363,7 +377,10 @@ class Initiative(threading.Thread):
         if len(live) >= d["slots"]:
             return self.keep(b, now, {**out, "go": False, "allowed": True,
                                       "reason": i18n.t("server.initiative.main.slots_full", len=len(live), slots=d['slots'])}, q)
-        went = None if self.daily or b.data.get("daily") else self.explore_turn(b, now, mode)
+        exploring = not (self.daily or b.data.get("daily"))
+        if (exploring or self.should_plan(b, now)) and not still():
+            return held()
+        went = self.explore_turn(b, now, mode) if exploring else None
         if went:
             return self.keep(b, now, {**out, "started": went["job"], "task": went["title"],
                                       "reason": i18n.t("server.initiative.main.started_explore", title=went['title'])}, q)
@@ -378,6 +395,8 @@ class Initiative(threading.Thread):
         if err:
             log.error("initiative: %s", err)
             return self.keep(b, now, {**out, "go": False, "reason": err}, q)
+        if not still():
+            return held()
         self.launch(b, t, now, mode)
         return self.keep(b, now, {**out, "started": t["job"], "task": t["title"],
                                   "reason": i18n.t("server.initiative.main.started", topic=t['topic'], title=t['title'])}, q)
@@ -441,18 +460,33 @@ class Initiative(threading.Thread):
     def cycle_key(now):
         return (now - timedelta(hours=12)).date().isoformat()
 
+    @staticmethod
+    def spending(b):
+        """Whether a job of ours has started: one still waiting for its turn uses no quota (12/23: a queued one kept the
+ five-minute readings going for hours). A record that cannot be read counts as started."""
+        for t in b.having("running"):
+            try:
+                job = dispatch.read_job(t["job"])
+            except (dispatch.DispatchError, OSError, ValueError):
+                return True
+            if job.get("started") or job["status"] != "queued":
+                return True
+        return False
+
     def recent_quota(self, b, now, live):
         """The last good reading while it still stands, None when a new one is due. A reading starts a whole claude (11 s of
- CPU, about 540 MB of pages touched): 22 % of the memory storms of 12/22-23 began on this tick's five minutes."""
+ CPU, about 540 MB of pages touched): 42 % of the slow memory storms of 12/23 began on this tick's five minutes.
+ LIVE (a job of ours has started) near a stop line reads every tick, so the hard floors stay as sharp as before."""
         import ai
         last = (b.data.get("samples") or [{}])[-1]
         five, week = last.get("five_hour") or {}, last.get("seven_day") or {}
-        if live or not last.get("ok") or not week.get("resets") or five.get("used", 0) >= 80 or Path(dispatch.claude_bin("dispatch")).parent == ai.ENTRY:
+        near = five.get("used", 0) >= 80 or live and week.get("remaining", 0) < self.c["stop_week_remaining_pct"] + NEAR_STOP_PCT
+        if near or not last.get("ok") or not week.get("resets") or Path(dispatch.claude_bin("dispatch")).parent == ai.ENTRY:
             return None
         age = (now - datetime.fromisoformat(last["at"])).total_seconds()
         ends = [w["resets"] for w in (five, week) if w.get("resets")]
-        if not 0 <= age < self.c["idle_quota_minutes"] * 60 - 5 or any(datetime.fromisoformat(e) <= now for e in ends) \
-                or last.get("account") != quota.accountswitch.current()[:8]:
+        if not 0 <= age < self.c["live_quota_minutes" if live else "idle_quota_minutes"] * 60 - 5 \
+                or any(datetime.fromisoformat(e) <= now for e in ends) or last.get("account") != quota.accountswitch.current()[:8]:
             return None
         return dict(last, reused=True)
 
@@ -460,6 +494,7 @@ class Initiative(threading.Thread):
         """One free reading; what the week gained while our jobs ran is charged to Initiative, not to normal use, and
  the reading is marked `ours` so his own rate (quota.his_rate) leaves those spans out."""
         q = {**quota.read(dispatch.claude_bin("dispatch"), now), "ours": bool(live)}
+        b.data.pop("ours", None)
         samples = b.data.get("samples") or []
         changed = bool(samples) and samples[-1].get("account") != q.get("account")
         if live and changed and q.get("ok"):

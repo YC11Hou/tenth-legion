@@ -23,7 +23,7 @@ from . import localtz
 from . import endpoints
 from . import lessons
 from . import sourcecheck
-from . import secretgate
+from . import examtime, secretgate
 from ai import effort
 import ai  # noqa: E402 (its errors in words that say what to do, ai/faults.py)
 import selfdo  # noqa: E402 
@@ -568,6 +568,7 @@ class ChatWorker(threading.Thread):
  lane: it reaches the session at once even while this thread spends 10-60 s routing a typed message. A password
  or PIN in it goes to the vault here, before router / logs / the session see it (core.secretgate)."""
         secretgate.inbound_msg(msg)
+        examtime.note_msg(msg)          # a test / an interview begins or is over: at once, also in the middle of a turn
         (self.lane if msg.get("channel") == "voice" else self.q).put(msg)
 
     def run(self):

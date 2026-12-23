@@ -5,5 +5,8 @@
   "patterns.promise.give": "\\b(?:send|sent|deliver|give you|get it|have it|here|ready|done|finished|out|post|upload|comes?|arrives?)\\b",
   "patterns.promise.when": "\\b(?:when|how long|what time|ready yet|done yet|send me)\\b",
   "patterns.promise.off": "\\b(?:cancel(?:led)?|called off|no longer|will not send|dropped)\\b",
+  "patterns.promise.read": "\\b(?:read|check(?:ed)? against|compare(?:d)? with|refer to|see|based on)\\b",
+  "patterns.promise.put": "\\b(?:put|save|write|export|render|output|store|deliver|produce|make)\\b",
+  "patterns.promise.inner": "\\b(?:acceptance|verification|review record|self-?test|ledger|tracker)\\b",
   "patterns.promise.text": "\\b(?:transcripts?|subtitles?|captions?|notes|minutes|write-?ups?|texts?|reports?|lists?)\\b"
 }

@@ -27,6 +27,7 @@
   "server.promise.stuck_on": "It is now with {project}, {id}. ",
   "server.promise.stuck": "❓ {what} was due {was} and has been moved {n} times without arriving; I will not move it again on my own. Reason: {why}. {on}Wait longer, try another way, or drop it?",
   "server.promise.stuck_now": "❓ {what} was due {was} and nobody can be sent to finish it. Reason: {why}. {on}Try another way, or drop it?",
+  "server.promise.again": "⏱️ Work on {what} is going again; expect it here around {at}, sent by itself once done.",
   "server.promise.why_other": "{why}; {files} belongs to another piece and is not sent in its place",
   "server.promise.why_bound": "the {project} agent is on it ({id}) and has not delivered yet",
   "server.promise.more": "📦 Newer pieces of {what} came in after; here they are, these are the ones to go by."

@@ -30,7 +30,13 @@ are recognised (bash_sends: a project's mail send script with `--real`, the shar
  8. Draft only on his word: a mail he asked for is sent
  directly, but while the job's newest line, or in a chat lane his newest message about mail (30 min),
  says "leave it as a draft / I will review", every mail send (mail_send_draft, send_email.py --real) is denied: it stays a draft.
-Any internal error allows the call (never wedge an agent). Python 3.9 compatible.
+ 9. A mail needs a basis (2026-12-23; mailmode.hold): his words, a draft he released or a registered permission.
+ mailscan.py reads every mail a Bash command sends; one sent in a way it cannot read is denied.
+ 10. What cannot be judged is not sent. For a mail, bad input, any exception, a damaged or lost ledger, PRE_S passing
+ or the hook process dying is a deny with its reason, kept in state/dispatch/mailgate.jsonl. Claude Code runs the
+ tool when a hook times out, is killed or exits 1 (measured 2026-12-23, 2.1.357), so the hook command is a shell
+ line that turns any such end into exit 2 when the call reads as a mail (MAILISH). Every other call (WeChat, JobSite,
+ plain Bash) is still allowed on an internal error, never wedged. Python 3.9 compatible.
 """
 from __future__ import annotations
 
@@ -39,6 +45,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import sys
 import time
 from contextlib import contextmanager
@@ -60,10 +67,15 @@ SENDING_STALE_S = 300
 WAIT_S = float(os.environ.get("SENDGUARD_WAIT_S", "100"))
 POLL_S = float(os.environ.get("SENDGUARD_POLL_S", "2"))
 HOOK_TIMEOUT = 130
+PRE_S = float(os.environ.get("SENDGUARD_PRE_S", "110"))        # a mail not judged by then is denied, before Claude Code gives up
+SHELL_S = 122
 SEND_MATCHER = ("mcp__wechat__wechat_send_(text|file)|mcp__mail__mail_send_draft|"
                 "mcp__.*jobsite.*__jobsite_(send_message|start_chat|send_resume|exchange_contact)")
 GMAIL_MATCHER = "mcp__.*gmail.*__.*send.*|mcp__.*__gmail_.*send.*"
 HOOK_MATCHER = "Bash|" + SEND_MATCHER + "|" + GMAIL_MATCHER  # Bash: send scripts (bash_sends) + rule 7; others pass
+# What makes raw hook input a mail send when nothing better can read it; MAILISH_SH is the same for the shell line.
+MAILISH = re.compile(r"mail_send_draft|send_email.*--real|--real.*send_email|sendMail|graph_client.*send|graph\.microsoft.*send|travel_reply_line", re.S)
+MAILISH_SH = "*mail_send_draft*|*send_email*--real*|*--real*send_email*|*sendMail*|*graph_client*send*|*graph.microsoft*send*|*travel_reply_line*"
 LANES = {"": i18n.t("server.sendguard.main_lane"), "voice": i18n.t("server.sendguard.voice_lane")}
 
 
@@ -142,10 +154,10 @@ def _item(rcpt, digest, label, alts=(), alias=None):
     return {"rcpt": rcpt, "alts": sorted(set(alts) | {rcpt}), "digest": digest, "label": label, "alias": alias}
 
 
-def identify(tool: str, inp: dict) -> list:
+def identify(tool: str, inp: dict, cwd=None) -> list:
     """The outward sends one tool call makes (MCP send tools, or a Bash command running a send script); [] if none."""
     if tool == "Bash":
-        return bash_sends(str(inp.get("command") or ""))
+        return bash_sends(str(inp.get("command") or ""), cwd)
     name = tool.rsplit("__", 1)[-1]
     if name in ("wechat_send_file", "wechat_send_text"):
         rcpt, alts, alias = _wechat_who(inp)
@@ -184,58 +196,34 @@ def _content_md5(paths) -> str:
     return h.hexdigest()
 
 
-def _mail_script(args: list):
-    """A private project's send_email.py: only a --real send goes to someone else (test mode mails the operator); key = primary --to,
- content = subject + HTML body + attachments."""
-    opt = {"--to": [], "--cc": [], "--attach": [], "--subject": [], "--html-file": []}
-    flags, i = set(), 0
-    while i < len(args):
-        a = args[i]
-        key, _, val = a.partition("=")
-        if key in opt:
-            if not val and i + 1 < len(args):
-                i, val = i + 1, args[i + 1]
-            opt[key].append(val)
-        elif a.startswith("--"):
-            flags.add(a)
-        i += 1
-    if "--real" not in flags or "--check-sent" in flags or not opt["--to"]:
-        return None
-    subject = re.sub(r"^\s*((re|fw|fwd)\s*:\s*)+", "", " ".join(opt["--subject"]), flags=re.I)
-    digest = "mail:" + hashlib.md5((text_digest(subject) + _content_md5(opt["--html-file"] + sorted(opt["--attach"])))
+def _mail_item(mail: dict):
+    """A mail mailscan read out of a command: key = primary recipient, content = subject + HTML body + attachments."""
+    subject = re.sub(r"^\s*((re|fw|fwd)\s*:\s*)+", "", mail["subject"], flags=re.I)
+    digest = "mail:" + hashlib.md5((text_digest(subject) + _content_md5(mail["html_file"] + sorted(mail["attach"])))
                                    .encode()).hexdigest()
-    return _item("mail:" + opt["--to"][0].lower(), digest, i18n.t("server.sendguard.mail_open") + " ".join(subject.split())[:40] + i18n.t("server.sendguard.close"))
+    return {**_item("mail:" + mail["to"][0].lower(), digest, i18n.t("server.sendguard.mail_open") + " ".join(subject.split())[:40] + i18n.t("server.sendguard.close")),
+            "mail": mail}
 
 
-def bash_sends(command: str) -> list:
-    """Send-script invocations inside one Bash command: a private project's `send_email.py --real...` and the shared job-site client
- `<job-site client> send_* '<json>'`. Quoted text is one token (shlex), so a commit message naming them is
- not a call."""
-    import shlex
-    if "send_email.py" not in command and "client.py" not in command:
-        return []
-    try:
-        lex = shlex.shlex(command, posix=True, punctuation_chars=";&|()")
-        lex.whitespace_split = True
-        tokens = list(lex)
-    except ValueError:
-        return []
-    out, seg = [], []
-    for tok in tokens + [";"]:
-        if tok and set(tok) <= set(";&|()"):
-            for i, t in enumerate(seg):
-                if t.endswith("send_email.py"):
-                    got = _mail_script(seg[i + 1:])
-                    out += [got] if got else []
-                elif t.endswith("jobsite-mcp/client.py") and i + 1 < len(seg) and seg[i + 1].startswith("boss_"):
-                    try:
-                        args = json.loads(seg[i + 2]) if i + 2 < len(seg) else {}
-                    except ValueError:
-                        args = {}
-                    out += identify("mcp__jobsite__" + seg[i + 1], args if isinstance(args, dict) else {})
-            seg = []
-        else:
-            seg.append(tok)
+def bash_sends(command: str, cwd=None) -> list:
+    """The sends inside one Bash command: its mails (mailscan.py) and the shared JobSite client's `jobsite_send_* '<json>'`.
+ Quoted text is one token (shlex), so a commit message naming them is not a call."""
+    import mailscan
+    mails, why = mailscan.scan(command, cwd)
+    out = [_mail_item(m) for m in mails]
+    if why:
+        out.append({**_item("mail:?", "unread", i18n.t("server.sendguard.mail_open") + "?" + i18n.t("server.sendguard.close")),
+                    "unclear": i18n.t("server.mailmode.blind_" + why)})
+    if "client.py" not in command:
+        return out
+    for seg in _segments(command):
+        for i, t in enumerate(seg):
+            if t.endswith("jobsite-mcp/client.py") and i + 1 < len(seg) and seg[i + 1].startswith("boss_"):
+                try:
+                    args = json.loads(seg[i + 2]) if i + 2 < len(seg) else {}
+                except ValueError:
+                    args = {}
+                out += identify("mcp__jobsite__" + seg[i + 1], args if isinstance(args, dict) else {})
     return out
 
 
@@ -258,7 +246,6 @@ def mail_sender() -> str:
 
 def _script_texts(command: str) -> str:
     """The command plus the text of every script file it hands to osascript (compiled.scpt via osadecompile)."""
-    import shlex
     import subprocess
     texts = [command]
     try:
@@ -300,7 +287,6 @@ def wrong_mail_channel(tool: str, inp: dict) -> str | None:
 
 def _segments(command: str) -> list:
     """The command's simple commands as token lists (shlex: quoted text is one token); [] when it cannot be split."""
-    import shlex
     try:
         lex = shlex.shlex(command, posix=True, punctuation_chars=";&|()")
         lex.whitespace_split = True
@@ -340,17 +326,43 @@ def ledger():
     p.parent.mkdir(parents=True, exist_ok=True)
     with open(str(p) + ".lock", "a+") as lk:
         fcntl.flock(lk, fcntl.LOCK_EX)
+        lost = False
         try:
-            data = json.loads(p.read_text()) if p.exists() and p.stat().st_size else {}
-        except ValueError:
-            data = {}
+            data = json.loads(p.read_text())
+            lost = not all({"rcpt", "digest", "lane", "at", "state", "label"} <= set(r) for r in data.get("sends", [])) or \
+                not all({"lane", "since", "last"} <= set(c) for c in data.get("claims", {}).values())
+        except (OSError, ValueError, TypeError, AttributeError):
+            lost = True
+        if lost:
+            data = {"sends": mailed()}
         data.setdefault("sends", [])
         data.setdefault("claims", {})
         data.setdefault("aliases", {})
+        data["lost"] = lost and (p.exists() or bool(data["sends"]))       # neither file nor mail log: a new install
         yield data
+        data.pop("lost", None)
         tmp = p.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1))
         os.replace(tmp, p)
+
+
+def mailed(now=None) -> list:
+    """The mails let out within WINDOW_S by the mail log, as ledger rows: what a lost ledger still has to know."""
+    now, out = time.time() if now is None else now, []
+    try:
+        rows = state_path().with_name("mailgate.jsonl").read_text(encoding="utf-8").splitlines()[-200:]
+    except OSError:
+        return out
+    for line in rows:
+        try:
+            r = json.loads(line)
+            at = datetime.fromisoformat(r["at"]).replace(tzinfo=TZ).timestamp()
+            if r["verdict"] == "allow" and now - at < WINDOW_S:
+                out += [{"rcpt": m["rcpt"], "alts": [m["rcpt"]], "digest": m["digest"], "label": m["label"], "at": at, "state": "sent",
+                         "lane": i18n.t("server.sendguard.session", sid=r.get("job") or r.get("session"))} for m in r["mails"]]
+        except (ValueError, KeyError, TypeError):
+            continue
+    return out
 
 
 def prune(data: dict, now: float):
@@ -407,10 +419,10 @@ def pre(payload: dict, now=time.time, sleep=time.sleep) -> str | None:
     channel = wrong_mail_channel(str(payload.get("tool_name") or ""), payload.get("tool_input") or {})
     if channel:
         return mail_channel_deny(channel)
-    items = identify(str(payload.get("tool_name") or ""), payload.get("tool_input") or {})
+    items = identify(str(payload.get("tool_name") or ""), payload.get("tool_input") or {}, payload.get("cwd"))
     if not items:
         return None
-    import mailmode                             # rule 8: a mail he asked to see first stays a draft
+    import mailmode                             # rules 8, 9: no mail without his word, none he asked to see first
     held = mailmode.hold(payload, items)
     if held:
         return held
@@ -419,6 +431,8 @@ def pre(payload: dict, now=time.time, sleep=time.sleep) -> str | None:
     while True:
         with ledger() as data:
             t = now()
+            if data["lost"] and any(i["rcpt"].startswith("mail") for i in items):
+                return refuse(payload, "ledger")
             prune(data, t)
             waiting = None
             for item in items:
@@ -442,13 +456,17 @@ def pre(payload: dict, now=time.time, sleep=time.sleep) -> str | None:
                                                     "alts": item["alts"]}
                     if item.get("alias"):
                         data["aliases"][item["alias"][0]] = item["alias"][1]
-                return None
+                break
             if t >= deadline:
                 item, prev, claim = waiting
                 if prev:
                     return deny_text(prev, _who(payload, item))
                 return (i18n.t("prompts.sendguard.busy", lane=claim['lane'], hhmm=hhmm(claim['since']), _who=_who(payload, item), int=int(WAIT_S)))
         sleep(POLL_S)
+    mails = [i for i in items if i["rcpt"].startswith("mail")]
+    if mails:
+        mailmode.record(payload, mails, "allow", mails[0].get("basis") or "")
+    return None
 
 
 def failed(response) -> bool:
@@ -459,7 +477,8 @@ def failed(response) -> bool:
 
 def post(payload: dict, now=time.time):
     """Rule 3: the sends recorded by pre become sent, or are dropped when the tool reported a failure."""
-    items = identify(str(payload.get("tool_name") or ""), payload.get("tool_input") or {})
+    items = [i for i in identify(str(payload.get("tool_name") or ""), payload.get("tool_input") or {}, payload.get("cwd"))
+             if not i.get("unclear")]
     if not items:
         return
     lane, bad = lane_of(payload), failed(payload.get("tool_response"))
@@ -501,28 +520,86 @@ def allow(rcpt: str) -> int:
         return n - len(data["sends"])
 
 
+def refuse(payload, why, error="") -> str:
+    """Rule 10: the reason for a mail that cannot be judged, kept in the mail log."""
+    import mailmode
+    mailmode.record(payload if isinstance(payload, dict) else {}, [], "deny", why + (": " + error if error else ""))
+    return mailmode.unsure(why)
+
+
+def deny(reason: str):
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                             "permissionDecisionReason": reason}}, ensure_ascii=False), flush=True)
+
+
+def mailish(payload, raw: str) -> bool:
+    """Whether a call the gate failed on is to be treated as a mail: by its tool, else by what the raw input names."""
+    tool = str(payload.get("tool_name") or "") if isinstance(payload, dict) else ""
+    return tool.endswith("mail_send_draft") or (tool in ("", "Bash") and bool(MAILISH.search(raw)))
+
+
+def _watch(state: dict):
+    """Rule 10: the deny a mail gets when its verdict is not there after PRE_S."""
+    import threading
+
+    def late():
+        if not state["done"] and mailish(state["payload"], state["raw"]):
+            state["done"] = True
+            try:
+                deny(refuse(state["payload"], "time"))
+                os._exit(0)
+            except Exception:                   # noqa: BLE001 (the shell line refuses)
+                os._exit(2)
+    t = threading.Timer(PRE_S, late)
+    t.daemon = True
+    t.start()
+
+
 def hook(event: str) -> int:
+    state = {"done": False, "payload": {}, "raw": ""}
     try:
-        payload = json.load(sys.stdin)
+        state["raw"] = sys.stdin.read()
+        if event == "pre":
+            _watch(state)
+        payload = state["payload"] = json.loads(state["raw"])
         if event == "pre":
             reason = pre(payload)
+            if state["done"]:                   # the watch has already answered
+                time.sleep(5)
+            state["done"] = True
             if reason:
-                print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                                         "permissionDecisionReason": reason}}, ensure_ascii=False))
+                deny(reason)
         elif event == "post":
             post(payload)
         elif event == "stop":
             stop(payload)
-    except Exception as e:                      # noqa: BLE001 (fail open)
-        print(f"tenthlegion sendguard error (allowing): {e!r}", file=sys.stderr)
+    except Exception as e:                      # noqa: BLE001 (rule 10: a mail is refused, all else goes on)
+        state["done"] = True
+        print(f"tenthlegion sendguard error: {e!r}", file=sys.stderr)
+        if event == "pre" and mailish(state["payload"], state["raw"]):
+            try:
+                deny(refuse(state["payload"], "error", repr(e)))
+            except Exception:                   # noqa: BLE001 (the shell line refuses with the text on stderr)
+                return 2
     return 0
+
+
+def shell_line(python: str) -> str:
+    """Rule 10: the hook command. The Python gate runs under an alarm; if it ends any way but well, a call that reads as a
+ mail is refused (exit 2) and logged, any other goes on."""
+    q = shlex.quote
+    row = '{"at":"%s","verdict":"deny","why":"gate process ended %s","mails":[]}\\n'
+    return (f'in=$(cat); out=$(printf %s "$in" | /usr/bin/perl -e "alarm {SHELL_S}; exec @ARGV" {q(python)} {q(str(Path(__file__)))} pre); rc=$?; '
+            f'if [ $rc -eq 0 ]; then printf %s "$out"; exit 0; fi; '
+            f'case "$in" in {MAILISH_SH}) printf {q(row)} "$(date +%Y-%m-%dT%H:%M:%S)" "$rc" >> {q(str(state_path().with_name("mailgate.jsonl")))}; '
+            f'printf "%s\\n" {q(i18n.t("prompts.mailmode.refuse_unsure", why=i18n.t("server.mailmode.why_error")))} >&2; exit 2;; esac; exit 0')
 
 
 def hook_entries(python: str) -> dict:
     """The hook entries a Claude Code --settings JSON merges in: pre / post on the send tools, stop at turn end."""
     cmd = lambda ev, t=20: {"type": "command", "timeout": t,
                             "command": f"{json.dumps(python)} {json.dumps(str(Path(__file__)))} {ev}"}
-    return {"PreToolUse": [{"matcher": HOOK_MATCHER, "hooks": [cmd("pre", HOOK_TIMEOUT)]}],
+    return {"PreToolUse": [{"matcher": HOOK_MATCHER, "hooks": [{"type": "command", "timeout": HOOK_TIMEOUT, "command": shell_line(python)}]}],
             "PostToolUse": [{"matcher": HOOK_MATCHER, "hooks": [cmd("post")]}],
             "Stop": [{"hooks": [cmd("stop")]}]}
 

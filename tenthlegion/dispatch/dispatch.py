@@ -811,9 +811,8 @@ def run_duty(it) -> dict:
     submodel.merge(settings["hooks"], sys.executable)
     env = privacy.guarded({k: v for k, v in os.environ.items() if not (k == "CLAUDECODE" or k.startswith("CLAUDE_CODE_") or k == "DISPATCH_JOB")})
     env.update(submodel.env())
+    sendguard.merge(settings["hooks"], sys.executable)      # whatever its kind: no mail without his words
     if it.get("kind") == "authorized":
-        import sendguard
-        sendguard.merge(settings["hooks"], sys.executable)
         env["TENTHLEGION_WECHAT_DUTY"] = it["id"]
     # A step he handed to Tenth Legion (pending rule 16, e.g. a WeChat send) gets the MCP servers it needs; others get none.
     mcp = toolset.flags(WORKSPACE, toolset.servers(WORKSPACE, it.get("step") or "")) if it.get("kind") == "authorized" else []
@@ -1451,6 +1450,7 @@ def back_to_work(job_id):
             write_job(cur)
 
 
+NOT_UP = "not_up"           # work_terminal's result when claude never got to its first event: started again at once
 PARKED = "parked"           # work_terminal's result when the governor ended claude to free memory (governor.park)
 ACCOUNT = "account"         # account_gate: over a switch he spoke of; work_terminal: the sign-in changed under it, start it again
 PARK_RESUME = (i18n.t("prompts.dispatch.park_resume"))
@@ -1500,6 +1500,8 @@ def unpark(job_id, live, **state):
     if cur["status"] not in LIVE:
         return None
     registry.check_job(cur)
+    if not cur.get("began") and not note_began(job_id) and not cur.get("model"):
+        return cur           # ended before its session was up: nothing to go on in, its task has not been read by anyone yet
     since = ((cur.get("paused_log") or [{}])[-1].get("since") or "")
     at, text = live.get("typed") or (0, "")
     try:
@@ -1664,6 +1666,7 @@ def work(job_id):
                 sys.stdout.flush()
                 if ev.get("type") == "system" and ev.get("subtype") == "init":
                     model, result = ev.get("model"), None     # another turn of the same claude: what ended before is not its end
+                    note_began(job_id, time.time())
                     update_job(job_id, model=model, session=ev.get("session_id") or job["session"])
                 elif ev.get("type") == "assistant":
                     texts = [c.get("text", "") for c in ev.get("message", {}).get("content", []) if c.get("type") == "text"]
@@ -1748,7 +1751,7 @@ def work(job_id):
 def in_terminal(job_id, job, note, env, deadline, timed_out, live, parked_=False):
     """Run JOB's turns in the terminal, over a park (PARKED_: it starts in one) and over an account switch he spoke of.
  None when the job is over, else the job to go on with the -p way, the fallback written on its record (tty_fallbacks)."""
-    res, stuck = PARKED if parked_ else None, False
+    res, stuck, again = PARKED if parked_ else None, False, False
     while True:
         if res == PARKED:           # the governor ended claude to free memory: go on in the same session once let
             job = unpark(job_id, live, tty=True, deadline=deadline)
@@ -1760,11 +1763,29 @@ def in_terminal(job_id, job, note, env, deadline, timed_out, live, parked_=False
         res = work_terminal(job_id, job, note, env, deadline, timed_out, live, switch=gate == ACCOUNT)
         if res == ACCOUNT:          # he changed accounts under this terminal: the same session in a new one
             job, stuck = dict(job, **live.pop("account")), True
-        elif not res:
+        elif res == NOT_UP and not again:
+            again = True            # did not come up: once more, right away
+        elif not res or res == NOT_UP:
             live["fell"] = True
             return job
         elif res != PARKED:
             return None
+
+
+def note_began(job_id, at=None) -> bool:
+    """JOB_ID's session is up: `started` becomes the time of its first event (the first line of <job>.turns, AT without a
+ terminal), so every clock counts from there (2026-12-23 1a37: started 10:36:23 on record, up 12:12:51). `let_go` keeps
+ when it was let start, `paused_before` the freezes from before, which only the run cap still counts. False: not up yet."""
+    first = next((x.get("at") for x in terminal._hook_lines(STATE / f"{job_id}.turns") if x.get("at")), at)
+    if not first:
+        return False
+    with locked():
+        job = read_job(job_id)
+        if not job.get("began") and not job.get("model"):        # with a model: up since before this was recorded
+            stamp = datetime.fromtimestamp(first, TZ).strftime("%Y-%m-%dT%H:%M:%S")
+            job.update(began=stamp, let_go=job.get("started"), started=stamp, paused_before=job.get("paused_secs") or 0.0, paused_secs=0.0)
+            write_job(job)
+    return True
 
 
 def fell_back(job_id, why):
@@ -1779,8 +1800,8 @@ def fell_back(job_id, why):
 def work_terminal(job_id, job, note, env, deadline, timed_out, live, switch=False) -> bool:
     """Run the job in the interactive Claude Code terminal (terminal.py): its bytes go to <job>.tty untouched, its
  transcript to stdout as stream-json. Same outcome rules as the -p loop (done / failed; follow-ups pending at a
- turn end become the next message, typed into the same terminal). False when the terminal never got going within
- terminal.STARTUP_SEC: nothing has run yet, so the caller runs the job the -p way instead. PARKED when the governor
+ turn end become the next message, typed into the same terminal). NOT_UP when the terminal never got going within
+ terminal.STARTUP_SEC or left before its first event (NOT_UP): nothing has run yet, so the caller starts it again. PARKED when the governor
  ended claude to free memory (governor.park): the caller continues the same session once it is let go. SWITCH: he spoke
  of this account switch, so its dialog is answered and the job goes on in the copy Claude Code makes."""
     tty_path, turns_path = STATE / f"{job_id}.tty", STATE / f"{job_id}.turns"
@@ -1835,6 +1856,7 @@ def work_terminal(job_id, job, note, env, deadline, timed_out, live, switch=Fals
             if ev["type"] == "assistant":
                 if not st["model"] and m.get("model"):
                     st["model"] = m["model"]
+                    note_began(job_id, time.time())
                     print(json.dumps({"type": "system", "subtype": "init", "session_id": session, "model": m["model"]}))
                     update_job(job_id, model=m["model"], session=session)
                 texts = [c.get("text", "") for c in m.get("content") or [] if isinstance(c, dict) and c.get("type") == "text"]
@@ -1852,6 +1874,7 @@ def work_terminal(job_id, job, note, env, deadline, timed_out, live, switch=Fals
         sys.stdout.flush()
         return bool(evs)
 
+    began = bool(job.get("began"))
     size_seen, waiting = None, None     # waiting = (since, background ids) while the session waits on them
     queued, looked = [], 0.0            # hand-ins to the merge queue it waits on: nothing but the loop below tells it how they ended
     ask, ask_seen, answered = None, time.time(), None   # a permission dialog on screen (approval.py)
@@ -1927,6 +1950,7 @@ def work_terminal(job_id, job, note, env, deadline, timed_out, live, switch=Fals
                 update_job(job_id, tty={"cols": cols, "rows": rows, "resizable": True, "marks": True})
             if not tr.seen and not copied:
                 tr.follow(terminal.hooked_transcript(turns_path))
+            began = began or note_began(job_id)
             if drain():
                 if waiting:
                     back_to_work(job_id)
@@ -1975,7 +1999,7 @@ def work_terminal(job_id, job, note, env, deadline, timed_out, live, switch=Fals
                 term.quit()
                 kill_tree(term.pid)
                 fell_back(job_id, "startup")
-                return False
+                return NOT_UP
             now_ended = terminal.turns(turns_path)
             if now_ended > ended:
                 ended = now_ended
@@ -2008,6 +2032,9 @@ def work_terminal(job_id, job, note, env, deadline, timed_out, live, switch=Fals
                     return quota_stop(job_id, session, st["text"], turns=st["n"])
                 if not timed_out.is_set() and parked(job_id):
                     return PARKED
+                if not began and not timed_out.is_set() and not tr.seen and not terminal._hook_lines(turns_path):
+                    fell_back(job_id, "exited")
+                    return NOT_UP
                 note_liveness(job_id, **(cut(watchdog) if timed_out.is_set() else {"lost": "exited"}))
                 update_job(job_id, status="failed", finished=now_iso(),
                            result=i18n.t("server.dispatch.term_exit") + (i18n.t("server.dispatch.comma_lead") + i18n.t("server.liveness.timed_out") if timed_out.is_set() else "")

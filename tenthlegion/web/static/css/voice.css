@@ -24,7 +24,7 @@
 .voice[data-mode="busy"] { background: none; animation: none; gap: 0; padding-bottom: calc(var(--tabs-b) + var(--tabh) + var(--sp-3) + var(--dockh) + var(--compose-x, 0px) + var(--sp-2)); }
 .voice[data-mode="busy"] .v-card { width: auto; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-m); color: var(--text); background: var(--glass); -webkit-backdrop-filter: var(--glass-fx); backdrop-filter: var(--glass-fx); }
 .voice[data-mode="busy"] .v-text, .voice[data-mode="busy"] .v-row { display: none; }
-.voice-btn { flex: none; display: grid; place-items: center; width: var(--sp-10); height: var(--sp-10); margin: 0 var(--sp-1) var(--sp-2) 0; padding: 0; border: 0; border-radius: 50%; background: transparent;
+.voice-btn { flex: none; display: grid; place-items: center; width: var(--sp-10); height: var(--sp-10); margin: 0 var(--sp-1) calc((var(--dockh) - var(--sp-10)) / 2) 0; padding: 0; border: 0; border-radius: 50%; background: transparent;
   color: var(--text-2); cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
 .voice-btn[hidden] { display: none; }
 .voice-btn:hover { color: var(--text); background: var(--track); }

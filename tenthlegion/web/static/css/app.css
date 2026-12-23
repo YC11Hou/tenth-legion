@@ -134,14 +134,14 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .list-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin: 0 0 var(--sp-2); flex-wrap: wrap; min-height: var(--sp-8); }
 
 /* timeline: rail, dots, time labels and the first title line all share one centre line (row pad 7 + card border 1 + card pad 14 + half of 22) */
-.rows { --tcol: 84px; --railx: 104px; --cy: 33px; list-style: none; margin: 0; padding: 0; position: relative; }
+.rows { --tcol: 84px; --railx: 104px; --cy: calc(var(--sp-2) + var(--sp-3) + var(--lh-l) / 2); list-style: none; margin: 0; padding: 0; position: relative; }
 .rows > li { --rl: linear-gradient(var(--hair-2), var(--hair-2)); background: var(--rl) no-repeat var(--railx) 0 / 1px 100%; }
 .rows > li:first-child { background-position: var(--railx) var(--cy); background-size: 1px calc(100% - var(--cy)); }
 .rows > li:last-child { background-size: 1px var(--cy); }
 .rows > li:only-child { background: none; }
-.rows > .now-line { --cy: 13px; position: relative; height: var(--sp-6); }
+.rows > .now-line { --cy: calc(var(--sp-6) / 2); position: relative; height: var(--sp-6); }
 .row { position: relative; display: grid; grid-template-columns: var(--tcol) 1fr; gap: calc(2 * (var(--railx) - var(--tcol))); padding: var(--sp-2) 0; }
-.row .t { font: 500 var(--fs-s)/var(--lh-m) var(--sans); font-variant-numeric: tabular-nums; color: var(--text-3); text-align: right; padding-top: var(--sp-4); white-space: nowrap; }
+.row .t { font: 500 var(--fs-s)/var(--lh-m) var(--sans); font-variant-numeric: tabular-nums; color: var(--text-3); text-align: right; padding-top: calc(var(--sp-3) + (var(--lh-l) - var(--lh-m)) / 2); white-space: nowrap; }
 .row.running .t, .row .t .now-t { color: var(--live); }
 .row .dot { position: absolute; left: calc(var(--railx) - var(--sp-1)); top: calc(var(--cy) - var(--mark) / 2); width: var(--mark); height: var(--mark); border-radius: 50%;
   border: var(--line-icon) solid var(--text-3); background: var(--bg); }
@@ -163,11 +163,11 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .flag.late { color: var(--bad); background: color-mix(in srgb, var(--bad) 15%, transparent); }
 .card .acts { display: flex; gap: var(--sp-2); margin-top: var(--sp-3); flex-wrap: wrap; }
 
-.now-line::after { content: ""; position: absolute; left: var(--railx); right: 0; top: var(--sp-3); height: var(--line-icon);
+.now-line::after { content: ""; position: absolute; left: var(--railx); right: 0; top: calc((var(--sp-6) - var(--line-icon)) / 2); height: var(--line-icon);
   background: linear-gradient(90deg, var(--live) 55%, color-mix(in srgb, var(--live) 0%, transparent)); }
 .now-line::before { content: ""; position: absolute; z-index: 1; left: calc(var(--railx) - var(--sp-1)); top: var(--sp-2); width: var(--mark); height: var(--mark); border-radius: 50%;
   background: var(--live); }
-.now-line span { position: absolute; left: 0; width: var(--tcol); text-align: right; top: var(--sp-1);
+.now-line span { position: absolute; left: 0; width: var(--tcol); text-align: right; top: calc((var(--sp-6) - var(--lh-m)) / 2);
   font: 600 var(--fs-s)/var(--lh-m) var(--sans); font-variant-numeric: tabular-nums; color: var(--live); white-space: nowrap; }
 .day-notes { margin-top: var(--sp-4); display: grid; gap: var(--sp-2); }
 .day-notes .card { font-size: var(--fs-m); color: var(--text-2); }
@@ -183,7 +183,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .wday.today { border-color: var(--accent-line); }
 .wday .wh { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-2); }
 .wday .wh > b { font-size: var(--fs-l); font-weight: 600; }
-.wday .wh > b em { display: inline-flex; align-items: center; height: var(--sp-5); padding: 0 var(--sp-2); margin-left: var(--sp-2); border-radius: var(--r-full); vertical-align: 1px;
+.wday .wh > b em { display: inline-flex; align-items: center; height: var(--sp-5); padding: 0 var(--sp-2); margin-left: var(--sp-2); border-radius: var(--r-full); vertical-align: 1.5px;
   font: normal 600 var(--fs-s)/1 var(--sans); color: var(--accent-strong); background: var(--accent-wash); }
 .wday .cnt { font-size: var(--fs-s); color: var(--text-3); white-space: nowrap; }
 .wday .cnt b { color: var(--text-2); font-weight: 600; }
@@ -224,9 +224,9 @@ a.btn { text-decoration: none; }
 .toggle { display: flex; gap: var(--sp-2); align-items: center; color: var(--text-2); cursor: pointer; min-height: var(--sp-8); }
 .toggle input { width: var(--sp-4); height: var(--sp-4); margin: 0; }
 /* a checkbox toggle is the settings switch (32x20 black / white) on every form */
-.toggle input[type="checkbox"] { appearance: none; border: 0; -webkit-appearance: none; position: relative; flex: none; width: var(--sp-8); height: var(--sp-5); margin: 0;
+.toggle input[type="checkbox"] { appearance: none; border: 0; -webkit-appearance: none; position: relative; flex: none; width: var(--sp-8); height: var(--sp-5); margin: 0; padding: 0;
   border-radius: var(--r-full); background: var(--off-track); cursor: pointer; transition: background var(--t-fast); }
-.toggle input[type="checkbox"]::after { content: ""; position: absolute; top: var(--sp-1); left: var(--sp-1); width: var(--sp-4); height: var(--sp-4); border-radius: 50%;
+.toggle input[type="checkbox"]::after { content: ""; position: absolute; top: calc((var(--sp-5) - var(--sp-4)) / 2); left: calc((var(--sp-5) - var(--sp-4)) / 2); width: var(--sp-4); height: var(--sp-4); border-radius: 50%;
   background: var(--white); box-shadow: var(--sh-knob); transition: transform var(--t-fast); }
 .toggle input[type="checkbox"]:checked { background: var(--text); }
 .toggle input[type="checkbox"]:checked::after { transform: translateX(12px); background: var(--bg); }
@@ -302,14 +302,14 @@ a.btn { text-decoration: none; }
   background: var(--glass-strong); box-shadow: var(--glass-shadow); -webkit-backdrop-filter: var(--glass-fx); backdrop-filter: var(--glass-fx); }
 .sheet-body > :first-child:not(.jsheet), .jsheet > :first-child { margin-right: var(--sp-10); }   /* room for the pinned close button */
 /* close button pinned to the sheet's / lightbox's top-right corner; it stays put while the sheet scrolls */
-.ov-x { position: absolute; z-index: 1; top: var(--sp-4); right: var(--sp-4); width: var(--sp-9); height: var(--sp-9); padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center;
+.ov-x { position: absolute; z-index: 1; top: calc(var(--sp-6) - (var(--sp-9) - var(--lh-l)) / 2); right: var(--sp-4); width: var(--sp-9); height: var(--sp-9); padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center;
   background: var(--track); color: var(--text); cursor: pointer; }
 .ov-x svg { width: var(--icon-m); height: var(--icon-m); fill: none; stroke: currentColor; stroke-width: var(--line-m); stroke-linecap: round; }
 .ov-x:active { transform: scale(var(--press-key)); }
-.sheet-body h3 { font-size: var(--fs-l); font-weight: 600; line-height: 1.4; }
+.sheet-body h3 { font-size: var(--fs-l); font-weight: 600; line-height: var(--lh-l); }
 .sheet-body > * + * { margin-top: var(--sp-3); }
 .sheet-body .two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
-.sheet-body .two .btn { height: auto; min-height: var(--sp-11); }
+.sheet-body .two .btn { align-self: center; height: auto; min-height: var(--sp-11); }
 .sheet-body .btn.wide { border-radius: var(--r-m); }
 @keyframes up { from { transform: translateY(24px); opacity: 0; } }
 .toast { position: fixed; left: calc(50% + (var(--side) - var(--sbw)) / 2); top: calc(var(--sp-3) + env(safe-area-inset-top, 0px)); transform: translateX(-50%); z-index: 30;
@@ -338,8 +338,8 @@ a.btn { text-decoration: none; }
 .compose-row { display: flex; align-items: flex-end; min-height: var(--dockh); }
 .composer textarea { flex: 1; min-width: 0; height: var(--dockh); max-height: 168px; margin: 0; padding: calc((var(--dockh) - var(--lh-l)) / 2) var(--sp-3) calc((var(--dockh) - var(--lh-l)) / 2) var(--sp-4); border: 0; border-radius: 0;
   background: transparent; box-shadow: none !important; resize: none; overflow-y: auto; font: inherit; line-height: var(--lh-l); }
-.composer .send { margin: 0 var(--sp-2) var(--sp-2) 0; }
-.composer .attach { display: none; flex: none; place-items: center; width: var(--sp-10); height: var(--sp-10); margin: 0 0 var(--sp-2) var(--sp-2); padding: 0; border: 0;
+.composer .send { margin: 0 var(--sp-2) calc((var(--dockh) - var(--sp-10)) / 2) 0; }
+.composer .attach { display: none; flex: none; place-items: center; width: var(--sp-10); height: var(--sp-10); margin: 0 0 calc((var(--dockh) - var(--sp-10)) / 2) var(--sp-2); padding: 0; border: 0;
   border-radius: 50%; background: transparent; color: var(--text-2); cursor: pointer; }
 .composer .attach:hover { color: var(--text); background: var(--track); }
 .composer .pick { position: absolute; width: var(--sp-px); height: var(--sp-px); opacity: 0; pointer-events: none; }
@@ -557,8 +557,8 @@ details.trace .steps { margin-top: var(--sp-2); }
   :root:not([data-form="phone"]) #page-today #btn-add { box-shadow: none; }
   /* the rail line, dots and time labels follow the card's new 16 px top padding and missing border */
   :root:not([data-form="phone"]) #page-today .row { padding: var(--sp-2) 0; }
-  :root:not([data-form="phone"]) #page-today .rows { --cy: 33px; }
-  :root:not([data-form="phone"]) #page-today .row .t { padding-top: var(--sp-4); }
+  :root:not([data-form="phone"]) #page-today .rows { --cy: calc(var(--sp-2) + var(--sp-4) + var(--lh-l) / 2); }
+  :root:not([data-form="phone"]) #page-today .row .t { padding-top: calc(var(--sp-4) + (var(--lh-l) - var(--lh-m)) / 2); }
   :root:not([data-form="phone"]) #page-today .row .name { font-weight: 600; }
   :root:not([data-form="phone"]) #page-today .row.running .card { box-shadow: 0 0 0 1px color-mix(in srgb, var(--live) 40%, transparent); }
   :root:not([data-form="phone"]) #page-today .day-notes { margin-top: var(--sp-6); gap: var(--sp-3); }

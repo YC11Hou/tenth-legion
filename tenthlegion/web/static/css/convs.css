@@ -172,7 +172,7 @@
 .cv-pphone .cv-panel { position: absolute; inset: 0; padding: env(safe-area-inset-top, 0px) 0 0; background: var(--bg-raise); animation: cv-up var(--t-move) var(--ease); }
 .cv-pphone.cv-out { animation: none; }
 .cv-pphone.cv-out .cv-panel { animation: cv-down var(--t-move) var(--ease) forwards; }
-.cv-pphone .cv-ph { height: var(--sp-13); padding: 0 var(--sp-2) 0 var(--sp-6); }
+.cv-pphone .cv-ph { height: var(--sp-13); padding: 0 var(--sp-4) 0 var(--sp-6); }
 .cv-pphone .cv-search { height: var(--sp-10); margin: var(--sp-1) var(--sp-4) 0; }
 .cv-pphone .cv-search input { font-size: var(--fs-l); }
 .cv-pphone .cv-seg { margin: var(--sp-3) var(--sp-4) var(--sp-1); }

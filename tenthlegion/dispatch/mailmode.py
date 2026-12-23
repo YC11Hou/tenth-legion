@@ -8,17 +8,31 @@ send it, do not ask me": by default Tenth Legion sends mail the user asked for d
 1. mode(text): what the user's own words say about a mail: "draft" (write as draft / I will review / don't send yet: leave it in Drafts, never
  send), "send" (he asks for a mail to be written / sent / replied: send it and read back Sent Items), "" (nothing,
  a question, or only a report about mail). Draft wins over send in the same words; "no need to show me" is send.
-2. line(said): the prompt line `outward.lines` hands a dispatched agent (MARK_SEND / MARK_DRAFT), so the agent and
- the send hook both see it; the newest such line in the job (prompt, then follow-ups) decides.
-3. hold(payload, items): the send hook's check (sendguard.pre): a mail send (mail MCP mail_send_draft confirm=true,
- a project's mail send script with --real) is denied while the job's newest line is MARK_DRAFT, or, in a chat lane, while the user's
- newest message about mail within RECENT_S says draft. Nothing else is ever denied here.
+2. line(said): the prompt line `outward.lines` hands a dispatched agent (MARK_SEND / MARK_DRAFT). MARK_DRAFT holds the
+ job's mails; MARK_SEND only informs the agent, the hook reads his words themselves (3b).
+3. hold(payload, items): the send hook's check (sendguard.pre). A mail goes out only on a basis that can be checked
+; none found = denied:
+ a. a chat lane: his own order in that very conversation within ORDER_S (his newest word about mail decides);
+ b. a dispatched job: an order of his quoted in the job (or the job it continues) that stands word for word in his
+ chat log, read there with the clause around it; a line an agent or a dispatch wrote by itself counts for nothing,
+ while a "drafts only / do not send mail" written there always holds;
+ c. a pending duty he handed over: his words kept on it, found in the chat log the same way;
+ d. a standing permission of his in GRANTS (project, recipients, subject, what it never covers, his words and the
+ file they stand in, read again at every send; one given for a single matter ends when the overseer closes it, one
+ given to a standing line holds for that line's own rounds while he has it on (jobhunt mailed an
+ application the morning after he had taken the line off).
+ e. words under a, b and c let out only the mail they are about (mailmatch.py, 2026-12-23): each mail is held against
+ his orders and the talk they answer; another matter or recipient is denied, no clear answer is Unsure.
+ A record that is missing, damaged or empty, a mail that cannot be read in full: Unsure, denied. Every verdict goes to
+ state/dispatch/mailgate.jsonl.
 4. Release in context: after a hold, release(text) is his go-ahead in
  the same conversation when the talk just before it is about the drafts. It lifts the hold only for a draft he was
  shown there before the go-ahead (seen: recipients, subject and body in one Tenth Legion line); a later "don't send yet" takes it
  back. A draft that cannot be read stays held.
 5. RULE: the agent-side sentence in every dispatched job's system note.
-Any internal error allows the send (sendguard's own rule). Python 3.9 compatible.
+6. order(text): what the user's words amount to for a mail: mode first, then "stop" ("don't send yet"), "send" ("you take care of the mail"),
+ "go" ("OK to send now" / "move it to next week": an order only where the talk or the job is about a mail).
+Any internal error refuses the mail (sendguard rule 10). Python 3.9 compatible.
 """
 from __future__ import annotations
 
@@ -26,15 +40,21 @@ import json
 import os
 import re
 import time
+from datetime import datetime
 from pathlib import Path
 import sys
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
 from core import home as jvhome  # noqa: E402 (the data root)
-from core import i18n  # noqa: E402 interface language (core/i18n.py)
+from core import i18n, localtz, owner  # noqa: E402 interface language, record clock, his name
 
 ROOT = Path(__file__).resolve().parents[2]
 RECENT_S = 30 * 60
+ORDER_S = 2 * 3600         # his order in a chat covers the mails of that conversation this long
+WORDS_S = 7 * 86400        # words quoted in a job were said within this before it (fence.his_words looks as far back)
+SHORT_S = 3 * 3600         # and words too short to be told apart, within this
+CHAIN = 6                  # jobs a continuation is followed back through
+GRANTS = Path(__file__).with_name("mailgrants.json")
 MARK_SEND = i18n.t("prompts.mailmode.mark_send")
 MARK_DRAFT = i18n.t("prompts.mailmode.mark_draft")
 RULE = (
@@ -65,6 +85,15 @@ ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 SHOWN_S = 24 * 3600        # a draft pasted longer ago than this is no longer one he has just looked at
 SAME_BODY = 0.85           # share of the draft's 4-character runs that stood in what he saw or in his own words
 READ_S = 25                # the draft is read through the mail MCP within this, well inside the hook's own timeout
+VERIFY_S = 10              # and whom a reply answers is looked up within this; not known in time = not told to the judge
+NOT_TO = re.compile(i18n.pattern("patterns.mailmode.not_to"), re.I)
+HANDLE = re.compile(i18n.pattern("patterns.mailmode.handle"), re.I)
+HANDLE_NOT = re.compile(i18n.pattern("patterns.mailmode.handle_not"), re.I)
+MOVE_DATE = re.compile(i18n.pattern("patterns.mailmode.move_date"), re.I)
+BAN = re.compile(i18n.pattern("patterns.mailmode.ban"), re.I)
+SAID_BY = re.compile(i18n.pattern("patterns.mailmode.said_by"), re.I)
+CONTINUES = re.compile(r"J\d{8}-\d{6}-[0-9a-f]{4}")
+EDGE = "\uff0c,\u3002\uff01!\uff1f?\uff1b;\n"
 SENTENCE = re.compile(r"[^\u3002\uff01!\uff1f?\uff1b;\n]+[\uff1f?]?")
 
 
@@ -79,6 +108,8 @@ def mode(text) -> str:
             send = True
             continue
         if DRAFT.search(s) or (MAIL.search(t) and REVIEW.search(s) and not QUESTION.search(s)):
+            return "draft"
+        if MAIL.search(t) and any(NOT_TO.search(c) and not OTHER.search(c) for c in CLAUSE.findall(s)) and not QUESTION.search(s):
             return "draft"
         if not MAIL.search(s) or QUESTION.search(s) or REPORT.search(s):
             continue
@@ -95,19 +126,6 @@ def line(said) -> str:
     if m == "send":
         return (i18n.t("prompts.mailmode.line_send", MARK_SEND=MARK_SEND))
     return ""
-
-
-def job_mode(job: dict) -> str:
-    """Rule 2: the newest line in a job's prompt and follow-ups: "draft", "send" or ""."""
-    texts = [str(job.get("prompt") or "")] + [str(f.get("text") or "") for f in job.get("followups") or []]
-    found = ""
-    for text in texts:
-        for ln in text.splitlines():
-            if ln.startswith(MARK_DRAFT):
-                found = "draft"
-            elif ln.startswith(MARK_SEND):
-                found = "send"
-    return found
 
 
 def _bare(text) -> str:
@@ -139,6 +157,22 @@ def release(text):
     return named if go else None
 
 
+def order(text) -> str:
+    """Rule 6: "send", "draft", "stop", "go" or "" for his words TEXT."""
+    m = mode(text)
+    if m:
+        return m
+    t = QUOTED.sub("", str(text or ""))
+    if STOP.search(t) and not OTHER.search(t):
+        return "stop"
+    asking = lambda s: QUESTION.search(s) or ASKING.search(s) or REPORT.search(s)
+    if any(MAIL.search(s) and HANDLE.search(s) and not HANDLE_NOT.search(s) and not asking(s) for s in SENTENCE.findall(t)):
+        return "send"
+    if release(t) is not None or any(MOVE_DATE.search(s) and not asking(s) for s in SENTENCE.findall(t)):
+        return "go"
+    return ""
+
+
 def _about_mail(rows) -> bool:
     """Rule 4: whether the talk just before his words (ROWS, one conversation, oldest first) is about the drafts: the
  nearest line about mail or about another thing to send decides, by its questions when it asks any."""
@@ -152,40 +186,112 @@ def _about_mail(rows) -> bool:
     return False
 
 
-def standing(now=None, chat=None, window=RECENT_S) -> dict:
+class Unsure(Exception):
+    """No verdict can be reached; its text is the key of the reason."""
+
+
+def _stamp(ts) -> float:
+    try:
+        return datetime.fromisoformat(str(ts)[:19]).replace(tzinfo=localtz.STORE).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def _chat_file(chat=None) -> Path:
+    import livecheck
+    return Path(chat or os.environ.get("MAILMODE_CHAT_FILE") or os.environ.get("OUTWARD_CHAT_FILE") or livecheck.CHAT_FILE)
+
+
+def _lines(path, conv):
+    """(rows [(at, role, text, conversation)], times after which a line could not be read) of one log."""
+    rows, bad = [], []
+    for ln in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            m = json.loads(ln)
+            at = _stamp(m["ts"])
+        except (ValueError, KeyError, TypeError):
+            if ln.strip():
+                bad.append(rows[-1][0] if rows else 0.0)
+            continue
+        if at and m.get("text"):
+            rows.append((at, m.get("role"), str(m["text"]), m.get("conv") or conv))
+    return rows, bad
+
+
+def talk(chat=None, every=False):
+    """(rows, bad) of the chat log, oldest first; EVERY adds each conversation's own log, which reaches further back
+ than the mirror of the latest lines. Unsure when the log is missing, unreadable or holds nothing."""
+    path = _chat_file(chat)
+    try:
+        rows, bad = _lines(path, "home")
+        if bad:                                 # a line being written this moment reads whole a little later
+            time.sleep(0.3)
+            rows, bad = _lines(path, "home")
+        more = sorted(path.with_name("conv").glob("*.jsonl")) if every else []
+        for f in more:
+            rows += _lines(f, f.stem)[0]
+    except OSError:
+        raise Unsure("chat") from None
+    if not rows:
+        raise Unsure("chat")
+    seen_, out = set(), []
+    for r in sorted(rows, key=lambda r: r[0]):
+        key = (int(r[0]), r[1], r[2][:200])
+        if key not in seen_:
+            seen_.add(key)
+            out.append(r)
+    return out, bad
+
+
+def _more(cur, m, at, text, conv) -> list:
+    """The orders standing once TEXT is said: those before it too, unless it or the last word was a hold."""
+    return ((cur or {}).get("orders") or []) + [(at, text, conv)] if m == "send" else []
+
+
+def standing(now=None, chat=None, window=RECENT_S, rows=None) -> dict:
     """Rules 3, 4: {conversation: {mode, words, at, go}} from his messages of the last WINDOW seconds. go = his standing
  release after a hold: {named, shown: the Tenth Legion lines carrying a mail address before it, his: his words so far}."""
-    try:
-        import livecheck  # noqa: E402 (same folder; chat log reader)
-    except ImportError:
-        from tenthlegion.dispatch import livecheck  # type: ignore
     now = time.time() if now is None else now
-    path = chat or os.environ.get("MAILMODE_CHAT_FILE") or os.environ.get("OUTWARD_CHAT_FILE") or livecheck.CHAT_FILE
+    if rows is None:
+        try:
+            rows = talk(chat)[0]
+        except Unsure:
+            rows = []
     talks, out = {}, {}
-    for row in livecheck._rows(path):
+    for row in rows:
         at, role, text, conv = row
         before = talks.setdefault(conv, [])
         if role == "user" and now - at <= window:
             cur, words = out.get(conv), " ".join(text.split())
             shown = [r[2] for r in before if r[1] != "user" and at - r[0] <= SHOWN_S and ADDRESS.search(r[2])]
             named = release(text) if shown and (cur or DRAFT.search(text)) else None
-            m = mode(text)
+            m, o = mode(text), order(text)
             if named is not None and (not cur or cur["mode"] == "draft") and _about_mail(before):
                 his = [r[2] for r in before if r[1] == "user" and at - r[0] <= SHOWN_S] + [text]
-                out[conv] = {"mode": "draft" if cur else "", "words": words, "at": at,
-                             "go": {"named": named, "shown": shown, "his": his}}
+                out[conv] = {"mode": "draft" if cur else "send", "words": words, "at": at,
+                             "go": {"named": named, "shown": shown, "his": his}, "orders": [] if cur else [(at, text, conv)]}
             elif m:
-                out[conv] = {"mode": m, "words": words, "at": at, "go": None}
-            elif cur and cur["go"] and STOP.search(QUOTED.sub("", text)) and not OTHER.search(text):
+                out[conv] = {"mode": m, "words": words, "at": at, "go": None, "orders": _more(cur, m, at, text, conv)}
+            elif cur and o == "stop":
                 out[conv] = {"mode": "draft", "words": words, "at": at, "go": None}
+            elif o == "send" or (o == "go" and (not cur or cur["mode"] == "send") and _about_mail(before)):
+                out[conv] = {"mode": "send", "words": words, "at": at, "go": None, "bare": o == "go",
+                             "orders": _more(cur, "send", at, text, conv)}
         before.append(row)
-    return {c: v for c, v in out.items() if v["mode"]}
+    return out
+
+
+def _held_elsewhere(own, talks):
+    """The hold a bare "send them" of OWN leaves standing: naming no mail, it is not about drafts held in another chat."""
+    return next((v for v in talks.values() if v["mode"] == "draft"), None) if own and own.get("bare") else None
 
 
 def chat_mode(now=None, chat=None) -> tuple:
     """Rule 3 (chat lanes): (mode, his words) of his newest message about mail within RECENT_S, ("", "") if none; a
  release (rule 4) reads "send", though hold lets out only the drafts he saw."""
-    new = max(standing(now, chat).values(), key=lambda v: v["at"], default=None)
+    talks = standing(now, chat)
+    new = max(talks.values(), key=lambda v: v["at"], default=None)
+    new = _held_elsewhere(new, talks) or new
     return ("send" if new["go"] else new["mode"], new["words"]) if new else ("", "")
 
 
@@ -201,8 +307,8 @@ def _conversation(session_id) -> str:
     return ""
 
 
-def read_draft(draft_id) -> dict:
-    """The Outlook draft as the mail MCP reads it, {} when it cannot be read within READ_S."""
+def _mailbox(tool, draft_id, within) -> dict:
+    """What a read-only tool of the mail MCP says about a draft, {} when it gives nothing WITHIN seconds."""
     import threading
     got = {}
 
@@ -211,27 +317,43 @@ def read_draft(draft_id) -> dict:
             import draftcheck
             box = draftcheck.Mail()
             try:
-                got.update(box.call("mail_get_draft", draft_id=draft_id))
+                got.update(box.call(tool, draft_id=draft_id))
             finally:
                 box.close()
         except Exception as e:                  # noqa: BLE001 (unreadable = held)
             print(f"tenthlegion mailmode: draft not read: {e!r}", file=sys.stderr)
     t = threading.Thread(target=work, daemon=True)
     t.start()
-    t.join(READ_S)
-    return dict(got) if not t.is_alive() and got.get("isDraft") else {}
+    t.join(within)
+    return dict(got) if not t.is_alive() else {}
+
+
+def read_draft(draft_id) -> dict:
+    """The Outlook draft as the mail MCP reads it, {} when it cannot be read within READ_S."""
+    got = _mailbox("mail_get_draft", draft_id, READ_S)
+    return got if got.get("isDraft") else {}
+
+
+def to_sender(draft_id) -> bool:
+    """Whether the mailbox itself confirms that a reply goes only to the address the mail it answers asks replies to."""
+    got = _mailbox("mail_verify_draft", draft_id, VERIFY_S)
+    return any(c.get("name") == "to_is_original_sender" and c.get("status") == "pass" for c in got.get("checks") or [])
 
 
 def _flat(text) -> str:
     return re.sub(r"[\s>*`_|]+", "", str(text or "")).lower()
 
 
+def _text(html) -> str:
+    import html as h
+    text = re.sub(r"(?is)<(style|head)[^>]*>.*?</\1>", "", str(html or ""))
+    return h.unescape(re.sub(r"(?s)<[^>]+>", "\n", text))
+
+
 def _body(html) -> str:
     """The draft's own text, above the quoted original."""
-    import html as h
     from draftcheck import QUOTE
-    text = re.sub(r"(?is)<(style|head)[^>]*>.*?</\1>", "", str(html or ""))
-    text = h.unescape(re.sub(r"(?s)<[^>]+>", "\n", text))
+    text = _text(html)
     m = QUOTE.search(text)
     return text[:m.start()] if m else text
 
@@ -264,47 +386,317 @@ def seen(draft, go) -> bool:
     return False
 
 
+def _mail_of(item) -> dict:
+    """The mail an item sends, as a draft reads: from the command itself, else the Outlook draft; {} when unreadable."""
+    if item.get("mail") is not None:
+        m = item["mail"]
+        return m if m.get("to") and m.get("body_html") else {}
+    if "draft" not in item:
+        item["draft"] = read_draft(item["rcpt"].split(":", 1)[1]) if item["rcpt"].startswith("mail-draft:") else {}
+    return item["draft"]
+
+
 def released(items, states) -> bool:
     """Rule 4: whether every mail among ITEMS is a draft one of STATES' releases reaches."""
     goes = [v["go"] for v in states if v["go"]]
-    mails = [str(i.get("rcpt") or "") for i in items if str(i.get("rcpt") or "").startswith("mail")]
-    if not goes or not all(m.startswith("mail-draft:") for m in mails):
+    mails = [i for i in items if str(i.get("rcpt") or "").startswith("mail")]
+    if not goes:
         return False
-    for m in mails:
-        draft = read_draft(m.split(":", 1)[1])
+    for i in mails:
+        draft = _mail_of(i)
         if not draft or not any(seen(draft, g) for g in goes):
             return False
     return True
 
 
+def _state_dir() -> Path:
+    return Path(os.environ.get("DISPATCH_STATE") or jvhome.state("dispatch"))
+
+
 def _job(job_id: str) -> dict:
-    state = os.environ.get("DISPATCH_STATE") or jvhome.state("dispatch")
+    """The job's record; Unsure when it is missing, damaged or not this job's."""
     try:
-        return json.loads((Path(state) / f"{job_id}.json").read_text(encoding="utf-8"))
+        job = json.loads((_state_dir() / f"{job_id}.json").read_text(encoding="utf-8"))
+        if job["id"] == job_id and str(job["prompt"]).strip():
+            return job
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    raise Unsure("job")
+
+
+def _texts(job) -> list:
+    """[(at, text)] of everything JOB was told, the jobs it continues first."""
+    chain, ids = [job], {job["id"]}
+    while len(chain) < CHAIN:
+        m = CONTINUES.search(str(chain[0]["prompt"])[:200])
+        if not m or m.group(0) in ids:
+            break
+        ids.add(m.group(0))
+        try:
+            chain.insert(0, _job(m.group(0)))
+        except Unsure:
+            break
+    out = []
+    for j in chain:
+        rows = [(j.get("created"), j["prompt"])] + [(f.get("at") or j.get("created"), f.get("text")) for f in j.get("followups") or []]
+        out += [(_stamp(at), str(text or "")) for at, text in rows]
+    if not all(at for at, _ in out):
+        raise Unsure("job")
+    return out
+
+
+def quoted(text) -> list:
+    """The pieces of TEXT put forward as the user's own words: the "<name> exact words this turn" lines, a line signed "(...exact words...)", and
+ quotations that follow "exact words", "he said" or a clock time."""
+    label = re.compile(owner.rx() + r"[^\n:\uff1a]{0,20}(?:" + i18n.pattern("patterns.outward.said_label") + r")[:\uff1a] ?(.*)")
+    out = []
+    for ln in text.splitlines():
+        m = label.search(ln)
+        signed = re.match(r"(.{4,}?)[\uff08(][^\uff08(\uff09)]*(?:" + i18n.pattern("patterns.mailmode.signed") + r")[^\uff08(\uff09)]*[\uff09)]\s*$", ln)
+        for part in ([m.group(1)] if m else []) + ([signed.group(1)] if signed else []):
+            out += re.split(r" / |[\uff1b;]", re.sub(r"[\uff08(][^\uff08(\uff09)]*\d[^\uff08(\uff09)]*[\uff09)]", "", part))
+        end, took = -9, False
+        for q in QUOTED.finditer(ln):
+            took = bool(SAID_BY.search(ln[max(0, q.start() - 40):q.start()])) or (took and q.start() - end <= 3)
+            end = q.end()
+            out += [q.group(0)[1:-1]] if took else []
+    return [x.strip() for x in out if x.strip()]
+
+
+def _spoken(piece, at, his):
+    """(when, the clause of his message around PIECE) of the newest message of HIS that holds PIECE word for word, said
+ before AT; None when he never said it."""
+    want = [c for c in piece.lower() if c.isalnum()]
+    back = WORDS_S if len(want) >= 6 else SHORT_S
+    for when, text in reversed(his):
+        if not want or not at - back <= when <= at + 600:
+            continue
+        pos = [i for i, c in enumerate(text) if c.isalnum()]
+        k = "".join(text[i].lower() for i in pos).find("".join(want)) if len(text.lower()) == len(text) else -1
+        if k < 0:
+            continue
+        i, j = pos[k], pos[k + len(want) - 1] + 1
+        while i > 0 and text[i - 1] not in EDGE:
+            i -= 1
+        while j < len(text) and text[j - 1] not in EDGE:
+            j += 1
+        return when, text[i:j]
+    return None
+
+
+def job_order(job, rows) -> dict:
+    """Rule 3b: {mode, words, at, quoted, orders, task}: what JOB's texts come to, the newest order of his or hold
+ deciding; orders = his orders since the last hold, task = the texts that quote them."""
+    his = [(at, text) for at, role, text, _ in rows if role == "user"]
+    got = {"mode": "", "words": "", "at": 0.0, "quoted": "", "orders": [], "task": ""}
+    for at, text in _texts(job):
+        for piece in quoted(text):
+            said = _spoken(piece, at, his)
+            if not said:
+                got["quoted"] = piece
+                continue
+            o = max((order(said[1]), order(piece)), key=lambda x: ("", "go", "send", "stop", "draft").index(x))
+            if o == "go" and not MAIL.search(text) or (o == "stop" and not (GO.search(piece) or MAIL.search(piece))):
+                continue
+            if o:
+                got.update(mode="draft" if o in ("stop", "draft") else "send", words=piece, at=said[0])
+                conv = next((c for t, role, said_, c in rows if t == said[0] and role == "user" and said[1] in said_), "home")
+                one = (said[0], said[1].strip(), conv)
+                got["orders"] = [] if got["mode"] == "draft" else got["orders"] + [one] * (one not in got["orders"])
+                got["task"] = got["task"] if text in got["task"] else (got["task"] + "\n" + text).strip()
+        ban = next((ln for ln in text.splitlines() if ln.startswith(MARK_DRAFT) or BAN.search(QUOTED.sub("", ln))), "")
+        if ban:
+            got.update(mode="draft", words=(BAN.search(ban) or re.match(r".*", ban)).group(0), at=at, orders=[])
+    return got
+
+
+def _flat_has(path, words) -> bool:
+    keep = lambda t: "".join(c for c in t if c.isalnum())
+    try:
+        return bool(keep(words)) and keep(words) in keep(Path(path).expanduser().read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {}
+        return False
+
+
+def _going_on(path) -> bool:
+    """Whether the overseer's record of a matter is there and not closed."""
+    try:
+        return json.loads(Path(path).expanduser().read_text(encoding="utf-8"))["closed"] is None
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def _line_on(line, job, now) -> bool:
+    """Whether JOB is a round of the standing LINE and he has that line on (standing.py keeps the record)."""
+    try:
+        row = json.loads((_state_dir() / "standing.json").read_text(encoding="utf-8"))[line]
+        return job.get("standing") == line and isinstance(row, dict) and row.get("on", True) is not False and not (row.get("paused_until") and _stamp(row["paused_until"]) > now)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def grant(job, items, now) -> str:
+    """Rule 3d: the id of the standing permission that covers every mail of ITEMS, "" when one is not covered."""
+    try:
+        table = json.loads(Path(os.environ.get("MAILMODE_GRANTS") or GRANTS).read_text(encoding="utf-8"))["grants"]
+    except (OSError, ValueError, KeyError):
+        return ""
+    for g in table:
+        if g["project"] != job.get("project") or now > _stamp(g["until"] + "T23:59:59") or not _flat_has(g["source"], g["words"]):
+            continue
+        if g.get("matter") and not _going_on(g["matter"]) or g.get("line") and not _line_on(g["line"], job, now):
+            continue
+        ok = True
+        for i in items:
+            m = _mail_of(i)
+            who = [str(a) for k in ("to", "cc", "bcc") for a in m.get(k) or []]
+            subject, body = str(m.get("subject") or ""), _body(m.get("body_html"))
+            ok = ok and bool(who and body.strip() and all(re.search(g["to"], a, re.I) for a in who) and re.search(g["subject"], subject, re.I)
+                             and not re.search(g["never_subject"], subject, re.I) and not re.search(g["never_body"], body, re.I))
+        if ok:
+            return g["id"]
+    return ""
+
+
+def _told(item) -> dict:
+    """What a mail's log line keeps for mailcheck.py to know the same mail by at the place that sends it."""
+    m = item.get("mail") or item.get("draft") or {}
+    return {"to": sorted(str(a).lower() for k in ("to", "cc", "bcc") for a in m.get(k) or []), "subject": _flat(m.get("subject")),
+            "body": _flat(_body(m.get("body_html")))[:4000]} if m else {}
+
+
+def record(payload, items, verdict, why):
+    """One line per verdict in mailgate.jsonl; a log that cannot be written never turns a refusal into a send."""
+    row = {"at": datetime.now(localtz.STORE).strftime("%Y-%m-%dT%H:%M:%S"), "verdict": verdict, "why": str(why)[:300],
+           "job": os.environ.get("DISPATCH_JOB") or "", "session": str(payload.get("session_id") or "")[:8],
+           "mails": [{"rcpt": str(i.get("rcpt"))[:120], "digest": i.get("digest"), "label": i.get("label"),
+                      **_told(i)} for i in items]}
+    try:
+        with open(_state_dir() / "mailgate.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except OSError as e:
+        print(f"tenthlegion mailmode: verdict not recorded: {e!r}", file=sys.stderr)
+
+
+def matched(mails, orders, rows, task="") -> str:
+    """Rule 3e: "" when each of MAILS is one that ORDERS of his ask for, else the deny reason; Unsure when unclear."""
+    import mailmatch
+    asked = []
+    for i in mails:
+        m = _mail_of(i)
+        if not m:
+            raise Unsure("mail")
+        whole, own = _text(m.get("body_html")), _body(m.get("body_html"))
+        asked.append({"to": [str(a) for a in m.get("to") or []], "cc": [str(a) for k in ("cc", "bcc") for a in m.get(k) or []],
+                      "subject": str(m.get("subject") or ""), "body": own, "answers": whole[len(own):].strip(),
+                      "to_sender": str(i["rcpt"]).startswith("mail-draft:") and str(m.get("subject") or "").lower().startswith("re:")
+                      and to_sender(i["rcpt"].split(":", 1)[1]),
+                      "files": [os.path.basename(str(f)) for f in m.get("attach") or []]})
+    ok, why = mailmatch.match(asked, orders, rows, task)
+    if ok is None:
+        raise Unsure("match")
+    return "" if ok else i18n.t("prompts.mailmode.refuse_other", words=" / ".join(o[1] for o in orders)[-120:], why=why)
+
+
+def unsure(why) -> str:
+    return i18n.t("prompts.mailmode.refuse_unsure", why=i18n.t("server.mailmode.why_" + why))
 
 
 def hold(payload: dict, items: list, now=None) -> str | None:
-    """Rule 3: the deny reason for a mail send he asked to see as a draft first, else None."""
-    if not any(str(i.get("rcpt") or "").startswith("mail") for i in items):
+    """Rule 3: the deny reason for a mail send without a basis, else None."""
+    mails = [i for i in items if str(i.get("rcpt") or "").startswith("mail")]
+    if not mails:
         return None
-    job = os.environ.get("DISPATCH_JOB")
+    try:
+        why, basis = judge(payload, mails, time.time() if now is None else now)
+    except Unsure as e:
+        why, basis = unsure(str(e)), ""
+    if why:
+        record(payload, mails, "deny", why)
+        return why
+    mails[0]["basis"] = basis                   # logged by sendguard.pre once the ledger lets it out too
+    return None
+
+
+def judge(payload, mails, now) -> tuple:
+    """(deny reason, "") or ("", the basis)."""
+    blind = next((i["unclear"] for i in mails if i.get("unclear")), "")
+    if blind:
+        return i18n.t("prompts.mailmode.refuse_unclear", why=blind), ""
+    job, duty = os.environ.get("DISPATCH_JOB"), os.environ.get("TENTHLEGION_WECHAT_DUTY")
     if job:
-        if job_mode(_job(job)) != "draft" or released(items, list(standing(now, window=SHOWN_S).values())):
-            return None
-        said = i18n.t("prompts.mailmode.said_dispatch") + MARK_DRAFT + i18n.t("prompts.mailmode.close_quote")
-    else:
-        talks = standing(now)
-        new = max(talks.values(), key=lambda v: v["at"], default=None)
-        own = talks.get(_conversation(payload.get("session_id")))      # another chat's words never lift this one's hold
-        held = next((v for v in (own, new) if v and v["mode"] == "draft"), None)
-        if not held or released(items, list(talks.values())):
-            return None
-        if held["go"]:
-            return i18n.t("prompts.mailmode.refuse_unseen", words=held["words"][:80])
-        said = i18n.t("prompts.mailmode.said_now", words=held["words"][:80])
-    return (i18n.t("prompts.mailmode.refuse", said=said))
+        return _judge_job(_job(job), mails, now)
+    if duty:
+        return _judge_duty(duty, mails, now)
+    conv = _conversation(payload.get("session_id"))
+    if not conv:
+        return i18n.t("prompts.mailmode.refuse_none", where=i18n.t("server.mailmode.no_chat")), ""
+    rows, bad = talk()
+    talks = standing(now, window=ORDER_S, rows=rows)
+    own, new = talks.get(conv), max(talks.values(), key=lambda v: v["at"], default=None)
+    held = next((v for v in (own, new) if v and v["mode"] == "draft"), None)     # another chat's words never lift this one's hold
+    held = held or _held_elsewhere(own, talks)
+    if (held or not own or own["go"]) and released(mails, list(talks.values())):
+        return "", "released: " + next(v["words"] for v in talks.values() if v["go"])[:80]
+    if held and held["go"]:
+        return i18n.t("prompts.mailmode.refuse_unseen", words=held["words"][:80]), ""
+    if held:
+        return i18n.t("prompts.mailmode.refuse", said=i18n.t("prompts.mailmode.said_now", words=held["words"][:80])), ""
+    if not own or own["mode"] != "send":
+        return i18n.t("prompts.mailmode.refuse_none", where=i18n.t("server.mailmode.this_chat")), ""
+    if any(t >= own["at"] for t in bad):        # a line after his order cannot be read: it may be his "stop"
+        raise Unsure("chat")
+    other = matched(mails, own["orders"], rows)
+    return (other, "") if other else ("", "his words: " + own["words"][:80])
+
+
+def _judge_job(job, mails, now) -> tuple:
+    rows, bad = talk(every=True)
+    got = job_order(job, rows)
+    talks = standing(now, window=SHOWN_S, rows=rows)
+    conv = str((job.get("origin") or {}).get("chat_id") or "")
+    later = talks.get(conv if conv.startswith("c_") else "home") if conv else None
+    if later and later["mode"] == "draft" and not later["go"] and got["mode"] == "send" and later["at"] > max(got["at"], _texts(job)[-1][0]):
+        got = {**later, "quoted": ""}
+    if got["mode"] == "send":
+        if any(t >= got["at"] for t in bad):
+            raise Unsure("chat")
+        g = grant(job, mails, now)
+        if g:
+            return "", "grant: " + g
+        other = matched(mails, got["orders"], rows, got["task"])
+        return (other, "") if other else ("", "his words: " + got["words"][:80])
+    if released(mails, list(talks.values())):
+        return "", "released: " + next(v["words"] for v in talks.values() if v["go"])[:80]
+    if got["mode"] == "draft":
+        said = i18n.t("prompts.mailmode.said_dispatch") + got["words"][:80] + i18n.t("prompts.mailmode.close_quote")
+        return i18n.t("prompts.mailmode.refuse", said=said), ""
+    g = grant(job, mails, now)
+    if g:
+        return "", "grant: " + g
+    where = i18n.t("server.mailmode.unproven", words=got["quoted"][:60]) if got["quoted"] else i18n.t("server.mailmode.this_job")
+    return i18n.t("prompts.mailmode.refuse_none", where=where), ""
+
+
+def _judge_duty(duty, mails, now) -> tuple:
+    """Rule 3c: a step he handed to Tenth Legion, its words read again in the chat log."""
+    import pending
+    try:
+        item = pending.load(_state_dir(), duty) if re.fullmatch(r"[\w-]+", duty) else {}
+        job = _job(item["job"])
+    except (OSError, ValueError, KeyError, TypeError):
+        raise Unsure("job") from None
+    rows = talk(every=True)[0]
+    his = [(at, text) for at, role, text, _ in rows if role == "user"]
+    if item.get("status") == "doing" and item.get("kind") == "authorized":
+        for w in set(item.get("his_words") or []) & set(pending.authorized(item, job)):
+            said = _spoken(w, now, his)
+            o = order(said[1]) if said else ""
+            if o == "send" or (o == "go" and MAIL.search(str(item.get("step")) + w)):
+                conv = next((c for t, role, _, c in rows if t == said[0] and role == "user"), "home")
+                other = matched(mails, [(said[0], said[1].strip(), conv)], rows, str(item.get("step")))
+                return (other, "") if other else ("", "his words: " + w[:80])
+    return i18n.t("prompts.mailmode.refuse_none", where=i18n.t("server.mailmode.this_job")), ""
 
 
 if __name__ == "__main__":

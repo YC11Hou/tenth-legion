@@ -42,6 +42,8 @@ def settings() -> str:
     hooks = {"PreToolUse": [{"matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash", "hooks": [hook]}]}
     import wechatguard
     wechatguard.merge(hooks, sys.executable)
+    import sendguard            # nothing said here is on record, so no mail can be shown to be his order
+    sendguard.merge(hooks, sys.executable)
     return json.dumps({"permissions": {"deny": ["Edit", "Write", "MultiEdit", "NotebookEdit"]}, "hooks": hooks})
 
 

@@ -646,12 +646,12 @@ def _revive(mid) -> str:
     return mid
 
 
-def archive(now=None, days=ARCHIVE_DAYS) -> list:
-    """Move matters closed for DAYS into archive/<month>/, one summary line each in archive/index.jsonl."""
+def archive(now=None, days=ARCHIVE_DAYS, keep=()) -> list:
+    """Move matters closed for DAYS into archive/<month>/, one summary line each in archive/index.jsonl; not those in KEEP."""
     out, now = [], now or time.time()
     with locked():
         for it in items():
-            if not it.get("closed") or now - ts_of(it["closed"]["at"]) < days * 86400:
+            if not it.get("closed") or it["id"] in keep or now - ts_of(it["closed"]["at"]) < days * 86400:
                 continue
             dst = home() / "archive" / it["closed"]["at"][:7] / f"{it['id']}.json"
             dst.parent.mkdir(parents=True, exist_ok=True)

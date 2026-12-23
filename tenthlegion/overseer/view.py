@@ -109,6 +109,40 @@ def uncompared(d, job, a) -> bool:
     return (job["status"] == "done" or len(job["result"]) >= REPORT_MIN) and job["id"] not in (a.get("compared") or [])
 
 
+def after_met(r, j) -> bool:
+    """Job J ended after requirement R was last seen met."""
+    return r["state"] == "met" and ((r.get("proof") or {}).get("at") or "") < (j.get("finished") or "")
+
+
+def late_back(d, it, jobs) -> list:
+    """Jobs of IT that handed a report back after everything was settled, not compared yet: closed or not, that is a check
+ Tenth Legion owes. One that broke off or says nothing is none, nor one looked at since."""
+    if not it.get("closed") and not {r["state"] for r in it["reqs"]} <= set(ledger.SETTLED):
+        return []
+    since = (it.get("closed") or {}).get("at") or ""
+    back = [j for j in jobs if j["status"] == "done" and j.get("notified") and (j.get("finished") or "") > since
+            and str(j.get("result") or "").strip() and any(after_met(r, j) for r in it["reqs"])]
+    a = (ledger.peek().get("acts") or {}).get(it["id"]) or {} if back else {}
+    return [j for j in back if j["id"] not in (a.get("judged") or [])]
+
+
+def line_on(d, job) -> bool:
+    """JOB is a round of a standing line that is kept running: its next round comes by itself (dispatch/standing.py)."""
+    key = job.get("standing")
+    return bool(key) and any(k == key for k, *_ in d.standing.lines(d)) and d.standing.is_on(d.standing.load(d.STATE).get(key))
+
+
+def waits_him(d, it, jobs, table=None) -> bool:
+    """A job of IT ended on him and nobody took the step over. A next step of Tenth Legion's or an agent's is no wait for him
+ whatever an old job ended on, unless the last job itself stopped at a
+ payment, a face check or the like after an agent was named."""
+    his, who = [j for j in jobs if job_state(d, j, table) == "him"], (it.get("next") or {}).get("who")
+    if not his or who == "tenthlegion" or ledger.trusted(it):
+        return False
+    last = max(jobs, key=lambda j: j.get("finished") or j["created"])
+    return who != "agent" or last in his and bool(d.selfdo.his_part({"step": d.waiting_on_him(last)}))
+
+
 def held_ids(d) -> set:
     """Jobs with a step that dispatch/pending.py holds and brings back by itself."""
     return {i for p in d.pending.items(d.STATE, ("open", "resumed", "duty", "doing"))
@@ -126,9 +160,9 @@ def leaves(d, it) -> list:
 
 
 def status(d, it, table=None, jobs=None) -> str:
-    if it.get("closed"):
-        return "done"
     jobs = leaves(d, it) if jobs is None else jobs
+    if it.get("closed"):
+        return "check" if late_back(d, it, jobs) else "done"
     states = {job_state(d, j, table) for j in jobs}
     reqs = {r["state"] for r in it["reqs"]}
     a = (ledger.meta().get("acts") or {}).get(it["id"]) or {}
@@ -141,25 +175,26 @@ def status(d, it, table=None, jobs=None) -> str:
     if "paused" in states:
         return "paused"
     if reqs <= set(ledger.SETTLED):
-        return "done"
+        return "check" if late_back(d, it, jobs) else "done"
     plan = (it.get("plans") or [{}])[-1]
     if any(uncompared(d, j, a) and j.get("notified") for j in jobs):
         return "check"
     last = max(jobs, key=lambda j: j.get("finished") or j["created"]) if jobs else None      # what an older chain left undone, a later one may have done
     held = "open" in reqs and bool({j["id"] for j in jobs} & held_ids(d))
-    if last and "open" in reqs and job_state(d, last, table) == "broken":
+    lined = "open" in reqs and any(line_on(d, j) for j in jobs)
+    if last and "open" in reqs and job_state(d, last, table) == "broken" and not lined:
         return "check" if last.get("notified") and uncompared(d, last, a) else "wait" if held else "broken"
     if plan.get("action") == "own" and not plan.get("ran"):     # Tenth Legion itself is on it, or will be in its turn
         return "doing" if plan.get("began") else "paused" if "open" in reqs else "verify"
-    who = (it.get("next") or {}).get("who")         # an agent that ended on him waits for him unless Tenth Legion took the step over
-    if "him" in reqs or ("him" in states and "open" in reqs and who != "tenthlegion" and not ledger.trusted(it)) or (plan.get("action") in ("him", "own") and who == "him"):
+    who = (it.get("next") or {}).get("who")
+    if "him" in reqs or ("open" in reqs and waits_him(d, it, jobs, table)) or (plan.get("action") in ("him", "own") and who == "him"):
         return "him"
     if ((it.get("next") or {}).get("until") or "") > ledger.now_iso():
         return "wait"                               # planned: nothing can be done before that time
     if any(job_state(d, j, table) in (("done", "him") if ledger.trusted(it) else ("done",)) and j["id"] not in (a.get("judged") or []) for j in jobs):
         return "check"                              # just came back: the keeper compares it with his words next
-    if held:
-        return "wait"                               # a held step of its job comes back by itself (dispatch/pending.py)
+    if held or lined:
+        return "wait"                               # a held step (dispatch/pending.py) or its line's next round comes by itself
     return "idle" if "open" in reqs else "verify" if "claimed" in reqs else "done"
 
 

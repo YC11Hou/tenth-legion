@@ -246,10 +246,13 @@ const Trace = (() => {
   document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest("summary")) unfold(e); }, true);
   document.addEventListener("toggle", unfold, true);
 
+  // facts in a row, each led by its separator: trace.css hides the one a line starts with; the fold arrow keeps to the last fact
+  const line = (s) => s.split(" · ").map((x, i, all) => `<span class="fact${i === all.length - 1 ? " tail" : ""}"><i>${i ? " · " : ""}</i><span>${x}</span></span>`).join("");
+
   function disclosure(m, open, lazy) {
     const t = m.trace, j = m.job && norm(m.job, S.jobs[m.job.id]);
     const edits = t && t.edits ? Diff.sum(...t.edits) : Diff.total(t && t.steps), plus = edits ? ` · ${edits}` : "";
-    const head = j ? `${jobChip(j)}<span class="sum">${window.t("ui.trace.trace")} · ${STATUS[j.status] || j.status} · ${jobStats(j)}${plus}</span>`
+    const head = j ? `${jobChip(j)}<span class="sum facts">${line(`${window.t("ui.trace.trace")} · ${STATUS[j.status] || j.status} · ${jobStats(j)}${plus}`)}</span>`
       : `${chip((t && t.actor) || "Tenth Legion", "tenthlegion")}<span class="sum"><b class="thought">${window.t(mulled(t) ? "ui.trace.thoughtFor" : "ui.trace.workedFor", { d: thought(mindSecs(t)) })}</b>${t && t.n ? ` · ${window.t("ui.trace.calls", { n: t.n })}` : ""}${plus}${t && (t.lite ? t.none : t.steps && t.steps[0] && t.steps[0].none) ? ` · ${window.t("ui.trace.noThinking")}` : ""}</span>`;
     if (!t || !(t.lite || (t.steps || []).length)) return j ? `<div class="trace-line">${head}</div>` : "";
     const list = `<ol class="steps${j ? "" : " tbox"}" data-box="${esc(m.id)}"${near && (lazy && !(j && open) || t.lite) ? ` data-lazy="${sign(m)}" style="--n:${t.lite || t.steps.length}"></ol>` : `>${stepsOf(m)}</ol>`}`;

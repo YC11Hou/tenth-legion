@@ -158,6 +158,8 @@ class ClaudeRunner:
         import wechatguard
         import acctguard
         hooks = acctguard.merge(wechatguard.merge({}, sys.executable), sys.executable, bash=True)
+        import sendguard        # no mail from a step nobody ordered, and none sent twice
+        sendguard.merge(hooks, sys.executable)
         import submodel
         submodel.merge(hooks, sys.executable)
         # niced with all it starts, as agents are: a heartbeat step's WeChat scan took a whole core at normal priority (2026-12-16)

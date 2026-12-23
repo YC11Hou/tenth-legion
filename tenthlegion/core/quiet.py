@@ -69,7 +69,7 @@ FAILED_MARKS = ("\u274c", "\u26a0\ufe0f", "\u26a0")      # the longrun icons of 
 RESULT = ("server.longrun.line", "server.pending.done", "server.pending.duty_done", "server.pending.checked_done",
           "server.pending.done_elsewhere", "server.blocked.deleted", "server.blocked.no_login", "server.blocked.recovered")
 TOLD = ("server.looks.moved", "server.blocked.tell", "server.promise.late", "server.promise.late_nobody", "server.promise.fix_at", "server.promise.stuck",
-        "server.promise.stuck_now", "server.pending.ask_you", "server.pending.ask_many", "server.pending.answer")
+        "server.promise.stuck_now", "server.promise.again", "server.pending.ask_you", "server.pending.ask_many", "server.pending.answer")
 VARYING = {"project", "label", "step", "title", "job", "n", "max", "id", "seq", "tries", "nxt_id", "mins", "mb"}
 CAUSE_WINDOW_H = float(os.environ.get("TENTHLEGION_QUIET_WINDOW_H") or 12)
 HELD_MAX = 2_000_000          # bytes of held.jsonl kept before the older half is dropped

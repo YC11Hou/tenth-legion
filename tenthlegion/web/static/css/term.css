@@ -19,7 +19,7 @@
 .jt-chain .jb-chainbox { padding-bottom: var(--sp-3); }
 
 /* close button centred on the info row, same scale as its pills */
-.sheet-card:has(.jsheet.tty) .ov-x { top: var(--sp-4); right: var(--sp-4); }   /* the one close key (design.css 14), centred on the info row */
+.sheet-card:has(.jsheet.tty) .ov-x { top: var(--sp-3); }   /* the one close key (design.css 14), centred on the info row */
 
 /* the terminal: fixed font, so its width never changes as output arrives; scrolls both ways inside its own box */
 .jterm-slot { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; border-radius: var(--r-s); background: var(--term);

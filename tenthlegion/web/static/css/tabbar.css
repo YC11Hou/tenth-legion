@@ -43,7 +43,7 @@
 @media (max-width: 350px) { .tabs button, .tab-ghost { font-size: var(--fs-s); } }
 
 /* The header's page switch (js/pages.js): the pages of one entry side by side, in every form. */
-.page-seg { display: inline-flex; flex: none; gap: var(--sp-1); height: var(--sp-8); padding: var(--sp-1); border-radius: var(--r-s); background: var(--track); }
+.page-seg { display: inline-flex; align-items: center; flex: none; gap: var(--sp-1); height: var(--sp-8); padding: var(--sp-1); border-radius: var(--r-s); background: var(--track); }
 .page-seg[hidden] { display: none; }
 .page-seg button { appearance: none; height: var(--sp-7); padding: 0 var(--sp-3); border: 0; border-radius: var(--r-s); background: none; font: 500 var(--fs-m)/var(--lh-body) var(--sans); color: var(--text-2);
   white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background var(--t-fast), color var(--t-fast); }

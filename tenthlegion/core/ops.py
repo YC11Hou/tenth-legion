@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Process-level duties outside the chat: dispatch result relay, macOS privacy grants, restart notice, code reload."""
 
+import json
 import logging
 import os
 import re
@@ -555,6 +556,32 @@ def token_keeper(channels, stop_after=None, tick=None):
         if stop_after is not None:
             return
         time.sleep(tokens.SCAN_S)
+
+
+def release_keeper(channels, note=None, stop_after=None, run=None, every=1200):
+    """Major releases in the directions he follows (skills/techview/releases.py), in a niced child: a round reads public
+ headlines once an hour and calls a model only when there is something new. A line it prints is one push; it is printed
+ again each round until told, so one that failed to leave is not lost."""
+    script = Path(__file__).resolve().parents[2] / "skills" / "techview" / "releases.py"
+    run = run or (lambda *args: subprocess.run(["/usr/bin/nice", "-n", "15", sys.executable, str(script), *args],
+                                               capture_output=True, text=True, timeout=3600, check=True).stdout)
+    from . import batchguard
+    while script.exists():              # not in the public version
+        while stop_after is None and not batchguard.may_start("releases", 3600)[0]:
+            time.sleep(30)
+        try:
+            for row in map(json.loads, (run("tick") or "").splitlines()):
+                text = outlet.gate(outlet.result(row["text"]), "releases")
+                if text:
+                    broadcast([c for c in channels if c.name != "voice"], text)
+                    if note:
+                        note(row["note"])
+                run("told", *row["keys"])
+        except Exception:
+            log.exception("release round failed")
+        if stop_after is not None:
+            return
+        time.sleep(every)
 
 
 def looks_keeper(channels, stop_after=None):

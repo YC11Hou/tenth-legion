@@ -15,13 +15,13 @@ from .claude import ClaudeRunner
 from .config import CONFIG_FILE, TENTHLEGION, STATE_DIR, load_config, log, read_json, setup_logging, sync_claude_bin, write_json
 from .heartbeat import Heartbeat, broadcast, watchdog_tick
 from .inboxwatch import InboxWatch
-from . import deploy
+from . import deploy, examtime
 from .nightly import Nightly
 from .autopush import AutoPush
 from . import mergeq
 from .starve import Starve, freeze_agents
 from .ccwatch import CCWatch
-from .ops import (announce_restart, code_reloader, gated_broadcast, mainlines_keeper, token_keeper, veil_keeper, dispatch_watcher, grant_permissions, looks_keeper, overseer_keeper, reminder_keeper, standing_keeper,
+from .ops import (announce_restart, code_reloader, gated_broadcast, mainlines_keeper, release_keeper, token_keeper, veil_keeper, dispatch_watcher, grant_permissions, looks_keeper, overseer_keeper, reminder_keeper, standing_keeper,
                   start_net_backlog)
 from . import backlog
 from . import memsync
@@ -212,12 +212,14 @@ def main():
     hub = start_conversations(cfg, channels, workers, runner, prompts, sessions)   # Multiple conversations: one worker per conversation
     threading.Thread(target=dispatch_watcher, args=(channels,), name="dispatch-watcher", daemon=True).start()
     threading.Thread(target=standing_keeper, args=(channels,), name="standing-keeper", daemon=True).start()
+    threading.Thread(target=examtime.run_watch, name="exam-watch", daemon=True).start()
     threading.Thread(target=reminder_keeper, args=(channels,), name="reminder-keeper", daemon=True).start()
     threading.Thread(target=overseer_keeper, args=(channels,), name="overseer-keeper", daemon=True).start()
     threading.Thread(target=looks_keeper, args=(channels,), name="looks-keeper", daemon=True).start()
     threading.Thread(target=veil_keeper, name="veil-keeper", daemon=True).start()   #: records veiled in place
     threading.Thread(target=token_keeper, args=(channels,), name="token-keeper", daemon=True).start()   # token use, weekly pace
     threading.Thread(target=mainlines_keeper, args=(prompts,), name="mainlines-keeper", daemon=True).start()   # main lines kept current
+    threading.Thread(target=release_keeper, args=(channels, session_note(channels, workers)), name="release-keeper", daemon=True).start()   # major releases in his directions
     if cfg.get("timeline_details_watch", True):
         DetailWatch(cfg, details_sink(channels, workers)).start()
     watch_page_errors(channels, details_sink(channels, workers, "page-error", i18n.t("server.crashlog.sender")))

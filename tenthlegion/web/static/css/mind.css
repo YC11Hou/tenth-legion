@@ -145,9 +145,10 @@ details.trace.mind > summary .actor[title="Tenth Legion"] { display: none; }   /
 :root body .chat .steps { font: var(--fs-s)/var(--lh-m) var(--sans); color: var(--text-2); }
 :root body .chat .steps .st { column-gap: var(--sp-2); }
 :root body .chat .steps.tbox > .st { position: relative; }
-:root body .chat .steps.tbox > .st:not(:last-child)::before { content: ""; position: absolute; left: var(--sp-1); top: var(--sp-6); bottom: calc(var(--sp-2) * -1); width: var(--line-2); border-radius: var(--r-full); background: var(--j-rule); }
-:root body .chat .steps .dot { width: var(--dot); height: var(--dot); margin: var(--sp-2) 0 0 var(--sp-1); }
-:root body .chat .steps .st.think > .dot { margin: 0; font: var(--fs-s)/var(--lh-m) var(--sans); }
+:root body .chat .steps.tbox > .st:not(:last-child)::before { content: ""; position: absolute; left: calc((var(--sp-3) - var(--line-2)) / 2); top: var(--sp-6); bottom: calc(var(--sp-2) * -1); width: var(--line-2); border-radius: var(--r-full); background: var(--j-rule); }
+:root body .chat .steps .dot { width: var(--dot); height: var(--dot); margin: calc((var(--lh-m) - var(--dot)) / 2) 0 0 calc((var(--sp-3) - var(--dot)) / 2); }
+:root body .chat .steps:not(.tbox) .st.text > .dot { margin-top: calc((1.6 * var(--fs-m) - var(--dot)) / 2); }
+:root body .chat .steps .st.think > .dot { width: auto; margin: 0; font: var(--fs-s)/var(--lh-m) var(--sans); }
 :root body .chat .steps .lb { font-weight: 600; color: var(--text); }
 :root body .chat .steps .st.think .lb { font-weight: 500; color: var(--text-3); }
 :root body .chat .steps .arg { margin-left: var(--sp-2); padding: var(--sp-px) var(--sp-2); border-radius: var(--r-s); background: var(--j-chip); font: var(--fs-s)/var(--lh-m) var(--mono); color: var(--text-2);

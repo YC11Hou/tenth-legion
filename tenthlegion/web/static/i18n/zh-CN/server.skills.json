@@ -81,6 +81,7 @@
   "server.initiative.main.started_explore": "开工：今晚探索 · {title}",
   "server.initiative.main.status_head": "Initiative {v} · 夜间 {night_hours}-{night_hours2} 点（{night_idle_minutes} 分钟无动静） · {day} · 只写 {root}",
   "server.initiative.main.trip_line": "🛑 {at} 熔断，停下 {stopped} 个任务：{why}",
+  "server.initiative.main.exam": "他在考试或面试（最迟到 {until}），不开新任务",
   "server.initiative.main.tripped": "本轮已熔断：{tripped}",
   "server.initiative.main.tripped_now": "熔断，停下 {len} 个任务：{stop}",
   "server.initiative.main.two_reasons": "{reason}；{reason2}",

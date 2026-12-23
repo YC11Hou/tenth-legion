@@ -21,9 +21,9 @@
   animation: spin var(--t-spin) linear infinite; }
 @media (prefers-reduced-motion: reduce) { :root body .empty.loading::before { animation: none; } }
 /* the one fold chevron: drawn here only. The half-box shift puts the tip and arms on the middle of the line whichever way it points. */
-:is(details:is(.add-pref, .routes, .trace, .diff, .hb-more, .hb-source, .ov-done) > summary)::after, .sel::after, .chev, .jd-chev { content: ""; flex: none; box-sizing: border-box;
+:is(details:is(.add-pref, .routes, .diff, .hb-more, .hb-source, .ov-done) > summary, details.trace > summary .tail)::after, .sel::after, .chev, .jd-chev { content: ""; flex: none; box-sizing: border-box;
   width: var(--chev); height: var(--chev); border: solid currentColor; border-width: 0 var(--line-icon) var(--line-icon) 0; color: var(--text-3); transform: rotate(45deg) translate(-25%, -25%); transition: transform var(--t-fast); }
-:is(details:is(.add-pref, .routes, .trace, .diff, .hb-more, .hb-source, .ov-done)[open] > summary)::after, .jobs-dock:not(.open) .jd-chev { transform: rotate(-135deg) translate(-25%, -25%); }
+:is(details:is(.add-pref, .routes, .diff, .hb-more, .hb-source, .ov-done)[open] > summary, details.trace[open] > summary .tail)::after, .jobs-dock:not(.open) .jd-chev { transform: rotate(-135deg) translate(-25%, -25%); }
 .mind-hd:not(.open) .chev, .steps .st.think:not(.full) .chev { transform: rotate(-45deg) translate(-25%, -25%); }
 /* clay stays for brand / selection / unread / now: hovers and field focus are neutral, as on the composer (DESIGN.md 2.2) */
 :root body .btn:hover { border-color: color-mix(in srgb, var(--text) 24%, transparent); }
@@ -126,7 +126,7 @@
 @media (min-width: 768px) { :root[data-native="mac"] .tabs .dk-foot { background: none; } }
 /* 8. Agent rail rhythm as ChatGPT's sidebar: section labels 13 px grey without tracking, a scheduled / standing row's task in two lines, not five */
 @media (min-width: 1180px) {
-  :root:not([data-native="ios"]) .jobs-dock.rail .jd-sec { padding: var(--sp-2) var(--sp-2) var(--sp-1); font: 500 var(--fs-s)/var(--lh-m) var(--sans); letter-spacing: 0; }
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-sec { padding: var(--sp-2) var(--sp-2) var(--sp-1) var(--sp-3); font: 500 var(--fs-s)/var(--lh-m) var(--sans); letter-spacing: 0; }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row + .jd-sec { margin-top: var(--sp-4); }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row.standing .jd-doing:not(:has(.jd-segs)) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 }
@@ -154,7 +154,7 @@
 
 /* a system line's mark (js/icons.js Icon.marks): the line icon in place of an emoji, quiet unless it is a state */
 .mk-ic { display: inline-block; width: var(--icon-s); height: var(--icon-s); fill: none; stroke: currentColor; stroke-width: var(--line-s); stroke-linecap: round; stroke-linejoin: round;
-  color: var(--text-3); vertical-align: -3px; }
+  color: var(--text-3); vertical-align: calc(.355em - var(--icon-s) / 2); }
 .mk-ic.ok { color: var(--ok); } .mk-ic.warn { color: var(--warm); } .mk-ic.bad { color: var(--bad); }
 
 /* ---- whole-interface polish ---- */
@@ -230,7 +230,7 @@
 #page-initiative code { color: var(--text-2); }
 :root body .jst.running { color: color-mix(in srgb, var(--live) 78%, var(--text)); }
 :root body .jd-ask { color: color-mix(in srgb, var(--warm) 78%, var(--text)); }
-:root body .jd-head .jd-ask { font-size: inherit; font-weight: 500; padding: var(--sp-px) var(--sp-2); }   /* in the strip it reads at the strip's own size */
+:root body .jd-head .jd-ask { font-size: inherit; font-weight: 500; margin-right: 0; padding: var(--sp-px) var(--sp-2); }   /* in the strip it reads at the strip's own size */
 /* 13. On a phone a small button keeps its looks and takes a finger: the area around it counts too */
 :root[data-form="phone"] body :is(.code-cp, .cv-clear, .dk-seg button) { position: relative; }
 :root[data-form="phone"] body :is(.code-cp, .cv-clear, .dk-seg button, .dk-switch)::after { content: ""; position: absolute; }
@@ -249,6 +249,7 @@
  all but gone on a dark sheet), no ring, no lift */
 :root[data-form="phone"] body :is(.dk-x, .cv-x, .vl-x, .vl-call, .ov-x, .fv-x) { width: var(--sp-10); height: var(--sp-10); background: var(--m-close);
   box-shadow: none; color: var(--text); }
+:root[data-form="phone"] body .ov-x { right: var(--gutter); }   /* its disc shows on the phone: flush with the edge of what is under it */
 :root[data-form="phone"] body .sheet-card:not(:has(.jsheet.tty)) .ov-x { top: var(--sp-3); }   /* the larger key ends where the old one did, clear of the first field */
 :root:not([data-form="phone"]) body .fv-btn { width: var(--sp-9); height: var(--sp-9); }   /* the file viewer's other keys the same size */
 :root:not([data-form="phone"]) body .fv-btn svg { width: var(--icon-m); height: var(--icon-m); stroke-width: var(--line-m); }

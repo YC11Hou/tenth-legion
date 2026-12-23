@@ -130,7 +130,7 @@
   :root:not([data-native="ios"]) .dock .composer:focus-within { box-shadow: var(--sh-focus); }
   :root:not([data-native="ios"]) .compose-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "attach text voice send";
     align-items: end; column-gap: var(--sp-1); min-height: var(--sp-13); padding: 0 var(--sp-2) var(--sp-2) var(--sp-2); }
-  :root:not([data-native="ios"]) .composer textarea, :root:not([data-native="ios"]) .app[data-page="chat"] .composer textarea { grid-area: text; height: auto; min-height: var(--sp-11); padding: var(--sp-3) var(--sp-2) var(--sp-2); font-size: var(--fs-l); line-height: var(--lh-l); }
+  :root:not([data-native="ios"]) .composer textarea, :root:not([data-native="ios"]) .app[data-page="chat"] .composer textarea { grid-area: text; height: auto; min-height: var(--sp-11); padding: calc((var(--sp-13) - var(--lh-l)) / 2) var(--sp-2) calc((var(--sp-13) - var(--lh-l)) / 2 - var(--sp-2)); font-size: var(--fs-l); line-height: var(--lh-l); }
   :root:not([data-native="ios"]) .composer .attach { grid-area: attach; width: var(--sp-9); height: var(--sp-9); margin: 0; border-radius: 50%; color: var(--text); }
   :root:not([data-native="ios"]) .composer .attach svg { width: var(--icon-m); height: var(--icon-m); stroke-width: var(--line-m); }
   :root:not([data-native="ios"]) .composer .attach:hover, :root:not([data-native="ios"]) .voice-btn:hover { background: var(--track); }
@@ -219,7 +219,7 @@
   /* flex: none: the list is a flex column, and with min-height 0 a window too short for all rows squeezed each row below its
  content, so name, task and "stuck at" line were drawn over each other; the list scrolls instead. */
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row { flex: none; grid-column: auto; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--sp-2) var(--sp-2); min-height: 0;
-    padding: var(--sp-3) var(--sp-2); border-radius: var(--r-s); }   /* its lines 8 apart, all of them; 16 to the hairline on either side (M0003 12/22) */
+    padding: var(--sp-3) var(--sp-2) var(--sp-3) var(--sp-3); border-radius: var(--r-s); }   /* its lines 8 apart, all of them; 16 to the hairline on either side (M0003 12/22) */
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row:is(:hover, :focus-visible):not(.asking) { background: var(--side-hover); }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row .actor { grid-column: 1; grid-row: 1; justify-self: start; max-width: 100%; }
   /* rail rows read like ChatGPT's task list: the project as quiet grey words after its colour dot, the task in body text (design spec 4.2) */
@@ -233,7 +233,7 @@
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-task { grid-column: 1 / -1; grid-row: 2; display: block; overflow: visible;
     margin-left: var(--sp-4); white-space: normal; line-height: 1.5; color: var(--text); }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-now { grid-column: 1 / -1; grid-row: 3; margin-top: 0; padding-left: var(--sp-4); }
-  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row + .jd-row::before { content: ""; position: absolute; left: var(--sp-6); right: var(--sp-2); top: calc(var(--sp-1) * -1); height: var(--sp-px); background: var(--hair); }
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row + .jd-row::before { content: ""; position: absolute; left: var(--sp-7); right: var(--sp-2); top: calc(var(--sp-1) * -1); height: var(--sp-px); background: var(--hair); }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row { position: relative; }
   :root:not([data-native="ios"]) .jd-sec { display: flex; gap: var(--sp-2); padding: 0 var(--sp-2) var(--sp-1); font: 500 var(--fs-s)/var(--lh-m) var(--sans); letter-spacing: 0; color: var(--text-3); }
   :root:not([data-native="ios"]) .jd-sec span { font-weight: 500; font-variant-numeric: tabular-nums; }
@@ -242,8 +242,8 @@
  whole first line in 13px, the task stays 14px, the line under it 13px; time used goes on its own foot line, right, named "Used" */
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row .actor { grid-column: 1 / -1; font: 500 var(--fs-m)/var(--lh-m) var(--sans); color: var(--text-2); }   /* 12 px grey read too small (M0003 12/18): the 14 px step */
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row > .jst:not(.running) { grid-column: 1; grid-row: 3; justify-self: start; align-self: end; margin-left: var(--sp-4); }   /* Starting / Failed: on the foot, the name keeps its line */
-  /* Paused / Queued take the foot line, right, where Used stands on a running row: on line 3 they sat on the "Next up is this one…" words */
-  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row > .jst.waits { grid-column: 1 / -1; grid-row: 4; justify-self: end; align-self: start; margin-left: 0; }
+  /* Paused / Queued take the foot line, in the words' column as Starting / Failed: on line 3 they sat on the "It's next…" words */
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-row > .jst.waits { grid-column: 1 / -1; grid-row: 4; justify-self: start; align-self: start; margin-left: var(--sp-4); }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row .actor { display: flex; align-items: baseline; min-width: 0; white-space: nowrap; }   /* one line: the whole width is the name's, so "jarvi..." is gone */
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row .actor .an { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row .actor .ax { display: block; flex: none; white-space: pre; }   /* "· No. 4's pending item" stays on the name's line; only a name too long for the rest is cut */
@@ -358,7 +358,7 @@
 .dk-seg button { height: var(--sp-7); padding: 0 var(--sp-3); border: 0; border-radius: var(--r-s); background: none; font: 500 var(--fs-m)/1 var(--sans); color: var(--text-2); cursor: pointer; }
 .dk-seg button[aria-checked="true"] { background: var(--seg-on); color: var(--text); box-shadow: var(--sh-1); }
 .dk-switch { position: relative; flex: none; width: var(--sp-8); height: var(--sp-5); padding: 0; border: 0; border-radius: var(--r-full); background: var(--off-track); cursor: pointer; transition: background var(--t-fast); }
-.dk-switch i { position: absolute; top: var(--sp-1); left: var(--sp-1); width: var(--sp-4); height: var(--sp-4); border-radius: 50%; background: var(--white); box-shadow: var(--sh-knob); transition: transform var(--t-fast); }
+.dk-switch i { position: absolute; top: calc((var(--sp-5) - var(--sp-4)) / 2); left: calc((var(--sp-5) - var(--sp-4)) / 2); width: var(--sp-4); height: var(--sp-4); border-radius: 50%; background: var(--white); box-shadow: var(--sh-knob); transition: transform var(--t-fast); }
 .dk-switch[aria-checked="true"] { background: var(--text); }
 .dk-switch[aria-checked="true"] i { transform: translateX(12px); background: var(--bg); }
 .dk-pill { display: inline-flex; align-items: center; gap: var(--sp-2); flex: none; height: var(--sp-6); padding: 0 var(--sp-2); border-radius: var(--r-full); background: var(--track); font: 500 var(--fs-s)/1 var(--sans); color: var(--text-2); }

@@ -15,8 +15,9 @@ changes code the service loads, and by the service's own code reloader (core/ops
  have waited FORCE_AFTER_S on files another agent left uncommitted (those are loaded too, once quiet, after the
  import check);
  2. a redeploy request (STATE/redeploy.json, written by the CLI below): only the requester's own files must be
- committed and quiet; others' uncommitted files are waited on only while someone still writes them, and only
- until the request's deadline; the chat must be idle until idle_by, after that a request restarts anyway (the
+ committed; others' uncommitted files are waited on only while someone still writes them, and only
+ until the request's deadline; own files equal to their commit are whole, so they need no quiet (12/23: 120 s of every restart),
+ only a running version already up for HEALTHY_SEC (the one a rollback returns to); the chat must be idle until idle_by, after that a request restarts anyway (the
  chat session resumes after the restart).
  The reloader then runs the import check; a failure marks the request failed and keeps the running version.
  3. voice gap:
@@ -219,11 +220,10 @@ class Service:
         req = self.request()
         if req:
             own = set(req.get("files") or [])
-            mt = lambda f: stale.get(f) or _mtime(self.p.ws / f)
             if own & set(dirty):
                 return False, "own files not committed: " + ", ".join(sorted(own & set(dirty))), req, False
-            if any(t - mt(f) < QUIET_S for f in own if mt(f)):
-                return False, "own files written too recently", req, False
+            if t - self.started < 3 * HEALTHY_SEC and (read(self.p.last_good, {}) or {}).get("pid") != self.pid:     # a rollback would go past it
+                return False, "the running version is not proven yet", req, False
             busy = [f for f in stale if f not in own and f in dirty and t - stale[f] < QUIET_S]
             if busy and t < req.get("deadline", 0):
                 return False, "another agent is still writing " + ", ".join(busy), req, False

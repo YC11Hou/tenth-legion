@@ -92,6 +92,8 @@ def reachable(host) -> bool:
 
 
 class Smoke:
+    lat = {}                     # {name: spread}, replaced as checks measure
+
     def __init__(self, head="", model=True):
         self.head, self.model, self.children = head, model, []
         self.t0 = time.monotonic()
@@ -190,8 +192,8 @@ class Smoke:
                 t = time.monotonic()
                 self.get(path)
                 took[name].append((time.monotonic() - t) * 1000)
-        self.lat = {k: spread(v) for k, v in took.items()}
-        worst = max(v["p95_ms"] for v in self.lat.values())
+        self.lat = {**self.lat, **{k: spread(v) for k, v in took.items()}}
+        worst = max(self.lat[k]["p95_ms"] for k in took)
         need(worst < LAT_P95_MS, T("latency_slow", ms=round(worst), line=LAT_P95_MS))
         return T("latency_ok", health=self.lat["health"]["median_ms"], health95=self.lat["health"]["p95_ms"],
                  chat=self.lat["chat"]["median_ms"], chat95=self.lat["chat"]["p95_ms"], n=LAT_N)
@@ -227,7 +229,9 @@ class Smoke:
     def message(self):
         room = json.loads(self.get("/api/incognito", {}))
         try:
+            t = time.monotonic()
             v = json.loads(self.get(f"/api/incognito/{room['id']}", {"text": ASK}))["v"]
+            self.lat = {**self.lat, "receipt": spread([(time.monotonic() - t) * 1000])}       # the send's receipt, kept in LAST
             while True:
                 view = json.loads(self.get(f"/api/incognito/{room['id']}?v={v}", timeout=30))
                 said = [m["text"] for m in view["msgs"] if m["role"] == "tenthlegion"]
@@ -285,7 +289,6 @@ def keep(rows, head, lat, state=None):
 def run(head="", only=None, model=True) -> list:
     """[{"check", "ok", "detail", "secs"}] in CHECKS order."""
     s, done = Smoke(head, model), {}
-    s.lat = {}
     names = [n for n in CHECKS if (not only or n in only) and (model or n != "message")]
 
     def one(name):

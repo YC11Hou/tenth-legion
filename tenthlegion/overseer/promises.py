@@ -62,7 +62,9 @@ MORE_S = 2 * 86400              # a kept promise's folder is watched this long f
 FILM, EXTS = ("mp4", "mov", "m4v", "webm"), "mp4|mov|m4v|webm|pdf|png|jpe?g|webp|gif|mp3|m4a|wav|pptx|docx|xlsx|zip|md|txt|srt|vtt"
 TEXT = (".md", ".txt", ".srt", ".vtt")      # a transcript, notes, subtitles: whole once steady, no end marker to read
 FIT = 0.3                                   # share of the promise's words a job's task must have to be the work behind it
-LISTS = ("index.md", "readme.md")           # an index names every piece and is none of them
+LISTS = ("index.md", "readme.md", "status.md", "claude.md")      # names every piece, is none of them
+NEAR = 0.15                                 # the same share for what the report of a promise's own work attaches
+RUN_S = 300                                 # at work this long without a stop: running again, not between two freezes
 PICS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".heic")
 READ_MAX = 16000                            # characters of a file's own words compared with the promise
 NAME = re.compile(r"[^\s`'\"()<>\[\]|\u3000-\u303f\uff0c\uff1b\uff1a\uff08\uff09\u300c\u300d]+?\.(?:" + EXTS + r")(?![A-Za-z0-9])", re.I)
@@ -77,6 +79,7 @@ HEARD = {"type": "object", "properties": {
 AHEAD = {"type": "object", "properties": {"on_time": {"type": "boolean"}, "ready_at": STR, "why": STR}, "required": ["on_time", "ready_at", "why"]}
 
 _busy, _steady, _shas, _tail, _reads = set(), {}, {}, {"at": 0, "ino": 0}, {}
+_looked = {}      # promise -> (job, size of the chat log) of the last look for its piece in that job's report
 _guard, _line = threading.Lock(), threading.Semaphore(2)
 
 
@@ -243,7 +246,7 @@ def arrived(line, rows):
     for r in rows:
         if ledger.ts_of(line["ts"]) < r["said"]:    # what he had before the word is not the piece promised (as in land)
             continue
-        hit = next((p for p in places(r) if sha(p) and sha(p) in got), None)
+        hit = next((p for p in places(r) if sha(p) and sha(p) in got and (p.parent == folder(r) or not mine(line["text"]))), None)
         sent = next((x for x in r.get("shas") or [r.get("sha")] if x and x in got), "")
         if hit or sent:
             close(r["id"], line["id"], sha(hit) if hit else sent, line["ts"])
@@ -394,7 +397,7 @@ def record(d, row, p, now):
         if old:
             if abs(old["at"] - p["at"]) >= 60:
                 old["moves"] = old["moves"] + [{"from": old["at"], "to": p["at"], "why": "said", "msg": row["id"], "at": row["ts"]}]
-                old.update(at=p["at"], looked=0, slips=0, stuck=None)
+                old.update(at=p["at"], looked=0, slips=0, stuck=None, again=None, idle=False, runs=0, retry=0, taken="", took=0)
             old.update(msg=row["id"], said=ledger.ts_of(row["ts"]), job=p["job"] or old["job"], files=p["files"] or old["files"])
             old["msgs"] = [*(old.get("msgs") or []), row["id"]][-20:]
             return dict(old)
@@ -413,11 +416,23 @@ def leaf(d, r):
     return view.leaf(d, r["job"]) if r.get("job") else None
 
 
+def inputs(text) -> set:
+    """Names TEXT only has its agent read or check against: in the sentence before each, the last verb reads."""
+    read, put_, out, made = _p("read"), _p("put"), set(), set()
+    for s in re.split(r"[\u3002\uff01\n]", text):
+        for m in NAME.finditer(s):
+            last = [max((x.end() for x in v.finditer(s[:m.start()])), default=-1) for v in (read, put_)]
+            (out if last[0] > last[1] else made).add(m.group(0))
+    return out - made
+
+
 def told_files(job) -> list:
-    """Files the job was told to make, newest words first. A bare name is looked for in every folder those words name."""
+    """Files the job was told to make, newest words first; what it is told to read is none of them. A bare name is
+ looked for in every folder those words name."""
     out = []
     for text in [f.get("text") or "" for f in reversed(job.get("followups") or [])] + [job.get("prompt") or ""]:
-        found = NAME.findall(text)
+        only_read = inputs(text)
+        found = [x for x in NAME.findall(text) if x not in only_read]
         full = [x for x in found if "/" in x]
         for x in full + [x for x in found if "/" not in x]:
             out += [str(p) for p in expand(x, job, full) if "/" in x or full or p.is_file()]     # a guessed place only once it exists
@@ -523,6 +538,35 @@ def found(d, r, now):
     return put(r["id"], files=[str(pick[0])]) or r if pick else r
 
 
+def given(job, p) -> bool:
+    """JOB is told to read P and nowhere to make it: handed in, however often others write to it since."""
+    return p.name in {Path(x).name for x in inputs(task(job))}
+
+
+def handed(d, r, job) -> bool:
+    """The work behind R has ended and its report, in R's conversation after the word, attaches the piece: kept by that
+ line. An own piece still waiting to go out is sent by land as ever."""
+    if r["kind"] != "file" or not job or job["status"] != "done" or like(base(r["what"]), task(job)) < FIT or any(fresh(p, r["said"]) for p in inbox(r)):
+        return False
+    log = ledger.state_dir() / "web" / "chat.jsonl"
+    key = (job["id"], log.stat().st_size if log.exists() else 0)
+    if _looked.get(r["id"]) == key:
+        return False
+    _looked[r["id"]] = key
+    kinds = set(re.findall(EXTS, r["what"].lower()))
+    others = [x for x in rivals(r) if x["state"] in OPEN]
+    for line in ledger._lines(log):
+        if (line.get("job") or {}).get("id") != job["id"] or (line.get("conv") or "home") != r["chat"] or not line.get("rich") or ledger.ts_of(line["ts"]) < r["said"]:
+            continue
+        for m in [m for m in line["rich"] if isinstance(m, dict)]:
+            said, ext = str(m.get("caption") or ""), Path(str(m.get("name") or "")).suffix.lower().lstrip(".")
+            near = like(base(r["what"]), said)
+            if near >= NEAR and (not kinds or ext in kinds) and not any(like(x["what"], said) > max(near, FIT - 0.01) for x in others):
+                close(r["id"], line["id"], Path(m["name"]).stem.replace("rich-", ""), line["ts"])
+                return True
+    return False
+
+
 def settling(r, job, now) -> bool:
     """The work has ended and a piece of this promise is there, waiting out its steady time: one newer than the word, or,
  once ready takes it, one made before it (minutes ready 30 min before the word were said to be late)."""
@@ -559,8 +603,9 @@ def task(job) -> str:
 
 def owns(r, f, job=None, others=None, now=None) -> bool:
     """File F is R's own piece (bound to the B-site page of another matter, 22:30 sent's
- storyboard inherited it): anything in R's own folder; elsewhere never an index, never a file that plainly fits
- another piece of the conversation better. A file that can be read is judged by its content (12/21 'front-end polish finished product'
+ storyboard inherited it): anything in R's own folder; elsewhere never an index, never what its work was given to
+ read or a checking record, never one that kept another promise, never a file that plainly fits another
+ piece of the conversation better. A file that can be read is judged by its content
  took the 'settings-about' readback because both names start with 'front-end'): its own words must carry the promise's words,
  whatever its name says, unless R's own work was told to make that very path. One that cannot be read (a film, not made yet): its
  name says it is R, or R's own work was told to make it or made it after the word."""
@@ -569,8 +614,12 @@ def owns(r, f, job=None, others=None, now=None) -> bool:
         return True
     if p.name.lower() in LISTS:
         return False
-    mine = like(what, p.stem)
-    if any(like(x["what"], p.stem) > max(mine, FIT - 0.01) for x in (rivals(r, now) if others is None else others)):
+    if p.suffix.lower() in TEXT and _p("inner").search(p.stem) and not _p("inner").search(what) or job and given(job, p):
+        return False
+    mine, others = like(what, p.stem), rivals(r, now) if others is None else others
+    if any(like(x["what"], p.stem) > max(mine, FIT - 0.01) for x in others):
+        return False
+    if any(sha(p) and sha(p) in [*((x.get("sent") or {}).get("shas") or []), (x.get("sent") or {}).get("sha"), x.get("sha")] for x in others if x["state"] != "open"):
         return False
     ours = bool(job) and like(what, task(job)) >= FIT
     if ours and str(p) in told_files(job):          # the place agreed with the work behind it
@@ -923,7 +972,8 @@ def facts(d, r, job) -> dict:
         return {"state": "paused", "why": i18n.t("server.promise.why_paused", project=job["project"]), "ends": 0}
     import eta
     est = eta.estimate(job)
-    return {"state": "live", "why": i18n.t("server.promise.why_live", project=job["project"]), "ends": est.get("end") or 0}
+    why = i18n.t("server.promise.why_resumed" if r.get("taken") == job["id"] else "server.promise.why_live", project=job["project"], id=job["id"])
+    return {"state": "live", "why": why, "ends": est.get("end") or 0}
 
 
 def rule(r, f, now) -> tuple:
@@ -1014,8 +1064,47 @@ def stuck(d, r, job, why, tell, now):
     put(r["id"], stuck=ledger.now_iso(now), stuck_why=why)
 
 
+def take_up(d, r, job):
+    """The work ended with nothing handed over and the time is not near: its session goes on, nothing is said yet."""
+    nxt, why = resume(d, r, job)
+    put(r["id"], taken=nxt["id"] if nxt and not nxt.get("bound") else "-", took=(r.get("took") or 0) + 1)
+    if why:
+        print(f"promises: {r['id']} not taken up: {why}", file=sys.stderr)
+
+
+def onward(d, r, job, ask, tell, now):
+    """Put to him already: work that ended is taken up again, SLIPS_MAX times at
+ most; once it runs again after a stop he is told one new time, never a second."""
+    if not job or job["status"] not in d.LIVE:
+        if not r.get("idle") or r.get("runs"):
+            put(r["id"], idle=True, runs=0)
+        since = max(ledger.ts_of((job or {}).get("finished") or r["stuck"]) + 90, r.get("retry") or 0)
+        if (job or {}).get("status") != "aborted" and (r.get("took") or 0) < SLIPS_MAX and now > since:
+            put(r["id"], retry=now + 1800)
+            take_up(d, r, job)
+        return
+    if job.get("paused") or job["status"] == "queued":
+        if not r.get("idle") or r.get("runs"):
+            put(r["id"], idle=True, runs=0)
+        return
+    if r.get("again") or not r.get("idle"):
+        return
+    if not r.get("runs"):
+        return put(r["id"], runs=now)
+    local = datetime.fromtimestamp(now, localtz.zone())
+    if now - r["runs"] < RUN_S or local.hour >= NIGHT[0] or local.hour < NIGHT[1]:
+        return
+    look_ahead(d, r, job, ask, now)
+    r = next((x for x in load()["rows"] if x["id"] == r["id"]), r)
+    at = round_up(max(r["ahead"]["at"], now + STEP_MIN * 60))
+    tell(r["chan"], i18n.t("server.promise.again", what=r["what"], at=clock(at)))
+    put(r["id"], at=at, again=ledger.now_iso(now), moves=[*r["moves"], {"from": r["at"], "to": at, "why": "again", "msg": "", "at": ledger.now_iso(now)}][-30:])
+
+
 def late(d, r, job, tell, now):
-    """Say the new time and the reason, once per time; the record moves with it."""
+    """Say the new time and the reason, once per time; the record moves with it. What the chat already has is not late."""
+    if handed(d, r, job):
+        return None
     a = r.get("ahead") or {}
     if a.get("for") != r["at"] or a.get("keeps"):   # nothing read in time, or it was thought to be on time
         f = facts(d, r, job)
@@ -1111,6 +1200,8 @@ def one_step(d, r, tell, busy, ask, now):
     if not job and (now >= r["at"] - lead or r["slips"]) and timed(d, r).get("job"):      # the clock started it: its job is the work
         r = put(r["id"], job=timed(d, r)["job"]) or r
         job = leaf(d, r)
+    if handed(d, r, job):
+        return None
     if now >= r["at"] - lead and (not job or job["status"] not in d.LIVE) and not r["files"]:
         r = found(d, r, now)
         job = leaf(d, r)
@@ -1128,13 +1219,15 @@ def one_step(d, r, tell, busy, ask, now):
     done = job and job["status"] == "done" and job.get("notified")
     if r["kind"] == "words" and done:               # its report is the answer, and it is in the chat
         return close(r["id"], via="report")
-    if r.get("stuck"):                              # put to him already: no more new times, the piece still goes out
-        return None
+    if r.get("stuck"):
+        return onward(d, r, job, ask, tell, now)
     gone = r.get("job") and not r["slips"] and (not job or job["status"] not in d.LIVE) and now - ledger.ts_of((job or {}).get("finished") or "") > 90 and not places(r, job)
     if (not job or job["status"] not in d.LIVE) and settling(r, job, now):
         return None
-    if now >= r["at"] or gone:
+    if now >= r["at"]:
         return late(d, r, job, tell, now)
+    if gone and now < r["at"] - lead:               # 12/23: hours to go, an ended job is no reason to say it is late
+        return None if r.get("taken") or job and job["status"] == "aborted" else take_up(d, r, job)
     a = r.get("ahead") or {}
     if now >= r["at"] - lead and a.get("for") != r["at"]:
         look_ahead(d, r, job, ask, now)

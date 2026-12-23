@@ -474,5 +474,8 @@
   "server.modules.not_enabled": "Not turned on.",
   "server.modules.enabled": "{name} is on.",
   "server.modules.disabled": "{id} is off. Its data stays.",
-  "server.timeline_auto.chat_detail": "discussed in chat"
+  "server.timeline_auto.chat_detail": "discussed in chat",
+  "server.push.exam": "{n} kept while you were in a test or an interview, all in the chat:",
+  "server.push.exam_mixed": "{n} kept while you were in a test or an interview (those from scripts in full, the rest in the chat):",
+  "server.push.exam_more": "{n} more in the chat"
 }

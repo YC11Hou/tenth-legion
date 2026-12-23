@@ -14,7 +14,8 @@ others are notified (Mac App in front, iPhone app in the background → the iPho
  needs the APNs key of the Apple developer account (ledger M0004); once APNs reaches the phone the bridge stays unused.
 In front (front): a paired app with fg and its socket alive, or a page (web/presence.py: desktop web, TenthLegion.app,
 phone web, the iPhone app's page) tied to its device by paired id / session digest / iPhone UA. Messages close together (one turn) are merged into one notification; machine status lines (scheduler / liveness)
-never notify. Every send is read back from chat.db and logged in state/link/notify.jsonl.
+never notify. While he is in a test or an interview (core/examtime.py) nothing goes out: batches wait on disk and
+become one notification that lists every one of them once it is over. Every send is read back from chat.db and logged in state/link/notify.jsonl.
 """
 import asyncio
 import json
@@ -26,9 +27,10 @@ import subprocess
 import tempfile
 import time
 import uuid
+from datetime import datetime
 from pathlib import Path
 
-from core import i18n  # interface language (tenthlegion/ is on sys.path wherever link runs)
+from core import examtime, i18n, localtz  # interface language (tenthlegion/ is on sys.path wherever link runs)
 
 from . import pushroute
 from .webpush import WebPush
@@ -38,6 +40,8 @@ log = logging.getLogger("link")
 QUIET_S = 8          # a batch goes out once no new message came for this long...
 MAX_WAIT_S = 30      #... or this long after its first message
 RETRY_S, RETRY_MAX_S, GIVE_UP_S = 30, 600, 12 * 3600      # a batch no channel took (the network was away) goes out later
+EXAM_LOOK_S = 5      # how often what waits for the end of a test is looked at
+EXAM_ROWS, EXAM_CHARS = 30, 900   # its one notification: lines at most, and characters over all of them
 PREVIEW = 120        # characters of the first one or two sentences
 NOISE = ("⏸", "▶️", "▶", "🔁", "➡️", "↪️")   # governor / liveness / backlog status lines, ~140 a day
 CHAT_DB = Path.home() / "Library/Messages/chat.db"
@@ -82,9 +86,27 @@ def is_noise(text: str) -> bool:
 
 def compose(items: list) -> tuple:
     """Only the current reply belongs in a preview. Conversation ids route taps, never supply display text."""
+    if any(i.get("held") for i in items):
+        return i18n.t("server.notify.title"), kept(items)
     first = items[0]
     more = i18n.t("server.push.more", n=len(items) - 1) if len(items) > 1 else ""
     return i18n.t("server.notify.title"), preview(first.get("text")) + more
+
+
+def kept(items: list) -> str:
+    """Every message that waited for the end of a test or an interview, one line each with its time. One a script sent
+ (full) stands in no chat: it is never left out and shows its whole text."""
+    wide = max(28, min(PREVIEW, EXAM_CHARS // len(items)))
+    full = [n for n, i in enumerate(items) if i.get("full")]
+    rest = [n for n, i in enumerate(items) if not i.get("full")][:max(0, EXAM_ROWS - len(full))]
+    rows = [items[n] for n in sorted(full + rest)]
+    out = [i18n.t("server.push.exam_mixed" if full else "server.push.exam", n=len(items))]
+    for n, i in enumerate(rows, 1):
+        at = datetime.fromtimestamp(i["at"], localtz.zone()).strftime("%H:%M ") if i.get("at") else ""
+        out.append(f"{n}. {at}{' / '.join(str(i['text']).split(chr(10))) if i.get('full') else preview(i.get('text'), wide)}")
+    if len(items) > len(rows):
+        out.append(i18n.t("server.push.exam_more", n=len(items) - len(rows)))
+    return "\n".join(out)
 
 
 class IMessage:
@@ -170,6 +192,7 @@ class Notifier:
         self.clock = clock
         self.wake = None             # asyncio.Event made in run: Python 3.9 binds it to the loop at creation
         self.sent = []               # last results, for status
+        self.look_at = 0.0           # when what waits for the end of a test is looked at next
 
     def channel(self) -> str:
         """Which way the next notification goes first: apns (key + a device token), webpush (a subscription), imessage."""
@@ -350,13 +373,52 @@ class Notifier:
             except asyncio.TimeoutError:
                 pass
             self.wake.clear()
-            if self.due():
-                try:
-                    await self.flush()
-                except Exception as e:      # a failed send never stops the loop
-                    log.warning("notify flush: %s", e)
+            try:
+                await self.turn()
+            except Exception as e:      # a failed send never stops the loop
+                log.warning("notify flush: %s", e)
+
+    async def turn(self):
+        """One look of the loop: a due batch goes out, or waits on disk while he is in a test or an interview; what waited
+ goes out once that is over (after a restart too) and he is not reading Tenth Legion on his phone."""
+        due = self.due()
+        if not due and self.clock() < self.look_at:
+            return
+        self.look_at = self.clock() + EXAM_LOOK_S
+        if await asyncio.to_thread(examtime.active):
+            if due:
+                await self.keep_back()
+            return
+        inside = {i.get("id") for i in self.batch}
+        waiting = [{**i, "held": True} for i in await asyncio.to_thread(examtime.held) if i["id"] not in inside]
+        if waiting and self.clock() >= self.hold and not (await self.front())["phone"]:
+            if not self.batch:
+                self.first_at = self.clock()
+            self.batch = waiting + self.batch
+            due = True
+        if not due:
+            return
+        ids = [i["id"] for i in self.batch if i.get("held")]
+        await self.flush()
+        left = {i.get("id") for i in self.batch}
+        if ids and not left & set(ids):         # settled; one no channel took stays on disk and is tried again
+            await asyncio.to_thread(examtime.clear, ids)
+
+    async def keep_back(self):
+        items, self.batch = self.batch, []
+        if (await self.front())["phone"]:       # he is reading it there
+            self.record(items, "skipped", True, "in front")
+            return
+        now = time.time()
+        try:
+            await asyncio.to_thread(examtime.hold, [{**i, "at": i.get("at") or now} for i in items])
+        except OSError as e:
+            self.batch, self.hold = items + self.batch, self.clock() + RETRY_S
+            log.warning("notify: could not keep %d for the end of the test: %s", len(items), e)
+            return
+        self.record(items, "held", True, "a test or an interview is on")
 
     def status(self) -> dict:
         return {"channel": self.channel(), "enabled": self.enabled, "native_paired": self.native(), "bridge_missing": self.bridge.ready(),
                 "webpush_subs": self.webpush.subs.public(), "webpush_acks": self.webpush.acks(time.time() - 86400)[-3:],
-                "waiting": len(self.batch), "last": self.sent[-3:]}
+                "waiting": len(self.batch), "exam": examtime.active(), "held": len(examtime.held()), "last": self.sent[-3:]}

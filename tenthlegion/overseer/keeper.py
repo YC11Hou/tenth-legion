@@ -27,6 +27,8 @@ the result of a finished job with his requirements (judge). For every open matte
 7. not started (ledger.notyet, `cli.py next ID notyet`): his own future plan, not stuck (M0180, the user): never continued, planned, reminded or counted late, its `next` never rewritten (ledger.update); it wakes
  (wake) on his new words on it, a row of his Timeline naming it once that row has come (today's ◐, a ○ whose slot or
  work day has begun), or its --until, and is then planned once.
+ A report that comes back once everything is settled, the matter closed or not, is compared the same way
+ (view.late_back, recheck): a gap it shows opens the matter again, else the matter stays as it was.
 8. checks Tenth Legion owes (urge): a result waiting for Tenth Legion's check longer than view.VERIFY_LATE_S counts as backlog in
  every count and is taken first in the round, its own check step without the tight-Mac wait; noted once in the matter.
 Sends to the outside and paused lines are never started here: those stay with patrol.
@@ -44,7 +46,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from core import i18n, localtz, outlet, tokens
+from core import examtime, i18n, localtz, outlet, tokens
 
 from . import intake, ledger, planner, probes, promises, view
 
@@ -368,16 +370,22 @@ def _unmet(mid, n, state, kind, said, ref):
 def settle(d, it, jobs, ask, now) -> dict:
     """Verify IT against real results; returns the record as it stands afterwards."""
     mid, a = it["id"], acts(it["id"])
-    judged = a.get("judged") or []
+    judged, over = a.get("judged") or [], {j["id"] for j in view.late_back(d, it, jobs)}
     ended = [j for j in sorted(jobs, key=planner.ended) if j["status"] not in d.LIVE and j.get("notified")
-             and (j["id"] not in judged or view.uncompared(d, j, a))]
+             and (j["id"] in over if it.get("closed") else j["id"] not in judged or view.uncompared(d, j, a))]
+    if it.get("closed") and not ended:
+        return it
+    keep = max(20, len(jobs) + 5)                   # a shorter list forgets one of many chains each round and asks again (M0102, 12/23)
     if any(probes.usable(r.get("probe")) for r in it["reqs"]) and (ended or now - a.get("probed", 0) >= PROBE_EVERY_S):
-        if probe_reqs(it, now):
+        if probe_reqs(it, now, force=bool(over)):
             it = ledger.load(mid)
     for j in ended:
-        todo = [r for r in it["reqs"] if r["state"] in ("open", "claimed", "him") and not probes.usable(r.get("probe"))]
+        met = [r for r in it["reqs"] if j["id"] in over and view.after_met(r, j) and not probes.usable(r.get("probe"))]
+        todo = [r for r in it["reqs"] if r["state"] in ("open", "claimed", "him") and not probes.usable(r.get("probe"))] + met
         if todo and (view.job_state(d, j) in ("done", "him") or view.uncompared(d, j, a)):
             if getattr(ask, "spent", bool)():       # nobody answers this round: the facts are not read for nothing
+                break
+            if met and a.get("judge_fail", 0) >= 3 and now - (a.get("miss") or 0) < OWN_TIGHT_S:      # no own step takes it: asked again, but seldom
                 break
             budget(now, "done", free=True)          # a result is compared whatever is left of the day: each job once
             try:
@@ -385,21 +393,24 @@ def settle(d, it, jobs, ask, now) -> dict:
             except Exception as e:                  # noqa: BLE001 (asked again at the next ticks; left to Tenth Legion only when others do get answers)
                 n, since = a.get("judge_fail", 0) + (not isinstance(e, Down)), a.get("judge_since") or now
                 act(mid, judge_fail=n, judge_since=since, error=f"{ledger.now_iso(now)} {type(e).__name__}"[:120])
-                if n < 3 or (ledger.meta().get("model") or {}).get("ok", 0) <= since:
+                if met or n < 3 or (ledger.meta().get("model") or {}).get("ok", 0) <= since:
                     break
                 ans = None
-                act(mid, unjudged=((a.get("unjudged") or []) + [j["id"]])[-20:])
+                act(mid, unjudged=((a.get("unjudged") or []) + [j["id"]])[-keep:])
             if ans:
                 if j["id"] in (a.get("unjudged") or []):    # judged now: no longer counted as an unread return
                     a = dict(a, unjudged=[x for x in a["unjudged"] if x != j["id"]])
                     act(mid, unjudged=a["unjudged"])
                 try:
-                    apply(it, j, todo, ans, ask, now)
+                    if len(todo) > len(met):
+                        apply(it, j, [r for r in todo if r not in met], ans, ask, now)
+                    if met:
+                        recheck(it, j, met, ans, ask, now)
                 except Exception as e:              # noqa: BLE001 (an answer that cannot be written is asked once, never every round)
                     act(mid, error=f"{ledger.now_iso(now)} judge answer {type(e).__name__}"[:120])
                 it = ledger.load(mid)
-        judged = ([x for x in judged if x != j["id"]] + [j["id"]])[-20:]
-        a = dict(a, judged=judged, compared=([x for x in a.get("compared") or [] if x != j["id"]] + [j["id"]])[-20:])
+        judged = ([x for x in judged if x != j["id"]] + [j["id"]])[-keep:]
+        a = dict(a, judged=judged, compared=([x for x in a.get("compared") or [] if x != j["id"]] + [j["id"]])[-keep:])
         act(mid, judged=judged, compared=a["compared"], judge_fail=0, judge_since=0)
     return it
 
@@ -408,7 +419,8 @@ def judge_request(it, job, todo) -> str:
     said = "\n".join(f"- {s['at'][5:16]} {s['words']}" for s in it["said"])
     reqs = "\n".join(f"{r['n']}. ({r['state']}) {r['text']}" for r in todo)
     return i18n.t("prompts.overseer.judge_request", title=it["title"], said=said, reqs=reqs, job=job["id"],
-                  result=(job.get("result") or "")[:4000], facts=facts(job))
+                  result=(job.get("result") or "")[:4000], facts=facts(job)) \
+        + (i18n.t("prompts.overseer.judge_settled") if any(r["state"] == "met" for r in todo) else "")
 
 
 def apply(it, job, todo, ans, ask, now):
@@ -435,10 +447,48 @@ def apply(it, job, todo, ans, ask, now):
         ledger.set_req(it["id"], x["n"], state, x.get("how") or "", why or x.get("result") or "", ref, job.get("cwd"), asked if state == "met" else "", shown)
         if x["n"] in seen:
             remember(it["id"], x["n"], evidence(ref, job.get("cwd")), now)
-    if not wrote:
-        return
+    if not wrote and not (ans.get("next_who") == "him" and (job.get("supervise") or {}).get("verdict") == "need_user"):
+        return                                      # nothing new; a job that ended on his step still names it
     nxt = {"who": ans.get("next_who") or "tenthlegion", "what": ledger._clip(ans.get("next"), 80)}
     ledger.update(it["id"], lambda r: None if ledger.notyet(r) else r.update(next=None if nxt["who"] == "none" else nxt))
+
+
+def recheck(it, job, met, ans, ask, now):
+    """JOB came back after MET were settled. Only a gap that can be looked up opens the matter again: the report says so
+ in words that stand in it, or the opened result differs from what he asked and shows it. Anything else is noted."""
+    if job["id"] in ledger.barred(ledger.load(it["id"])):
+        return
+    by, cwd, gaps, loose = {r["n"]: r for r in met}, job.get("cwd"), {}, ""
+    rows = [x for x in ans.get("reqs") or [] if x.get("n") in by and x.get("state") in ("met", "claimed", "open", "him")]
+    looked = review(it, [x for x in rows if x["state"] in ("met", "claimed")], cwd, ask, now)
+    for x in rows:
+        ref, said = f"job:{job['id']}", ledger.norm(x.get("report"))
+        if x["state"] in ("open", "him"):
+            state, what = x["state"], x.get("result") or ""
+            shown = len(said) >= ANSWER_MIN and said in ledger.norm(job.get("result"))
+        else:
+            state, _, seen, what = looked[x["n"]]
+            if state != "open":
+                continue
+            ref, text, parts = x.get("ref") or ref, ledger.norm(open_result(x.get("ref"), cwd)), [ledger.norm(p) for p in seen.split(" / ")]
+            shown = all(len(p) >= ANSWER_MIN and p in text for p in parts)
+        if shown:
+            gaps[x["n"]] = (state, {"at": ledger.now_iso(), "how": ledger._clip(x.get("how"), 120), "result": ledger._clip(what, 160), "ref": ref})
+        else:
+            loose = loose or what
+    if not gaps:
+        ledger.update(it["id"], lambda r: ledger.note(r, f"{job['id']} came back after it was settled, compared: still holds" + (f"; not shown in the report: {loose}" if loose else "")))
+        return
+    first = next(iter(gaps.values()))
+    who = "him" if any(s == "him" for s, _ in gaps.values()) else ans.get("next_who")
+    nxt = {"who": who if who in ("agent", "him") else "tenthlegion", "what": ledger._clip(ans.get("next") or first[1]["result"], 80)}
+
+    def go(r):
+        for q in r["reqs"]:
+            if q["n"] in gaps:
+                q.update(state=gaps[q["n"]][0], proof=gaps[q["n"]][1])
+        r.update(closed=None, next=nxt)
+    ledger.update(it["id"], go, f"reopened: {job['id']} came back after it was settled, req {', '.join(map(str, gaps))}: {first[1]['result']}")
 
 
 def own_proof(it, job, req, state, x):
@@ -948,6 +998,8 @@ def own_step(d, it, now, jobs, run=None, checks_only=False) -> bool:
 
 def engaged() -> bool:
     """He is in an interview / a test, or asked for quiet: nothing of Tenth Legion's own starts and no line is sent."""
+    if examtime.active():
+        return True
     import frontgate            # dispatch/, on sys.path once the service or the CLI runs
     import tripjob
     gate = frontgate.status()
@@ -994,6 +1046,8 @@ def finish(d, it, jobs, now, ask=None) -> list:
     if not it.get("closed"):
         if any(r["state"] not in ledger.SETTLED for r in it["reqs"]) \
                 or any(view.job_state(d, j) in ("live", "paused", view.WAIT_EXT) for j in jobs):
+            return []
+        if view.late_back(d, it, jobs):             # its last report is not compared yet
             return []
         it = ledger.close(it["id"], i18n.t("server.overseer.closed_by", n=len([r for r in it["reqs"] if r["state"] == "met"])))
     key = "done@" + it["closed"]["at"][:16]         # reopened and closed again: said again
@@ -1101,11 +1155,33 @@ def owns(d, job) -> bool:
                and not gated(d, it, job) for it in parents)
 
 
+def follow_lines(d, every):
+    """The round a standing line runs now belongs to the matter an earlier round of that line is on, or that its task names
+ (M0144, 12/23: the round of the day was on no matter). A line taken off a matter by hand stays off."""
+    rounds = [j for j in d.live_jobs() if j.get("standing")]
+    line = lambda i: next((x.get("standing") for x in [_job(d, i)] if x), None)        # noqa: E731
+    for it in every if rounds else []:
+        if it.get("closed"):
+            continue
+        off, on = {line(i) for i in ledger.barred(it)}, {line(i) for i in it["jobs"]}
+        for j in rounds:
+            named = re.search(rf"(?<![A-Za-z0-9]){it['id']}(?!\d)", j.get("prompt") or "")
+            if j["standing"] not in off and (named or j["standing"] in on) and not view.roots(d, j) & set(it["jobs"]):
+                ledger.add_job(it["id"], j["id"])
+
+
+def _job(d, i):
+    try:
+        return d.read_job(i)
+    except d.DispatchError:
+        return None
+
+
 def urge(now) -> set:
     """Matters whose check Tenth Legion has owed for over view.VERIFY_LATE_S (read from the last index): taken first this round,
  each noted once per result it waits on."""
     rows = (ledger.read_json(ledger.home() / "index.json") or {}).get("rows") or []
-    late = {r["id"]: r.get("since") or r["back"] for r in rows if not r.get("closed") and view.late(r, now)}
+    late = {r["id"]: r.get("since") or r["back"] for r in rows if view.late(r, now)}
     for mid, since in late.items():
         if acts(mid).get("urged") != since:
             act(mid, urged=since)
@@ -1134,7 +1210,12 @@ def tick(d, ask=None, now=None) -> list:
         ledger.edit_meta(lambda m: m.update(intake_error=f"{ledger.now_iso(now)} {type(e).__name__}: {e}"[:200]))
     table = None
     missed = {k: v.get("miss", 0) for k, v in (ledger.meta().get("acts") or {}).items()}
-    every = ledger.items()
+    every, stay = ledger.items(), set()
+    try:
+        follow_lines(d, every)
+        every = ledger.items()
+    except Exception as e:                          # noqa: BLE001 (placing a round never stops the rest)
+        ledger.edit_meta(lambda m: m.update(lines_error=f"{ledger.now_iso(now)} {type(e).__name__}: {e}"[:200]))
     try:
         rows = notyet_rows(every, now)
     except Exception:                               # noqa: BLE001 (an unreadable Timeline wakes nothing)
@@ -1143,7 +1224,13 @@ def tick(d, ask=None, now=None) -> list:
         _round["mid"] = it["id"]
         try:
             jobs = view.leaves(d, it)
-            if not it.get("closed"):
+            if it.get("closed"):
+                it = settle(d, it, jobs, ask, now)
+                if any(j["status"] in d.LIVE or j["status"] == "done" and not j.get("notified") for j in jobs) or view.late_back(d, it, jobs):
+                    stay.add(it["id"])              # its job is still to come back: at hand until that was compared
+                if not it.get("closed"):
+                    continue                        # open again: taken up in the next round
+            else:
                 if table is None and any(j["status"] in d.LIVE for j in jobs):
                     table = d.governor.process_table(envs=False)
                 if not any(j["status"] in d.LIVE for j in jobs) and intake.link(d, it, jobs):
@@ -1187,7 +1274,7 @@ def tick(d, ask=None, now=None) -> list:
         if not bad["restored"]:
             intake.recall(bad["id"])
         out.append((None, i18n.t("server.overseer.restored" if bad["restored"] else "server.overseer.damaged", id=bad["id"])))
-    gone = ledger.archive(now)
+    gone = ledger.archive(now, keep=stay)
     ledger.edit_meta(lambda m: (m.update(tick_at=time.time()), [m.get("acts", {}).pop(i, None) for i in gone]) and None)
     if len(over) > 1:                               # several at once are one message
         over = [(over[0][0], "\n".join(t for _, t in over))]

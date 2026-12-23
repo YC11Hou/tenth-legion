@@ -14,7 +14,7 @@ import urllib.request
 from datetime import timedelta
 from pathlib import Path
 
-from core import i18n
+from core import examtime, i18n
 from core.config import STATE_DIR
 
 from .base import Channel, multipart, split_message, urlopen
@@ -123,9 +123,16 @@ class Discord(Channel):
 
     # Sending, typing and downloads go over REST so one-shot commands (--send, --grant) work without the
     # gateway client; the client is only ever used to receive.
+    def flags(self):
+        """4 = no link previews; 4096 = delivered without a push to his phone, while he is in a test or an interview."""
+        return 4 | (4096 if examtime.active() else 0)
+
     def send(self, chat_id, text):
+        flags = self.flags()
+        if flags & 4096 and chat_id == self._hb_id != self._chat_id:
+            examtime.hold([{"text": text}])     # chat lines reach link/notify.py by the web page, a heartbeat report only here
         for chunk in split_message(text, DISCORD_MAX_LEN):
-            discord_rest(self.token, "POST", f"/channels/{chat_id}/messages", {"content": chunk, "flags": 4})
+            discord_rest(self.token, "POST", f"/channels/{chat_id}/messages", {"content": chunk, "flags": flags})
 
     def send_rich(self, chat_id, reply):
         """Text first, then every media item as an attachment of one message (images show inline in Discord)."""
@@ -136,7 +143,7 @@ class Discord(Channel):
         if text.strip():
             self.send(chat_id, text)
         if fits:
-            payload = {"content": "", "flags": 4,
+            payload = {"content": "", "flags": self.flags(),
                        "attachments": [{"id": i, "filename": m.path.name, **({"description": m.caption[:1000]} if m.caption else {})}
                                        for i, m in enumerate(fits)]}
             discord_upload(self.token, f"/channels/{chat_id}/messages", payload,
@@ -146,7 +153,7 @@ class Discord(Channel):
         """The router's notice with one button per reroute target; a click arrives as `/reroute <id> <target>`."""
         buttons = [{"type": 2, "style": 2, "custom_id": f"{REROUTE_PREFIX}{rec['id']}:{t}"[:100],
                     "label": i18n.t("server.discord.reroute_button", v1=i18n.t('server.router.tenthlegion_duty') if t == 'tenthlegion' else t)[:80]} for t in options[:5]]
-        body = {"content": text[:DISCORD_MAX_LEN] + i18n.t("server.discord.reroute_hint", id=rec['id']), "flags": 4}
+        body = {"content": text[:DISCORD_MAX_LEN] + i18n.t("server.discord.reroute_hint", id=rec['id']), "flags": self.flags()}
         if buttons:
             body["components"] = [{"type": 1, "components": buttons}]
         discord_rest(self.token, "POST", f"/channels/{chat_id}/messages", body)

@@ -113,7 +113,7 @@ def phase(rec, place) -> dict:
         return {}
     if not rec.get("paused"):
         return {"phase": "doing"}
-    return {"phase": "paused" if rec.get("started") else "queued", "ahead": place.get(rec["id"], 0)}
+    return {"phase": "paused" if rec.get("started") and dispatch.governor.begun(rec) else "queued", "ahead": place.get(rec["id"], 0)}
 
 
 class JobTraces:

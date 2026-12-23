@@ -115,6 +115,8 @@ def rate(samples, now, minutes, key="seven_day"):
     since = now - timedelta(minutes=minutes)
     rows = [(datetime.fromisoformat(s["at"]), s[key]["used"]) for s in samples if s.get("ok") and s.get(key)]
     inside = [r for r in rows if r[0] >= since]
+    if len(inside) == 1:        # readings 15 min apart: the one just before the window closes a short one
+        inside = [r for r in rows if since - timedelta(minutes=minutes) <= r[0] < since][-1:] + inside
     if len(inside) < 2 or (inside[-1][0] - inside[0][0]).total_seconds() < minutes * 30:
         return None
     # A window reset drops the number; only a rise counts as burn.

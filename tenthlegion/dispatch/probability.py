@@ -67,6 +67,9 @@ FILLER_EN = re.compile(r"\b(case|scenario|if|at|is|the|line)\b", re.I)
 NOISE = re.compile(r"[\s\d.%\uff05=\uff1d<>\u2264\u2265~\uff5e\-\u2014\u2013:\uff1a,\uff0c\u3001;\uff1b()\uff08\uff09\[\]\u3010\u3011/|*`'\"\u201c\u201d\u300c\u300d]+")
 URLISH = re.compile(r"^(https?://)?(www\.)?|[?#].*$|/+$", re.I)
 
+# Layout, not prose: HTML tags (<img style='width:62%'>), link targets and bare addresses (%20-style escapes).
+MARKUP = re.compile(r"</?[A-Za-z][^<>]*>|(?<=\])\([^()\s]*\)|https?://[^\s<>()|\u3000-\u9fff\uff00-\uffef]+")
+
 
 def asks(text) -> bool:
     """The request asks for a probability / risk judgement (quoted text is ignored)."""
@@ -75,8 +78,8 @@ def asks(text) -> bool:
 
 def concludes(text, matrix=None) -> bool:
     """TEXT states a probability or risk conclusion. MATRIX: read it as (the relay of) a decision-matrix report, where a
- bare percentage is no conclusion; None = decide from TEXT itself."""
-    plain = QUOTED.sub(" ", text or "")
+ bare percentage is no conclusion; None = decide from TEXT itself. Percent signs inside markup never count."""
+    plain = QUOTED.sub(" ", MARKUP.sub(" ", text or ""))
     if not (has_matrix(text) if matrix is None else matrix):
         return bool(CONCLUDE.search(plain))
     return bool(NEAR.search(plain)) or any(not BARE.fullmatch(m.group()) for m in CONCLUDE.finditer(plain))

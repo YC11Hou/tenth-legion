@@ -81,7 +81,7 @@
 .msg .rich-file:hover { border-color: var(--hair-2); background: var(--surface-2); }
 .msg .rich-file:active { transform: scale(var(--press)); }
 .rf-icon { position: relative; flex: none; display: grid; place-items: center; width: var(--sp-10); height: var(--sp-12); border-radius: var(--r-s); color: var(--white); background: var(--rf, var(--file)); }
-.rf-icon svg { position: absolute; inset: var(--sp-2) var(--sp-2) auto; width: var(--icon-m); height: var(--icon-m); fill: none; stroke: var(--white); stroke-width: var(--line-m); stroke-linejoin: round; }
+.rf-icon svg { position: absolute; top: var(--sp-2); left: calc((100% - var(--icon-m)) / 2); width: var(--icon-m); height: var(--icon-m); fill: none; stroke: var(--white); stroke-width: var(--line-m); stroke-linejoin: round; }
 .rf-icon b { position: absolute; bottom: var(--sp-1); left: 0; right: 0; text-align: center; font: 600 var(--fs-s)/1 -apple-system, BlinkMacSystemFont, sans-serif; letter-spacing: .3px; }
 .rf-icon[data-family="pdf"] { --rf: var(--file-pdf); }
 .rf-icon[data-family="word"] { --rf: var(--file-word); }
@@ -91,7 +91,7 @@
 .rf-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .rf-name { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: var(--fs-m); font-weight: 600; line-height: 1.4; word-break: break-word; }
 .rf-keep { white-space: nowrap; }
-.rf-meta { font-size: var(--fs-s); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.rf-meta { font-size: var(--fs-s); line-height: 1.4; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .rf-go { flex: none; display: grid; color: var(--text-3); }
 .rf-go svg { width: var(--icon-m); height: var(--icon-m); fill: none; stroke: currentColor; stroke-width: var(--line-m); stroke-linecap: round; stroke-linejoin: round; }
 
@@ -137,7 +137,7 @@
 .fv-empty small { font-size: var(--fs-s); line-height: var(--lh-s); }
 .fv-empty p { margin: var(--sp-2) 0 0; font-size: var(--fs-l); font-weight: 600; color: var(--text); }
 .fv-empty .rf-icon { width: var(--sp-14); height: var(--sp-16); }
-.fv-empty .rf-icon svg { inset: var(--sp-3) var(--sp-4) auto; width: var(--icon-l); height: var(--icon-l); stroke-width: var(--line-l); }
+.fv-empty .rf-icon svg { top: var(--sp-3); left: calc((100% - var(--icon-l)) / 2); width: var(--icon-l); height: var(--icon-l); stroke-width: var(--line-l); }
 
 /* desktop (not the phone form): cards as the pages' cards — a half-pixel ring, 16 px corners, no drop shadow (DESIGN.md 2.6) */
 @media (min-width: 768px) {

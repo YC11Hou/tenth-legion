@@ -1,13 +1,13 @@
 /* SPDX-License-Identifier: MIT */
 /* Ledger panel (general ledger, js/overseer.js): a line on top of the Agent panel and the sheet behind it; colours from app.css tokens. */
-.ov-bar { display: flex; align-items: baseline; gap: var(--sp-2); width: 100%; min-height: var(--sp-9); padding: var(--sp-2) var(--sp-3); border: 0; border-bottom: var(--line-1) solid var(--hair); background: none;
+.ov-bar { display: flex; align-items: baseline; gap: var(--sp-2); width: 100%; min-height: var(--sp-9); padding: calc((var(--sp-9) - 1lh) / 2) var(--sp-3) var(--sp-2); border: 0; border-bottom: var(--line-1) solid var(--hair); background: none;
   font: inherit; font-size: var(--fs-s); line-height: 1.5; text-align: left; color: var(--text-2); cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .ov-bar b { flex: none; font-weight: 600; color: var(--text); }
 .ov-bar span { min-width: 0; overflow-wrap: anywhere; }
 .ov-bar:hover { background: var(--surface-2); }
 .rail .ov-bar { flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-5); }
 
-#sheet-body > .ov-sheet { margin-right: 0; }
+#sheet-body > .ov-sheet { --ov-tag: 92px; margin-right: 0; }   /* one column of tags, so titles and what is asked under them start on one line */
 .ov-sheet h2 { margin: 0 var(--sp-10) 0 0; font-size: var(--fs-l); font-weight: 600; }
 .ov-sheet h3, .ov-done > summary { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-6) 0 var(--sp-2); font-size: var(--fs-m); font-weight: 600; color: var(--text); }
 .ov-sheet :is(h3, .ov-done > summary) i { font-style: normal; font-weight: 500; color: var(--text-3); font-variant-numeric: tabular-nums; }
@@ -17,7 +17,7 @@
 .ov-sub { margin: var(--sp-1) 0 0; font-size: var(--fs-s); color: var(--text-3); }
 .ov-list, .ov-reqs { list-style: none; margin: 0; padding: 0; }
 .ov-row { border-top: var(--line-1) solid var(--hair); }
-.ov-row summary { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: var(--sp-2); align-items: baseline; min-height: var(--sp-11); padding: var(--sp-3) 0; }
+.ov-row summary { display: grid; grid-template-columns: var(--ov-tag) minmax(0, 1fr) auto; gap: var(--sp-2); align-items: baseline; min-height: var(--sp-11); padding: var(--sp-3) 0; }
 .ov-main b { display: block; font-size: var(--fs-m); font-weight: 600; line-height: 1.5; color: var(--text); overflow-wrap: anywhere; }
 .ov-main > span { display: block; margin-top: var(--sp-1); font-size: var(--fs-s); line-height: 1.5; color: var(--text-2); overflow-wrap: anywhere; }
 .ov-n { font-size: var(--fs-s); color: var(--text-3); font-variant-numeric: tabular-nums; }
@@ -29,7 +29,7 @@
 .ov-body { padding: 0 0 var(--sp-3); }
 .ov-body blockquote { margin: 0 0 var(--sp-2); padding: var(--sp-1) 0 var(--sp-1) var(--sp-3); border-left: var(--line-2) solid var(--hair-2); font-size: var(--fs-m); line-height: 1.6; color: var(--text); overflow-wrap: anywhere; }
 .ov-body blockquote time { display: block; font-size: var(--fs-s); color: var(--text-3); font-variant-numeric: tabular-nums; }
-.ov-reqs li { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: var(--sp-2); align-items: baseline; padding: var(--sp-2) 0; font-size: var(--fs-m); line-height: 1.5; }
+.ov-reqs li { display: grid; grid-template-columns: var(--ov-tag) minmax(0, 1fr); gap: var(--sp-2); align-items: baseline; padding: var(--sp-2) 0; font-size: var(--fs-m); line-height: 1.5; }
 .ov-reqs b { font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
 .ov-reqs p { margin: var(--sp-1) 0 0; font-size: var(--fs-s); color: var(--text-3); overflow-wrap: anywhere; }
 .ov-jobs { margin: 0; font-size: var(--fs-s); overflow-wrap: anywhere; }

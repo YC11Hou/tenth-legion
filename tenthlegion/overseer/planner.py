@@ -152,7 +152,7 @@ def due(d, it, jobs, judged, now) -> bool:
         return False
     for j in jobs:
         st = view.job_state(d, j)
-        if st in ("live", "paused", view.WAIT_EXT) or j.get("net_held") or j.get("standing"):
+        if st in ("live", "paused", view.WAIT_EXT) or j.get("net_held") or view.line_on(d, j):
             return False
         if st == "stopped" and now - ledger.ts_of(j.get("finished") or j["created"]) < STOPPED_S:
             return False

@@ -18,6 +18,7 @@
   "server.tokens.source.standing": "standing lines",
   "server.tokens.source.supervise": "supervisor",
   "server.tokens.source.told": "job conclusions",
+  "server.tokens.source.releases": "industry releases",
   "server.tokens.source.heartbeat": "heartbeat",
   "server.tokens.source.subagent": "subagents",
   "server.tokens.source.other": "other small calls"

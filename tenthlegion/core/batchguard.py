@@ -8,13 +8,17 @@ source itself. WORKS is the one register of the service's heavy background work.
 2. lines fseventsd CPU, CPU idle, pages a second taken out of the memory compressor or swapped out, MB available (LINES), some
  readings together (NEED) -> an episode.
 3. source the unit that made most of what is short: file events under the folders it works in (files), CPU time (cpu), page faults or
- growth (mem). Calls alone name a program that only reads: a grep was paused for another worktree's tests. A unit is a
- work of WORKS, a command an agent or the heartbeat runs, or an unlisted child of the service.
+ growth (mem). What comes back out of the compressor is the kernel's own count for each process (Meter): resident less grown read 0 for
+ one that takes pages back while it asks for more (75 % of a burst, booked as "outside: claude"). Calls alone name a program that only reads: a grep was paused for another worktree's tests. A unit is a
+ work of WORKS, a command an agent or the heartbeat runs with the browsers it opened, an agent's own session, or an unlisted child of
+ the service. Each episode keeps what every owner took (owners), ours that is never pressed and his apps too (whose).
 4. steps lower -> pause (its source) -> all (every work, every busy unit) -> end (works that may simply run again),
  STEP_S apart while still over a line; files and memory start at pause, a lower priority hardly helps there. A process with a lock file open goes on.
+ Each step keeps what it did to the readings 2 s later (then, worked): standing still counts only when the paging went down.
 5. calm paused units go on one at a time after CALM_S, twice as long each time the same one comes back.
-Never touched: his apps, macOS, the service, chat lanes, any claude itself, a restart of the service in progress.
-Read only: `batchguard.py` (now, source, steps, last episodes), `batchguard.py works`. Record: state/batchguard.json.
+Never touched: his apps, macOS, the service, chat lanes, the standing lines, the shared browsers, a restart of the service in progress.
+Read only: `batchguard.py` (now, source, steps, last episodes), `batchguard.py works`. Record: state/batchguard.json, all episodes of
+the last days in state/batchguard.episodes.jsonl.
 """
 from __future__ import annotations
 
@@ -23,6 +27,7 @@ import json
 import logging
 import os
 import re
+import select
 import signal
 import subprocess
 import sys
@@ -44,6 +49,7 @@ WORKS = {
     "veil": (r"\S*/core/veil\.py sweep", "ops.veil_keeper", "may_start, 10 min at most", True),
     "disk": (r"\S*/core/disk\.py sweep", "disk.Watch", "may_start, unless the disk is low", False),
     "tokens": (r"\S*/core/tokens\.py tick", "ops.token_keeper", "may_start, 1 h at most", True),
+    "releases": (r"\S*/techview/releases\.py tick", "ops.release_keeper", "may_start, 1 h at most", False),
     "app-build": (r"\S*/release/autoupdate\.py apply", "autoupdate", "heavylock (governor.over)", False),
     "drill": (r"\S*/core/batchguard\.py drill", "a drill by hand", "none", True),
 }
@@ -54,14 +60,21 @@ SELF = re.compile(PY + r"\S*/core/batchguard\.py watch\b")
 CLAUDE = re.compile(r"^\S*(?:/|^)(?:claude|codex)\s")
 APP = re.compile(r"^/(?:System|usr/libexec)/|\.app/Contents/MacOS/(?!Python)")     # an app of his an agent happened to open
 LANE = "--input-format stream-json"
+AUTO = re.compile(r"/Chrome Auto\.app/|/ms-playwright/")                 # browsers only agents use
+SHARED = re.compile(r"/social-chrome\b|-jobhunt-comms\b")                      # one login many jobs or a standing line live on
+OURS = re.compile(r"(app|macOS|other): ")                              # what `whose` puts before everything that is not Tenth Legion's
 OPEN = {"fix/mergeq-fsevents", "fix/stopgap-storm"}
 MARK = "batchguard"
 LINES = {"files": 50.0, "cpu": 8.0, "decomp": 8000.0, "swap": 1500.0, "avail": 700.0}     # as governor FSEV_TIGHT, DECOMP_TIGHT, PAGING_TIGHT; MB
 NEED = {"files": 3, "cpu": 5, "mem": 4}      # readings over the line, less those under it
 EVERY, STEP_S, CALM_S, HOLD_MAX_S, AGENT_MAX_S = 1.0, 4.0, 20.0, 300.0, 120.0
+WAKE_S, WAKE_LATE_S, SETTLE_S, MILD_MAX_S = 2.0, 5.0, 6.0, 60.0     # paused work wakes one branch at a time; with memory left it never stands longer than the last
 SLOW_S = 30.0                                # an episode longer than this is a defect to repair
 SHARE = 0.15                                 # of what all units made: less names no source
 THIRD = 0.3                                  # while memory has room: with less, pausing it changes nothing (15 %, the burst went on 10 s)
+PART = 0.1                                   # one that goes along with the source
+CRUMB = 0.03                                 # each of several that only together make a third (five agents, none with a tenth)
+KEEP_MB = 4                                  # of finished episodes on file
 DRAIN_S = 20                               # fseventsd goes on this long with what was written before its writer was paused (18 s)
 STALE_S = 15.0
 STEPS = ("lower", "pause", "all", "end")
@@ -115,6 +128,73 @@ def used(pid) -> tuple:
     return b[19], q[2] + q[3], b[13], r[9], q[1]
 
 
+def responsible(pid) -> int:
+    """The process PID works for: the pages of a browser are started by launchd, not by it."""
+    try:
+        return _lib().responsibility_get_pid_responsible_for_pid(pid)
+    except AttributeError:
+        return pid
+
+
+def decompressed() -> dict:
+    """{pid: pages the kernel took out of the compressor for it since it started}, of every process root may read."""
+    n = _lib().proc_listallpids(None, 0)
+    ids, me = (ctypes.c_int * (n + 200))(), ctypes.c_uint.in_dll(_lib(), "mach_task_self_")
+    out, b = {}, (ctypes.c_uint32 * 93)()
+    for pid in ids[:_lib().proc_listallpids(ids, ctypes.sizeof(ids))]:
+        port, size = ctypes.c_uint(0), ctypes.c_uint(93)
+        if pid <= 0 or _lib().task_read_for_pid(me, pid, ctypes.byref(port)) != 0:
+            continue
+        if _lib().task_info(port, 22, b, ctypes.byref(size)) == 0 and size.value >= 87:      # TASK_VM_INFO, from revision 5 on
+            out[pid] = b[86]
+        _lib().mach_port_deallocate(me, port)
+    return out
+
+
+def meter():
+    """`batchguard.py meter`, as root: a line in, the counts out. It reads only, and ends with the guard."""
+    os.setpriority(os.PRIO_PROCESS, 0, -15)
+    for _ in sys.stdin:
+        print(json.dumps(decompressed()), flush=True)
+
+
+class Meter:
+    """The counts from the root helper, None when there is none (no sudo without a password): then the guard estimates as before."""
+    def __init__(self, cmd=None):
+        self.cmd = cmd or ["/usr/bin/sudo", "-n", sys.executable, "-I", "-S", str(HERE), "meter"]
+        self.p, self.off = None, 0.0
+
+    def __call__(self, wait=0.5):
+        now = time.monotonic()
+        if now < self.off:
+            return None
+        try:
+            if self.p is None or self.p.poll() is not None:
+                self.p, wait = subprocess.Popen(self.cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL), 2.0
+            self.p.stdin.write(b"\n")
+            self.p.stdin.flush()
+            got, fd = b"", self.p.stdout.fileno()
+            while not got.endswith(b"\n"):
+                more = os.read(fd, 1 << 16) if select.select([fd], [], [], max(0.0, now + wait - time.monotonic()))[0] else b""
+                if not more:
+                    raise OSError("no answer")
+                got += more
+            return {int(p): n for p, n in json.loads(got).items()}
+        except (OSError, ValueError):
+            self.close()
+            self.off = now + 60
+            return None
+
+    def close(self):
+        if self.p:
+            for f in (self.p.stdin, self.p.stdout):          # it ends when nobody asks any more
+                try:
+                    f.close()
+                except OSError:
+                    pass
+            self.p = None
+
+
 def argv(pid) -> tuple:
     """(command line, DISPATCH_JOB of its environment) of PID, own processes only."""
     n, mib = ctypes.c_size_t(1 << 18), (ctypes.c_int * 3)(1, 49, pid)
@@ -129,8 +209,8 @@ def argv(pid) -> tuple:
 
 
 class Procs(dict):
-    """{pid: (parent, command)} of this user's processes;.stopped,.jobs {pid: job}."""
-    stopped, jobs = frozenset(), {}
+    """{pid: (parent, command)} of this user's processes;.stopped,.jobs {pid: job},.works {page of a browser: that browser}."""
+    stopped, jobs, works = frozenset(), {}, {}
 
 
 _seen = {}
@@ -141,7 +221,7 @@ def table() -> Procs:
     ids = (ctypes.c_int * (n + 200))()
     n = _lib().proc_listallpids(ids, ctypes.sizeof(ids))
     out, stopped, me = Procs(), set(), os.getuid()
-    out.jobs = {}
+    out.jobs, out.works = {}, {}
     for pid in ids[:n]:
         b = brief(pid) if pid > 0 else None
         if not b or b[3] != me:
@@ -153,6 +233,8 @@ def table() -> Procs:
         out[pid] = (b[0], _seen[key][0] or b[2])
         if _seen[key][1]:
             out.jobs[pid] = _seen[key][1]
+        if b[0] == 1 and "/com.apple.WebKit." in out[pid][1]:
+            out.works[pid] = responsible(pid)
         if b[1]:
             stopped.add(pid)
     for key in [k for k in _seen if k[0] not in out]:
@@ -297,28 +379,83 @@ def batches(procs, service) -> dict:
 
 def units(procs, service) -> dict:
     """{root pid: (name, pids, kind)}: kind work (batches), tool (one command under an agent's or the heartbeat's claude, or
- left behind by an agent) or child (an unlisted python the service started: lowered at most)."""
-    kids = family(procs)
+ left behind by an agent, with the claudes and browsers it started), session (an agent's own claude) or child (an unlisted
+ python the service started, a browser of an agent's: lowered at most)."""
+    kids, works = family(procs), getattr(procs, "works", {})
     out = {r: (n, pids, "work") for r, (n, pids) in batches(procs, service).items()}
     taken = {p for _, pids, _ in out.values() for p in pids}
     jobs = getattr(procs, "jobs", {})
     for p, (pp, cmd) in procs.items():
-        if p in taken or p == service or SELF.match(cmd) or CLAUDE.match(cmd) or APP.search(cmd.split(" -")[0]):
+        auto = AUTO.search(cmd.split(" -")[0])
+        if p in taken or p == service or SELF.match(cmd) or CLAUDE.match(cmd) or APP.search(cmd.split(" -")[0]) and not auto:
             continue
-        up = procs.get(pp, (0, ""))[1]
+        up, job = procs.get(pp, (0, ""))[1], jobs.get(p)
         if CLAUDE.match(up) and LANE not in up:
-            name, kind = (f"agent {jobs[p]}" if jobs.get(p) else "heartbeat"), "tool"
-        elif pp == 1 and jobs.get(p) and "/dispatch/" not in cmd[:300]:
-            name, kind = f"agent {jobs[p]}", "tool"
+            name, kind = (f"agent {job}" if job else "heartbeat"), "tool"
+        elif pp == 1 and job and "/dispatch/" not in cmd[:300]:
+            name, kind = f"agent {job}", "tool"
+        elif pp == 1 and auto and not SHARED.search(cmd):
+            name, kind = "browser", "child"
         elif pp == service and re.match(PY, cmd):
             name, kind = "service child", "child"
         else:
             continue
-        pids = tree(p, kids)
-        if service in pids or any(CLAUDE.match(procs[q][1]) or RESTART.search(procs[q][1][:400]) for q in pids):
+        pids = [q for q in tree(p, kids) if jobs.get(q, job) == job]
+        if service in pids or any(CLAUDE.match(procs[q][1]) and (not job or LANE in procs[q][1]) or RESTART.search(procs[q][1][:400]) for q in pids):
             continue
-        out[p] = (f"{name}: {os.path.basename(cmd.split(None, 1)[0]) if cmd else '?'}", pids, kind)
+        out[p] = (f"{name}: {profile(cmd) if name == 'browser' else os.path.basename(cmd.split(None, 1)[0]) if cmd else '?'}", pids, kind)
+    # a command under a claude another command started belongs to that command
+    inner = {p for r, u in out.items() for p in u[1] if p != r}
+    out = {r: u for r, u in out.items() if r not in inner}
+    inner |= set(out)
+    for p, (_, cmd) in procs.items():
+        if jobs.get(p) and p not in inner and CLAUDE.match(cmd) and LANE not in cmd:
+            out[p] = (f"agent {jobs[p]}: claude", [p], "session")
+    for q, r in works.items():
+        u = next((u for u in out.values() if r in u[1]), None)
+        if u and q not in u[1]:
+            u[1].append(q)
     return out
+
+
+def profile(cmd) -> str:
+    m = re.search(r"--user-data-dir=(.+?)(?: --|$)", cmd)
+    return os.path.basename(m[1].rstrip("/")) if m else "playwright" if "ms-playwright" in cmd else "Chrome Auto"
+
+
+def whose(pid, procs, found, service) -> str:
+    """The owner of PID in words for the record: a unit, a part of Tenth Legion that is never pressed, `app: ` his, `macOS: ` or `other: `."""
+    name = next((u[0] for u in found.values() if pid in u[1]), None)
+    if name:
+        return name
+    seen = set()
+    while pid not in seen:                       # up to whoever says whose it is
+        seen.add(pid)
+        pp, cmd = procs.get(pid, (0, ""))
+        head, job = cmd.split(" -")[0], getattr(procs, "jobs", {}).get(pid)
+        if pid == service:
+            return "service"
+        if LANE in cmd:
+            return "chat lane"
+        if AUTO.search(head):
+            return f"browser: {profile(cmd)}" if "--type=" not in cmd or pp not in procs else whose(pp, procs, found, service)
+        if job:
+            return f"agent {job}"
+        if "/TenthLegion.app/" in head:
+            return "TenthLegion.app"
+        if "/tenthlegion-workspace/" in cmd[:400] or "/mcps/" in cmd[:400] or "mcp-proxy" in cmd[:200]:
+            return f"Tenth Legion: {called(cmd)}"
+        app = re.match(r"/(?:System/)?Applications/(?:[^/]+/)?([^/]+)\.app/|.*?/([^/]+)\.app/Contents/", head)
+        if app and "Python" not in app.groups() and not head.startswith("/System/Library/"):
+            return f"app: {app[1] or app[2]}"
+        up = getattr(procs, "works", {}).get(pid, pp)
+        if up in procs and up > 1:
+            pid = up
+            continue
+        break
+    pp, cmd = procs.get(pid, (0, ""))
+    name = called(cmd) if cmd else (brief(pid) or (0, 0, "gone"))[2]
+    return ("macOS: " if not cmd or cmd.startswith(("/System/", "/usr/", "/Library/Apple/")) else "other: ") + name
 
 
 def locked(pids) -> set:
@@ -372,7 +509,7 @@ class Guard:
     """One reading a tick(now). Everything it measures or does is passed in, so a test plays a storm in a second."""
 
     def __init__(self, home, service, *, fsev=None, cpu=ticks, vm=pages, procs=table, use=used, kill=os.kill, low=lower, busy=locked,
-                 front=None, wall=time.time, writes=None, cwd=folder):
+                 front=None, wall=time.time, writes=None, cwd=folder, meter=None):
         self.file, self.service = Path(home) / "batchguard.json", service
         self.fsev, self.cpu, self.vm, self.procs, self.use = fsev or Fsevents(), cpu, vm, procs, use
         self.kill, self.low, self.busy, self.front, self.wall = kill, low, busy, front or (lambda: 0.0), wall
@@ -381,11 +518,12 @@ class Guard:
         self.writes, self.cwd, self.paths = writes or (lambda on: {}), cwd, {}
         self.hot, self.first, self.ep, self.good, self.calm_at, self.saved = {}, None, None, 0, None, 0.0
         self.values, self.held, self.lowered, self.times = {}, {}, {}, {}
+        self.meter, self.exact, self.lines_of = meter or (lambda: None), False, {}
         old = read(self.file)
         self.episodes = (old.get("episodes") or [])[-50:]
         for r, h in (old.get("held") or {}).items():       # stopped before the guard was started anew
             if h.get("cmd"):
-                self.held[int(r)] = dict({"kind": "work", "for": CALM_S}, **dict(h, at=None))
+                self.held[int(r)] = dict({"kind": "work", "for": CALM_S}, **{k: v for k, v in dict(h, at=None).items() if k != "left"})
         for r, h in (old.get("lowered") or {}).items():
             self.lowered[int(r)] = h
 
@@ -436,29 +574,61 @@ class Guard:
     def look(self, kind):
         """What each unit made since the last reading, and the biggest process of all."""
         procs = self.procs()
-        found = units(procs, self.service)
+        found = {r: u for r, u in units(procs, self.service).items() if not self.standing(getattr(procs, "jobs", {}).get(r))}
         by = {"files": 0, "cpu": 1, "mem": 2, "grown": 3}[kind]
         spent = {p: self.use(p) for p in procs}
         old = self.marks or {}
         was = self.made if self.marks and self.by == by else {}      # the last few seconds count too: work comes in bursts
+        count = self.meter() if by == 2 else None
         if by == 3:                              # growth since the calm 15 to 30 s ago; a process born since counts whole
             self.sizes = self.sizes or [(time.monotonic(), {p: s[3] for p, s in spent.items()})]     # started in the middle of it
             base = self.sizes[0][1]
             made = {p: max(0, s[3] - base.get(p, 0)) for p, s in spent.items()}
+        elif by == 2 and count is not None:      # the kernel's own count; it starts from nothing when a process turns into another program
+            seen = self.counted if self.exact and self.marks else None
+            made = {p: (n - (seen[p] if seen.get(p, n + 1) <= n else 0) if seen is not None else 0) + 0.7 * (was.get(p, 0) if self.exact else 0) for p, n in count.items()}
         elif by == 2:                            # out of the compressor: more in memory, not more of its own; faults also count fresh and shared pages
             made = {p: (max(0, s[4] - old[p][4] - max(0, s[3] - old[p][3])) if p in old else 0) + 0.7 * was.get(p, 0) for p, s in spent.items()}
         else:
             made = {p: ((s[by] - old[p][by]) & 0xffffffff if p in old else 0) + 0.7 * was.get(p, 0) for p, s in spent.items()}
-        self.made = made
+        self.made, self.exact, self.counted = made, count is not None, count
         self.marks, self.by = spent, by
         rate = {r: sum(made.get(p, 0) for p in u[1]) for r, u in found.items()}
         top = max(made, key=made.get, default=0)
         self.last = {"procs": procs, "units": found, "rate": rate, "all": max(1, sum(made.values())),
-                     "top": (called(procs[top][1]), made[top]) if made.get(top) else ("", 0)}
+                     "top": (called(procs[top][1]) if top in procs else (brief(top) or (0, 0, "gone"))[2], made[top]) if made.get(top) else ("", 0)}
+        self.last["owners"] = self.owners(procs, found, made)
         fresh = self.writes(by == 0)
         self.paths = {d: n for d, n in ((d, fresh.get(d, 0) + 0.7 * self.paths.get(d, 0)) for d in {*fresh, *self.paths}) if n >= 1} if by == 0 else {}
         if sum(self.paths.values()) >= 100:      # heard enough to say who writes
             self.writers(procs, found, rate, made)
+
+    def standing(self, job) -> bool:
+        """JOB is a round of a standing line, or its session has not come up yet (governor.up: paused then, it is started
+ over): named in the record, never pressed."""
+        if job and job not in self.lines_of:
+            d = read(self.file.parent / "dispatch" / f"{job}.json")
+            if d and not d.get("standing") and not any(d.get(k) for k in ("began", "model", "pace")):
+                return True                      # asked again next time
+            self.lines_of[job] = bool(d.get("standing"))
+        return bool(job) and self.lines_of[job]
+
+    def owners(self, procs, found, made) -> dict:
+        """{owner: what it made}, the biggest dozen processes by name, the rest as one."""
+        out, most = {}, sorted((p for p in made if made[p] > 0), key=made.get, reverse=True)
+        for p in most[:12]:
+            name = whose(p, procs, found, self.service)
+            out[name] = out.get(name, 0) + made[p]
+        rest = {p: made[p] for p in most[12:]}
+        for r, u in found.items():               # a unit of many small processes is one owner all the same
+            small = sum(rest.pop(p, 0) for p in u[1])
+            if small:
+                out[u[0]] = out.get(u[0], 0) + small
+        for p, n in rest.items():
+            side = OURS.match(whose(p, procs, found, self.service)) if n >= 50 else None
+            name = "other: many small ones" if n < 50 else f"{side[1] if side else 'Tenth Legion'}: small ones"
+            out[name] = out.get(name, 0) + n
+        return out
 
     def writers(self, procs, found, rate, made):
         """Who writes where the events are; among several in one folder, the one that made most calls."""
@@ -481,6 +651,18 @@ class Guard:
         top = max(rate, key=rate.get, default=None)
         return top if top is not None and rate[top] >= part * self.last["all"] and rate[top] > 0 else None
 
+    def together(self, src) -> list:
+        """SRC with the others that make a tenth or more; with SRC None, those with a CRUMB when they make a third together. By the kernel's
+ count only: an estimate that names three may be wrong three times."""
+        if not self.exact:
+            return [src] if src is not None else []
+        us, all_ = self.last["units"], self.last["all"]
+        rate = {r: n for r, n in self.last["rate"].items() if r not in self.held and us[r][2] != "child"}
+        big = sorted((r for r in rate if rate[r] >= (PART if src is not None else CRUMB) * all_), key=rate.get, reverse=True)
+        if src is None:
+            return big if big and sum(rate[r] for r in big) >= THIRD * all_ else []
+        return [src, *(r for r in big if r != src)]
+
     # ---------------------------------------------------------------- an episode
 
     def stamp(self, now=None) -> str:
@@ -490,12 +672,13 @@ class Guard:
     def begin(self, now, kind):
         self.good = 0
         self.ep = {"kind": kind, "start": self.stamp(self.first), "t0": self.first, "values": self.values, "source": "", "steps": [], "found_s": None,
-                   "pressed_s": None, "recovered_s": None, "step": -1, "at": None}
+                   "pressed_s": None, "recovered_s": None, "step": -1, "at": None, "owners": {}}
         log.warning("batchguard: %s over the line: %s", kind, self.values)
 
     def press(self, now, bad, kind):
         ep = self.ep
         after = lambda: round(now - ep["t0"], 1)
+        self.effect(now)
         if not bad:
             if ep["pressed_s"] is None:
                 ep["pressed_s"] = after()
@@ -507,34 +690,72 @@ class Guard:
                 self.end(now)
             return
         self.good, ep["pressed_s"] = 0, None
-        self.again()
+        for name, n in self.last["owners"].items():
+            ep["owners"][name] = ep["owners"].get(name, 0) + n
+        ep["exact"] = self.exact
+        self.again(kind)
+        if self.wakes(kind or ep["kind"], after()):
+            return
         if kind is None or ep["at"] is not None and now - ep["at"] < STEP_S:
             return
         ep["kind"] = kind if ep["step"] < 0 else ep["kind"]
-        mild = ep["kind"] == "mem" and self.values["avail"] >= self.lines["avail"] and self.values["swap"] < self.lines["swap"]     # room left: pages only come back
+        mild = self.mild(ep["kind"])
         if mild and ep["steps"] and self.values["decomp"] < 0.5 * ep["steps"][-1]["values"]["decomp"]:
             return                               # already going down: a further step would only hit others
         src = self.source(THIRD if mild else SHARE)
+        srcs = self.together(src) if ep["kind"] == "mem" else [src] if src is not None else []
+        src = srcs[0] if srcs else None
         if src is None and self.drains(now):
             return
         if ep["found_s"] is None:
             ep["found_s"] = after()
-            ep["source"] = self.last["units"][src][0] if src else ""
-            ep["outside"] = "" if src else self.last["top"][0]
+            ep["source"] = self.last["units"][src][0] if src else self.own()
+            ep["outside"] = "" if ep["source"] else self.last["top"][0]
         step = max(ep["step"] + 1, 0 if ep["kind"] == "cpu" else 1)
         if src is None:                          # no source of ours: give his work all the room there is
             step = max(step, 2)
         elif step == 0 and src in self.lowered:
             step = 1
-        if mild and src is None and step > 2:    # hundreds of processes a little each, or an app of his: nothing more of ours would help
+        elif mild and self.exact:                # another one of ours goes on taking pages back: it is next, not everybody a little
+            step = 1
+        if mild and step > 2:                    # pages only coming back: ending work frees nothing that is short (the night run ended with 2.9 GB left)
             return
         ep["at"], ep["step"] = now, min(step, len(STEPS))
         if step >= len(STEPS):
             return
-        ep["steps"].append({"at": self.stamp(), "s": after(), "step": STEPS[step], "on": self.do(STEPS[step], src, now, mild), "values": self.values,
-                            "share": round(self.last["rate"][src] / self.last["all"], 2) if src else 0, "top": self.last["top"][0]})
+        ep["steps"].append({"at": self.stamp(), "s": after(), "step": STEPS[step], "on": self.do(STEPS[step], srcs or [None], now, mild), "values": self.values,
+                            "share": round(sum(self.last["rate"][r] for r in srcs) / self.last["all"], 2), "top": self.last["top"][0]})
         log.warning("batchguard: %s %s after %.1f s: %s", STEPS[step], ep["steps"][-1]["on"], after(), self.values)
         self.save(now)
+
+    def mild(self, kind) -> bool:
+        """Room left: pages only come back."""
+        return kind == "mem" and self.values["avail"] >= self.lines["avail"] and self.values["swap"] < self.lines["swap"]
+
+    def wakes(self, kind, after) -> bool:
+        """What was paused is waking and takes its own pages back: pausing it again would only have it take them once more
+."""
+        r = next((r for r, h in self.held.items() if "left" in h and self.last["rate"].get(r, 0) >= THIRD * self.last["all"]), None)
+        if r is None or not self.mild(kind):
+            return False
+        if self.ep["found_s"] is None:
+            self.ep.update(found_s=after, source=self.held[r]["name"])
+        return True
+
+    def own(self) -> str:
+        """Ours that took most although it is never pressed (the service, a lane, a shared browser); '' when most is not ours."""
+        name = max(self.last["owners"], key=self.last["owners"].get, default="") if self.exact else ""
+        return name if name and not OURS.match(name) and self.last["owners"][name] >= SHARE * self.last["all"] else ""
+
+    def effect(self, now, ended=False):
+        """What the last step did, 2 s later: it worked when what was short went down by half."""
+        ep = self.ep
+        last = ep["steps"][-1] if ep["steps"] else None
+        if last and "then" not in last and (ended or now - ep["at"] >= 2):
+            key = "decomp" if last["values"]["decomp"] >= self.lines["decomp"] or ep["kind"] == "mem" else ep["kind"]
+            if key in ("decomp", "files"):
+                last["then"] = {"decomp": self.values["decomp"], "files": self.values["files"], "avail": self.values["avail"]}
+                last["worked"] = bool(last["on"]) and self.values[key] <= 0.5 * last["values"][key]
 
     def drains(self, now) -> bool:
         """The writer stands paused and nobody else is heard writing: only its backlog is left, a further step would hit others."""
@@ -542,18 +763,18 @@ class Guard:
         return self.ep["kind"] == "files" and self.ep["step"] == 1 and bool(self.held) and now - self.ep["at"] < DRAIN_S \
             and (others < 100 or sum(self.paths.values()) < 100)
 
-    def do(self, step, src, now, mild=False) -> list:
-        us, rate = self.last["units"], self.last["rate"]
+    def do(self, step, srcs, now, mild=False) -> list:
+        us, rate, src = self.last["units"], self.last["rate"], srcs[0]
         if step == "lower":
             return [self.slow(src)]
         if step == "pause":
-            return [self.slow(src) if us[src][2] == "child" else self.stop(src, now)]
+            return [self.slow(r) if us[r][2] == "child" else self.stop(r, now, mild) for r in srcs]
         if step == "all":
             # pages only coming back: standing still helps nobody (bursts gone in 4 s, a merge batch with 5 to 20 % stood 110 s each time)
             if mild:
                 return [self.slow(r) for r in sorted(us) if r not in self.held and rate[r] >= SHARE * self.last["all"]]
             busy = {r for r, u in us.items() if r not in self.held and (u[2] == "work" or rate[r] >= 0.05 * self.last["all"])}
-            return [self.stop(r, now) if us[r][2] == "work" or r == src and us[r][2] == "tool" else self.slow(r) for r in sorted(busy)]
+            return [self.stop(r, now) if us[r][2] == "work" or r in srcs and us[r][2] in ("tool", "session") else self.slow(r) for r in sorted(busy)]
         out = []
         for r, h in list(self.held.items()):
             if h["kind"] == "work" and WORKS.get(h["name"], (0, 0, 0, False))[3]:
@@ -573,7 +794,7 @@ class Guard:
         self.lowered[r] = {"name": name, "pids": pids, "cmd": self.last["procs"][r][1][:200]}
         return name + " (lowered)"
 
-    def stop(self, r, now) -> str:
+    def stop(self, r, now, mild=False) -> str:
         name, pids, kind = self.last["units"][r]
         self.send(pids, signal.SIGSTOP)
         keep = self.busy(pids)
@@ -587,17 +808,22 @@ class Guard:
         n = n + 1 if now - at < 900 else 1
         self.times[name] = (n, now)
         self.held[r] = {"name": name, "kind": kind, "pids": pids, "keep": sorted(keep), "cmd": self.last["procs"][r][1][:200], "at": now, "who": self.who(pids),
-                        "for": min(HOLD_MAX_S, CALM_S * 2 ** (n - 1))}
+                        "for": CALM_S if mild else min(HOLD_MAX_S, CALM_S * 2 ** (n - 1)), "mild": mild}
         return name + (" (lowered, holds a lock)" if set(pids) <= set(keep) else "")
 
     def who(self, pids) -> dict:
         """{pid: its command}: what was paused is let go also when the one that started it has ended meanwhile."""
         return {str(p): self.last["procs"][p][1][:200] for p in pids if p in self.last["procs"]}
 
-    def again(self):
+    def again(self, kind):
         """Still over a line: what is paused stays so, also what it started since and what somebody else let go."""
         procs = self.last["procs"]
-        for r, h in self.held.items():
+        for r, h in list(self.held.items()):
+            if "left" in h:                      # waking: in a real shortage it is a unit like any other again, judged by what it makes
+                if kind and not self.mild(kind):
+                    self.send([p for g in h["left"] for p in g], signal.SIGCONT)
+                    del self.held[r]
+                continue
             if r in self.last["units"]:
                 h["pids"] = self.last["units"][r][1]
                 h["who"] = {**h.get("who", {}), **self.who(h["pids"])}
@@ -611,30 +837,48 @@ class Guard:
                 pass
 
     def end(self, now):
+        self.effect(now, True)
         ep = {k: v for k, v in self.ep.items() if k not in ("t0", "at", "step")}
         ep["slow"] = ep["recovered_s"] > SLOW_S
+        whole = sum(ep["owners"].values()) or 1
+        ep["owners"] = {k: round(n / whole, 3) for k, n in sorted(ep["owners"].items(), key=lambda x: -x[1])[:8]}
         self.episodes = [*self.episodes, ep][-50:]
+        self.keep(ep)
         self.ep, self.first, self.hot = None, None, {}          # the next one counts from its own first reading
         log.warning("batchguard: over after %.1f s (source %s, steps %s)%s", ep["recovered_s"], ep["source"] or f"outside Tenth Legion: {ep.get('outside')}",
                     [s["step"] for s in ep["steps"]], " SLOW: a defect to repair" if ep["slow"] else "")
         self.save(now)
 
+    def keep(self, ep):
+        """All episodes of the last days: 50 of them were gone within the hour (12/23), and with them what a repair is checked against."""
+        f = self.file.with_name("batchguard.episodes.jsonl")
+        try:
+            if f.exists() and f.stat().st_size > KEEP_MB << 20:
+                os.replace(f, f.with_suffix(".jsonl.1"))
+            with open(f, "a") as out:
+                out.write(json.dumps(ep, ensure_ascii=False) + "\n")
+        except OSError:
+            log.exception("batchguard: episode not kept")
+
     # ---------------------------------------------------------------- letting go
 
     def release(self, now):
         for r, h in list(self.held.items()):
+            if "left" in h:
+                self.wake(r, h, now)
+                continue
             h["at"] = now if h["at"] is None else h["at"]
             quiet = self.calm_at is not None and now - self.calm_at >= h["for"]
-            if not quiet and now - h["at"] < (AGENT_MAX_S if h["kind"] == "tool" else HOLD_MAX_S):
+            if not quiet and now - h["at"] < (MILD_MAX_S if h.get("mild") else AGENT_MAX_S if h["kind"] in ("tool", "session") else HOLD_MAX_S):
                 continue
             procs = self.procs()
             same = {int(p) for p, cmd in h.get("who", {}).items() if procs.get(int(p), (0, ""))[1][:200] == cmd}     # never a reused pid
             if procs.get(r, (0, ""))[1][:200] == h["cmd"]:
                 same |= {p for p in {*tree(r, family(procs)), *h["pids"]} if p in procs}
-            self.send(sorted(same), signal.SIGCONT)
-            del self.held[r]
+            h.update(left=self.branches(r, same, procs), woke=None)
             self.calm_at = now if quiet else self.calm_at
             log.warning("batchguard: resumed %s (pid %s): %s", h["name"], r, self.values)
+            self.wake(r, h, now)
             self.save(now)
             return
         if self.lowered and not self.held and self.calm_at is not None and now - self.calm_at >= 3 * CALM_S:
@@ -647,6 +891,32 @@ class Guard:
                         except OSError:
                             pass
             self.lowered = {}
+
+    def branches(self, r, pids, procs) -> list:
+        """PIDS of the paused tree R in the order they wake: the stem down to where it forks, then each branch by itself."""
+        kids, stem, left = family(procs), [], set(pids)
+        q = r if r in left else None
+        while q is not None:
+            stem.append(q)
+            down = [k for k in kids.get(q, []) if k in left]
+            q = down[0] if len(down) == 1 else None
+        left -= set(stem)
+        roots = [p for p in sorted(left) if procs[p][0] not in left]
+        return [g for g in [stem, *([p for p in tree(p, kids) if p in left] for p in roots)] if g]
+
+    def wake(self, r, h, now):
+        """The next branch goes on once the last one has its pages back, WAKE_LATE_S later whatever the readings say."""
+        if h["woke"] is not None and now - h["woke"] < WAKE_S or h["left"] and h["woke"] is not None \
+                and self.values["decomp"] >= 0.5 * self.lines["decomp"] and now - h["woke"] < WAKE_LATE_S:
+            return
+        if h["left"]:
+            procs = self.procs()
+            self.send([p for p in h["left"].pop(0) if procs.get(p, (0, ""))[1][:200] == h.get("who", {}).get(str(p), procs.get(p, (0, ""))[1][:200])], signal.SIGCONT)
+            h["woke"] = now
+        elif now - h["woke"] >= (SETTLE_S if self.values["decomp"] < 0.5 * self.lines["decomp"] else CALM_S):
+            del self.held[r]
+            log.warning("batchguard: %s is awake (pid %s): %s", h["name"], r, self.values)
+            self.save(now)
 
     def save(self, now):
         self.saved = now
@@ -680,7 +950,7 @@ def drill_lines(home) -> dict:
 def watch(service, home, port):
     """The guard's own process: ends with the service and lets everything paused go on; ended itself, the next one does that."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    g, last = Guard(home, service, front=lambda: health(port), writes=Writes()), time.monotonic()
+    g, last = Guard(home, service, front=lambda: health(port), writes=Writes(), meter=Meter()), time.monotonic()
     while os.getppid() == service:
         now = time.monotonic()
         if now - last > 30:                      # the Mac slept: what was read before says nothing
@@ -856,6 +1126,8 @@ def main(a):
         watch(int(a[1]), Path(a[2]), int(a[3]))
     elif a[:1] == ["drill"]:
         drill(*a[1:5])
+    elif a[:1] == ["meter"]:
+        meter()
     elif a[:1] == ["works"]:
         print("\n".join(f"{n}: started by {w[1]}; before it starts: {w[2]}; " + ("ended" if w[3] else "stays paused") + " when pausing is not enough" for n, w in WORKS.items()))
     else:

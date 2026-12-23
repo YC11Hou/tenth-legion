@@ -407,6 +407,7 @@ class Table(dict):
     heads: dict = {}
     stats: dict = {}
     writes: set = frozenset()    # pids whose command writes a repository or a note (writing)
+    browsers: set = frozenset()  # automation browsers: a Chrome with a debug port (mcps browser/registry.py closes idle ones)
 
 
 QUOTA_WHY = re.compile(i18n.pattern("patterns.governor.quota"), re.I)
@@ -430,7 +431,7 @@ def process_table(envs=True) -> dict:
             break
     else:
         return {}
-    table, tags, heads, stats, writes = Table(), {}, {}, {}, set()
+    table, tags, heads, stats, writes, browsers = Table(), {}, {}, {}, set(), set()
     for line in out.splitlines():
         f = line.split(None, 5)
         if len(f) >= 5:
@@ -446,7 +447,11 @@ def process_table(envs=True) -> dict:
             tag = JOB_TAG.findall(cmd) if tagged and "DISPATCH_JOB=" in cmd else ()   # substring test first: 3x cheaper per table
             if tag:                                  # the environment comes last: a prompt naming the variable comes earlier
                 tags[pid], heads[pid] = tag[-1], cmd_head(cmd)
-    table.tags, table.heads, table.stats, table.writes = tags, heads, stats, writes
+            elif stats[pid][:1] == "T":              # no environment to read (/bin/sh and cat are protected): left_stopped
+                heads[pid] = cmd_head(cmd)
+            if " --remote-debugging-port=" in cmd and " --type=" not in cmd and "MacOS/" in cmd[:200]:
+                browsers.add(pid)
+    table.tags, table.heads, table.stats, table.writes, table.browsers = tags, heads, stats, writes, browsers
     table.live, table.phys = True, {}
     return table
 
@@ -955,13 +960,35 @@ def fresh(job, now=None) -> bool:
     """He handed JOB over himself within FRESH_SEC and it has not begun: it goes before older urgent work, past the open cap, and is held
  only while the Mac is truly short (10:59 mcps ninth behind eight urgent ones from 01:00-10:33, 11:55 machine-setup at the cap)."""
     at = asked_at(job)
-    return bool(at) and not job.get("started") and (time.time() if now is None else now) - at <= FRESH_SEC
+    return bool(at) and not (job.get("started") and begun(job)) and (time.time() if now is None else now) - at <= FRESH_SEC
+
+
+COMING_SEC = 300.0            # from being let go to the first event of its session: longer, and it is no start any more
+
+
+def begun(job) -> bool:
+    """JOB's session has come up: its first event is on record (dispatch.note_began; a record from before has its model)."""
+    return bool(job.get("began") or job.get("model") or job.get("pace"))
+
+
+def let_go(job) -> list:
+    """The stamps at which JOB was let go: its start (kept as `let_go` once `started` is its first event) and its last resume."""
+    return [x for x in (job.get("let_go") or job.get("started"), ((job.get("paused_log") or [{}])[-1]).get("until")) if x]
+
+
+def coming(job, now=None) -> bool:
+    """A job he handed over whose session is still coming up: never frozen meanwhile (2026-12-23 dad1: frozen 34 s after its
+ start, ended, up 21 min later). At most COMING_SEC, so no kind of job is out of reach for good."""
+    since = let_go(job)
+    if not urgent(job) or begun(job) or not since:
+        return False
+    return (time.time() if now is None else now) - datetime.fromisoformat(max(since)).replace(tzinfo=TZ).timestamp() < COMING_SEC
 
 
 def rush(job) -> bool:
     """This job is marked urgent and has not begun: it starts now, never counted against the cap. A continuation
  only inherits the mark (carried_pin) and one closed after it began has had its start: both keep to the line."""
-    return said_urgent(job) and not job.get("started") and (job.get("decision") or {}).get("kind") != "follow"
+    return said_urgent(job) and not (job.get("started") and begun(job)) and (job.get("decision") or {}).get("kind") != "follow"
 
 
 def relief(job) -> bool:
@@ -1210,6 +1237,38 @@ def end_left_frozen(table, jobs) -> list:
             continue
         lines.append((by_id[jid].get("origin"), i18n.t("server.governor.ended_frozen", _label=_label(by_id[jid]), prog=prog, pid=pid)))
     return lines
+
+
+LEFT_SEC, LEFT_HEADS = 600.0, ("/bin/", "/usr/bin/")     # longer than batchguard.HOLD_MAX_S, which stops commands of its own
+_LEFT: dict = {}                                          # pid -> when it was first seen stopped with nobody to continue it
+
+
+def left_stopped(table, jobs, now) -> list:
+    """Stopped processes under launchd that nothing continues any more: started by a live job that is not paused, or a system
+ program (its environment cannot be read, so strays never finds it) stopped LEFT_SEC. 2026-12-23: about 60 test clean-up
+ shells up to 5 days old and two test browsers. A paused job's own, by itself or by a child, stays stopped."""
+    tags, heads = getattr(table, "tags", {}) or {}, getattr(table, "heads", {}) or {}
+    held = {j["id"]: bool(paused(j)) for j in jobs if j["status"] in ("queued", "running")}
+    due = [p for p, row in table.items() if row[0] == 1 and stopped(p, table)
+           and (held.get(tags[p]) is False if p in tags else heads.get(p, "").startswith(LEFT_HEADS))]
+    due = [p for p in due if not any(held.get(tags.get(q)) for q in tree(p, table))]
+    for p in set(_LEFT) - set(due):
+        del _LEFT[p]
+    return [p for p in due if now - _LEFT.setdefault(p, now) >= LEFT_SEC]
+
+
+def parked_browsers(table, jobs) -> list:
+    """Stopped automation browsers of the jobs whose session was ended for its memory (park). A stopped Chrome answers no
+ close: one held 624 MB, and mcps' idle rule timed out on such ones 12 times (2026-12-23)."""
+    ended = {j["id"] for j in jobs if (j.get("paused") or {}).get("kind") == "park"}
+    return [p for p in getattr(table, "browsers", ()) if (getattr(table, "tags", {}) or {}).get(p) in ended and stopped(p, table)]
+
+
+def continue_left(table, jobs, now) -> int:
+    """Continue each with its tree: a clean-up shell then finishes and ends, a browser is closed by its own idle rule."""
+    pids = [q for p in left_stopped(table, jobs, now) + parked_browsers(table, jobs) for q in tree(p, table)]
+    signal_tree(pids, signal.SIGCONT)
+    return len(pids)
 
 
 def throttle_runaways(table, jobs) -> list:
@@ -1536,7 +1595,7 @@ def starting(jobs, but="", now=None) -> int:
     for j in jobs:
         if j["id"] == but or j["status"] not in ("queued", "running") or paused(j):
             continue
-        since = [x for x in (j.get("started"), ((j.get("paused_log") or [{}])[-1]).get("until")) if x]
+        since = let_go(j)
         ago = now - datetime.fromisoformat(max(since)).replace(tzinfo=TZ).timestamp() if since else 0
         n += not j.get("claude_pid") or 0 <= ago < ACT_GAP_SEC
     return n
@@ -1661,7 +1720,8 @@ class Deadline:
     def _run(self):
         while not self._stop.is_set():
             try:
-                extra = frozen_secs(self.read())
+                job = self.read()
+                extra = frozen_secs(job) + (job.get("paused_before") or 0.0)
             except Exception:                        # noqa: BLE001 (record briefly unreadable: keep the old cap)
                 extra = 0.0
             left = self.deadline + extra - time.time()
@@ -1756,6 +1816,8 @@ def hold(d, job_id, why="", for_job=None, table=None, front=False) -> dict:
         raise ValueError(f"--for {for_job} is not running: the pause would end at once")
     if front and frontgate.serves(job, frontgate.cached_rows()):   # LESSONS urgent work is never gated
         raise ValueError(i18n.t("server.governor.not_held", job_id=job_id, serves=frontgate.serves(job, frontgate.cached_rows())))
+    if for_job and urgent(job) and not begun(job):   # 2026-12-23 1a37: held 3 s after its start, up 96 min later
+        raise ValueError(i18n.t("server.governor.not_begun", job_id=job_id))
     tbl = process_table() if table is None else table
     running = bool(job.get("claude_pid")) and job["claude_pid"] in tbl
     fp = footprint(job.get("claude_pid"), tbl, job_id) if running else {"pids": [], "rss": 0}
@@ -2092,6 +2154,9 @@ def decide(snap, jobs, table, now, last_action):
         keep -= burning
         if len(keep) == len(active) and (lagging(snap) or mem_tight(snap, need)):
             keep = set()
+    if snap["level"] < 4 and not snap.get("starve"):
+        up = {j["id"] for j in active if coming(j, now)}
+        keep, burning = keep | up, burning - up
     if verdict == "tight":
         out += [("demote", j, why) for j in active if j["id"] not in keep or j["id"] in burning]   # unless they are the load
     # raised again with room, or at once on getting a full-speed slot: tight all day, a kept job lowered earlier never
@@ -2106,8 +2171,10 @@ def decide(snap, jobs, table, now, last_action):
     if not snap.get("starve") and not lag_short(snap) and snap["level"] < 4 and paging_of(snap) < PAGING_FULL:
         n0 = starting(jobs, now=now)
         for j in sorted((j for j in frozen if urgent(j) and j["paused"].get("kind") in ("start", "park", "run")),
-                        key=lambda j: keys[j["id"]]["key"]):
+                        key=lambda j: (j["paused"].get("kind") == "start" or begun(j), keys[j["id"]]["key"])):
             if j["paused"].get("kind") == "run":     # frozen: its memory is still held, going on takes none 
+                if not begun(j):                     # stopped while coming up (the Mac was starving): its start goes on now
+                    return out + [("resume", j, turn(j, i18n.t("server.gov.fits_urgent")))], verdict, why
                 if now - j["paused"].get("since_ts", now) < MIN_PAUSE_SEC or verdict == "tight":
                     break
                 if go_now(j, verdict, jobs, keys):
@@ -2128,6 +2195,8 @@ def decide(snap, jobs, table, now, last_action):
     late = [j for j in first if not pinned(j) and overdue(j, projected, now) and not cut_in(j, jobs)]
     if first and pinned(first[0]):
         late = []
+    if any(urgent(j) for j in first):                # what has room for a lower one has room for his
+        late = [j for j in late if urgent(j)]
     if late:
         mins = round((now - late[0]["paused"].get("since_ts", now)) / 60)
         return out + [("overdue", late[0], turn(late[0], i18n.t("server.gov.overdue", mins=mins, why=why)))], verdict, why
@@ -2136,6 +2205,11 @@ def decide(snap, jobs, table, now, last_action):
                and (j.get("demoted") or severe or mem_tight(snap, need))]   # on CPU load: lowered first, frozen a round later
     if cpu_only and burning:                        # freezing an agent that only waits for the model frees no CPU (12/15
         victims = [j for j in victims if j["id"] in burning]   # 23:18: a kept one's tests at load 51, four idle ones frozen)
+    if not severe and any(urgent(j) for j in victims):   # his go last, also when a lower one was just let through or is only
+        low = [j for j in active if not urgent(j) and j["id"] not in keep and not heavy_blocks(j, line)   # being lowered this round
+               and (j["id"] in burning or not (cpu_only and burning))]   # (fd47 frozen, two jobhunt lines went on)
+        if low:
+            victims = [j for j in low if j.get("demoted") or mem_tight(snap, need)]
     floor = 0 if snap.get("starve") or snap["level"] >= 4 else MIN_ACTIVE
     if verdict == "tight" and len(active) > floor and victims:
         heavy = line[0]                              # freezing the simulator holder stalls everyone queued behind it
@@ -2148,14 +2222,18 @@ def decide(snap, jobs, table, now, last_action):
         return out + [("pause", v, severe or why) for v in order[:n]], verdict, severe or why
     if verdict == "room" and not snap.get("starve"):
         kept_for = 0                                 # what frozen urgent ones ahead still need to go on 
+        young = None                                 # his, frozen less than MIN_PAUSE_SEC ago
         for j in first:
             p = j["paused"]
             if p.get("kind") == "run" and now - p.get("since_ts", now) < MIN_PAUSE_SEC:
+                young = young or (j if urgent(j) else None)
                 if pinned(j) or urgent(j):
                     kept_for += max(0, START_NEED - ((p.get("rss_mb") or 0) << 20))
                 continue
             fits_in = with_starts(snap, starting(jobs, now=now) + (p.get("kind") != "run"))   # frozen: its memory is held already
             if judge(dict(fits_in, avail=fits_in["avail"] - kept_for), 0)[0] == "room":
+                if young and not urgent(j):          # room for a lower one is room for his (fd47, 4b0d)
+                    return out + [("resume", young, turn(young, why))], verdict, why
                 return out + [("release" if p.get("kind") == "start" else "resume", j, turn(j, why))], verdict, why
             break                                    # its turn: nobody smaller slips past it
     return out, verdict, why
@@ -2193,6 +2271,8 @@ def tick(d, measure=snapshot, table=None, now=None, dry=False) -> list:
     st = read_state(d)                                # mark_focus may have refreshed the focus cache
     lines = throttle_runaways(tbl, jobs) if not dry and table is None else []   # a scan left running: lowered
     lines += end_left_frozen(tbl, jobs) if not dry and table is None else []    # an ended job's frozen leftovers
+    if not dry and table is None:
+        continue_left(tbl, jobs, now)
     old = [] if dry else [j for j in jobs if j["status"] in ("queued", "running") and not paused(j) and frontgate.legacy(j)]
     gate = frontgate.status() if old else {}
     for j in old if gate.get("closed") else []:      # launched before the gate hook: freeze it whole meanwhile

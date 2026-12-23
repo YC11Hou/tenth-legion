@@ -46,7 +46,7 @@ import jobfiles  # noqa: E402 (an ended job's recording may sit gzipped in the a
 COLS, ROWS = 160, 48        # a new job's PTY until a computer's page has shown its box size (start_size)
 LAST_SIZE = "winsize.last"  # in the dispatch state folder: the box a computer's page last asked for
 MIN_COLS, MAX_COLS, MIN_ROWS, MAX_ROWS = 40, 320, 16, 120   # bounds of a size the web page may ask for
-STARTUP_SEC = float(os.environ.get("DISPATCH_TTY_STARTUP") or 120)   # no transcript line by then (a dialog the TUI is waiting on, a crash) -> fall back to -p
+STARTUP_SEC = float(os.environ.get("DISPATCH_TTY_STARTUP") or 90)   # no transcript line by then (a dialog the TUI is waiting on, a crash) -> fall back to -p
 READ_CHUNK = 65536
 MARK_RE = re.compile(rb"\x1b\[8;(\d+);(\d+)t")   # a size mark in a recording: rows, cols
 FRAME = b"\x1b[?25l"        # Claude Code hides the cursor at the start of every redraw

@@ -474,5 +474,8 @@
   "server.modules.not_enabled": "没有打开。",
   "server.modules.enabled": "{name} 已打开。",
   "server.modules.disabled": "{id} 已关掉，数据留着。",
-  "server.timeline_auto.chat_detail": "对话讨论"
+  "server.timeline_auto.chat_detail": "对话讨论",
+  "server.push.exam": "考试 / 面试期间攒下 {n} 条，全文都在对话里：",
+  "server.push.exam_mixed": "考试 / 面试期间攒下 {n} 条（脚本发的已写全，其余全文在对话里）：",
+  "server.push.exam_more": "另有 {n} 条在对话里"
 }

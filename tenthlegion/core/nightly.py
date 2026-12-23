@@ -53,6 +53,7 @@ def outcome(text):
 
 RETRIES = 3                     # re-runs of groups that left no result, per pass and night
 NATIVE = {"33"}                 # simulator benchmarks: re-run only once runlock.native_hold says there is room
+NATIVE_LOOK_S = 60              # how often the room for them is looked at: at night it comes and goes within minutes (12/23: 4.9 to 3.3 GB)
 NATIVE_LEFT_S = 45 * 60         # a re-run with the simulators (33) starts only this long before the window ends: never into his morning
 
 
@@ -152,6 +153,8 @@ class Nightly(threading.Thread):
             if not res and not missing:
                 failed.append("(the run ended without a summary)")
             run.update(closed=stamp, missing=missing)
+            if not rows and set(re.findall(r"^run: (\d+)-\S+ DEFERRED: ", text, re.M)) >= set(run.get("keys") or ["?"]):
+                run["deferred"] = True           # the room was gone again by the time it started: no try was made
             st.update(missing=missing, incomplete=bool(missing), ok=False,
                       failed=list(dict.fromkeys(st.get("failed", []) + failed)),
                       lines=(st.get("lines", []) + (res[2] if res else []))[:8])
@@ -166,14 +169,14 @@ class Nightly(threading.Thread):
         if st.get("closed") and not st.get("finished"):
             pending = [k for k in st["missing"] if k in allowed]
             left = (now.replace(hour=int(end[:2]), minute=int(end[3:]), second=0, microsecond=0) - now).total_seconds()
-            if pending and window and st["date"] == now.date().isoformat() and len(st.get("retries", [])) < RETRIES \
+            if pending and window and st["date"] == now.date().isoformat() and len([r for r in st.get("retries", []) if not r.get("deferred")]) < RETRIES \
                     and ("33" not in pending or left >= NATIVE_LEFT_S):
                 if now.timestamp() >= st["retry_at"] and self.room():
                     hold = self.native_hold() if NATIVE & set(pending) else ""
                     if hold:                     # no room for the simulators yet: never burn a retry on a sure deferral
                         if not st.get("held"):
                             log.info("nightly retry of %s waits for room: %s", pending, hold)
-                        st.update(held=hold, retry_at=now.timestamp() + 300)
+                        st.update(held=hold, retry_at=now.timestamp() + NATIVE_LOOK_S)
                         pending = [k for k in pending if k not in NATIVE]   # the rest need no room: they go now
                         if not pending:
                             state[st["pass"]] = st

@@ -8,6 +8,10 @@
 details.trace summary .actor, .trace-line .actor { flex: none; }
 details.trace summary .sum, .trace-line .sum { min-width: 0; overflow-wrap: anywhere; }
 details.trace summary { flex-wrap: wrap; row-gap: var(--sp-1); }
+.sum.facts { margin-left: calc(var(--sp-3) * -1); clip-path: inset(0 0 0 var(--sp-3)); }   /* a line that wrapped starts on its words: its first separator is cut off */
+.sum.facts .fact { display: inline-flex; align-items: center; vertical-align: top; max-width: 100%; }
+.sum.facts .fact > i { flex: none; width: var(--sp-3); font-style: normal; text-align: center; }
+details.trace summary .tail::after { margin-left: var(--sp-2); }
 .trace-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin: 0 0 var(--sp-2); font-size: var(--fs-s); color: var(--text-3); }
 
 .steps .st.agent > .body > .hd .actor { margin-left: var(--sp-2); vertical-align: 1px; font-family: var(--sans); }
@@ -39,6 +43,6 @@ details.trace summary { flex-wrap: wrap; row-gap: var(--sp-1); }
 .steps .todos .in_progress { color: var(--text); font-weight: 600; }
 .steps .todos .in_progress .bx { border-color: var(--text); }
 .steps .todos .completed .bx { border-color: var(--diff-add); background: var(--diff-add); }
-.steps .todos .completed .bx::after { content: ""; position: absolute; left: var(--sp-1); top: var(--sp-1); width: var(--line-2); height: var(--line-2);
+.steps .todos .completed .bx::after { content: ""; position: absolute; left: calc((var(--sp-3) - 3 * var(--line-icon) - var(--line-2)) / 2); top: var(--line-icon); width: var(--line-2); height: var(--line-2);
   border: solid var(--surface); border-width: 0 var(--line-icon) var(--line-icon) 0; transform: rotate(45deg); }
 .steps .todos .completed { color: var(--text-3); text-decoration: line-through; }

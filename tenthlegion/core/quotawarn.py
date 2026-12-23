@@ -7,7 +7,7 @@ and 12/18, the Codex week on each found only once jobs failed).
  python3 tenthlegion/core/quotawarn.py tick what to tell him now, one line each (tokens.py tick runs it)
  python3 tenthlegion/core/quotawarn.py replay [--backend claude|codex] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--json]
 
-1. Readings, no model call: Claude from initiative/quota.jsonl (its free /usage every 5 min: the week, and the 5-hour
+1. Readings, no model call: Claude from initiative/quota.jsonl (its free /usage, at most 15 min apart: the week, and the 5-hour
  session row whenever /usage prints one); Codex from the rate_limits Codex writes into its own rollouts
  (~/.codex/sessions), read incrementally into STATE/tokens/codex_quota.jsonl with its tokens per hour and project.
 2. One rule for live and replay (judge): the week at 50 / 75 / 90 %, and once the burn of the last RATE_H hours says it

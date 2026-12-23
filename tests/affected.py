@@ -40,7 +40,7 @@ CODE = (".py", ".swift", ".sh", ".js", ".mjs", ".html", ".css")
 STATIC = "tenthlegion/web/static/"
 TRACES = HERE / "private" / "deps"
 # tests/front.py page-test key -> the benchmark that owns it
-FRONT_OWNER = {"4": "4", "modules": "46", "fresh": "4", "palette": "4", "scroll": "4", "voice": "4", "incognito": "4", "macshell": "4", "outbox": "4", "chatcache": "4", "reach": "4", "slowlink": "4", "coldsync": "4", "media": "4", "film": "4", "forms": "4", "transitions": "4", "desk": "4", "rail": "4", "rowclash": "4", "taskcard": "4", "seven": "4", "tsgap": "4", "thinkstale": "4", "mdlist": "4", "convs": "4", "presence": "4", "push": "4", "lang": "4", "8": "8",
+FRONT_OWNER = {"4": "4", "modules": "46", "fresh": "4", "palette": "4", "scroll": "4", "voice": "4", "incognito": "4", "macshell": "4", "outbox": "4", "chatcache": "4", "reach": "4", "slowlink": "4", "coldsync": "4", "media": "4", "film": "4", "forms": "4", "transitions": "4", "desk": "4", "rail": "4", "rowclash": "4", "taskcard": "4", "seven": "4", "tsgap": "4", "midline": "4", "aligned": "4", "thinkstale": "4", "mdlist": "4", "convs": "4", "presence": "4", "push": "4", "lang": "4", "8": "8",
                "10": "10", "11": "11", "12": "12", "12s": "12", "hb": "14", "ini": "15", "native": "33", "setup": "41", "features": "4", "report": "4", "style": "4", "unity": "4", "polish": "4", "overseer": "4", "sendkey": "4", "agents": "8", "pageerr": "8"}
 # Benchmarks that open the whole page: the browser then loads every script and style, so "it opened trace.js" says nothing
 # about what they check. A page file pulls them in by tests/front.py's module map (static_owners) or by name only.
