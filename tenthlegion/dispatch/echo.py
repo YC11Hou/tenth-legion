@@ -42,7 +42,6 @@ FREEMAIL = {"gmail", "outlook", "hotmail", "live", "qq", "163", "126", "yahoo", 
 SUBJECT_MIN, SUBJECT_REPLY_MIN = 24, 8
 WORDS = 4                    # his quoted words handed on at most
 LABEL = {"case": i18n.t("server.echo.case"), "address": i18n.t("server.echo.address"), "subject": i18n.t("server.echo.subject")}
-_CACHE = {}                  # job file -> (mtime, record): the service re-reads only what changed
 
 
 def keys(item) -> list:
@@ -90,23 +89,20 @@ def _standing(name) -> bool:
         return False
 
 
-def recent_jobs(cut) -> list:
-    """Job records created since CUT; the id carries the day (J20261208-...), so older files are never parsed."""
+def recent_jobs(cut):
+    """Job records created since CUT, one at a time and none kept (2026-12-23: the 2,582 kept ones held 117 MB of the service
+ for a look made once per message); the id carries the day (J20261208-...), so older files are never parsed."""
     import json
     import dispatch
-    day, out = cut.strftime("%Y%m%d"), []
+    day = cut.strftime("%Y%m%d")
     for p in dispatch.STATE.glob("J*.json") if dispatch.STATE.exists() else []:
         if p.name[1:9] < day:
             continue
         try:
-            mt = p.stat().st_mtime
-            hit = _CACHE.get(str(p))
-            if not hit or hit[0] != mt:
-                hit = _CACHE[str(p)] = (mt, json.loads(p.read_text(encoding="utf-8")))
-            out.append(hit[1])
+            job = json.loads(p.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-    return out
+        yield job
 
 
 def match(item, jobs=None, now=None, workspace=None, standing=_standing) -> dict:

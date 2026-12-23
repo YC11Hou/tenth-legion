@@ -240,8 +240,7 @@ const Trace = (() => {
   const near = typeof IntersectionObserver === "function" && new IntersectionObserver((es) => es.forEach(({ target, isIntersecting }) => {
     if (!isIntersecting) return;
     near.unobserve(target);
-    target.querySelectorAll(".tbox[data-lazy]").forEach(fill);
-    settle(target);
+    keepPlace(() => { target.querySelectorAll(".tbox[data-lazy]").forEach(fill); settle(target); });
   }), { root: document.body, rootMargin: "100% 0px" });
   const unfold = (e) => { const d = e.target.closest && e.target.closest("details.trace"); if (d) d.querySelectorAll(":scope > ol[data-lazy]").forEach((ol) => fill(ol, true)); };
   document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest("summary")) unfold(e); }, true);
@@ -253,7 +252,7 @@ const Trace = (() => {
     const head = j ? `${jobChip(j)}<span class="sum">${window.t("ui.trace.trace")} · ${STATUS[j.status] || j.status} · ${jobStats(j)}${plus}</span>`
       : `${chip((t && t.actor) || "Tenth Legion", "tenthlegion")}<span class="sum"><b class="thought">${window.t(mulled(t) ? "ui.trace.thoughtFor" : "ui.trace.workedFor", { d: thought(mindSecs(t)) })}</b>${t && t.n ? ` · ${window.t("ui.trace.calls", { n: t.n })}` : ""}${plus}${t && (t.lite ? t.none : t.steps && t.steps[0] && t.steps[0].none) ? ` · ${window.t("ui.trace.noThinking")}` : ""}</span>`;
     if (!t || !(t.lite || (t.steps || []).length)) return j ? `<div class="trace-line">${head}</div>` : "";
-    const list = `<ol class="steps${j ? "" : " tbox"}" data-box="${esc(m.id)}"${near && (lazy && !(j && open) || t.lite) ? ` data-lazy="${sign(m)}"></ol>` : `>${stepsOf(m)}</ol>`}`;
+    const list = `<ol class="steps${j ? "" : " tbox"}" data-box="${esc(m.id)}"${near && (lazy && !(j && open) || t.lite) ? ` data-lazy="${sign(m)}" style="--n:${t.lite || t.steps.length}"></ol>` : `>${stepsOf(m)}</ol>`}`;
     // Tenth Legion's own reasoning is the same fixed box as the live card, never folded, headed by a plain line 
     if (!j) return `<div class="trace mind" data-id="${m.id}" role="group" aria-label="${window.t("ui.trace.process")}"><div class="mind-sum">${head}</div>
       ${list}</div>`;

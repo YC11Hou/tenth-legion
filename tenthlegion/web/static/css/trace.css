@@ -12,7 +12,7 @@ details.trace summary { flex-wrap: wrap; row-gap: var(--sp-1); }
 
 .steps .st.agent > .body > .hd .actor { margin-left: var(--sp-2); vertical-align: 1px; font-family: var(--sans); }
 
-.job { margin: var(--sp-2) 0 var(--sp-1); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-s); min-width: 0; background: var(--surface); box-shadow: 0 0 0 1px var(--hair); }
+.job { margin: var(--sp-2) 0 var(--sp-1); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-s); min-width: 0; background: var(--surface); box-shadow: inset 0 0 0 1px var(--hair); }
 .job-hd { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
 .job-hd .dur { margin-left: auto; font-size: var(--fs-s); color: var(--text-2); font-variant-numeric: tabular-nums; }
 .jst { flex: none; padding: 0 var(--sp-2); border-radius: var(--r-s); font: 600 var(--fs-s)/var(--lh-m) var(--sans); color: var(--text-2); background: var(--track); }

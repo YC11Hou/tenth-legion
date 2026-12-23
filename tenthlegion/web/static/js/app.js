@@ -1675,6 +1675,7 @@ function wireChat() {
   new ResizeObserver(fitSay).observe($("#dock"));
   laidOut.observe($("#chat"), { childList: true, subtree: true, characterData: true });
   wireChatScroll();
+  Edges.page();
   // Late images, a block's first layout, a reply laid out smaller than its card: a follower follows, a reader keeps his line
   // (WebKit does not anchor the body scroller, measured 11/25). The page's own height counts too: an iPhone's safe areas land after
   // the first layout, a phone turns, a window is resized, and the last reply then stood under the composer (12/17).

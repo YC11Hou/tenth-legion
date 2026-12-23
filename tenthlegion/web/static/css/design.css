@@ -255,3 +255,19 @@
 /* 15. A cut row: the row a list's edge runs through is hidden whole (js/edges.js measures it), so a list starts and ends on whole rows wherever it is scrolled to */
 [data-edge] { --edge-m: linear-gradient(to bottom, transparent var(--edge-top, 0px), var(--white) var(--edge-top, 0px), var(--white) calc(100% - var(--edge-bot, 0px)), transparent calc(100% - var(--edge-bot, 0px)));
   -webkit-mask-image: var(--edge-m); mask-image: var(--edge-m); }
+
+/* page edges (js/edges.js):.edge is the cover inside the header and the composer band. --cut = how deep the line that edge
+ cuts reaches, shown at rest in place of the fade; --jump = the arrow's own empty place over the band */
+.dock { --jump: 0px; }
+.dock[data-jump] { --jump: calc(var(--sp-9) + var(--sp-4)); }
+:root[data-form="phone"] .dock[data-jump] { --jump: calc(var(--sp-9) + var(--sp-3)); }
+:root[data-form="phone"]:is([data-kb], :has(#jobs-dock.open)) .dock { --jump: 0px; }   /* the arrow is out of sight there */
+.edge { position: absolute; left: 0; right: 0; top: 100%; pointer-events: none; background: var(--bg); }
+:root:not([data-form="phone"]) .app:not([data-page="chat"]) .top > .edge { display: none; }   /* on a computer only the chat runs under its header */
+.dock > .edge { z-index: -1; top: auto; bottom: 100%; height: var(--jump); }   /* behind the composer's own line and lift */
+:root:not([data-form="phone"]) .dock > .edge { left: calc(-1 * var(--gutter)); right: calc(-1 * var(--gutter)); }
+.edge::before { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: var(--cut, 0px); background: inherit; opacity: 0; }
+.dock > .edge::before { top: auto; bottom: 100%; }
+[data-rest] > .edge::before { opacity: 1; transition: opacity var(--t-move) var(--ease); }
+:root:not([data-form="phone"]) .dock[data-rest]::before { top: 0; background: var(--bg); }
+:root[data-form="phone"] .dock[data-rest]::before { opacity: 0; }

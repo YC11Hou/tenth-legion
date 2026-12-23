@@ -174,18 +174,27 @@ details.trace.mind > summary .actor[title="Tenth Legion"] { display: none; }   /
 :root body .chat .turn .mind-hd .mind-el:empty { display: none; }   /* no "0 s" */
 :root body .chat .turn-head .cur { flex: 0 1 auto; }
 :root body .chat .turn-head .el::before { content: "·"; margin-right: var(--sp-2); }
-/* P-03 / D-24: every row in the box is a 20 px line and a step's padding adds one line, so a box of 5 lines + 10 px padding
- scrolled to its end (or its start) always stops on a line boundary; the top fade stays. */
-:root body .chat :is(.turn .mind, .trace.mind) :is(.steps.tbox, .mind-empty) { box-sizing: content-box; height: 100px; padding: var(--sp-2) var(--sp-3);
-  -webkit-mask-image: linear-gradient(to bottom, transparent var(--sp-2), var(--white) calc(var(--sp-2) + 1px)); mask-image: linear-gradient(to bottom, transparent var(--sp-2), var(--white) calc(var(--sp-2) + 1px)); }   /* a settled box stops on a line (halfLine): its top padding band shows nothing, the line under it shows whole (C226) */
-:root body .chat :is(.turn .mind, .trace.mind) .steps.tbox.following { -webkit-mask-image: linear-gradient(to bottom, transparent 0, var(--white) var(--sp-4)); mask-image: linear-gradient(to bottom, transparent 0, var(--white) var(--sp-4)); }   /* streaming: lines pass the top, the soft fade stays */
-:root body .chat .steps.tbox > .st { padding: var(--sp-2) 0; }
+/* P-03 / D-24: every row in the box is a 20 px line and one empty line parts two steps, so a box of 5 lines scrolled to its
+ end (or its start) always stops on a line boundary. The box is as tall as its steps up to those 5 lines, then scrolls
+ inside; its words stand --sp-3 from every edge (C258). An unfilled box keeps the place its steps will take (--n, trace.js). */
+:root body .chat :is(.turn .mind, .trace.mind) :is(.steps.tbox, .mind-empty) { box-sizing: content-box; height: auto; max-height: calc(5 * var(--lh-m)); padding: var(--sp-3);
+  -webkit-mask-image: none; mask-image: none; }
+/* its words end --sp-3 short of its edges at any place it is scrolled to: two strips of its own ground stay over the padding
+ (a mask took the card's upper edge and corners with it, so the first line looked glued to the top); live, the upper one fades */
+:root body .chat :is(.turn .mind, .trace.mind) .steps.tbox::before, :root body .chat :is(.turn .mind, .trace.mind) .steps.tbox::after { content: ""; display: block; position: sticky; z-index: 1; height: var(--sp-3); pointer-events: none; background: var(--surface); }
+:root body .chat :is(.turn .mind, .trace.mind) .steps.tbox::before { top: calc(-1 * var(--sp-3)); margin-top: calc(-1 * var(--sp-3)); box-shadow: inset 0 var(--line-hair) 0 light-dark(transparent, var(--hair-2)); }
+:root body .chat :is(.turn .mind, .trace.mind) .steps.tbox::after { bottom: calc(-1 * var(--sp-3)); margin-bottom: calc(-1 * var(--sp-3)); box-shadow: inset 0 calc(-1 * var(--line-hair)) 0 light-dark(transparent, var(--hair-2)); }
+:root body .chat :is(.turn .mind, .trace.mind) .steps.tbox.following { -webkit-mask-image: none; mask-image: none; }
+:root body .chat :is(.turn .mind, .trace.mind) .steps.tbox.following::before { background: linear-gradient(var(--surface), color-mix(in srgb, var(--surface) 0%, transparent)); }
+:root body .chat .steps.tbox[data-lazy] { min-height: min(5 * var(--lh-m), (2 * var(--n, 1) - 1) * var(--lh-m)); }
+:root body .chat .steps.tbox > .st { padding: 0 0 var(--lh-m); }
+:root body .chat .steps.tbox > .st:last-child { padding-bottom: 0; }
 :root body .chat .steps.tbox .nested { margin: 0; }
 :root body .chat .steps.tbox .nested > .st { padding: 0; }
 :root body .chat .steps.tbox :is(.hd, .out, .out.pre .ln > span, .tx, .tx.md p, .why) { line-height: var(--lh-m); }
 :root body .chat .steps.tbox :is(.tx.md p, .tx.md ul, .tx.md ol) { margin: 0; }
 :root body .chat .steps.tbox .st.think > .dot { line-height: var(--lh-m); }
-:root body .chat .steps.tbox > .st:not(:last-child)::before { top: var(--sp-8); bottom: calc(var(--sp-2) * -1); }
+:root body .chat .steps.tbox > .st:not(:last-child)::before { top: var(--sp-6); bottom: 0; }
 /* P-02 / P-25: arguments in the reading font, quiet; results in the reading font, command output stays monospace */
 :root body .chat .steps .arg { margin-left: var(--sp-1); padding: 0; background: none; font: 400 var(--fs-s)/var(--lh-m) var(--sans); color: var(--text-3); }
 :root body .chat .steps .out { font: var(--fs-s)/var(--lh-m) var(--sans); color: var(--text-3); }

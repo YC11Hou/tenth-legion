@@ -114,7 +114,7 @@
 
   /* chat: messages and composer share one 768 px column, as on claude.ai */
   :root:not([data-native="ios"]) .chat { max-width: var(--colw); margin: 0 auto; }
-  :root:not([data-form="phone"]):not([data-native="ios"]) .app[data-page="chat"] .top::after {
+  :root:not([data-form="phone"]):not([data-native="ios"]) .app[data-page="chat"] .top:not([data-rest])::after {
     content: ""; position: absolute; inset: 100% 0 auto; height: var(--sp-4); pointer-events: none;
     background: linear-gradient(var(--bg) var(--sp-2), color-mix(in srgb, var(--bg) 0%, transparent)); }
   :root:not([data-native="ios"]) .dock { left: var(--side); right: var(--sbw); width: min(var(--colw), calc(100% - var(--side) - var(--sbw) - 2 * var(--gutter))); margin: 0 auto; transform: none; }

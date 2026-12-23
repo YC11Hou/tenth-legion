@@ -304,18 +304,8 @@ const Phone = (() => {
     sync();
     // The header gains its hairline only once the page has scrolled under it (iOS large-title behaviour).
     const scrolled = () => root.classList.toggle("m-scrolled", document.body.scrollTop > 4);
-    // On the move the page fades out under the header; at rest the line the header cuts is covered whole (M0003 12/22).
-    let rest = 0;
-    const settle = () => {
-      const page = document.querySelector(".page:not([hidden])");
-      if (!isPhone() || !page) return;
-      top.style.setProperty("--m-cut", `${document.body.scrollTop > 4 ? Edges.under(top.getBoundingClientRect().bottom, page) : 0}px`);
-      top.classList.add("m-rest");
-    };
-    const later = () => { clearTimeout(rest); rest = setTimeout(settle, 120); };
-    document.body.addEventListener("scroll", () => { scrolled(); top.classList.remove("m-rest"); later(); }, { passive: true });
-    document.querySelectorAll(".page").forEach((p) => new ResizeObserver(later).observe(p));   // a page switched to, a reply that grew
-    scrolled(); later();
+    document.body.addEventListener("scroll", scrolled, { passive: true });
+    scrolled();
   }
 
   function wireComposer() {

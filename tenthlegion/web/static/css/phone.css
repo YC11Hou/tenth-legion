@@ -22,10 +22,7 @@
   background: var(--bg); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
 :root[data-form="phone"] .top::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: var(--sp-4); pointer-events: none;
   background: linear-gradient(var(--bg), color-mix(in srgb, var(--bg) 0%, transparent)); opacity: 0; transition: opacity var(--t-move); }
-:root[data-form="phone"].m-scrolled .top:not(.m-rest)::after { opacity: 1; }
-/* at rest the fade gives way to a plain cover exactly as deep as the line the header cuts (--m-cut, phone.js), so no half line stands under the title */
-:root[data-form="phone"] .top::before { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: var(--m-cut, 0px); pointer-events: none; background: var(--bg); opacity: 0; }
-:root[data-form="phone"].m-scrolled .top.m-rest::before { opacity: 1; transition: opacity var(--t-move) var(--ease); }
+:root[data-form="phone"].m-scrolled .top:not([data-rest])::after { opacity: 1; }
 :root[data-form="phone"] .top .brand, :root[data-form="phone"] #top-date, :root[data-form="phone"] .top .side-toggle, :root[data-form="phone"] .rail-open { display: none; }
 .m-menu, .m-title { display: none; }
 :root[data-form="phone"] :is(.m-menu, .top-right > button:not([hidden], .rail-open)) { position: relative; display: grid; place-items: center; width: var(--sp-10); height: var(--sp-10); padding: 0; border: 0;
@@ -86,7 +83,7 @@
 /* ---- bottom band: agent strip + composer on one solid surface, flush with the bottom edge ---- */
 :root[data-form="phone"] .dock { left: 0; right: 0; width: auto; bottom: 0; transform: translateX(var(--m-shift)); margin: 0;
   padding: var(--sp-2) var(--sp-2) var(--tabs-b); background: var(--bg); }
-:root[data-form="phone"] .dock::before { left: 0; right: 0; width: auto; transform: none; top: calc(var(--sp-5) * -1); bottom: auto; height: var(--sp-5);
+:root[data-form="phone"] .dock::before { left: 0; right: 0; width: auto; transform: none; top: calc(-1 * (var(--sp-5) + var(--jump))); bottom: auto; height: var(--sp-5);
   background: linear-gradient(color-mix(in srgb, var(--bg) 0%, transparent), var(--bg)); }
 :root[data-form="phone"] .dock .composer { min-height: var(--dockh); border-radius: var(--r-l); background: var(--surface);
   box-shadow: var(--sh-2); -webkit-backdrop-filter: none; backdrop-filter: none; }
@@ -118,7 +115,7 @@
 :root[data-form="phone"] .jd-list { max-height: min(30vh, 220px); }
 
 /* back to the bottom: a round button just above the band, never over the composer */
-:root[data-form="phone"] .to-bottom { left: calc(50% + var(--m-shift)); bottom: calc(var(--m-dock) + var(--kb-lift, 0px) + var(--sp-3)); width: var(--sp-9); height: var(--sp-9); padding: 0; justify-content: center;
+:root[data-form="phone"] .to-bottom { left: calc(50% + var(--m-shift)); bottom: calc(var(--m-dock) + var(--kb-lift, 0px) + var(--sp-1)); width: var(--sp-9); height: var(--sp-9); padding: 0; justify-content: center;
   border-radius: 50%; background: var(--surface); box-shadow: var(--sh-2); -webkit-backdrop-filter: none; backdrop-filter: none; }
 :root[data-form="phone"] .to-bottom:not(.has-new) span { display: none; }
 :root[data-form="phone"] .to-bottom.has-new { width: auto; padding: 0 var(--sp-3) 0 var(--sp-3); border-radius: var(--r-m); font-size: var(--fs-s); color: var(--text); }   /* N new messages */

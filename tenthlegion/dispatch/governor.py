@@ -202,9 +202,9 @@ TIMELINE = Path(__file__).resolve().parents[2] / "skills" / "timeline"
 MIN_ACTIVE = 1
 JOB_DEFAULT = 600 << 20      # an agent's typical footprint before any has been measured
 JOB_CLAMP = (300 << 20, 8 * GB)
-# What a start or a continuation takes, the one figure for giving out, the line and what is kept beside the reserve. Of the 79
-# agents measured within 10 min of a start the median held 250 MB, three in four
-# under 700. The line used the median of those running until 12/23: one 2 GB job alone asked 5.0 GB free of the next one.
+# What a start or a continuation takes, the one figure for giving out, the line and what is kept beside the reserve. Every start
+# measured - (29 jobs, 47 of 173 starts), first 10 min: typical use median 280 MB, 77 % at most 600; peak
+# median 450, p75 782 (tests; the reserve, loadgate and the freeze carry those). The line used the running jobs' median until 12/23.
 START_NEED = JOB_DEFAULT
 OPEN_FRAC = 0.20             # of RAM: what agents can have beside his apps, Tenth Legion and macOS (12/16: 3.1-3.9 of 16 GB, 4 reads)
 OPEN_MAX = int(os.environ.get("DISPATCH_OPEN_MAX") or 0)    # agents open at once, 0 = OPEN_FRAC of RAM / START_NEED (16 GB: 5)
