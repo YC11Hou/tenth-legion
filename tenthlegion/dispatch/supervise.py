@@ -663,12 +663,14 @@ def self_report(job, out, files, body) -> dict:
 
 def self_prob(job, out, files, body) -> dict:
     """Rule 10: a probability / risk judgement whose report (FILES in full format, else the relayed BODY) fails the
- standard is sent back with what is wrong."""
+ standard is sent back with what is wrong. The percentages of a decision-matrix report, and of the relay of
+ one, are weights and quoted results, not a judgement."""
     asked = "\n".join([job.get("prompt") or ""] + [f.get("text") or "" for f in job.get("followups") or []])
     if not probability.asks(asked):
         return out
     judged = [f for f in files if probability.concludes(probability.report_text(f))]
-    if not (judged or probability.concludes(body)):
+    matrix = probability.has_matrix(body) or any(probability.has_matrix(probability.report_text(f)) for f in files)
+    if not (judged or probability.concludes(body, matrix=matrix)):
         return out
     miss = probability.check_files(judged) if judged else probability.lacking(body)
     if not miss:

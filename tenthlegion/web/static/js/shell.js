@@ -6,6 +6,18 @@
 const Shell = (() => {
   const root = document.documentElement;
   root.dataset.side = "closed";
+  // Behind another window WebKit runs no transition and reports no resize: a row picked then would keep its old fill (design.css
+  // drops them all while away), and a scrollbar that came with new messages would leave the composer off the column's axis.
+  const grown = new MutationObserver(() => gutter());
+  const away = () => {
+    root.toggleAttribute("data-away", document.hidden);
+    grown.disconnect();
+    if (!document.body) return;
+    gutter();
+    if (document.hidden) grown.observe(document.body, { childList: true, subtree: true, characterData: true });
+  };
+  document.addEventListener("visibilitychange", away);
+  away();
   // Every form opens on the chat, as ChatGPT / Grok do (DESIGN.md 11.1); a #page link still opens that page.
   if (!location.hash) history.replaceState(history.state, "", location.pathname + location.search + "#chat");
   try { const t = localStorage.getItem("jv.theme"); if (t === "light" || t === "dark") root.dataset.theme = t; } catch { /* no storage: follow the system */ }
@@ -60,7 +72,7 @@ const Shell = (() => {
   }
 
   function wire() {
-    gutter();
+    away();
     for (const b of document.querySelectorAll(".tabs button[data-entry]")) b.title = Pages.tip(Pages.ENTRIES.find((e) => e.id === b.dataset.entry));
     hoverNames();
     addEventListener("resize", gutter);

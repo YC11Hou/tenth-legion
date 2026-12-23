@@ -8,7 +8,9 @@ module parses.
 
 1. RULE: the sentence every dispatched job's system note carries (dispatch.SYSTEM_NOTE) and the supervisor prompts.
 2. asks(text): the request asks for such a judgement (will it rain / will the bid win / how big is the risk ...).
-3. concludes(text): a text states a probability / risk conclusion (a percentage, "most likely", "low risk"...).
+3. concludes(text): a text states a probability / risk conclusion (a percentage, "very likely", "low risk"...). In a report built
+ on a weighted decision matrix a bare percentage is a weight or a quoted result, so there only
+ a worded one counts ("probability about 30%", "very likely", "there is a 30% chance"); lacking is [] for such a report that states none.
 4. lacking(text, full): what a report misses or gets wrong: the dimension table and its columns, confidence, raise /
  lower per dimension, one question split into several dimensions; with FULL (a report file) also one sub-item table
  per dimension, cases that repeat or do not sum to 1, one piece of evidence (one original source) counted twice,
@@ -40,12 +42,17 @@ RULE = (
     "the result, and give the final probability with a confidence. The report must use the fixed format of section 5 "
     "there (dimension table, one sub-item table per dimension with original-source ids, a source table; a PDF keeps "
     "its same-named .md source beside it) and pass `python3 " + str(Path(__file__).resolve()) + " check <report>`; "
-    "one that does not is sent back.")
+    "one that does not is sent back. A weighted decision matrix (dimensions x options, scores of 1-10, weights "
+    "adding up to 100%, a weighted total) that states no probability is not such a judgement: its weights and the "
+    "percentages quoted from sources are no probabilities, and it needs none of these columns or tables.")
 
 ASK = re.compile(
     i18n.pattern("patterns.probability.ask"), re.I)
 CONCLUDE = re.compile(
     i18n.pattern("patterns.probability.claim"), re.I)
+BARE = re.compile(r"\d+(\.\d+)?\s*[%\uff05]|\u767e\u5206\u4e4b")
+NEAR = re.compile(i18n.pattern("patterns.probability.claim_near"), re.I)
+SCORE = re.compile(r"(10|\d)(\.\d+)?(?![\d.])(?!\s*[%\uff05])")
 QUOTED = re.compile(r"\u300c[^\u300d]*\u300d|\u300e[^\u300f]*\u300f|\u201c[^\u201d]*\u201d|`[^`\n]*`")
 
 COLUMNS = ((i18n.t("prompts.probability.col_dim"), i18n.pattern("patterns.probability.col_dim")), (i18n.t("prompts.probability.col_info"), i18n.pattern("patterns.probability.col_info")),
@@ -66,9 +73,13 @@ def asks(text) -> bool:
     return bool(ASK.search(QUOTED.sub(" ", text or "")))
 
 
-def concludes(text) -> bool:
-    """TEXT states a probability or risk conclusion."""
-    return bool(CONCLUDE.search(QUOTED.sub(" ", text or "")))
+def concludes(text, matrix=None) -> bool:
+    """TEXT states a probability or risk conclusion. MATRIX: read it as (the relay of) a decision-matrix report, where a
+ bare percentage is no conclusion; None = decide from TEXT itself."""
+    plain = QUOTED.sub(" ", text or "")
+    if not (has_matrix(text) if matrix is None else matrix):
+        return bool(CONCLUDE.search(plain))
+    return bool(NEAR.search(plain)) or any(not BARE.fullmatch(m.group()) for m in CONCLUDE.finditer(plain))
 
 
 def tables(text) -> list:
@@ -117,7 +128,31 @@ def _prob(cell) -> float:
     return v / 100 if re.search(r"[%\uff05]", cell) or v > 1 else v
 
 
+def decision_matrix(tab) -> bool:
+    """TAB is a weighted decision matrix: dimensions x two or more options scored 0-10, weights adding up to 100%, a
+ weighted total row, and no column of the probability format."""
+    h = tab["header"]
+    col = lambda key: _col(h, i18n.pattern("patterns.probability." + key))
+    di, wi = col("col_dimension"), col("col_weight")
+    if di < 0 or wi < 0 or max(col("col_dim"), col("col_info"), col("col_prob")) >= 0:
+        return False
+    total = re.compile(i18n.pattern("patterns.probability.total_row"), re.I)
+    bare = [[c.replace("*", "").strip() for c in r] + [""] * (len(h) - len(r)) for r in tab["rows"]]
+    rows = [r for r in bare if not total.search(r[di])]
+    if len(rows) < 3 or len(rows) == len(bare):
+        return False
+    weights = [_prob(r[wi]) for r in rows]
+    if min(weights) < 0 or abs(sum(weights) - 1) > SUM_TOL:
+        return False
+    return sum(all(SCORE.match(r[i]) for r in rows) for i in range(len(h)) if i not in (di, wi)) >= 2
+
+
+def has_matrix(text) -> bool:
+    return any(decision_matrix(t) for t in tables(text))
+
+
 def _main(tabs):
+    tabs = [t for t in tabs if not decision_matrix(t)]
     return next((t for t in tabs if _col(t["header"], i18n.pattern("patterns.probability.col_dimension")) >= 0 and _col(t["header"], i18n.pattern("patterns.probability.col_weight")) >= 0), None)
 
 
@@ -207,6 +242,8 @@ def _full(tabs, main) -> list:
 def lacking(text, full=False) -> list:
     """What TEXT (a whole report; FULL for a report file) misses or gets wrong against the standard; [] when it passes."""
     tabs = tables(text)
+    if any(decision_matrix(t) for t in tabs) and not concludes(text, matrix=True):
+        return []
     main = _main(tabs)
     if not main:
         out = [i18n.t("prompts.probability.no_main")]
@@ -261,7 +298,9 @@ def main(argv) -> int:
         print("not found: " + " ".join(missing))
         return 1
     miss = check_files(argv[1:])
-    print("ok: dimension table, sub-item tables, sources, weights, confidence all pass" if not miss
+    judged = [f for f in argv[1:] if not has_matrix(report_text(f)) or concludes(report_text(f))]
+    print(("ok: dimension table, sub-item tables, sources, weights, confidence all pass" if judged
+           else "ok: weighted decision matrix, no probability stated; the probability format does not apply") if not miss
           else "missing:\n" + "\n".join(f"- {m}" for m in miss))
     return 1 if miss else 0
 

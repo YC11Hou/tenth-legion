@@ -66,6 +66,7 @@ KEPT_TREES = ("batch", "probe")       # reused round after round: a checkout rew
 KEPT_INPUTS = ("tenthlegion/vendor", "tenthlegion/bin", "tenthlegion/voicechat/.venv", "tenthlegion/voicechat/aec/build",
                "tenthlegion/voicechat/mouth/build", "skills/daily-check/.venv", "tests/private/swiftcache")
 KEPT_DAYS = 1
+PACE = (10, 100, 0.1)                 # files written, files removed before each pause of that many seconds: fseventsd pays about 2 ms and 0.1 ms for one
 STATE = Path(os.environ.get("TENTHLEGION_MERGEQ_STATE") or (jvhome.own_state("mergeq") if jvhome.root() else MAIN / "tenthlegion/state/mergeq"))
 QUEUE, ROUNDS, LOGS = STATE / "queue.json", STATE / "rounds.jsonl", STATE / "logs"
 TRUNK = os.environ.get("TENTHLEGION_MERGEQ_TRUNK") or "main"
@@ -158,8 +159,8 @@ def needs_cases(base, sha, cwd=None) -> str:
     return ""
 
 
-def secrets(root, base) -> str:
-    """The secrets check on everything ROOT's HEAD adds over BASE ('' = clean)."""
+def secrets(sha, base) -> str:
+    """The secrets check on everything SHA adds over BASE ('' = clean)."""
     script = MAIN / "dev/tools/secrets-check.sh"
     if not script.exists():
         return ""
@@ -167,7 +168,7 @@ def secrets(root, base) -> str:
         wt = Path(d) / "wt"
         git("worktree", "add", "-q", "--detach", "--no-checkout", str(wt), base)
         try:
-            git("read-tree", git("rev-parse", "HEAD", cwd=root), cwd=wt)
+            git("read-tree", sha, cwd=wt)
             (wt / "dev/tools").mkdir(parents=True)
             for f in ("secrets-check.sh", "secrets-local.txt"):
                 src = MAIN / "dev/tools" / f
@@ -208,11 +209,11 @@ def submit(title, branch=None, files=None, job=None, cwd=None, selftest=True, sa
     if why:
         raise Refused(why)
     qid = f"Q{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:4]}"
-    with checkout(f"self-{qid}", sha) as root:
-        why = secrets(root, base)
-        if why:
-            raise Refused("secrets check: " + why)
-        if selftest:
+    why = secrets(sha, base)
+    if why:
+        raise Refused("secrets check: " + why)
+    if selftest:
+        with checkout(f"self-{qid}", sha) as root:
             g = gate()
             picked = [s["uid"] for s in g.select(root, base) if s.get("direct")]
             res = g.run(root, picked, SELF_SEC, say=say)
@@ -244,11 +245,41 @@ def workdir() -> Path:
     return WORK
 
 
+def slow_remove(top):
+    """Remove the folder TOP a few files at a time: a tree gone in one go holds fseventsd over a core's half."""
+    n = 0
+    for d, dirs, files in os.walk(top, topdown=False):
+        for f in files + [x for x in dirs if os.path.islink(os.path.join(d, x))]:
+            with contextlib.suppress(OSError):
+                os.unlink(os.path.join(d, f))
+            n += 1
+            if n % PACE[1] == 0:
+                time.sleep(PACE[2])
+        with contextlib.suppress(OSError):
+            os.rmdir(d)
+    shutil.rmtree(top, ignore_errors=True)          # what was written meanwhile
+
+
 def drop_tree(wt):
+    slow_remove(wt)
+    slow_remove(APPLE_PYC / str(wt).lstrip("/"))    # its bytecode, kept there by Python
     git("worktree", "remove", "--force", str(wt), check=False, bg=True)
-    shutil.rmtree(wt, ignore_errors=True)
-    shutil.rmtree(APPLE_PYC / str(wt).lstrip("/"), ignore_errors=True)      # its bytecode, kept there by Python
     git("worktree", "prune", check=False)
+
+
+def grow_tree(wt, sha):
+    """A new worktree WT at SHA, written a few files at a time (git's own 2 s of it put fseventsd at 179%)."""
+    git("worktree", "add", "-q", "--detach", "--no-checkout", str(wt), sha)
+    git("read-tree", "HEAD", cwd=wt)
+    names = git("ls-files", "-z", cwd=wt).split("\0")
+    p = subprocess.Popen(["git", "-C", str(wt), "checkout-index", "-q", "-f", "-u", "-z", "--stdin"], stdin=subprocess.PIPE, preexec_fn=background)
+    with p.stdin:
+        for i in range(0, len(names), PACE[0]):
+            p.stdin.write("".join(n + "\0" for n in names[i:i + PACE[0]] if n).encode("utf-8", "surrogateescape"))
+            p.stdin.flush()
+            time.sleep(PACE[2])
+    if p.wait():
+        raise RuntimeError(f"git checkout-index in {wt} ended with {p.returncode}")
 
 
 def reuse(wt, sha) -> bool:
@@ -275,7 +306,7 @@ def checkout(name, sha):
     wt, keep = workdir() / f"mergeq-{name}", name in KEPT_TREES
     if not (keep and reuse(wt, sha)):
         drop_tree(wt)
-        git("worktree", "add", "-q", "--detach", str(wt), sha, bg=True)
+        grow_tree(wt, sha)
     try:
         yield wt
     finally:
@@ -540,8 +571,7 @@ def _round(rows, rec, say, deploy, free=lambda: None) -> bool:
 
 
 def secrets_of(row) -> str:
-    with checkout("secrets", row["sha"]) as root:
-        return secrets(root, git("merge-base", TRUNK, row["sha"]))
+    return secrets(row["sha"], git("merge-base", TRUNK, row["sha"]))
 
 
 # ---------------------------------------------------------------- main checkout
