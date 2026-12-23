@@ -44,7 +44,7 @@ const Edges = (() => {
         } else if (n.nodeType === 1) {
           const r = n.getBoundingClientRect();
           if (r.height && (r.bottom <= from || r.top >= to)) continue;
-          if (n.checkVisibility && !n.checkVisibility({ contentVisibilityAuto: true })) continue;
+          if (n.checkVisibility && !n.checkVisibility()) continue;   // never by contentVisibilityAuto: a page behind another window calls all of it skipped
           if (r.height && r.height <= MAX && n.matches(`${PIECES}, ${SHELLS}`)) put(near, r.top, r.bottom);
           if (n.matches(SHELLS)) put(shells, r.top, r.bottom);
           if (n.matches(".tbox, pre")) walk(n, Math.max(lo, r.top + parseFloat(getComputedStyle(n).paddingTop)), Math.min(hi, r.bottom));
@@ -83,6 +83,7 @@ const Edges = (() => {
     const place = () => { dock.toggleAttribute("data-jump", !jump.hidden); later(); };
     body.addEventListener("scroll", moving, { passive: true });
     addEventListener("resize", later);
+    document.addEventListener("visibilitychange", later);
     if (window.visualViewport) visualViewport.addEventListener("resize", later);
     new MutationObserver(place).observe(jump, { attributes: true, attributeFilter: ["hidden"] });
     const sizes = new ResizeObserver(later);   // a page switched to, a reply that grew, a taller band
