@@ -20,6 +20,8 @@ and samples three probes, each against its own line (cfg `starve`, env overrides
  disk (or `disk_gb`, if set) the rebuildable leftovers are swept by a child process and he is told (core/disk.py,
  2026-12-17 0.6 GB left)
 
+ storm background work writing, computing or filling memory until the Mac sticks: core/batchguard.py, a process of its own kept alive here
+
  self not starvation but the opposite: the service's own CPU (os.times, this process only) every `self_every_s`
  over `self_window_s`; at >= `self_cpu` cores, at most once per `self_cooldown_s`, a ~`self_sample_s` sample
  names the hottest threads (Mach per-thread CPU + their innermost frame in Tenth Legion's own code) in one WARNING
@@ -79,7 +81,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core.config import CONFIG_FILE, STATE_DIR  # noqa: E402
-from core import disk, i18n  # noqa: E402
+from core import batchguard, disk, i18n, outlet  # noqa: E402
 
 log = logging.getLogger("tenthlegion")
 
@@ -300,7 +302,9 @@ def imessage_to(cfg: dict) -> str:
 
 def default_broadcast(channels, text):
     from core.heartbeat import broadcast
-    broadcast(channels, text)
+    text = outlet.gate(text, "starve")
+    if text:
+        broadcast(channels, text)
 
 
 def default_imessage(to):
@@ -361,6 +365,7 @@ class Starve(threading.Thread):
         self.stack = None                          # {"where", "text"} taken while the latest breach was happening
         self.threads = []                          # alert threads, kept for tests
         self.disk = disk.Watch(self.s, self.say, self.state_path.parent) if watch_disk else None
+        self.storm = batchguard.Keeper(STATE_DIR, self.port) if watch_disk and not state_path else None     # a test's own watchdog never acts on the live Mac
         old = read_state(self.state_path)
         self.episodes = list(old.get("episodes") or [])[-KEEP:]
 
@@ -401,6 +406,11 @@ class Starve(threading.Thread):
         if self.disk:
             self.disk.tick(t1, self.inject.get("disk"))
             self.values["disk"] = {"free_gb": self.disk.value}
+        if self.storm:                             # the guard's own process kept alive
+            try:
+                self.storm.tick(t1)
+            except Exception:
+                log.exception("starve: batch guard failed")
         self.self_probe(t1)
         if over > self.s["lag_s"]:
             self.capture(self.web_loop())
@@ -776,7 +786,7 @@ class Starve(threading.Thread):
             self.threads.append(t)
             t.start()
         try:
-            self.broadcast(self.channels, text)
+            self.broadcast(self.channels, outlet.process(text))
         except Exception:
             log.exception("starve: broadcast failed")
 
@@ -797,16 +807,17 @@ class Starve(threading.Thread):
             tag = i18n.t("server.starve.test_tag") if ep["test"] else ""
             text = i18n.t("server.starve.recovered", tag=tag, took=dur(took), start=hm(ep['start']), end=hm(ep['end']),
                           green=dur(self.s['recover_s']))
-            t = threading.Thread(target=self.safe_broadcast, args=(text,), name="starve-recover", daemon=True)
+            t = threading.Thread(target=self.safe_broadcast, args=(outlet.process(text),), name="starve-recover", daemon=True)
             self.threads.append(t)
             t.start()
 
     def say(self, text, loud):
-        """A line of the disk watch: to the chat channels, LOUD also as an iMessage."""
+        """A line of the disk watch: LOUD (still short after the sweep, his files are what is left) to the chat and as an
+ iMessage; a disk already swept clear is the watch's own work."""
         to = imessage_to(self.cfg) if loud else ""
         if to:
             self.send_imessage(to, text)
-        self.safe_broadcast(text)
+        self.safe_broadcast(outlet.ask(text) if loud else outlet.process(text))
 
     def safe_broadcast(self, text):
         try:

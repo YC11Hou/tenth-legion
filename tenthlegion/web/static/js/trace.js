@@ -32,7 +32,7 @@ const Trace = (() => {
   }
 
   function jobStats(j) {
-    const el = isLive(j) && !j.paused ? `<span class="mono" data-jel="${j.t0}">${dur(Live.secs(j.t0))}</span>` : dur(j.secs || 0);
+    const el = isLive(j) && !j.paused ? `<span class="mono" data-jel="${j.t0}">${Clock.spent(Live.secs(j.t0, 60))}</span>` : Clock.spent(j.secs);
     return [j.n ? t("ui.trace.calls", { n: j.n }) : "", el, j.cost ? `$${(+j.cost).toFixed(2)}` : ""].filter(Boolean).join(" · ");
   }
 
@@ -167,7 +167,7 @@ const Trace = (() => {
         return `<li class="st agent ${s.state}" ${sid} data-by="${who}" data-as="${esc(as)}"><i class="dot"></i><div class="body"><div class="hd">${head(v.label, v.arg)}${chip(as, "sub")}</div>
           ${sub}${out}</div></li>`;
       }
-      const jobs = (s.jobs || []).map((id) => job(S.jobs[id] || { id, status: "queued", project: "", t0: 0 }, "line")).join("");
+      const jobs = (s.jobs || []).filter(o.row || ((id) => !holder.has(id))).map((id) => job(S.jobs[id] || { id, status: "queued", project: "", t0: 0 }, "line")).join("");
       return `<li class="st ${s.kind} ${s.state}${s.dispatch || jobs ? " dispatch" : ""}" ${sid} data-by="${who}"><i class="dot"></i><div class="body"><div class="hd">${head(v.label, v.arg)}</div>
         ${out}${s.todos ? todos(s.todos) : ""}${s.diff ? Diff.html(s.diff, s.id) : ""}${jobs}</div></li>`;
     };
@@ -176,6 +176,13 @@ const Trace = (() => {
 
   // Job ids a message's trace links to (its dispatch steps).
   const linked = (t) => ((t && t.steps) || []).flatMap((s) => s.jobs || []);
+  // One card per task in a conversation (M0003 12/22: a running job stood in the reasoning box, under its reply and again under
+  // every later reply that touched it): the newest message that links it has the card, a pin under the reply while it runs,
+  // one flat row in the reasoning box once it ended; the job's own report, headed by the job, is that card itself.
+  let holder = new Map();
+  const hold = (list) => { holder = new Map(list.flatMap((m) => [...linked(m.trace), ...(m.job ? [m.job.id] : [])].map((id) => [id, m.id]))); };
+  const holds = (m, id) => !holder.has(id) || holder.get(id) === m.id;
+  const rowIn = (m) => (id) => holds(m, id) && !isLive(S.jobs[id]) && !(m.job && m.job.id === id);
 
   // The folded trace on a message: Tenth Legion's own turn, or (on a dispatch report) the reporting job's.
   // LAZY (the chat list): the steps are left out until their box comes within a screen of the reader (near) or a folded
@@ -183,10 +190,10 @@ const Trace = (() => {
   // elements, and every root style change restyled them all.
   const stepsOf = (m) => {
     const t = m.trace, j = m.job && norm(m.job, S.jobs[m.job.id]);
-    return steps(whole(m) || t.steps, { ended: !j || !isLive(j), bg: !j, root: j ? jobActor(j) : t.actor || "Tenth Legion", job: j && j.id });
+    return steps(whole(m) || t.steps, { ended: !j || !isLive(j), bg: !j, root: j ? jobActor(j) : t.actor || "Tenth Legion", job: j && j.id, row: rowIn(m) });
   };
   // What the left-out steps would show, so a changed trace still replaces its block (app.js paintChat).
-  const sign = (t) => { let h = t.lite || 0; for (const c of t.steps.map((s) => [s.id, s.state, (s.text || "").length, s.out, (s.jobs || []).map((id) => { const j = S.jobs[id] || {}; return [id, j.status, j.n, !!j.steps]; })].join()).join("|")) h = (h * 31 + c.charCodeAt(0)) | 0; return h; };
+  const sign = (m, t = m.trace) => { let h = t.lite || 0; for (const c of t.steps.map((s) => [s.id, s.state, (s.text || "").length, s.out, (s.jobs || []).map((id) => { const j = S.jobs[id] || {}; return [id, j.status, j.n, !!j.steps, rowIn(m)(id)]; })].join()).join("|")) h = (h * 31 + c.charCodeAt(0)) | 0; return h; };
   // A phone's list brings older traces folded (lean.py lite): the steps come when the card is read, and stay for this page.
   const later = new Map(), asked = new Map(), laterKey = (m) => `${m.id} ${m.trace.lite} ${m.trace.n}`;
   const whole = (m) => (m.trace.lite ? later.get(laterKey(m)) : m.trace.steps);
@@ -246,7 +253,7 @@ const Trace = (() => {
     const head = j ? `${jobChip(j)}<span class="sum">${window.t("ui.trace.trace")} · ${STATUS[j.status] || j.status} · ${jobStats(j)}${plus}</span>`
       : `${chip((t && t.actor) || "Tenth Legion", "tenthlegion")}<span class="sum"><b class="thought">${window.t(mulled(t) ? "ui.trace.thoughtFor" : "ui.trace.workedFor", { d: thought(mindSecs(t)) })}</b>${t && t.n ? ` · ${window.t("ui.trace.calls", { n: t.n })}` : ""}${plus}${t && (t.lite ? t.none : t.steps && t.steps[0] && t.steps[0].none) ? ` · ${window.t("ui.trace.noThinking")}` : ""}</span>`;
     if (!t || !(t.lite || (t.steps || []).length)) return j ? `<div class="trace-line">${head}</div>` : "";
-    const list = `<ol class="steps${j ? "" : " tbox"}" data-box="${esc(m.id)}"${near && (lazy && !(j && open) || t.lite) ? ` data-lazy="${sign(t)}"></ol>` : `>${stepsOf(m)}</ol>`}`;
+    const list = `<ol class="steps${j ? "" : " tbox"}" data-box="${esc(m.id)}"${near && (lazy && !(j && open) || t.lite) ? ` data-lazy="${sign(m)}"></ol>` : `>${stepsOf(m)}</ol>`}`;
     // Tenth Legion's own reasoning is the same fixed box as the live card, never folded, headed by a plain line 
     if (!j) return `<div class="trace mind" data-id="${m.id}" role="group" aria-label="${window.t("ui.trace.process")}"><div class="mind-sum">${head}</div>
       ${list}</div>`;
@@ -256,7 +263,7 @@ const Trace = (() => {
 
   // Live job cards under the message that dispatched them, while they run.
   function pins(m) {
-    const live = [...new Set(linked(m.trace))].map((id) => S.jobs[id]).filter(isLive);
+    const live = [...new Set(linked(m.trace))].filter((id) => holds(m, id)).map((id) => S.jobs[id]).filter(isLive);
     return live.length ? `<div class="pins">${live.map((j) => job(j, "pin")).join("")}</div>` : "";
   }
 
@@ -380,5 +387,5 @@ const Trace = (() => {
     });
   }
 
-  return { norm, kept, job, steps, disclosure, pins, apply, redraw, chip, shown, linked, cc, toggle, foldable, settle, thought, mulled, adopt };
+  return { norm, kept, hold, job, steps, disclosure, pins, apply, redraw, chip, shown, linked, cc, toggle, foldable, settle, thought, mulled, adopt };
 })();

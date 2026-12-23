@@ -11,9 +11,8 @@
 .cmd-head { padding: var(--sp-2) var(--sp-3) var(--sp-1); font: 600 var(--fs-s)/1.4 var(--sans); letter-spacing: .06em; color: var(--text-3); user-select: none; -webkit-user-select: none; }
 .cmd-opt { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); align-items: baseline; column-gap: var(--sp-3);
   padding: var(--sp-2) var(--sp-3); border-radius: var(--r-m); cursor: pointer; user-select: none; -webkit-user-select: none; }
-.cmd-opt.on { background: var(--lg-pill); box-shadow: inset 0 0 0 .5px var(--lg-edge); }
+.cmd-opt.on { background: var(--side-on); }
 .cmd-name { font: 600 var(--fs-m)/var(--lh-m) var(--mono); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cmd-opt.on .cmd-name { color: var(--accent); }
 .cmd-desc { font-size: var(--fs-s); line-height: var(--lh-m); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cmd-empty { padding: var(--sp-2) var(--sp-3); font-size: var(--fs-s); color: var(--text-3); }
 @keyframes cmd-in { from { opacity: 0; transform: translateY(4px); } }
@@ -30,6 +29,5 @@
   :root:not([data-form="phone"]) .cmd-pal { padding: var(--sp-2); border-radius: var(--r-l); background: light-dark(var(--surface), var(--surface-2));
     -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: var(--sh-2); }
   :root:not([data-form="phone"]) .cmd-opt { border-radius: var(--r-s); }
-  :root:not([data-form="phone"]) .cmd-opt.on { background: var(--track); box-shadow: none; }
   :root:not([data-form="phone"]) .cmd-group + .cmd-group { box-shadow: inset 0 .5px 0 var(--hair-2); }
 }

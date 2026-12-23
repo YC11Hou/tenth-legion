@@ -80,7 +80,8 @@ import threading
 import time
 from datetime import date, datetime
 
-from . import backlog, egress, i18n, localtz, owner, talks
+from . import backlog, egress, i18n, localtz, outlet, owner, talks
+from .home import desk
 import ai  # noqa: E402
 import tripjob  # noqa: E402 
 from .config import STATE_DIR, WORKSPACE, log, read_json, write_json
@@ -499,7 +500,7 @@ def _job_records(arrived, now):
  prompt / result / follow-ups, activity = its own tool calls in that window."""
     import dispatch
     cut = arrived - OWN_WINDOW_H * 3600
-    for j in dispatch.all_jobs():
+    for j in dispatch.recent_jobs((time.time() - cut) / 3600 + 1):
         start, end = _stamp(j.get("created")), _stamp(j.get("finished"))
         if start is None or start > arrived + 120:
             continue
@@ -611,7 +612,7 @@ def judge(item, cfg):
     from .claude import claude_env
     env = {**claude_env(), "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
     try:
-        r = subprocess.run(cmd, cwd=tempfile.gettempdir(), env=env, stdin=subprocess.DEVNULL,
+        r = subprocess.run(cmd, cwd=desk(), env=env, stdin=subprocess.DEVNULL,
                            capture_output=True, text=True, timeout=TIMEOUT_S)
     except subprocess.TimeoutExpired:
         raise NetDown("judge timed out")
@@ -1061,15 +1062,16 @@ class InboxWatch(threading.Thread):
         return (it["handed"] or {}).get("line")
 
     def tell(self, line):
-        for ch in self.channels:
+        told = outlet.gate(outlet.process(line), "inboxwatch")      # handed over and going on: nothing for him in it
+        for ch in self.channels if told else []:
             try:
-                ch.send(ch.chat_id, line)
+                ch.send(ch.chat_id, told)
             except Exception as e:
                 log.warning("inbox watch: %s send failed for a hand-over line: %s", ch.name, e)
         if self.note:
             try:
                 self.note(f"[Runtime: inbox watch (core/inboxwatch.py) handed an incoming message to the project that "
-                          f"has the matter in hand; {owner.ref()} was told: {line}]")
+                          f"has the matter in hand; {owner.ref()} was not told: {line}]")
             except Exception:
                 log.exception("inbox watch: session note failed")
 
@@ -1147,7 +1149,7 @@ class InboxWatch(threading.Thread):
             if it["event"] and it["event"]["link"] and not it["delivered"] and self.told(it, it["event"]):
                 self.finish(it, pushed=False)
                 continue
-            text = compose(it, v) + (f"\n{line}" if line else "")
+            text = outlet.gate(outlet.message(compose(it, v) + (f"\n{outlet.clean(line)}" if line else "")), "inboxwatch")
             for ch in self.channels:
                 if ch.name in it["delivered"]:
                     continue

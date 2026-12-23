@@ -124,6 +124,16 @@ def _install():
     threading.settrace(tracer)
 
 
+def _pace():
+    """File changes of a gate run at one shared rate (tenthlegion/core/filepace.py), read by path: no part of the product is imported."""
+    if os.environ.get("TENTHLEGION_FILE_PACE"):
+        at = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../tenthlegion/core/filepace.py")
+        with open(at, encoding="utf-8") as fh:
+            made = {"__name__": "filepace"}
+            exec(compile(fh.read(), at, "exec"), made)
+        made["install"]()
+
+
 def _chain():
     import importlib.machinery
     import importlib.util
@@ -136,6 +146,10 @@ def _chain():
         spec.loader.exec_module(mod)
 
 
+try:
+    _pace()
+except Exception:
+    pass
 try:
     _install()
     _chain()

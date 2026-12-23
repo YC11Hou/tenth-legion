@@ -414,7 +414,13 @@ class Startup:
                 self.available = False
 
 
-def open_thread(app: AppServer, params: dict, thread: str, keep: bool, own=(), startup=None) -> str:
+def strongest(rows: list) -> str:
+    """The account's most capable model: the newest Astra (OpenAI's top line; Codex lists the newest first), else the first."""
+    names = [m["model"] for m in rows if m.get("model") and not m.get("hidden")]
+    return next((n for n in names if "astra" in n), names[0] if names else "")
+
+
+def open_thread(app: AppServer, params: dict, thread: str, keep: bool, own=(), startup=None, helpers=False) -> str:
     """Starts or resumes a conversation with Tenth Legion's hooks on and the user's own Codex connectors off; its id.
  Raises when Codex opened it with other rights than asked."""
     startup = startup or Startup(None)
@@ -422,6 +428,10 @@ def open_thread(app: AppServer, params: dict, thread: str, keep: bool, own=(), s
     conf = {"bypass_hook_trust": True, **{f"mcp_servers.{n}.enabled": n in own for n in theirs}}
     if project_rules_present(params["cwd"], params.get("developerInstructions")):
         conf["project_doc_max_bytes"] = 0
+    if helpers:         # a helper would otherwise inherit the task's model, small or not
+        top = strongest(startup.call(app.ask, "model/list").get("data") or [])
+        if top:
+            conf["agents.default_subagent_model"] = top
     if not params.get("model"):         # the user's config may still name a model the plan no longer has
         params = {**params, "model": next((m.get("model") for m in startup.call(app.ask, "model/list").get("data") or [] if m.get("isDefault")), None)}
     params = {"approvalPolicy": "never", "developerInstructions": "", **params, "config": conf}
@@ -633,7 +643,7 @@ class Codex:
                 return "", i18n.t("ai.error.codex_login"), {}
         self.thread = open_thread(app, {"cwd": self.cwd, "model": self.route.pick(req.model), "sandbox": sandbox,
                                         "modelProvider": KEYED if self.route.key else "openai", "developerInstructions": req.system or ""},
-                                  self.thread, keep=req.persist, own=self.servers(), startup=startup)
+                                  self.thread, keep=req.persist, own=self.servers(), startup=startup, helpers=self.helpers)
         self.save()
         given = [{"type": "localImage", "path": p} for p in (images_in(prompt) if req.tools is None or "Read" in req.tools else [])]
         wanted = req.effort

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 from pathlib import Path
 from typing import Optional
 
@@ -66,6 +67,17 @@ def skill(name: str, *parts) -> Path:
 def user(rel: str, workspace=None) -> Path:
     """A user file named relative to the workspace (AGENTS.md, context/X.md, skills/<name>/state/...)."""
     return (root() or Path(workspace or WORKSPACE)) / rel
+
+
+def desk() -> str:
+    """The empty folder a small `claude -p` with no files to read runs in. Claude Code lists its whole working folder at
+ start: in the user's temp folder (29,500 entries on 2026-12-23) that was 700,000 file events in 4 s for each call."""
+    top = tempfile.gettempdir()
+    try:
+        os.makedirs(os.path.join(top, "tenthlegion-desk"), exist_ok=True)
+    except OSError:
+        return top
+    return os.path.join(top, "tenthlegion-desk")
 
 
 def env() -> dict:

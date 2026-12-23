@@ -575,6 +575,13 @@ def transcribe_audio(path, language="zh", hint=""):
     return transcribe(path, hint)["text"]
 
 
+def live_options(req):
+    """A clip short enough for the commands gets them in its prompt and one steady pass: Whisper's random retries of an
+ unsure second of speech took 6.5 s and wrote gibberish, where the steady pass wrote "Louis off screen"."""
+    words = str(req.get("words") or "")
+    return {"initial_prompt": WHISPER_PROMPT + words, **({"temperature": 0.0} if words else {})}
+
+
 def serve():
     """Whisper in memory for live voice. It runs under mlx_whisper's own interpreter, since only that one can import it."""
     tool = Path(_tool("mlx_whisper"))
@@ -591,8 +598,7 @@ def serve():
                 req = json.loads(line)
                 to_wav(req["path"], wav)
                 text = mlx_whisper.transcribe(str(wav), path_or_hf_repo=WHISPER_MODEL, language="zh",
-                                              initial_prompt=WHISPER_PROMPT + str(req.get("words") or ""),
-                                              condition_on_previous_text=False, verbose=None)["text"].strip()
+                                              condition_on_previous_text=False, verbose=None, **live_options(req))["text"].strip()
             except (subprocess.CalledProcessError, ValueError, RuntimeError):
                 pass      # a clip cut mid-frame or still empty: the next pass has more
         text = scrub(text)

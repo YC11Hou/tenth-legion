@@ -44,7 +44,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from core import i18n, localtz, tokens
+from core import i18n, localtz, outlet, tokens
 
 from . import intake, ledger, planner, probes, promises, view
 
@@ -57,6 +57,7 @@ INTERVIEW_S = 90 * 60           # quiet his words asked for an interview pauses 
 WAIT_S = 40 * 60
 PROBE_EVERY_S = 6 * 3600
 LATE_H = 24
+SHORT, REQ_SAID = 3, 60         # a finished matter names its requirements itself only when they are this few and this short
 SPEAK = (8, 23)
 WEB = {"channel": "web", "chat_id": "web"}      # a line with no chat of its own goes to the main conversation
 BRIEF_AT = 8.5                  # his local clock
@@ -560,9 +561,27 @@ def said_so(quote, words) -> bool:
     return len(ledger.norm(quote)) >= QUOTE_MIN and ledger.norm(quote) in ledger.norm(words)
 
 
+def own_code(d, it) -> dict:
+    """Whether a fix of our own code goes live never stands as waiting for him."""
+    nxt = it.get("next") or {}
+    jobs = view.leaves(d, it) if nxt.get("who") == "him" or any(r["state"] == "him" for r in it["reqs"]) else []
+    job = next((j for j in jobs if j["project"] in d.pending.OWN_PROJECTS), None)
+    if not job or d.pending.asked_back(job) or d.pending.reads_first(job):
+        return it
+    his = [(r, f"{r['text']}\n{(r.get('proof') or {}).get('result') or ''}") for r in it["reqs"] if r["state"] == "him"]
+    for r, t in his:
+        if d.pending.main_review(job, {"step": t}):
+            p = r.get("proof") or {}
+            ledger.set_req(it["id"], r["n"], "open", i18n.t("server.overseer.by_words"), p.get("result") or "", p.get("ref") or "")
+    if nxt.get("who") == "him":
+        d.pending.main_review(job, {"step": nxt.get("what") or ""})
+    return ledger.load(it["id"])
+
+
 def own_choice(d, it) -> dict:
     """He left this matter's choices to Tenth Legion (ledger.trusted): what stands as waiting for him to choose is Tenth Legion's, by
  rule and without a call. A payment, a face check, a signature or a fact only he knows stays his (M0004,)."""
+    it = own_code(d, it)
     said = ledger.trusted(it)
     if not said:
         return it
@@ -969,8 +988,9 @@ def reach_him(d, it, jobs, now):
                       {"step": d.waiting_on_him(j), "blocked_on": "", "question": "", "options": []})
 
 
-def finish(d, it, jobs, now) -> list:
-    """Every requirement met: the matter closes by itself, with one line when agents worked on it."""
+def finish(d, it, jobs, now, ask=None) -> list:
+    """Every requirement met: the matter closes by itself, with one line when agents worked on it: up to SHORT plain
+ requirements as they stand, else one sentence of what he now has (78 clipped requirements in one line)."""
     if not it.get("closed"):
         if any(r["state"] not in ledger.SETTLED for r in it["reqs"]) \
                 or any(view.job_state(d, j) in ("live", "paused", view.WAIT_EXT) for j in jobs):
@@ -981,9 +1001,15 @@ def finish(d, it, jobs, now) -> list:
         return []
     tell(it["id"], key, now)
     met = [r for r in it["reqs"] if r["state"] == "met"]         # one that was dropped was never checked (M0019, M0047,)
-    return [(origin_of(it, jobs), i18n.t("server.overseer.finished", title=it["title"], n=len(met),
-                                         what=i18n.t("server.overseer.brief_join").join(ledger._clip(r["text"], 40) for r in met))
-             + (i18n.t("server.overseer.finished_void", n=len(it["reqs"]) - len(met)) if len(met) < len(it["reqs"]) else ""))]
+    bare = i18n.t("server.overseer.finished_bare", title=it["title"])
+    if len(met) <= SHORT and not any(len(r["text"]) > REQ_SAID or outlet.faults(r["text"]) for r in met):
+        line = i18n.t("server.overseer.finished", title=it["title"], n=len(met), what=i18n.t("server.overseer.brief_join").join(r["text"] for r in met)) \
+            + (i18n.t("server.overseer.finished_void", n=len(it["reqs"]) - len(met)) if len(met) < len(it["reqs"]) else "")
+    else:
+        import told as writer          # dispatch/, on sys.path once the service or the CLI runs
+        said = writer.matter(ask, it, met)
+        line = i18n.t("server.overseer.finished_as", title=it["title"], result=said) if said else bare
+    return [(origin_of(it, jobs), outlet.result(line, bare))]
 
 
 def late(it, jobs, now) -> list:
@@ -1004,15 +1030,16 @@ def readback_due(now) -> bool:
     return BRIEF_AT - READBACK_LEAD_H <= t.hour + t.minute / 60 < 12 and day not in ((m.get("brief") or {}).get("day"), (m.get("readback") or {}).get("day"))
 
 
-def morning(idx, now) -> list:
+def morning(idx, now, ask=None) -> list:
     """Once a day, in the morning: the whole ledger in a few lines, with the time it was read back."""
     t = datetime.fromtimestamp(now, localtz.zone())
     day, last = t.strftime("%Y-%m-%d"), ledger.meta().get("brief") or {}
     if last.get("day") == day or not BRIEF_AT <= t.hour + t.minute / 60 < 12:
         return []
+    import told as writer              # dispatch/, on sys.path once the service or the CLI runs
     ledger.edit_meta(lambda m: m.update(brief={"day": day, "at": ledger.now_iso(now)}))
     read = ledger.meta().get("readback") or {}
-    text = view.brief(idx, last.get("at") or ledger.now_iso(now - 86400), read if read.get("day") == day else None)
+    text = view.brief(idx, last.get("at") or ledger.now_iso(now - 86400), read if read.get("day") == day else None, writer.phrases(ask, view.standing(idx)))
     return [(WEB, text)] if text else []
 
 
@@ -1134,7 +1161,7 @@ def tick(d, ask=None, now=None) -> list:
                 lines, on = [], False
                 if ledger.notyet(it, now):                  # his own future plan: nobody continues, plans or reminds it;
                     reach_him(d, it, jobs, now)             # a payment / face / signature of his still reaches him
-                    out += finish(d, it, jobs, now)
+                    out += finish(d, it, jobs, now, ask)
                     continue
                 if not (fast and own_work(d, it, jobs)):     # the week's quota runs ahead of the clock (core/tokens.py)
                     ready = [j for j in jobs if not ((j.get("liveness") or {}).get("lost") == "quota" and d.quota_closed(j, now))]     # a closed plan: no retry spent before its reset
@@ -1149,7 +1176,7 @@ def tick(d, ask=None, now=None) -> list:
                 reach_him(d, it, jobs, now)
                 out += lines
                 over += late(it, jobs, now)
-            out += finish(d, it, jobs, now)
+            out += finish(d, it, jobs, now, ask)
         except Exception as e:                      # noqa: BLE001 (one matter never stops the others)
             act(it["id"], error=f"{ledger.now_iso(now)} {type(e).__name__}: {e}"[:200])
             ln["unread"].append(it["id"])
@@ -1164,4 +1191,4 @@ def tick(d, ask=None, now=None) -> list:
     ledger.edit_meta(lambda m: (m.update(tick_at=time.time()), [m.get("acts", {}).pop(i, None) for i in gone]) and None)
     if len(over) > 1:                               # several at once are one message
         over = [(over[0][0], "\n".join(t for _, t in over))]
-    return [(o or WEB, t) for o, t in out + over + morning(view.index(d, table), now)]
+    return [(o or WEB, t) for o, t in out + over + morning(view.index(d, table), now, ask)]

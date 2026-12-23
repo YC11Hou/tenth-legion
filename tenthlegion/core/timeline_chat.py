@@ -25,10 +25,10 @@ import hashlib
 import json
 import re
 import subprocess
-import tempfile
 from datetime import datetime, timedelta
 
 from . import i18n, localtz
+from .home import desk
 from .config import log
 
 SETTLE_S = 180          # a message is labelled once this old: a dispatch it starts has been matched by then
@@ -141,7 +141,7 @@ def model_label(text, claude_bin):
     cmd = [claude_bin, "-p", text, "--effort", "medium", "--model", "haiku", "--tools", "", "--strict-mcp-config",
            "--no-session-persistence", "--disable-slash-commands", "--output-format", "json"]
     try:
-        r = subprocess.run(cmd, cwd=tempfile.gettempdir(), env=env, stdin=subprocess.DEVNULL, capture_output=True,
+        r = subprocess.run(cmd, cwd=desk(), env=env, stdin=subprocess.DEVNULL, capture_output=True,
                            text=True, timeout=LABEL_TIMEOUT_S)
         data = json.loads(r.stdout.strip().splitlines()[-1])
         log.info("timeline chat label cost=%s", data.get("total_cost_usd"))

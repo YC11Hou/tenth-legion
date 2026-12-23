@@ -84,6 +84,7 @@ Python 3.9 compatible (imported by the Tenth Legion service, pending.py, patrol.
 from __future__ import annotations
 
 import fcntl
+import functools
 import json
 import os
 import re
@@ -477,11 +478,19 @@ def ts_of(job):
 
 def anchors(rec) -> tuple:
     """(entry links, subject words) that tie a job to this record's matter; a bare channel name (GovID) is no tie."""
-    urls = {u for u in URL.findall(f"{rec.get('entry') or ''} {rec.get('subject') or ''}")
+    urls, words = _anchors(str(rec.get("entry") or ""), str(rec.get("subject") or ""), str(rec.get("channel") or ""),
+                           i18n.pattern("patterns.blocked.entry_word"))
+    return set(urls), set(words)
+
+
+@functools.lru_cache(maxsize=512)
+def _anchors(entry, subject, channel, entry_word) -> tuple:
+    """anchors of these texts, worked out once: a tick asks ~1900 times about a few records."""
+    urls = {u for u in URL.findall(f"{entry} {subject}")
             if re.search(r"^https?://[^/]+/[^/\s]", u)}     # rule 13: a bare site root ties nothing
     words = set()
-    for part in SPLIT.split(f"{rec.get('subject') or ''} {rec.get('channel') or ''}"):
-        part = re.sub(r"^(entry|" + i18n.pattern("patterns.blocked.entry_word") + ")", "", part.strip(), flags=re.I)
+    for part in SPLIT.split(f"{subject} {channel}"):
+        part = re.sub(r"^(entry|" + entry_word + ")", "", part.strip(), flags=re.I)
         if len(part) >= 4 and re.search(r"[\u4e00-\u9fff]", part) and not any(
                 re.fullmatch(pat, part, re.I) for _, pat in CHANNELS):
             words.add(part)
@@ -588,6 +597,10 @@ def verdict(rec, jobs, sessions=(), others=()) -> tuple:
 
 
 def job_records(state) -> list:
+    d = livecheck._shared_jobs(state)
+    if d:
+        ended = d.jobs_named([r["id"] for r in d.job_index() if r["status"] not in ("queued", "running")])
+        return [j for j in ended if j.get("status") not in ("queued", "running") and j.get("result")]
     out = []
     for p in Path(state).glob("J*.json"):
         try:

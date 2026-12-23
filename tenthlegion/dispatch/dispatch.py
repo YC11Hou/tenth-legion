@@ -100,6 +100,7 @@ from __future__ import annotations
 
 import argparse
 import atexit
+import collections
 import contextlib
 import fcntl
 import json
@@ -133,6 +134,7 @@ import toolset  # noqa: E402 (MCP scoping: a job starts only the MCP servers its
 import waitguard  # noqa: E402 
 import governor  # noqa: E402 (resource governor: agents are paused / held when this Mac is tight and resumed once it has room)
 import frontgate  # noqa: E402 
+import submodel  # noqa: E402 (no subagent on a small model: the hook, and the mod every claude loads, 12/22)
 import jobname  # noqa: E402 (short title: every job's short name, shown by every form instead of its prompt)
 import scheduled  # noqa: E402 (timed dispatch: run --at keeps the job on disk, the service starts it at that time)
 from scheduled import localtz  # noqa: E402 
@@ -145,6 +147,7 @@ from core import privacy  # noqa: E402 (no agent opens System Settings: `open` s
 import blocked  # noqa: E402 
 import selfdo  # noqa: E402 (self-do: logins, codes, lookups are the agent's; only face / payment / signing go to the user)
 import deliver  # noqa: E402 
+import told  # noqa: E402 (what he is told about a finished job: {result, ask}, written once as it ends, M0191)
 import outward  # noqa: E402 
 import mailmode  # noqa: E402 
 import sendguard  # noqa: E402 (mail channel: outward mail only from Outlook via Graph; its MAIL_RULE goes into SYSTEM_NOTE)
@@ -452,16 +455,19 @@ INDEX_KEYS = ("id", "project", "status", "created", "started", "finished", "seq"
 _ONCE = threading.local()   #.memo of the running one_read block: path -> (sig, decoded record)
 
 
+_Seen = collections.namedtuple("_Seen", "st_mtime_ns st_size")     # what the index saw of a file, for _cached
+
+
 def _cached(p, st=None):
     """A fresh copy of record P (listing form: coded, no sealed blob) through the stat-keyed cache; None if unreadable."""
     import marshal
     key = str(p)
     try:
-        st = st or p.stat()
+        st = st or os.stat(p)
         sig = (st.st_mtime_ns, st.st_size)
         hit = _JOBS_CACHE.get(key)
         if hit is None or hit[0] != sig:
-            rec = json.loads(p.read_text(encoding="utf-8"))
+            rec = json.loads(Path(p).read_text(encoding="utf-8"))
             rec.pop("_sealed", None)     # listings show the coded record; read_job gives the plain one
             hit = (sig, marshal.dumps(rec))
             _JOBS_CACHE[key] = hit
@@ -491,10 +497,38 @@ def _all_once(memo) -> list:
         p = f"{STATE}/{row['id']}.json"
         sig, hit = (_INDEX.get(p) or (None,))[0], memo.get(p)
         if hit is None or sig is None or hit[0] != sig:
-            hit = memo[p] = (sig, _cached(Path(p)))
+            hit = memo[p] = (sig, _cached(p, sig and _Seen(*sig)))      # the index has just looked at the file
         if hit[1] is not None:
             out.append(dict(hit[1]))
     return out
+
+
+def recent_jobs(hours=48, also=()) -> list:
+    """all_jobs without the history: live jobs, records written in the last HOURS, ALSO by id, and what those continue
+ or make way for, newest first. The watcher's round every 15 s needs no more, and decoding all 2,909 records took
+ 195 MB each time, out of the compressor again on a full Mac."""
+    memo, cut = getattr(_ONCE, "memo", None), time.time() - hours * 3600
+    rows = {r["id"]: r for r in job_index()}
+    want = [i for i, r in rows.items() if r["status"] in LIVE or r["mtime"] >= cut] + [i for i in also if i in rows]
+    out = {}
+    while want:
+        jid = want.pop()
+        if jid in out or jid not in rows:
+            continue
+        p = f"{STATE}/{jid}.json"
+        sig, hit = (_INDEX.get(p) or (None,))[0], memo.get(p) if memo is not None else None
+        if hit is None or sig is None or hit[0] != sig:
+            hit = (sig, _cached(p, sig and _Seen(*sig)))
+            if memo is not None:
+                memo[p] = hit
+        if hit[1] is None:
+            continue
+        j = out[jid] = dict(hit[1])
+        live = j.get("liveness") or {}
+        want += [i for i in ((j.get("decision") or {}).get("of"), j.get("follows"), live.get("from"), (j.get("paused") or {}).get("for"),
+                             j.get("resumed_as"), live.get("resumed_as"),
+                             *(f["via"].split(":", 1)[1] for f in j.get("followups") or [] if (f.get("via") or "").startswith("continued:"))) if i]
+    return sorted(out.values(), key=lambda j: j["created"], reverse=True)
 
 
 def all_jobs() -> list:
@@ -774,14 +808,16 @@ def run_duty(it) -> dict:
     wechatguard.merge(settings["hooks"], sys.executable)
     import acctguard            # no password reset / change on his accounts without his words
     acctguard.merge(settings["hooks"], sys.executable)
+    submodel.merge(settings["hooks"], sys.executable)
     env = privacy.guarded({k: v for k, v in os.environ.items() if not (k == "CLAUDECODE" or k.startswith("CLAUDE_CODE_") or k == "DISPATCH_JOB")})
+    env.update(submodel.env())
     if it.get("kind") == "authorized":
         import sendguard
         sendguard.merge(settings["hooks"], sys.executable)
         env["TENTHLEGION_WECHAT_DUTY"] = it["id"]
     # A step he handed to Tenth Legion (pending rule 16, e.g. a WeChat send) gets the MCP servers it needs; others get none.
     mcp = toolset.flags(WORKSPACE, toolset.servers(WORKSPACE, it.get("step") or "")) if it.get("kind") == "authorized" else []
-    cmd = [os.environ.get("DISPATCH_DUTY_BIN") or claude_bin("dispatch"), "-p", pending.duty_request(it, job), "--effort", "medium", "--model", "opus",
+    cmd = [os.environ.get("DISPATCH_DUTY_BIN") or claude_bin("dispatch"), "-p", pending.duty_request(it, job) + i18n.t("prompts.told.duty"), "--effort", "medium", "--model", "opus",
            "--permission-mode", "bypassPermissions", "--settings", json.dumps(settings), "--no-session-persistence",
            "--output-format", "json", "--json-schema", json.dumps(pending.DUTY_SCHEMA)] + (mcp or ["--strict-mcp-config"])
     r = subprocess.run(cmd, cwd=str(WORKSPACE), env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
@@ -1373,15 +1409,21 @@ def turn_end(job_id, ok, session, text, fields, can_wait=True, transcript=None, 
         write_job(cur)
     if more:
         return inbox.render(cur, more)
-    v = None
+    v, told_ = None, {}
     if ok and cur["status"] in LIVE and cur.get("supervise"):
         box = {}
-        th = threading.Thread(target=lambda: box.update(v=supervise.check(
-            cur, text, STATE / f"{job_id}.log", supervise.judge_bin(claude_bin()), can_wait, transcript, since)), daemon=True)
+
+        def judge():
+            v = supervise.check(cur, text, STATE / f"{job_id}.log", supervise.judge_bin(claude_bin()), can_wait, transcript, since)
+            if supervise.ends(cur, v):          # the last round: what he is told about it, written before the job counts as ended
+                said = deliver.substantive(text, STATE / f"{job_id}.log")
+                box["told"] = told.write(dict(cur, reports=[str(p) for p in deliver.reports(cur, body=said)]), said, supervise.judge_bin(claude_bin()))
+            box["v"] = v
+        th = threading.Thread(target=judge, daemon=True)
         th.start()
         while th.is_alive():        # keep reading the terminal while the verdict is out, so it never blocks on output
             pump(0.5) if pump else th.join(0.5)
-        v = box.get("v")
+        v, told_ = box.get("v"), box.get("told") or {}
     with locked():
         cur = read_job(job_id)
         more = inbox.take(cur, "resume", now_iso()) if ok and cur["status"] in LIVE else []
@@ -1394,11 +1436,19 @@ def turn_end(job_id, ok, session, text, fields, can_wait=True, transcript=None, 
             if ok:      # the relay: the last substantive report (not a timer note) + the report files as attachments
                 result = deliver.substantive(text, STATE / f"{job_id}.log")
                 files = deliver.reports(cur, body=result)
-                cur.update(result=result, reports=[str(p) for p in files])
+                cur.update(result=result, reports=[str(p) for p in files], told=told_)
         write_job(cur)
     if more or again:
         return "\n\n".join(x for x in (inbox.render(cur, more) if more else "", supervise.nudge(cur) if again else "") if x)
     return None
+
+
+def back_to_work(job_id):
+    """The agent is in a turn again: what it waited for is over, and it counts among the open ones (governor.only_waits)."""
+    with locked():
+        cur = read_job(job_id)
+        if (cur.get("supervise") or {}).pop("waiting", None):
+            write_job(cur)
 
 
 PARKED = "parked"           # work_terminal's result when the governor ended claude to free memory (governor.park)
@@ -1423,6 +1473,21 @@ def step_aside(job_id, at, **state):
                                   sys.executable, str(Path(__file__).resolve()), "_work", job_id])
     except OSError:
         update_job(job_id, wait=None)                # no memory to spare for the swap: wait as before
+
+
+def start_clean(job_id, note, back):
+    """The worker as it is once everything before claude is done, in place and same pid: judging the start, the requirements
+ and the note read thousands of records and left 125-155 MB (peak 303) in each worker for the hours its claude ran; its
+ own code takes 39 (2026-12-23). NOTE and what BACK carried go over on the record, taken off it by the new process."""
+    if sys.argv[1:2] != ["_work"]:
+        return                                       # called inside another process (a test): nothing to swap
+    update_job(job_id, wait=dict(back, at="parked" if back.get("at") == "parked" else "ready", note=note))
+    sys.stdout.flush()
+    sys.stderr.flush()
+    try:
+        os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve()), "_work", job_id])
+    except OSError:
+        update_job(job_id, wait=None)                # no memory to spare for the swap: go on as it is
 
 
 def unpark(job_id, live, **state):
@@ -1488,7 +1553,7 @@ def prepare(job_id, back) -> dict:
 def agent_env(job) -> dict:
     """What JOB's claude gets on top of the plain environment: its window, and the built-in tool no job uses left out."""
     off = toolset.env(job.get("mcp"))
-    return {"CLAUDE_CODE_SUBAGENT_MODEL": SUBAGENT_MODEL, **ctxbudget.env(spared=toolset.ARTIFACT_TOKENS if off else 0), **off}
+    return {"CLAUDE_CODE_SUBAGENT_MODEL": SUBAGENT_MODEL, **submodel.mod_env(), **ctxbudget.env(spared=toolset.ARTIFACT_TOKENS if off else 0), **off}
 
 
 def worker_note(job) -> str:
@@ -1520,8 +1585,11 @@ def work(job_id):
         if back:
             update_job(job_id, wait=None)
         job = read_job(job_id) if back.get("at") in ("ready", "parked") else prepare(job_id, back)
-        job = handed_over(job_id, job)
-        note = worker_note(job)
+        note = back.get("note")
+        if note is None:
+            job = handed_over(job_id, job)
+            note = worker_note(job)
+            start_clean(job_id, note, back)
         env = privacy.guarded({k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")})
         env[inbox.HOOK_ENV] = job_id
         env.update(agent_env(job))
@@ -1738,6 +1806,7 @@ def work_terminal(job_id, job, note, env, deadline, timed_out, live, switch=Fals
     term.type = typed
     t0, st = time.time(), {"model": None, "text": "", "n": 0, "error": False}
     over, copied = accountswitch.Dialog(rows) if switch else None, None      # COPIED: when the copy was asked for (UTC)
+    back_to_work(job_id)                                 # a new session: what the last one waited for ended with it
     watch = liveness.Watch()
     held = governor.Frozen(lambda: read_job(job_id))     # frozen by the governor: no clock below runs meanwhile
     watchdog = run_cap(job_id, deadline, timed_out.set,   # the loop below ends the run
@@ -1859,6 +1928,8 @@ def work_terminal(job_id, job, note, env, deadline, timed_out, live, switch=Fals
             if not tr.seen and not copied:
                 tr.follow(terminal.hooked_transcript(turns_path))
             if drain():
+                if waiting:
+                    back_to_work(job_id)
                 waiting, queued = None, []      # a new turn is running (a background task reported back)
                 if ask and time.time() - ask["at"] > 1:
                     close_ask(answered or "gone")   # the tool ran or was refused: the dialog is over
@@ -1879,10 +1950,12 @@ def work_terminal(job_id, job, note, env, deadline, timed_out, live, switch=Fals
                 news, looked = (supervise.queue_news(cur, queued), time.time()) if queued and time.time() - looked > 10 else ("", looked)
                 if news and not more:
                     term.type(news)
+                    back_to_work(job_id)
                     waiting, queued = None, []
                 elif more or time.time() - waiting[0] > supervise.IDLE_WAIT_SEC:
                     term.type(inbox.render(cur, more) if more else
                               supervise.wait_nudge(cur, waiting[1], supervise.IDLE_WAIT_SEC // 60))
+                    back_to_work(job_id)
                     waiting, queued = None, []
             kind = watch.due(busy=bool(waiting)) if tr.seen and not ask and not held.now else None   # typing into a dialog would answer it
             if kind:                    # the session stopped without ending its turn: push it on, or give up
@@ -2135,7 +2208,11 @@ def main():
     q.add_argument("--skip-tests", dest="skip_tests", default="", help=f"{owner.ref()}'s own words that skip the tests of this very task, verbatim")
     q.add_argument("--tests-as-usual", dest="tests_as_usual", action="store_true", help="his words in --said skip the tests of another matter, not of this one")
     q.add_argument("--also", help="why this is a different piece of work although the same words were just handed to another job (twice.py)")
-    q.add_argument("--at", help=f"dispatch at this time on {owner.ref()}'s local clock (localtz), \"YYYY-MM-DD HH:MM\": kept on disk, started by the service (scheduled.py)")
+    q.add_argument("--at", help=f"dispatch at this time on {owner.ref()}'s local clock (localtz), \"YYYY-MM-DD HH:MM\": kept on disk, started by the service (scheduled.py). Refused unless grounded: --when-said, or --outside with --outside-date and --basis")
+    q.add_argument("--when-said", dest="when_said", default="", help=f"with --at: {owner.ref()}'s own words from the chat that set this time, verbatim (checked against the chat log)")
+    q.add_argument("--outside", default="", help="with --at: the outside body that sets the date or gives the result (never Tenth Legion, an agent or an AI's quota)")
+    q.add_argument("--outside-date", dest="outside_date", default="", help="with --outside: its date, YYYY-MM-DD")
+    q.add_argument("--basis", default="", help="with --outside: a local file that names both that body and that date")
     q.add_argument("--drill", action="store_true", help="a rehearsal of a tool's notice: same gates, nothing starts, only a receipt in drills.jsonl (drills.py)")
     q = sub.add_parser("drills", help="the drill receipts tools left, newest last"); q.add_argument("--last", type=int, default=20)
     q = sub.add_parser("follow"); q.add_argument("job"); q.add_argument("text"); q.add_argument("--origin")
@@ -2239,7 +2316,8 @@ def main():
             try:
                 r = scheduled.add(STATE, a.at, registry.require_active(project(a.project))["name"], text, title=jobname.initial(a.prompt)["name"] or a.prompt.strip().splitlines()[0][:80], resume=a.resume,
                                   cont=a.cont, origin=parse_origin(a.origin), new=a.new, mcp=a.mcp,
-                                  urgent=asked_now(a.urgent), pressing=a.urgent)
+                                  urgent=asked_now(a.urgent), pressing=a.urgent,
+                                  ground={"said": a.when_said, "who": a.outside, "date": a.outside_date, "basis": a.basis})
             except ValueError as e:
                 raise DispatchError(str(e))
             print(f"scheduled {r['id']} → {r['project']} at {scheduled.shown(r['at'])} (kept in {STATE / scheduled.FILE}; "

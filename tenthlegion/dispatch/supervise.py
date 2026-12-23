@@ -84,7 +84,6 @@ import json
 import os
 import re
 import subprocess
-import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
@@ -103,6 +102,7 @@ import sys
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
 from core import i18n, owner, rich, tokens  # noqa: E402 interface language (core/i18n.py), token use (core/tokens.py)
+from core.home import desk  # noqa: E402
 
 MAX_ROUNDS = int(os.environ.get("DISPATCH_SUPERVISE_MAX") or 3)    # "not done yet" nudges before the job is given up
 JUDGE_MODEL = "sonnet"
@@ -224,11 +224,11 @@ def _ask(claude, system, request, schema, timeout=JUDGE_TIMEOUT_S, model=JUDGE_M
     """One claude -p call with no tools, no CLAUDE.md, no memory; returns the structured answer and its cost."""
     env = {k: v for k, v in os.environ.items()
            if not (k == "CLAUDECODE" or k.startswith("CLAUDE_CODE_") or k == "DISPATCH_JOB")}
-    env.update(CLAUDE_CODE_DISABLE_CLAUDE_MDS="1", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1")
+    env.update(CLAUDE_CODE_DISABLE_CLAUDE_MDS="1", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1", **tokens.brief_env())
     cmd = [claude, "-p", request, "--effort", "medium", "--model", model, "--tools", "", "--strict-mcp-config", "--system-prompt",
            system, "--no-session-persistence", "--disable-slash-commands", "--output-format", "json",
            "--json-schema", json.dumps(schema)]
-    r = subprocess.run(cmd, cwd=tempfile.gettempdir(), env=env, stdin=subprocess.DEVNULL, capture_output=True,
+    r = subprocess.run(cmd, cwd=desk(), env=env, stdin=subprocess.DEVNULL, capture_output=True,
                        text=True, timeout=timeout)
     data = json.loads(r.stdout.strip().splitlines()[-1])
     tokens.note(source, data.get("usage"), model)
@@ -360,28 +360,37 @@ def revived(line) -> str | None:
 
 
 def pending_background(transcript, offset=0) -> list:
+    return background(transcript, offset)[0]
+
+
+def background(transcript, offset=0) -> tuple:
     """Ids of background commands / async agents started in the main session after OFFSET that have not reported
- back (no task-notification) and were not stopped. Launches before OFFSET belong to an earlier process: gone.
+ back (no task-notification) and were not stopped, and which of them are agents. Launches before OFFSET belong to an earlier process: gone.
  A stopped agent that SendMessage set going again is out again (three of them, sent back as idle)."""
     try:
         with open(transcript, "rb") as f:
             f.seek(offset)
             lines = f.read().decode("utf-8", "replace").splitlines()
     except OSError:
-        return []
-    started, ended = [], set()
+        return [], []
+    started, ended, agents = [], set(), set()
     for line in lines:
         if '"isSidechain":true' in line.replace(" ", ""):
             continue
-        started += launches(line)
+        new = launches(line)
+        started += new
+        if "Async agent launched" in line:
+            agents.update(new)
         back_at_work = revived(line)
         ended.update(NOTIFIED.findall(line))
         if back_at_work:
             started.append(back_at_work)
+            agents.add(back_at_work)
             ended.discard(back_at_work)
         if '"name":"KillShell"' in line.replace(" ", "") or '"name":"TaskStop"' in line.replace(" ", ""):
             ended.update(STOPPED.findall(line))
-    return [i for i in dict.fromkeys(started) if i not in ended]
+    out = [i for i in dict.fromkeys(started) if i not in ended]
+    return out, [i for i in out if i in agents]
 
 
 def overtaken(transcript, since) -> bool:
@@ -522,9 +531,9 @@ def check(job, final_text, log: Path, claude, can_wait=True, transcript=None, si
     """Verdict on the turn the main agent ended at SINCE: {verdict: wait | done | continue | need_user | unchecked,...}."""
     base = (job.get("supervise") or {}).get("base") or {}
     path = transcript or base.get("transcript")
-    pending = pending_background(path, base.get("offset", 0) if str(path) == base.get("transcript") else 0) if path else []
+    pending, agents = background(path, base.get("offset", 0) if str(path) == base.get("transcript") else 0) if path else ([], [])
     if pending and can_wait:
-        return {"verdict": "wait", "pending": pending, "at": time.time()}
+        return {"verdict": "wait", "pending": pending, "agents": agents, "at": time.time()}
     sup = job.get("supervise") or {}
     files = deliver.reports(job, body=final_text)
     crit = "\n".join(f"{i}. {c}" for i, c in enumerate(sup.get("criteria") or [], 1)) or i18n.t("prompts.supervise.no_criteria")
@@ -784,6 +793,11 @@ def self_do(out, final_text) -> dict:
 def used(job) -> int:
     """How many times the agent has been sent back to work."""
     return sum(1 for r in (job.get("supervise") or {}).get("rounds") or [] if r.get("sent"))
+
+
+def ends(job, v) -> bool:
+    """Does verdict V end JOB (record would neither wait nor send it back)?"""
+    return bool(v) and v["verdict"] != "wait" and not (v["verdict"] == "continue" and used(job) < MAX_ROUNDS)
 
 
 def record(job, v) -> bool:

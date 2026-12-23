@@ -14,8 +14,13 @@ side's act, a document not issued yet) is routed here by pending.py (rule 18) in
  The time is kept as his wall time, so it moves with his zone (scheduled.py rule 6). The prompt tells the agent to check first whether the event happened, then do the step, or
  register itself again at a new estimate; never a held step. A pending timed dispatch already on the same matter
  (same source item, or a shared run of SAME_RUN characters) is not made twice.
-2. Undated: kept as a start condition (STATE/later.json, one row per step) that the Initiative planner reads in its
+ A timer needs a ground (scheduled.py rule 8): the outside body named in the step or its blocker, whose date stands beside
+ its name in the source job's own report, which must cite a link or a local file (`ground`). Without one the step is kept
+ as in 2, with the reason in the chat line.
+2. Undated, or without that ground: kept as a start condition (STATE/later.json, one row per step) that the Initiative planner reads in its
  survey every plan, so the step becomes a gap once the condition is met; `later.py list / done ID`.
+3. Tenth Legion's own recheck, device acceptance or look after a night run is no outside wait: pending.py rule 26 sends it back at
+ once to the job it checks; what that job still reports as not verified is kept as in 2, never timed.
 
 Python 3.9 compatible (imported by the Tenth Legion service).
 """
@@ -48,7 +53,6 @@ WORKSPACE = "tenthlegion-workspace"   # registry name of this repo: where Tenth 
 SAME_RUN = 10           # normalized characters shared with a pending timed dispatch = the same matter
 SOON_MIN = 2            # the event is today and FIRE_HOUR has passed: fire this many minutes from now
 RETURN = re.compile(i18n.pattern("patterns.later.return"))
-OWN = re.compile(i18n.pattern("patterns.later.own"), re.I)      # Tenth Legion's own recheck / background run: no outside date
 FULL = re.compile(r"(?<!\d)(20\d{2})\s*[-/.\u5e74]\s*(\d{1,2})\s*[-/.\u6708]\s*(\d{1,2})\s*[\u65e5\u53f7]?")
 MONTH = re.compile(r"(?<!\d)(20\d{2})\s*\u5e74\s*(\d{1,2})\s*\u6708(?!\s*\d)")
 SHORT = re.compile(r"(?<![\d/-])(\d{2})-(\d{2})(?![\d/-])|(?<![\d/-])(\d{1,2})/(\d{1,2})(?![\d/-])|(?<!\d)(\d{1,2})\s*\u6708\s*(\d{1,2})\s*[\u65e5\u53f7]")
@@ -171,22 +175,44 @@ def remember(state, x, job, pid="") -> dict:
     return row
 
 
+def ground(state, x, job, today=None) -> dict:
+    """What scheduled.add checks for step X: an outside body and a date of its text that the source job's report has together
+ (else the first pair its text names, so the refusal can say what is missing); {} when it names none."""
+    text = f"{x.get('step') or ''} {x.get('blocked_on') or ''}"
+    today = today or localtz.now().date()
+    report = job.get("result")
+    if report is None and job.get("id"):
+        try:
+            report = json.loads((Path(state) / f"{job['id']}.json").read_text(encoding="utf-8")).get("result")
+        except (OSError, ValueError, AttributeError):
+            pass
+    pairs = [{"who": who, "date": d.isoformat(), "report": str(report or "-"), "job": job.get("id") or x.get("job") or ""}
+             for who in dict.fromkeys(m.group(0) for m in re.finditer(scheduled._words("org"), text, re.I)) for d, _ in dates(text, today)]
+    return next((g for g in pairs if scheduled._beside(g["report"], g["who"], date.fromisoformat(g["date"]), scheduled.now())), pairs[0] if pairs else {})
+
+
 def route(state, x, job, pid="", today=None) -> tuple:
     """Rule 18 of pending.py: step X waits on the outside world. ("scheduled" | "same" | "later" | "own", record, chat line);
- Tenth Legion's own recheck or background run is no outside world: nothing is scheduled ("own"), its own task watches it.
+ Tenth Legion's own recheck or background run is no outside world: nothing is scheduled ("own"), what is left of it is kept.
  Tenth Legion's own duty (a Timeline row, a reminder) is dispatched into the workspace, never into the source project."""
-    if OWN.search(f"{x.get('step') or ''} {x.get('blocked_on') or ''}"):     # 12/21 7df6: a nightly self-recheck made a timed job
-        return "own", None, i18n.t("server.later.own", step=x['step'][:120])
-    day = when(x, today)
     proj = WORKSPACE if x.get("who") == "tenthlegion" else (job.get("project") or x.get("project") or "")
+    if scheduled.self_check(f"{x.get('step') or ''} {x.get('blocked_on') or ''}"):     # 12/21 7df6: a nightly self-recheck made a timed job
+        row = remember(state, x, job, pid)
+        return "own", row, i18n.t("server.later.own", step=x['step'][:120], proj=proj, id=row["id"])
+    day = when(x, today)
     if day:
         old = same_matter(state, x, pid)
         if old:
             return "same", old, (i18n.t("server.later.dup", step=x['step'][:120], blocked_on=x.get('blocked_on') or i18n.t("server.later.date"), id=old['id'], shown=scheduled.shown(old['at'])))
-        rec = scheduled.add(state, f"{fire_at(day):%Y-%m-%d %H:%M}", proj, prompt(x, job, day, proj),
-                            title=i18n.t("server.later.title", step=x['step'])[:80], origin=job.get("origin") or x.get("origin"),
-                            extra={"pending_from": pid, "from_job": job.get("id") or x.get("job") or ""},
-                            on_return=bool(RETURN.search(f"{x.get('step') or ''}{x.get('blocked_on') or ''}")))
+        try:
+            rec = scheduled.add(state, f"{fire_at(day):%Y-%m-%d %H:%M}", proj, prompt(x, job, day, proj), ground=ground(state, x, job, today),
+                                title=i18n.t("server.later.title", step=x['step'])[:80], origin=job.get("origin") or x.get("origin"),
+                                extra={"pending_from": pid, "from_job": job.get("id") or x.get("job") or ""},
+                                on_return=bool(RETURN.search(f"{x.get('step') or ''}{x.get('blocked_on') or ''}")))
+        except scheduled.Ungrounded as e:
+            row = remember(state, x, job, pid)
+            return "later", row, i18n.t("server.later.ungrounded", step=x['step'][:120], proj=proj, id=row["id"], why=e.why,
+                                        blocked_on=x.get('blocked_on') or i18n.t("server.later.outside"))
         return "scheduled", rec, (i18n.t("server.later.scheduled", step=x['step'][:120], blocked_on=x.get('blocked_on') or i18n.t("server.later.date"), id=rec['id'], shown=scheduled.shown(rec['at']), proj=proj)
                                   + (i18n.t("server.later.on_return") if rec.get("on_return") and rec.get("away") else ""))
     row = remember(state, x, job, pid)

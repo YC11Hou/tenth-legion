@@ -12,6 +12,7 @@
   "server.promise.already": "「{what}」{at} 已发到这里",
   "server.promise.why_net": "现在连不上网，做这件事的 agent 停着，网一恢复就接着做",
   "server.promise.why_nobody": "现在没有 agent 在做这件事",
+  "server.promise.why_timed": "这件事排在 {at} 才开始做",
   "server.promise.why_ended": "{project} 的 agent {at} 已经结束，但东西没放到约好的地方",
   "server.promise.why_paused": "电脑正忙，{project} 的 agent 在排队或暂停，轮到就接着做",
   "server.promise.why_live": "{project} 的 agent 还在做，没做完",

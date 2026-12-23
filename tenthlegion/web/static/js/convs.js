@@ -461,15 +461,7 @@ const Convs = (() => {
       + `<div class="cv-seg" role="tablist" aria-label="${t("ui.convs.categories")}"><button type="button" role="tab" data-tab="live">${t("ui.convs.chats")}</button><button type="button" role="tab" data-tab="arch">${t("ui.convs.archived")}</button></div>`
       + `<div class="cv-pbody" aria-live="polite"></div></section>`);
     const input = el.querySelector("input"), body = el.querySelector(".cv-pbody");
-    const edges = () => {   // the row the top or bottom edge cuts is hidden whole (12/18 C121)
-      const up = body.scrollTop > 2, r0 = body.getBoundingClientRect(), edge = r0.top + body.clientTop, foot = r0.bottom - body.clientTop;
-      const rows = [...body.querySelectorAll(".cv-row, .cv-hit, .cv-glabel")].map((e) => e.getBoundingClientRect()).filter((r) => r.height);
-      const over = up && rows.find((r) => r.top < edge && r.bottom > edge), under = rows.find((r) => r.top < foot && r.bottom > foot);
-      body.toggleAttribute("data-up", up); body.toggleAttribute("data-cut", !!under);
-      body.style.setProperty("--cv-top", `${over ? Math.round(over.bottom - edge) + 2 : 0}px`);
-      body.style.setProperty("--cv-bot", `${under ? Math.ceil(foot - under.top) : 0}px`);
-    };
-    body.addEventListener("scroll", edges, { passive: true }); new MutationObserver(edges).observe(body, { childList: true, subtree: true });
+    Edges.rows(body, ".cv-row, .cv-hit, .cv-glabel");
     panel = { el, input, body, tab: opt.tab === "arch" ? "arch" : "live", q: "", hits: null, arch: [], archLoaded: false, seq: 0, t: 0, phone, form: phone ? "phone" : "desktop" };
     let pop = null;
     panel.close = () => {

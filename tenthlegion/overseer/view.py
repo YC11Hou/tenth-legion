@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 import time
 
-from core import i18n
+from core import i18n, outlet
 
 from . import ledger
 
@@ -18,6 +18,7 @@ FULL_MAX, DELTA_MAX = 2400, 800       # characters handed to a session
 FULL_EVERY_S = 3 * 3600
 WAIT_EXT = "ext"
 BRIEF_MAX = 6
+STEP_MAX, HIM_MAX = 30, 60       # characters of a side note in the brief; his own step is given more room
 REPORT_MIN = 80                 # a job that failed: a shorter text is only the reason it ended
 ORDER = ("him", "broken", "frozen", "idle", "verify", "check", "doing", "paused", "wait", "notyet", "done")
 VERIFY_LATE_S = 2 * 3600        # a result Tenth Legion has not checked for this long is backlog, and the keeper takes it first
@@ -110,8 +111,8 @@ def uncompared(d, job, a) -> bool:
 
 def held_ids(d) -> set:
     """Jobs with a step that dispatch/pending.py holds and brings back by itself."""
-    return {i for p in d.pending.items(d.STATE, None) if p.get("status") in ("open", "resumed", "duty", "doing")
-            and not (p["status"] == "resumed" and p.get("resumed_as") in (p.get("from_jobs") or [])) for i in [p["job"]] + list(p.get("from_jobs") or [])}
+    return {i for p in d.pending.items(d.STATE, ("open", "resumed", "duty", "doing"))
+            if not (p["status"] == "resumed" and p.get("resumed_as") in (p.get("from_jobs") or [])) for i in [p["job"]] + list(p.get("from_jobs") or [])}
 
 
 def leaves(d, it) -> list:
@@ -323,21 +324,46 @@ def note(owner="", said="", now=None) -> str:
     return i18n.t("prompts.overseer.note_delta", at=idx["at"][11:16]) + "\n" + body
 
 
-def brief(idx, since, read=None) -> str:
+def standing(idx) -> list:
+    """[(id, title, where it stands)] of the brief's rows whose own words are no phrase for him: too long, or with ids."""
+    rows = [(r["id"], r["title"], (r["next"] if r["status"] != "him" and r["who"] != "him" and not r.get("him") else r.get("him") or r["next"]) or r["left"] or "")
+            for r in idx.get("rows") or [] if r["status"] in ("broken", "frozen", "idle", "him") or r.get("him")]
+    return [x for x in rows if x[2] and (len(x[2]) > STEP_MAX or outlet.faults(x[2]))]
+
+
+def phrase(text, n) -> str:
+    """TEXT as a side note of at most N characters: without ids, up to its last whole clause; '' when none fits."""
+    text = outlet.clean(" ".join(str(text or "").split()))
+    if outlet.faults(text):
+        return ""
+    if len(text) > n:
+        ends = [m.start() for m in re.finditer("[\uff0c\u3002\uff1b,;]", text[:n + 1])]
+        text = text[:ends[-1]] if ends else ""
+    return text.strip()
+
+
+def brief(idx, since, read=None, said=None) -> str:
     """The short morning message: finished since the last one, in progress, stuck, waiting for him; '' when empty.
- READ {at, unread}: when every unsettled matter was read back, and which could not be."""
+ READ {at, unread}: when every unsettled matter was read back, and which could not be. SAID {id: phrase}: where a
+ row stands, written for him (dispatch/told.py); without one the row's own words, whole or not at all."""
     def part(key, rows, tail=lambda r: ""):
         names = [r["title"] + tail(r) for r in rows[:BRIEF_MAX]]
         more = i18n.t("server.overseer.brief_more", n=len(rows) - BRIEF_MAX) if len(rows) > BRIEF_MAX else ""
         return i18n.t(f"server.overseer.brief_{key}", n=len(rows), names=i18n.t("server.overseer.brief_join").join(names) + more) if rows else ""
     rows = idx["rows"]
-    step = lambda r: i18n.t("server.overseer.brief_step", what=ledger._clip(r["next"] or r["left"], 30)) if r["next"] or r["left"] else ""   # noqa: E731
+
+    def step(r, n=STEP_MAX):
+        what = (said or {}).get(r["id"]) or phrase(r["next"] or r["left"], n)
+        return i18n.t("server.overseer.brief_step", what=what) if what else ""
     of = lambda *st: [r for r in rows if r["status"] in st]          # noqa: E731
-    far = lambda r: i18n.t("server.overseer.brief_far", met=r["met"], total=r["total"], left=ledger._clip(r["left"], 24)) if r["left"] else ""   # noqa: E731
+
+    def far(r):
+        left = phrase(r["left"], 24)
+        return i18n.t("server.overseer.brief_far" if left else "server.overseer.brief_far_bare", met=r["met"], total=r["total"], left=left) if r["left"] else ""
     doing = sorted(of("doing"), key=lambda r: -r.get("asks", 0))      # what he speaks of most comes first
     body = [part("done", [r for r in of("done") if r["closed"] and r["closed"]["at"] >= since]), part("doing", doing, far),
             part("stuck", of("broken", "frozen", "idle"), step), part("paused", of("paused")), part("wait", of("wait")), part("verify", of("verify", "check")), part("him", of("him") + [r for r in rows if r.get("him") and r["status"] != "him"],
-                                            lambda r: step(r) if r["who"] == "him" else step(dict(r, next=r.get("him"))))]
+                                            lambda r: step(r, HIM_MAX) if r["who"] == "him" else step(dict(r, next=r.get("him")), HIM_MAX))]
     body = [b for b in body if b]
     if not body:
         return ""

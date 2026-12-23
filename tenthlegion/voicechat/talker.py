@@ -17,10 +17,10 @@ import json
 import os
 import queue
 import subprocess
-import tempfile
 import threading
 import time
 from core import owner  # the owner's formal name in the spoken lines (config `owner`)
+from core.home import desk
 from core import i18n  # prompts in the interface language
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -85,7 +85,7 @@ class Pool:
         """A new process, not primed (its first request pays the start-up)."""
         env = {**(self.env_fn() or {}), "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
         return self.popen([self.claude_bin, "-p", "--input-format", "stream-json", "--output-format", "stream-json",
-                           "--verbose", *FLAGS], cwd=tempfile.gettempdir(), env=env, stdin=subprocess.PIPE,
+                           "--verbose", *FLAGS], cwd=desk(), env=env, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
 
     def start(self):

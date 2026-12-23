@@ -10,7 +10,7 @@ from pathlib import Path
 import explore
 import home
 import reports
-from core import i18n, rich, tokens
+from core import i18n, outlet, rich, tokens
 
 FIRST = date(2026, 12, 19)
 MORNING = (8, 30)
@@ -102,19 +102,16 @@ def deliver(room, row, day, now):
     marker = words("report" if ready else "delay", day=day)
     mid = receipt(room, marker, ready)
     if not mid:
-        reason = row.get("reason", "")
         if ready:
             path = Path(row["pdf"])
             reply = rich.compose(f"![PDF](<{path}>)", path.parent)
             if len(reply.media) != 1 or reply.media[0].path.suffix != ".pdf":
                 raise ValueError(words("files"))
-            text = f"{row['conclusion']}\n\n{marker} · {row['value']}\n{path}\n{reply.text}"
-            if reason:
-                text += "\n" + words("retry", reason=reason)
+            text = outlet.check(f"{row['conclusion']}\n\n{marker} · {row['value']}\n{reply.text}", "initiative", asked=True)
             from channels.web_page import Web
             media = [Web.item(reply.media[0])]
         else:
-            text = marker + "\n\n" + (reason or words("running"))
+            text = outlet.check(marker, "initiative", asked=True)
             media = []
         item = room.chat.add("tenthlegion", text, rich=media)
         room.publish({"type": "chat", "item": item})

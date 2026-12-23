@@ -104,6 +104,7 @@
   --press: .97; --press-key: .9; --off: .45; --focus-line: 2px solid color-mix(in srgb, var(--text) 45%, transparent);
   /* metrics */
   --gutter: 24px; --maxw: 720px;
+  --dlg-s: 420px; --dlg-m: 720px; --dlg-l: 860px;   /* dialog widths: a question; a list, a search or a form; two columns */
   --chrome-l: 0px;   /* left strip a native window keeps for its own controls (TenthLegion.app traffic lights); css/native.css sets it */
   --sbw: 0px;   /* the page scrollbar's width (classic scrollbars, shell.js measures it): fixed bars centre on the column's axis */
   --tabh: 64px; --tabs-b: max(16px, calc(env(safe-area-inset-bottom, 0px) - 16px)); --dockh: 52px; --chev: 7px; --barw: min(560px, calc(100% - 2 * var(--gutter)));

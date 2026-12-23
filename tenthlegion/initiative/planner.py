@@ -27,13 +27,13 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 from datetime import date, timedelta
 from pathlib import Path
 
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))
 from core import i18n, localtz  # noqa: E402 prompts in the interface language; the Reminders list from config
+from core.home import desk  # noqa: E402
 
 ASK_TIMEOUT_S = 300
 REQUEST_CHARS, RESULT_CHARS = 280, 500
@@ -171,7 +171,7 @@ def ask(claude, model, request):
     cmd = [claude, "-p", request, "--effort", "medium", "--model", model, "--tools", "", "--strict-mcp-config", "--system-prompt", in_language(SYSTEM),
            "--no-session-persistence", "--disable-slash-commands", "--output-format", "json",
            "--json-schema", json.dumps(SCHEMA)]
-    r = subprocess.run(cmd, cwd=tempfile.gettempdir(), env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+    r = subprocess.run(cmd, cwd=desk(), env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                        timeout=ASK_TIMEOUT_S)
     data = json.loads(r.stdout.strip().splitlines()[-1])
     out = data.get("structured_output")

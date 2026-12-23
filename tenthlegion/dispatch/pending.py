@@ -168,6 +168,12 @@ job on its own turn; the step one job could not finish and another job unblocked
 26. No wait for an AI: a step of an
  agent or Tenth Legion that waits for a backend's quota, rate limit or free slot has nothing to wait on. leftovers and
  migrate clear its blocked_on and prefix it with NOW_ON, so it goes back at once on the AI in use, never timed or held.
+ The same for Tenth Legion's own recheck, device acceptance or look after a night run that only waits for its hour (OWN_ON;
+ what can be done is done now, the rest goes into that job's own acceptance as not
+ verified. Once per job: what it still leaves after that is a start condition (later.py 3), so it neither loops nor is lost.
+27. Our own code going live is Tenth Legion's main session's: main_review, run
+ by takeover before anything is recorded for him, puts it on the ledger matter as `next` of who tenthlegion (read the
+ diff, approve and hand in outside the fence), also when Tenth Legion's own step handed it back as `decided`.
 
 Python 3.9 compatible (imported by the Tenth Legion service).
 """
@@ -199,6 +205,7 @@ import remindcheck
 import selfdo
 import tripjob
 from blocked import localtz  # the user's local zone (core/localtz.py), one import path
+from core import outlet  # what each line is for him, said where it is written
 from blocked import i18n, owner  # interface language (core/i18n.py) of the chat lines
 
 TZ = localtz.STORE
@@ -260,8 +267,8 @@ SAME_RUN, SAME_PAIRS = 8, 0.6   # shared run / share of word pairs at which two 
 DUTY_SCHEMA = {
     "type": "object",
     "properties": {"outcome": {"type": "string", "enum": ["done", "needs_him", "failed"]}, "result": {"type": "string"},
-                   "question": {"type": "string"}, "options": {"type": "array", "items": {"type": "string"}}},
-    "required": ["outcome", "result", "question", "options"],
+                   "question": {"type": "string"}, "options": {"type": "array", "items": {"type": "string"}}, "told": {"type": "string"}},
+    "required": ["outcome", "result", "question", "options", "told"],
 }
 
 UNBLOCK_SCHEMA = {
@@ -303,17 +310,43 @@ def load(state, pid) -> dict:
 
 
 _ITEMS_CACHE: dict = {}     # path -> ((mtime_ns, size), marshal bytes); the panel once re-read every item every 2 s
+ITEMS_RESCAN_S = 1.0        # save replaces files, which moves the folder's mtime; an in-place edit shows after this
+_LOOK = threading.local()   #.kept of the running one_look block: folder -> (its mtime_ns, when listed, listing)
+
+
+@contextlib.contextmanager
+def one_look():
+    """Within this block, on this thread, items looks at the files again only when the folder changed or ITEMS_RESCAN_S
+ passed: a round of the watcher or the overseer asks 11 to 26 times, ~800 stats each (2026-12-22)."""
+    if getattr(_LOOK, "kept", None) is not None:
+        yield
+        return
+    _LOOK.kept = {}
+    try:
+        yield
+    finally:
+        _LOOK.kept = None
 
 
 def items(state, statuses=OPEN) -> list:
     """Items whose status is in STATUSES; unchanged files come from a stat-keyed cache, each call gets fresh copies."""
     import marshal
-    out = []
+    return [marshal.loads(raw) for st, raw in _listed(str(home(state))) if statuses is None or st in statuses]
+
+
+def _listed(folder) -> list:
+    """[(status, marshal bytes)] of every item in FOLDER by name; only changed files are parsed. Read-only, shared."""
+    import marshal
+    out, now, kept = [], time.monotonic(), getattr(_LOOK, "kept", None)
     try:
-        with os.scandir(home(state)) as d:
+        moved = os.stat(folder).st_mtime_ns     # taken before the files: a write meanwhile is seen next time
+        hit = kept.get(folder) if kept else None
+        if hit and hit[0] == moved and now - hit[1] < ITEMS_RESCAN_S:
+            return hit[2]
+        with os.scandir(folder) as d:
             ents = sorted((e for e in d if e.name.startswith("P") and e.name.endswith(".json")), key=lambda e: e.name)
     except OSError:
-        ents = []
+        return []
     for e in ents:
         try:
             st = e.stat()
@@ -321,10 +354,11 @@ def items(state, statuses=OPEN) -> list:
             if hit is None or hit[0] != sig:
                 it = json.loads(Path(e.path).read_text(encoding="utf-8"))
                 hit = _ITEMS_CACHE[e.path] = (sig, marshal.dumps(it), it.get("status"))
-            if statuses is None or hit[2] in statuses:
-                out.append(marshal.loads(hit[1]))
+            out.append((hit[2], hit[1]))
         except (OSError, ValueError):
             continue
+    if kept is not None:
+        kept[folder] = (moved, now, out)
     return out
 
 
@@ -424,10 +458,10 @@ def outside(x) -> bool:
 def defer(state, job, x, pid="") -> str:
     """Rule 18: route a future action waiting on the outside world to a timed dispatch or a start condition (later.py)."""
     try:
-        return later.route(state, x, job, pid)[2]
+        return outlet.process(later.route(state, x, job, pid)[2])
     except Exception as e:      # noqa: BLE001 a failed schedule still keeps the step as a start condition
         row = later.remember(state, x, job, pid)
-        return i18n.t("server.pending.defer_failed", step=x['step'][:120], error=e, project=row['project'], id=row['id'])
+        return outlet.process(i18n.t("server.pending.defer_failed", step=x['step'][:120], error=e, project=row['project'], id=row['id']))
 
 
 def _at(v):
@@ -526,20 +560,29 @@ def _matter_of(job) -> str:
         return ""
 
 
-def notyet_of(job_id) -> str:
-    """Rule 25: the ledger matter that has not started yet (his own future plan) JOB_ID belongs to, "" when none. Reads
- index.json first, so nothing more is opened while no matter waits for his schedule."""
+def notyet_of(job_id, its=None) -> str:
+    """Rule 25: the ledger matter that has not started yet (his own future plan) JOB_ID belongs to, "" when none. ITS:
+ waiting already read by a caller that asks for many jobs."""
     try:
         import dispatch
-        from overseer import ledger, view
-        rows = (ledger.read_json(ledger.home() / "index.json") or {}).get("rows") or []
-        its = [it for it in (ledger.load(r["id"]) for r in rows if r.get("status") == "notyet") if ledger.notyet(it)]
+        from overseer import view
+        its = waiting() if its is None else its
         if not its:
             return ""
         ids = view.roots(dispatch, dispatch.read_job(job_id))
         return next((it["id"] for it in its if it["id"] in ids or ids & set(it["jobs"])), "")
     except Exception:                                # noqa: BLE001 (no ledger, no record: held as before)
         return ""
+
+
+def waiting() -> list:
+    """The matters that have not started yet. Reads index.json first, so nothing more is opened while none waits."""
+    try:
+        from overseer import ledger
+        rows = (ledger.read_json(ledger.home() / "index.json") or {}).get("rows") or []
+        return [it for it in (ledger.load(r["id"]) for r in rows if r.get("status") == "notyet") if ledger.notyet(it)]
+    except Exception:                                # noqa: BLE001 (no ledger: nothing waits)
+        return []
 
 
 def decide(state, job, x, release=None) -> str:
@@ -578,6 +621,30 @@ def asked_back(job) -> bool:
     return False
 
 
+OWN_PROJECTS = ("tenthlegion-workspace", "mcps")        # Tenth Legion's own code; another project's release is decided by rule 24
+
+
+def reads_first(job) -> bool:
+    """Rule 27: whether he said about the matter of JOB that he looks at the change himself before it goes live."""
+    mid = _matter_of(job)
+    if not mid:
+        return False
+    from overseer import ledger
+    return any(selfdo.HIS_REVIEW.search(s["words"]) for s in ledger.load(mid)["said"])
+
+
+def main_review(job, x) -> bool:
+    """Rule 27: X, whether our own code goes live, becomes the next step of Tenth Legion's main session in its ledger matter."""
+    if job.get("project") not in OWN_PROJECTS or not selfdo.own_code(x):
+        return False
+    mid = _matter_of(job)
+    if not mid or reads_first(job):                  # no matter to keep it on: rule 24 decides it
+        return False
+    from overseer import ledger
+    ledger.update(mid, lambda m: m.update(next=ledger.main_step(_text(x))), "our own code, not his: the main session reads the diff")
+    return True
+
+
 def takeover(state, job, x) -> str:
     """Rule 24: the chat line when step X does not go to the user (carried on, dropped, or decided by Tenth Legion); '' when it is his."""
     text, what = _text(x), (x.get("question") or x.get("step") or "")[:120]
@@ -585,8 +652,10 @@ def takeover(state, job, x) -> str:
         return i18n.t("server.pending.gone", mark=TRUST_MARK, what=what)
     if outward.promo_never(text) and not selfdo.PERSONAL.search(text):
         return i18n.t("server.pending.promo_never", mark=TRUST_MARK, what=what)
-    if selfdo.his_part(x) or asked_back(job):
+    if selfdo.his_part(x) or asked_back(job) or selfdo.own_code(x) and reads_first(job):
         return ""
+    if main_review(job, x):
+        return i18n.t("server.pending.own_code", mark=TRUST_MARK, what=what)
     places = outward.promo_video(text)
     if places:
         return decide(state, job, x, release=places)
@@ -609,7 +678,7 @@ def lead(lines) -> tuple:
 
 
 def external_line(project, x) -> str:
-    return i18n.t("server.pending.external", step=x['step'], project=project)
+    return outlet.process(i18n.t("server.pending.external", step=x['step'], project=project))
 
 
 def deadline_duty(x):
@@ -622,6 +691,7 @@ def deadline_duty(x):
 
 SELF_TEST = i18n.t("server.pending.self_test")
 NOW_ON = i18n.t("server.pending.no_backend_wait")
+OWN_ON = i18n.t("server.pending.no_self_timer")
 
 
 def self_test(x) -> dict:
@@ -631,10 +701,24 @@ def self_test(x) -> dict:
             "step": step if step.startswith(SELF_TEST) else (SELF_TEST + step)[:300]}
 
 
-def now_on(x) -> dict:
-    """Rule 26: the fields that send a step waiting for an AI backend back at once; {} when it waits for no backend."""
+def own_wait(x) -> bool:
+    """Rule 26: whether X is Tenth Legion's own recheck that only waits for its hour, not for another agent, him or someone outside."""
+    b = x.get("blocked_on") or ""
+    if not b or x.get("who") not in ("agent", "tenthlegion") or x.get("kind") == "authorized" or agent_wait(x) or external_wait(x) or waits_on_him(x):
+        return False
+    return bool(later.scheduled.self_check(f"{x.get('step') or ''} {b}")) and not later.scheduled.backend_wait(b)
+
+
+def now_on(x, job=None) -> dict:
+    """Rule 26: the fields that send a step waiting for an AI backend, or Tenth Legion's own recheck waiting for its hour, back at
+ once; {} for any other step, and for one JOB was already sent back with (what it still leaves goes to later.route)."""
     step, b = x.get("step") or "", x.get("blocked_on") or ""
-    if x.get("who") not in ("agent", "tenthlegion") or step.startswith(NOW_ON):
+    if x.get("who") not in ("agent", "tenthlegion") or step.startswith((NOW_ON, OWN_ON)):
+        return {}
+    sent = " ".join([str((job or {}).get("prompt") or "")] + [str(f.get("text") or "") for f in (job or {}).get("followups") or []])
+    if own_wait(x):
+        return {} if OWN_ON in sent else {"blocked_on": "", "step": (OWN_ON + step)[:300]}
+    if NOW_ON in sent:
         return {}
     if not later.scheduled.backend_wait(b):         # a blocker of its own (another side, another agent) still counts
         if not later.scheduled.backend_wait(step) or b and (agent_wait(x) or external_wait(x) or OTHER_SIDE.search(b)):
@@ -675,7 +759,7 @@ def leftovers(job) -> list:
             it["who"] = "tenthlegion"
         if it["who"] == "tenthlegion" and not waits_outside(it) and it.get("kind") != "authorized":
             it["blocked_on"] = ""           # "an agent cannot edit a reminder" is why it is Tenth Legion's, not a wait
-        it.update(now_on(it))               # rule 26
+        it.update(now_on(it, job))          # rule 26
         out.append(it)
     return out
 
@@ -797,7 +881,7 @@ def gate(state, it, job=None) -> str:
     it.update(status="dropped" if mine else "asked", who="tenthlegion" if mine else "user", closed=now_iso(),
               closed_by="" if mine else "", gated=labels)
     save(state, it)
-    return line if mine else i18n.t("server.pending.gate_line", project=it['project'], step=it['step'][:80], what=what)
+    return outlet.process(line) if mine else outlet.ask(i18n.t("server.pending.gate_line", project=it['project'], step=it['step'][:80], what=what))
 
 
 def hold_back(state) -> list:
@@ -838,10 +922,21 @@ def match(it, left):
     return best if best is not None and score(best) >= MATCH else None
 
 
+def own(lines) -> list:
+    """LINES as they leave this module: a line whose writer said nothing else is Tenth Legion's own work on a held step, and
+ what came of it stands in the report of the job that did it (12/22: six such lines under finished reports)."""
+    return [x if getattr(x, "kind", "") else outlet.process(x) for x in lines if x]
+
+
 def settle(state, job, it, ok, left) -> list:
     """Close, reopen, hand to the user or stop one item after the job it went back into ended; returns chat lines."""
     lines = []
     it["from_jobs"] = (it.get("from_jobs") or []) + [job["id"]]
+    given = {*(job.get("pending_items") or []), job.get("pending_item")}
+    if ok and not left and it.get("blocked_on") and it["id"] not in given:       # it only rode along with the session and
+        it.update(status="open")                                                 # still waits (a retest of
+        save(state, it)                                                          # 12/27 told as done)
+        return lines
     why = unproven(it, job) if (ok and not left) or (left and all(x["who"] == "done" for x in left)) else ""
     if why and it.get("tries", 0) >= MAX_TRIES:
         it.update(status="stuck", unproven=why, blocked_on=i18n.t("server.pending.unproven_why", why=why)[:200])
@@ -885,7 +980,7 @@ def settle(state, job, it, ok, left) -> list:
             lines.append(i18n.t("server.pending.not_yet", project=it['project'], step=it['step'],
                                 blocked=it['blocked_on'] or i18n.t("server.pending.see_result")))
     save(state, it)
-    return lines
+    return own(lines)
 
 
 def unproven(it, job) -> str:
@@ -962,14 +1057,14 @@ def capture(state, job, dispatcher=None) -> tuple:
             and left[0].get("blocked_on") and held[0].get("blocked_on") == left[0]["blocked_on"]
             and not match(held[0], left)):
         lines += settle(state, job, held[0], ok, left)
-        return touched, [x for x in lines if x]
+        return touched, own(lines)
     partial = bool(left)
     for it in held:                 # several: each takes the leftover that restates it, the rest are new steps
         m = match(it, left)
         left = [x for x in left if x is not m]
         lines += settle(state, job, it, ok and not partial, [m] if m else [])
     if seen:
-        return touched, [x for x in lines if x]
+        return touched, own(lines)
     approve = [x["step"] for x in left if x["who"] == "block"]
     if approve and any(x["who"] == "user" for x in left):       # rule 13: one reminder for the job, the approval named in it
         left = [dict(x, approve=approve) if x["who"] == "user" else x for x in left if x["who"] != "block"]
@@ -1002,6 +1097,9 @@ def capture(state, job, dispatcher=None) -> tuple:
         if line and x["who"] != "tenthlegion":    # rule 8: the line's next round takes it up by itself
             lines.append(i18n.t("server.pending.standing", step=x['step'], line=line.split('/')[-1]))
             continue
+        if own_wait(x):                                        # rule 26: sent back once already, kept as not verified
+            lines.append(defer(state, job, x))
+            continue
         if external_wait(x):                                   # rule 15: the project's own line follows it
             lines.append(external_line(job["project"], x))
             continue
@@ -1028,14 +1126,14 @@ def capture(state, job, dispatcher=None) -> tuple:
         lines.append(i18n.t("server.pending.held", step=it['step']) + (
             i18n.t("server.pending.held_blocked", blocked=it['blocked_on']) if it["blocked_on"]
             else i18n.t("server.pending.held_now")))
-    return touched, [x for x in lines if x]
+    return touched, own(lines)
 
 
 def not_held_line(project, x) -> str:
     if onboard_doc(x):
-        return i18n.t("server.pending.onboard", step=x['step'], project=project)
+        return outlet.process(i18n.t("server.pending.onboard", step=x['step'], project=project))
     when = x.get("blocked_on") or i18n.t("server.pending.some_date")
-    return i18n.t("server.pending.time_only", step=x['step'], when=when, project=project)
+    return outlet.process(i18n.t("server.pending.time_only", step=x['step'], when=when, project=project))
 
 
 def new_item(state, job, x, status) -> dict:
@@ -1111,8 +1209,9 @@ def finish_duty(state, it, ans, job=None):
     res = quiet.whole(" ".join(str(ans.get("result") or "").split()), 200)       # whole sentences, never a stub
     it["history"] = (it.get("history") or []) + [{"at": now_iso(), "state": ans.get("outcome"), "why": res}]
     if ans.get("outcome") == "done":
-        it.update(status="done", closed=now_iso(), closed_by="tenthlegion", result=res,
-                  notice=i18n.t("server.pending.duty_done", project=it['project'], result=res or it['step']))
+        told = quiet.whole(" ".join(str(ans.get("told") or "").split()), 200) if "told" in ans else res or it["step"]
+        it.update(status="done", closed=now_iso(), closed_by="tenthlegion", result=res, inside=not told and it.get("kind") != "authorized",
+                  notice=i18n.t("server.pending.duty_done", project=it['project'], result=told or res or it['step']))
     elif it.get("kind") in ("entrusted", "decide") and ans.get("outcome") == "failed" and it.get("tries", 0) < MAX_TRIES:
         it.update(status="doing", started=now_iso(), result=res)        # claim_duties runs it again after DUTY_STALE_SEC
     elif ans.get("outcome") == "needs_him":
@@ -1135,7 +1234,7 @@ def duty_notices(state) -> list:
         if it.get("notice") and not it.get("noticed"):
             it["noticed"] = now_iso()
             save(state, it)
-            out.append((it.get("origin"), it["notice"]))
+            out.append((it.get("origin"), outlet.process(it["notice"]) if it.get("inside") else it["notice"]))      # nothing changed for him
     return out
 
 
@@ -1308,13 +1407,13 @@ def ask(state, job, x, schedule=True) -> str:
     trip = tripjob.asks("\n".join(str(x.get(k) or "") for k in ("step", "question", "blocked_on"))
                         + " " + " ".join(map(str, x.get("options") or [])))
     if trip:                    # rule 20: a trip interview is not the user's decision
-        return i18n.t("server.pending.trip", what=trip[0][:60])
+        return outlet.process(i18n.t("server.pending.trip", what=trip[0][:60]))
     recs = ask_records(state)
     if _asked_before(state, job, x, recs):
         return ""
     line = takeover(state, job, x)          # rule 24: what is not his never becomes his question or reminder
     if line:
-        return line
+        return outlet.process(line)
     recs.append({"job": job.get("id"), "session": job.get("session") or job.get("resume"), "project": job.get("project"),
                  "seq": job.get("seq"), "origin": job.get("origin"), "step": x["step"],
                  "blocked_on": x.get("blocked_on") or "", "question": x.get("question") or "",
@@ -1323,7 +1422,7 @@ def ask(state, job, x, schedule=True) -> str:
                  "approve": list(x.get("approve") or []), "remind": True, "decided": bool(x.get("decided")),
                  "his": selfdo.his_part(x) or ("asked_back" if not x.get("decided") else "")})
     _save_asks(state, recs)
-    return i18n.t("server.pending.ask_you", step=x['step'])
+    return outlet.ask(i18n.t("server.pending.ask_you", step=x['step']))
 
 
 # ---------------------------------------------------------------- rule 7: his step as one reminder
@@ -1527,7 +1626,7 @@ def by_chat(recs) -> dict:
 
 def asks(state) -> list:
     """Everything for the user not yet asked: one merged message per chat, each thing asked once. [(origin, message)]."""
-    return [({"channel": ch, "chat_id": chat} if ch else None, ask_text(rs))
+    return [({"channel": ch, "chat_id": chat} if ch else None, outlet.ask(ask_text(rs)))
             for (ch, chat), rs in by_chat(take_asks(state)).items()]
 
 
@@ -1545,7 +1644,8 @@ def migrate(state) -> list:
             save(state, it)
     for it in items(state, ("open",)):
         if it.get("blocked_on") and now_on(it):               # rule 26
-            it.update(now_on(it), cleared_from=it["blocked_on"], cleared_by="backend", tries=0)
+            own = now_on(it)["step"].startswith(OWN_ON)
+            it.update(now_on(it), cleared_from=it["blocked_on"], cleared_by="self" if own else "backend", tries=0)
             save(state, it)
     for it in items(state, ("open", "stuck", "resumed")):
         if it.get("who") != "user" and external_wait(it):     # rule 15: the project's own line follows it
@@ -1664,11 +1764,11 @@ def resume_text(it) -> str:
 
 def notice_resumed(it, nxt_id) -> str:
     why = i18n.t("server.pending.paren", cleared_why=it['cleared_why']) if it.get("cleared_why") else ""
-    return i18n.t("server.pending.resumed", project=it['project'], step=it['step'], why=why, nxt_id=nxt_id)
+    return outlet.process(i18n.t("server.pending.resumed", project=it['project'], step=it['step'], why=why, nxt_id=nxt_id))
 
 
 def notice_done_elsewhere(it, job, why) -> str:
-    return i18n.t("server.pending.done_elsewhere", project=it['project'], step=it['step'], project2=job['project'], id=job['id'], why=why)
+    return outlet.process(i18n.t("server.pending.done_elsewhere", project=it['project'], step=it['step'], project2=job['project'], id=job['id'], why=why))
 
 
 def latest(job_id, read, cont):
@@ -1729,7 +1829,8 @@ def panel_rows(state, live=None) -> list:
     groups = {}
     for it in items(state, SHOWN):
         groups.setdefault(it["job"], []).append(it)
-    groups = {j: its for j, its in groups.items() if any(x["who"] == "user" for x in its) or not notyet_of(j)}     # rule 25
+    held = waiting() if groups else []
+    groups = {j: its for j, its in groups.items() if any(x["who"] == "user" for x in its) or not notyet_of(j, held)}     # rule 25
     out = []
     for job, its in groups.items():
         its.sort(key=lambda x: x.get("created") or "")

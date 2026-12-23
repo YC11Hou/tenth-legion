@@ -13,13 +13,13 @@ import subprocess
 import queue
 import functools
 import re
-import tempfile
 import threading
 import time
 from datetime import datetime, timezone, timedelta
 
 from voicechat import brief
 from core import localtz, owner   # the user's local zone: the time he is told
+from core.home import desk
 from core import i18n  # spoken lines and prompts in the interface language; tool words of every pack
 
 
@@ -90,7 +90,7 @@ def first(text, claude_bin, env=None, run=subprocess.run, now=None):
     cmd = [claude_bin, "-p", f"{now_line(now)}\nRequest: {text}", *FLAGS, "--output-format", "json"]
     t0 = time.time()
     try:
-        r = run(cmd, cwd=tempfile.gettempdir(), env=quiet_env(env), stdin=subprocess.DEVNULL, capture_output=True,
+        r = run(cmd, cwd=desk(), env=quiet_env(env), stdin=subprocess.DEVNULL, capture_output=True,
                 text=True, timeout=TIMEOUT_S)
         return answer(json.loads(r.stdout.strip().splitlines()[-1]), t0)
     except (OSError, ValueError, IndexError, AttributeError, subprocess.TimeoutExpired):
@@ -118,7 +118,7 @@ class Warm:
             p.kill()
         try:
             p = self.popen([self.claude_bin, "-p", "--input-format", "stream-json", "--output-format", "stream-json",
-                            "--verbose", *FLAGS], cwd=tempfile.gettempdir(), env=quiet_env(self.env_fn()),
+                            "--verbose", *FLAGS], cwd=desk(), env=quiet_env(self.env_fn()),
                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         except OSError:
             return

@@ -53,6 +53,11 @@ requires of him personally goes to him: face verification, a payment, signing.
  what he said he looks at himself (HIS_LOOK: his own avatar / portrait); "" for everything else (a choice, whether to
  do it, whether it goes outward, and whether to do an optional step at all), which pending.ask hands to Tenth Legion to
  decide (pending rule 24), never to him; only Tenth Legion's own verdict on such a step (`decided`) may come back as his.
+13. Whether our own code goes live is never his (at 09:07 the
+ going live with two release-gate fixes, commit 33d9074d, offered as a choice): own_code(x) names such a step
+ and pending.main_review gives it to Tenth Legion's main session, which reads the diff and approves and hands it in
+ outside the fence. His stay a payment, a face check, a signature, a login only he passes, and what he said he reads
+ first (HIS_REVIEW). fence.py's approval rule is untouched: a fenced agent still cannot approve.
 Python 3.9 compatible (imported by the Tenth Legion service and by dispatch.py).
 """
 from __future__ import annotations
@@ -143,6 +148,8 @@ HIS_FACT = re.compile(i18n.pattern("patterns.pending.his_fact"), re.I)
 HIS_LOOK = re.compile(i18n.pattern("patterns.selfdo.his_look"), re.I)
 HIS_DEVICE = re.compile(i18n.pattern("patterns.selfdo.his_device"), re.I)   # his own hands: his phone, a call, in person
 HIS_VALUE = re.compile(i18n.pattern("patterns.selfdo.his_value"), re.I)   # a value about him only he can give
+OWN_CODE = [re.compile(i18n.heard("patterns.selfdo." + k), re.I) for k in ("code_ship", "code_piece", "code_yes")]     # rule 13
+HIS_REVIEW = re.compile(i18n.heard("patterns.selfdo.his_review"), re.I)
 OPTIONAL = re.compile(i18n.pattern("patterns.selfdo.optional"), re.I)   # whether to do an optional step at all is Tenth Legion's
 
 
@@ -253,12 +260,18 @@ def his_part(x) -> str:
         return "personal"
     if live_login(text) or blocked.needs_him(text):
         return "login"
-    if HIS_LOOK.search(asked):
+    if HIS_LOOK.search(asked) or HIS_REVIEW.search(asked) and OWN_CODE[1].search(asked):
         return "look"
     if HIS_DEVICE.search(text):
         return "device"
     said = asked + "\n" + str(x.get("blocked_on") or "")      # options name what Tenth Legion may pick, never what he knows
     return "fact" if HIS_FACT.search(said) or HIS_VALUE.search(said) else ""
+
+
+def own_code(x) -> bool:
+    """Rule 13: step X only asks whether a fix of our own code may be approved, merged or go live."""
+    text = "\n".join([str((x or {}).get(k) or "") for k in ("step", "question")] + [str(o) for o in (x or {}).get("options") or []])
+    return all(p.search(text) for p in OWN_CODE) and not his_part(x)
 
 
 def at_hand(job, now=None) -> bool:

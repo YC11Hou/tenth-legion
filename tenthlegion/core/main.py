@@ -21,11 +21,12 @@ from .autopush import AutoPush
 from . import mergeq
 from .starve import Starve, freeze_agents
 from .ccwatch import CCWatch
-from .ops import (announce_restart, code_reloader, mainlines_keeper, token_keeper, veil_keeper, dispatch_watcher, grant_permissions, looks_keeper, overseer_keeper, reminder_keeper, standing_keeper,
+from .ops import (announce_restart, code_reloader, gated_broadcast, mainlines_keeper, token_keeper, veil_keeper, dispatch_watcher, grant_permissions, looks_keeper, overseer_keeper, reminder_keeper, standing_keeper,
                   start_net_backlog)
 from . import backlog
 from . import memsync
-from . import i18n, onboard
+from . import spawn
+from . import i18n, onboard, outlet
 from .prompts import PromptBuilder
 from .sessions import Sessions
 from .timeline_auto import AutoRecord
@@ -130,6 +131,7 @@ def main():
     started = time.time()
 
     setup_logging()
+    spawn.use()
     if args.discord_setup:
         path = CONFIG_FILE
         cfg = read_json(path, {})
@@ -236,7 +238,7 @@ def main():
     initiative.start()
     Nightly(cfg, channels).start()      # the full benchmark suite once a night, failures to chat (core/nightly.py)
     AutoPush(cfg, channels).start()     # periodic GitHub push with privacy check, only with headroom
-    mergeq.Keeper(lambda text: broadcast([c for c in channels if c.name != "web"] or channels, text)).start()   # handed-in branches go up together
+    mergeq.Keeper(lambda text: [gated_broadcast([c for c in channels if c.name != "web"] or channels, l, "mergeq") for l in outlet.queue_lines(text)]).start()   # handed-in branches go up together
     deploy.Service(started).ready()     # service.json: what redeploy reads back (pid, start, head), core/deploy.py
     if cfg.get("auto_reload", True):
         threading.Thread(target=code_reloader, args=(every, channels), kwargs={"started": started},

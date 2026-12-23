@@ -214,12 +214,12 @@
   :root[data-rail="fold"]:not([data-native="ios"]) .rail-open { display: inline-flex; align-items: center; gap: var(--sp-2); width: auto; padding: 0 var(--sp-2); }
   :root:not([data-native="ios"]) .rail-open .pulse { margin: 0; }
   :root:not([data-native="ios"]) .rail-open b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); }
-  :root:not([data-native="ios"]) .jobs-dock.rail .jd-list { display: flex; flex-direction: column; gap: var(--sp-1); flex: 1; min-height: 0; max-height: none;
+  :root:not([data-native="ios"]) .jobs-dock.rail .jd-list { display: flex; flex-direction: column; gap: var(--sp-2); flex: 1; min-height: 0; max-height: none;
     padding: var(--sp-2) var(--sp-2) var(--sp-4); border-top: 0; overflow-y: auto; }
   /* flex: none: the list is a flex column, and with min-height 0 a window too short for all rows squeezed each row below its
  content, so name, task and "stuck at" line were drawn over each other; the list scrolls instead. */
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row { flex: none; grid-column: auto; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--sp-2) var(--sp-2); min-height: 0;
-    padding: var(--sp-2) var(--sp-2) var(--sp-3); border-radius: var(--r-s); }
+    padding: var(--sp-3) var(--sp-2); border-radius: var(--r-s); }   /* its lines 8 apart, all of them; 16 to the hairline on either side (M0003 12/22) */
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row:is(:hover, :focus-visible):not(.asking) { background: var(--side-hover); }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row .actor { grid-column: 1; grid-row: 1; justify-self: start; max-width: 100%; }
   /* rail rows read like ChatGPT's task list: the project as quiet grey words after its colour dot, the task in body text (design spec 4.2) */
@@ -283,7 +283,7 @@
   :root:not([data-native="ios"]) .tabs .dk-row:hover { background: var(--side-hover); color: var(--text); }
   :root:not([data-native="ios"]) .tabs .dk-row svg, .dk-foot svg { width: var(--icon-m); height: var(--icon-m); flex: none; fill: none; stroke: currentColor; stroke-width: var(--line-m); stroke-linecap: round; stroke-linejoin: round; }
   :root:not([data-native="ios"]) .tabs .dk-row span { flex: 1; text-align: left; }
-  .tabs .dk-row kbd, .dk-field kbd, .dk-keys kbd { padding: var(--sp-1) var(--sp-2); border-radius: var(--r-s); background: var(--track); font: 500 var(--fs-s)/1.4 var(--sans); color: var(--text-3); }
+  .tabs .dk-row kbd, .dk-keys kbd { padding: var(--sp-1) var(--sp-2); border-radius: var(--r-s); background: var(--track); font: 500 var(--fs-s)/1.4 var(--sans); color: var(--text-3); }
   :root:not([data-native="ios"]) .tabs .dk-row kbd { opacity: 0; transition: opacity var(--t-fast); }
   :root:not([data-native="ios"]) .tabs .dk-row:is(:hover, :focus-visible) kbd { opacity: 1; }
   :root[data-side="closed"]:not([data-native="ios"]) .tabs button.dk-row { justify-content: center; width: var(--row-h); padding: 0; }
@@ -314,27 +314,28 @@
 .dk-scrim[hidden] { display: none; }
 /* ⌘K like ChatGPT's search: about centred, 720 wide, 48 px rows; the page behind is dimmed like every dialog, a full chat behind otherwise reads into the results (M0003, 12/18) */
 #dk-search.dk-scrim { --pal-h: 460px; padding-top: max(8vh, calc(50vh - var(--pal-h) / 2)); }
-#dk-search .dk-dialog { width: min(720px, calc(100vw - var(--sp-12))); height: min(var(--pal-h), 64vh); }
+#dk-search .dk-dialog { height: min(var(--pal-h), 64vh); }
 #dk-search .dk-found { flex: 1; min-height: 0; padding-bottom: var(--sp-4); }
-#dk-search .dk-found:is([data-more], [data-up]) { --dk-m: linear-gradient(to bottom, var(--dk-u, var(--white)) var(--dk-top, 0px), var(--white) calc(var(--dk-top, 0px) + var(--sp-3)), var(--white) calc(100% - var(--dk-bot, 0px) - var(--dk-fade, 0px)), var(--dk-e, var(--white)) calc(100% - var(--dk-bot, 0px) * var(--dk-k, 1))); -webkit-mask-image: var(--dk-m); mask-image: var(--dk-m); } #dk-search .dk-found[data-more] { --dk-e: transparent; --dk-fade: 0px; --dk-k: 0.2; } #dk-search .dk-found[data-up] { --dk-u: transparent; }   /* the row an edge cuts is hidden whole (--dk-top / --dk-bot from desk.js), never a half line or a faint peek (M0003, 12/18 C121) */
 .dk-hit.dk-conv { min-height: var(--sp-12); flex-direction: row; align-items: center; gap: var(--sp-2); }
-.dk-dialog { width: min(680px, calc(100vw - var(--sp-12))); max-height: 64vh; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--r-m);
+.dk-dialog { width: min(var(--dlg-m), calc(100vw - var(--sp-12))); max-height: 64vh; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--r-m);
   background: var(--surface); box-shadow: var(--sh-3); animation: dk-pop var(--t-fast) var(--ease); }
-.dk-field { display: flex; align-items: center; gap: var(--sp-2); height: var(--sp-14); padding: 0 var(--sp-4); box-shadow: inset 0 -1px 0 var(--hair); color: var(--text-3); }
+:root body .dk-dialog.dk-settings:focus-visible { outline: 0; }   /* it takes the keyboard on opening; its rows show the ring once Tab reaches them */
+.dk-field { display: flex; align-items: center; gap: var(--sp-2); height: var(--sp-14); padding: 0 var(--sp-2) 0 var(--sp-4); box-shadow: inset 0 -1px 0 var(--hair); color: var(--text-3); }
 .dk-field svg { width: var(--icon-m); height: var(--icon-m); flex: none; fill: none; stroke: currentColor; stroke-width: var(--line-m); stroke-linecap: round; }
 .dk-field input { -webkit-appearance: none; appearance: none; padding: 0; box-shadow: none; flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: 400 var(--fs-l)/var(--lh-l) var(--sans); color: var(--text); }
 .dk-field input::-webkit-search-cancel-button { display: none; }
 :root body .dk-field input:focus { box-shadow: none; border: 0; }   /* the field row itself is the input, as ChatGPT's search */
 .dk-found { overflow: auto; padding: var(--sp-2); }
 .dk-hit { display: flex; flex-direction: column; gap: var(--sp-1); width: 100%; min-height: var(--sp-12); padding: var(--sp-2) var(--sp-3); border: 0; border-radius: var(--r-s); background: none; text-align: left; cursor: pointer; }
-.dk-hit.on, .dk-hit:hover { background: var(--side-hover, var(--track)); }
+.dk-hit:hover { background: var(--side-hover, var(--track)); }
+.dk-hit.on { background: var(--side-on, var(--track)); }
 .dk-hit small { font: 500 var(--fs-s)/1 var(--sans); color: var(--text-3); }
 .dk-hit span { font: 400 var(--fs-m)/1.5 var(--sans); color: var(--text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .dk-hit mark { border-radius: var(--r-s); background: color-mix(in srgb, var(--accent) 22%, transparent); color: inherit; }
 .dk-hint { margin: 0; padding: var(--sp-6) var(--sp-3); text-align: center; font-size: var(--fs-m); color: var(--text-3); }
 
 /* settings dialog (Grok / ChatGPT): section list left, rows right, 720 x 460, 16 px corners */
-.dk-settings { flex-direction: row; width: min(860px, calc(100vw - var(--sp-12))); height: min(560px, 80vh); max-height: none; }
+.dk-settings { flex-direction: row; width: min(var(--dlg-l), calc(100vw - var(--sp-12))); height: min(560px, 80vh); max-height: none; }
 #dk-menu.dk-scrim { align-items: center; padding-top: 0; }
 .dk-nav { display: flex; flex-direction: column; gap: var(--sp-1); flex: none; width: 208px; padding: var(--sp-3) var(--sp-2); background: none; box-shadow: inset -1px 0 0 var(--hair); }
 .dk-nav button { height: var(--sp-9); padding: 0 var(--sp-3); border: 0; border-radius: var(--r-s); background: none; text-align: left; font: 400 var(--fs-m)/1 var(--sans); color: var(--text); cursor: pointer; }

@@ -46,6 +46,7 @@ TENTHLEGION_TOOLS = ("skills/notes-ops/note_write.py", "skills/timeline/tl_line.
                 "tenthlegion/core/modules.py",       # the user's own modules: writes only modules/ and state/modules/
                 "tenthlegion/overseer/cli.py",       # the ledger of what he handed over: writes only state/overseer/
                 "tenthlegion/voicechat/focus.py",    # writes only state/voicechat/focus.json; --files names course files it reads
+                "tenthlegion/core/batchguard.py",    # why the Mac is stuck and what was done: reads only
                 "tenthlegion/tools/wincap.py")       # read-only app-window screenshot, writes only under tenthlegion/state/
 # `open` only shows a file in a viewer; these flags take a value, the rest are switches.
 OPEN_VALUE_FLAGS = {"-a", "-b"}

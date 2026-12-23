@@ -14,10 +14,10 @@ import pref_service  # long-term preferences: context for decisions
 import tripjob  # noqa: E402 
 
 from . import home as jvhome
-from . import backlog, tokens
+from . import backlog, batchguard, tokens
 from . import hb_report, inboxwatch
 from . import i18n, owner, localtz
-from . import quiet as pushfilter
+from . import outlet as pushfilter
 from .claude import clean_reply
 from .config import (DRYRUN_FILE, HEARTBEAT_FILE, HEARTBEAT_REPORT_FILE, WATCHDOG_FILE, log, read_json, sync_claude_bin,
                      write_json)
@@ -66,6 +66,9 @@ class Heartbeat(threading.Thread):
                 HEARTBEAT_TRIGGER.clear()
                 self.run_once(forced=True)
             else:
+                for _ in range(20):              # a round is heavy too: up to 5 min for room, less once he asks for one
+                    if batchguard.may_start("heartbeat")[0] or HEARTBEAT_TRIGGER.wait(timeout=15):
+                        break
                 self.run_once(forced=False)
 
     def seconds_to_next(self):
@@ -230,12 +233,12 @@ class Heartbeat(threading.Thread):
             prompt += DRYRUN_SUFFIX
         sid, timeout = str(uuid.uuid4()), step.get("timeout_min", self.hb["step_timeout_min"])
         res = self.runner.run(prompt, cwd=cwd, system_prompt=sys_prompt, session_id=sid, resume=False,
-                              timeout_min=timeout, strict_mcp=step.get("strict_mcp", False))
+                              timeout_min=timeout, strict_mcp=step.get("strict_mcp", False), brief=True)
         hits = [] if backlog.net_down(res["text"]) or not res["ok"] else tripjob.asks(res["text"])
         if hits:                    # a report asking the user to decide a trip interview is sent back once
             log.info("heartbeat step %s: report asks a trip job decision, sent back once: %s", step["name"], hits[0])
             res = self.runner.run(tripjob.nudge(hits), cwd=cwd, system_prompt=sys_prompt, session_id=sid,
-                                  resume=True, timeout_min=timeout, strict_mcp=step.get("strict_mcp", False))
+                                  resume=True, timeout_min=timeout, strict_mcp=step.get("strict_mcp", False), brief=True)
         if backlog.net_down(res["text"]):
             # six rounds ended on `API Error`, logged ok and sent as the report; never again.
             self.reply, self.net_error = "", res["text"][:300]

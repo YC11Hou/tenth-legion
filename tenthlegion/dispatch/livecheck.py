@@ -250,8 +250,17 @@ DONE = re.compile(i18n.pattern("patterns.livecheck.done"))
 STILL = re.compile(i18n.pattern("patterns.livecheck.still"))
 
 
-def jobs_since(state, since) -> list:
-    """Job records (running or ended) in STATE touched since SINCE (minus an hour)."""
+def _shared_jobs(state):
+    """dispatch.py when it is loaded and reads STATE: its index and decoded records are shared, nothing is parsed twice."""
+    d = sys.modules.get("dispatch")
+    return d if hasattr(d, "jobs_named") and Path(state) == d.STATE else None
+
+
+def jobs_since(state, since, session=None) -> list:
+    """Job records (running or ended) in STATE touched since SINCE (minus an hour), only those of SESSION when given."""
+    d = _shared_jobs(state)
+    if d:                       # 2026-12-22: five asks a minute each parsed ~800 records again
+        return d.jobs_named([r["id"] for r in d.job_index() if r["mtime"] >= since - 3600 and session in (None, r["session"])])
     out = []
     for p in Path(state).glob("J*.json"):
         try:
@@ -279,7 +288,7 @@ def settled(state, step, since, session="", chat=None, jobs=None, others=()) -> 
             return i18n.t("server.livecheck.he_said", s=s[:100])
     if not session:
         return ""
-    for job in jobs if jobs is not None else jobs_since(state, since):
+    for job in jobs if jobs is not None else jobs_since(state, since, session):
         if job.get("session") != session or _ts(job.get("started") or job.get("created")) < since:
             continue
         for s in reversed(agent_lines(state, job.get("id") or "")):

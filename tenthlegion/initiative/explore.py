@@ -22,12 +22,12 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))
 from core import i18n  # noqa: E402 notices and agent orders in the interface language
+from core.home import desk  # noqa: E402
 
 HERE = Path(__file__).resolve()
 PREFIX = "explore-"
@@ -152,7 +152,7 @@ def ask(claude, model, request) -> dict:
     cmd = [claude, "-p", request, "--effort", "medium", "--model", model, "--tools", "WebSearch", "--allowedTools", "WebSearch",
            "--strict-mcp-config", "--system-prompt", in_language(PICK_SYSTEM), "--no-session-persistence", "--disable-slash-commands",
            "--output-format", "json", "--json-schema", json.dumps(PICK_SCHEMA)]
-    r = subprocess.run(cmd, cwd=tempfile.gettempdir(), env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+    r = subprocess.run(cmd, cwd=desk(), env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                        timeout=PICK_TIMEOUT_S)
     data = json.loads(r.stdout.strip().splitlines()[-1])
     out = data.get("structured_output")

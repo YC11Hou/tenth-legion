@@ -25,7 +25,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from core import localtz  # noqa: E402 record clock (config record_timezone)
+from core import home as jvhome, localtz  # noqa: E402 the data root; record clock (config record_timezone)
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
 from core import i18n  # noqa: E402 interface language (core/i18n.py)
@@ -37,7 +37,7 @@ DOC_NAMES = {"claude.md", "readme.md", "agents.md", "memory.md", "skill.md", "le
              # Tenth Legion context files regenerated while a job runs (PREFERENCES.md taken for a report)
              "preferences.md", "recent.md", "mainlines.md", "map.md", "user.md", "soul.md", "identity.md", "tools.md", "heartbeat.md",
              "tech.md"}     # context/TECH.md (techview index) attached to an M0155 verification
-JOBS = Path(__file__).resolve().parents[1] / "state" / "dispatch"
+JOBS = jvhome.own_state("dispatch")
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch"}
 # Commands and script lines that only look at a file; a name the job meets only in these is someone else's report.
 READ_VERBS = {"ls", "cat", "grep", "rg", "find", "head", "tail", "sed", "stat", "wc", "file", "git", "du", "mdls", "shasum",

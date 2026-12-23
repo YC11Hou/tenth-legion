@@ -178,7 +178,7 @@ def dispatch_stopped(now=None) -> list:
     import dispatch
     cut = (datetime.now(localtz.STORE) - timedelta(hours=JOB_WINDOW_H)).strftime("%Y-%m-%dT%H:%M:%S")
     known, out = _known("dispatch"), []
-    for j in dispatch.all_jobs():
+    for j in dispatch.recent_jobs(JOB_WINDOW_H + 1):
         if (j.get("finished") or "") < cut or j["id"] in known or not net_stopped(j) or dispatch.continued_to(j):
             continue
         out.append(job_item(j, "audit:dispatch"))

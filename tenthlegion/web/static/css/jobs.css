@@ -96,7 +96,7 @@ a.joblink { text-decoration: none; border-bottom: var(--line-1) dashed currentCo
 .jsheet .job-hd .dur .jd-eta { margin-left: 0; padding-left: 0; font-size: inherit; }
 @media (max-width: 520px) { .jd-row > .jd-el { grid-column: -2; } }   /* flush right even when the status column is empty, like the remaining time below it */
 /* The rail is narrow: the remaining time shares a line with the checklist bar, under the time used; the now-doing line gets its own line. */
-:root:not([data-native="ios"]) .jobs-dock.rail .jd-now { flex-wrap: wrap; row-gap: var(--sp-1); }
+:root:not([data-native="ios"]) .jobs-dock.rail .jd-now { flex-wrap: wrap; row-gap: var(--sp-2); }
 :root:not([data-native="ios"]) .jobs-dock.rail .jd-doing { order: 3; flex: 1 0 100%; }
 :root:not([data-native="ios"]) .jobs-dock.rail .jd-doing:empty { display: none; }
 .jsheet.tty .job-hd .dur { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }   /* a phone's one-line header gives way here, not past the close button */
@@ -126,7 +126,7 @@ a.joblink { text-decoration: none; border-bottom: var(--line-1) dashed currentCo
 /* desktop (not the phone form): a sheet is a centred dialog on a solid card, not a phone's bottom sheet (ChatGPT / Grok desktop dialogs) */
 @media (min-width: 768px) {
   :root:not([data-form="phone"]) .sheet { align-items: center; padding: var(--sp-6); }
-  :root:not([data-form="phone"]) .sheet-card { width: min(640px, 100%); max-height: calc(100% - var(--sp-12)); animation: sheet-pop var(--t-move) var(--ease); }
+  :root:not([data-form="phone"]) .sheet-card { max-height: calc(100% - var(--sp-12)); animation: sheet-pop var(--t-move) var(--ease); }
   :root:not([data-form="phone"]) .sheet-body { border-radius: var(--r-l); padding: var(--sp-6); background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none;
     box-shadow: var(--sh-3);
     scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 22%, transparent) transparent; }

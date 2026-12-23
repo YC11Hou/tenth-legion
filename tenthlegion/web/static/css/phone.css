@@ -7,7 +7,7 @@
 :root[data-form="phone"], :root[data-form="phone"][data-native="ios"] {
   --tabh: 0px; --tabs-b: max(var(--sp-2), env(safe-area-inset-bottom, 0px)); --gutter: var(--sp-5); --dockh: var(--sp-12); --barw: calc(100% - var(--sp-5));
   --m-open: 0; --m-dw: min(248px, 200vw / 3); --m-shift: calc(var(--m-open) * var(--m-dw)); --m-dock: 72px;
-  --m-ease: cubic-bezier(.22, .9, .25, 1);
+  --m-ease: cubic-bezier(.22, .9, .25, 1); --dlg-s: 340px;
   --m-btn: light-dark(var(--surface), var(--surface-2)); --m-btn-edge: 0 0 0 .5px var(--hair), 0 1px 2px var(--shadow-1), 0 2px 10px -2px var(--shadow-1);
 }
 :root[data-form="phone"][data-kb] { --tabs-b: var(--sp-2); }
@@ -22,7 +22,10 @@
   background: var(--bg); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
 :root[data-form="phone"] .top::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: var(--sp-4); pointer-events: none;
   background: linear-gradient(var(--bg), color-mix(in srgb, var(--bg) 0%, transparent)); opacity: 0; transition: opacity var(--t-move); }
-:root[data-form="phone"].m-scrolled .top::after { opacity: 1; }
+:root[data-form="phone"].m-scrolled .top:not(.m-rest)::after { opacity: 1; }
+/* at rest the fade gives way to a plain cover exactly as deep as the line the header cuts (--m-cut, phone.js), so no half line stands under the title */
+:root[data-form="phone"] .top::before { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: var(--m-cut, 0px); pointer-events: none; background: var(--bg); opacity: 0; }
+:root[data-form="phone"].m-scrolled .top.m-rest::before { opacity: 1; transition: opacity var(--t-move) var(--ease); }
 :root[data-form="phone"] .top .brand, :root[data-form="phone"] #top-date, :root[data-form="phone"] .top .side-toggle, :root[data-form="phone"] .rail-open { display: none; }
 .m-menu, .m-title { display: none; }
 :root[data-form="phone"] :is(.m-menu, .top-right > button:not([hidden], .rail-open)) { position: relative; display: grid; place-items: center; width: var(--sp-10); height: var(--sp-10); padding: 0; border: 0;
@@ -144,15 +147,16 @@
 .md-rule { height: var(--sp-px); margin: var(--sp-2) var(--sp-2); border: 0; background: var(--hair); }
 .md-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--sp-2) var(--sp-2) var(--sp-8); -webkit-overflow-scrolling: touch; }
 .md-scroll[data-more] { --md-a: transparent; } .md-scroll[data-up] { --md-b: transparent; } .md-scroll:is([data-more], [data-up]) { -webkit-mask-image: var(--md-mask); mask-image: var(--md-mask); --md-mask: linear-gradient(to bottom, var(--md-b, var(--white)) var(--md-top, 0px), var(--white) calc(var(--md-top, 0px) + var(--sp-3)), var(--white) calc(100% - var(--md-fade, 0px) - var(--sp-3)), var(--md-a, var(--white)) calc(100% - var(--md-fade, 0px))); }   /* rows below: the one the footer would cut fades out; scrolled: the one under the status bar fades in; at an end nothing fades */
-.md-label { display: flex; align-items: baseline; gap: var(--sp-2); margin: var(--sp-4) var(--sp-2) var(--sp-2); font: 500 var(--fs-s)/var(--lh-m) var(--sans); color: var(--text-3); }
+.md-label { display: flex; align-items: baseline; gap: var(--sp-2); margin: var(--sp-5) var(--sp-2) var(--sp-2); font: 500 var(--fs-s)/var(--lh-m) var(--sans); color: var(--text-3); }
 .md-label > .md-lt { flex: none; white-space: nowrap; }   /* the group's name stays one line beside its total */
 .md-n { display: block; font-weight: 400; line-height: 1.5; color: var(--text-3); }   /* its own line: the total is a sentence */
 .md-group { display: grid; gap: var(--sp-1); }
+#md-agents { gap: var(--sp-2); }   /* two-line rows need more air between them than one-line ones */
 .md-item, .md-job, .md-hit { -webkit-appearance: none; appearance: none; display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: var(--sp-11); padding: 0 var(--sp-2);
   border: 0; border-radius: var(--r-s); background: none; color: var(--text); font: 500 var(--fs-l)/1.4 var(--sans); text-align: left; cursor: pointer;
   -webkit-tap-highlight-color: transparent; transition: background var(--t-fast), transform var(--t-fast); }
 .md-item:active, .md-job:active, .md-hit:active { background: var(--track); transform: scale(var(--press)); }
-.md-item.on { background: var(--track); }
+.md-item.on { background: var(--side-on); }
 .md-item svg { flex: none; width: var(--icon-l); height: var(--icon-l); fill: none; stroke: currentColor; stroke-width: var(--line-l); stroke-linecap: round; stroke-linejoin: round; color: var(--text-2); }
 .md-item.on svg { color: var(--text); }
 .m-drawer[data-page="chat"]:has(.cv-item.on) .md-item[data-entry="chat"].on:not(:active) { background: none; }   /* one selected row at a time, as in shell.css */
@@ -314,7 +318,7 @@
 :root[data-form="phone"] #dk-menu.dk-scrim { align-items: stretch; padding: calc(var(--sp-3) + env(safe-area-inset-top, 0px)) 0 0; }
 :root[data-form="phone"] .dk-settings { flex-direction: column; width: 100%; height: auto; border-radius: var(--r-m) var(--r-m) 0 0; }
 :root[data-form="phone"] .dk-settings .dk-nav { order: 2; flex-direction: row; width: auto; gap: var(--sp-1); padding: var(--sp-1) var(--sp-3) var(--sp-3); overflow-x: auto; box-shadow: inset 0 -1px 0 var(--hair); scrollbar-width: none; }
-:root[data-form="phone"] .dk-settings .dk-nav button { flex: none; height: var(--sp-8); padding: 0 var(--sp-2); border-radius: var(--r-full); font-size: var(--fs-l); }
+:root[data-form="phone"] .dk-settings .dk-nav button { flex: none; height: var(--sp-8); padding: 0 var(--sp-2); font-size: var(--fs-l); }
 :root[data-form="phone"] .dk-settings .dk-pane { display: contents; }
 :root[data-form="phone"] .dk-settings .dk-pane header { order: 1; height: var(--sp-14); margin: 0; padding: 0 var(--sp-3) 0 var(--sp-5); }
 :root[data-form="phone"] .dk-settings .dk-rows { order: 3; margin: var(--sp-4); overflow: auto; }

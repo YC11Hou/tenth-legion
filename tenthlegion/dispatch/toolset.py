@@ -135,12 +135,25 @@ def servers(cwd, text, project_row=None, extra=(), inherited=()) -> dict:
     return why
 
 
+LAZY = Path("scripts/lazy_mcp.py")      # in the folder a server lives under: starts the real one at its first tool call
+
+
+def on_demand(d) -> dict:
+    """Definition D of a node server behind its folder's lazy front (10 MB, the 55 MB server only once a tool is called; the
+ Python ones there do this themselves). --idle 0: once started it stays, a browser server keeps its page between calls."""
+    script = next((a for a in d.get("args") or [] if str(a).endswith((".mjs", ".js"))), "")
+    front = next((p / LAZY for p in Path(script).parents if (p / LAZY).is_file()), None) if os.path.isabs(script) else None
+    if d.get("url") or not d.get("command") or not front:
+        return d
+    return {**d, "command": sys.executable, "args": ["-I", "-S", str(front), "--idle", "0", "--", d["command"], *d["args"]]}
+
+
 def flags(cwd, chosen) -> list:
     """claude argv for CHOSEN ({server: reason} from servers): strict config with only those definitions."""
     if not isinstance(chosen, dict) or "*" in chosen:
         return []
     have = available(cwd)
-    conf = {"mcpServers": {k: have[k] for k in chosen if k in have}}
+    conf = {"mcpServers": {k: on_demand(have[k]) for k in chosen if k in have}}
     return ["--strict-mcp-config", "--mcp-config", json.dumps(conf, ensure_ascii=False)]
 
 

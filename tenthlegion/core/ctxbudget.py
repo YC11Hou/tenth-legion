@@ -199,6 +199,30 @@ def _job(j, title, n) -> list:
     return out
 
 
+def fresh(text, seen) -> list:
+    """The lines of TEXT not in SEEN yet, noted there; a heading said before comes again above a line that is new."""
+    out, heads = [], []
+    for x in (text or "").splitlines():
+        k = "".join(x.split())
+        if k and k not in seen:
+            seen.add(k)
+            out += heads + [x.rstrip()]
+            heads = []
+        elif k:
+            heads = [x.rstrip()] if k[-1] in ":\uff1a" else heads
+    return out
+
+
+def once(jobs) -> list:
+    """JOBS, oldest first, each line in the newest text that says it: a chain's prompts repeat each other, a hand-over's
+ opening most of all, and the repeats had pushed other lines out (12/22: ten rules of one job)."""
+    seen, out = set(), []
+    for j in reversed(jobs):
+        fups = [dict(f, text="\n".join(fresh(f.get("text"), seen))) for f in reversed(j.get("followups") or [])]
+        out.insert(0, dict(j, prompt="\n".join(fresh(j.get("prompt"), seen)), followups=[f for f in reversed(fups) if f["text"]]))
+    return out
+
+
 def job_block(job, earlier=(), big=False, dropped=0) -> list:
     """The records of a dispatched JOB that its session needs back, with the jobs it continues before it: the NEAR
  nearest at EARLIER_MAX, older ones at OLDER_MAX, DROPPED oldest only named."""
@@ -308,6 +332,9 @@ def gather(payload, environ, big=False) -> str:
         earlier = dispatch.chain(job, depth=CHAIN_DEPTH)
         body = job_block(job, earlier, True)
         room, cut = PART * (PARTS - 2), 0
+        if not big and len("\n".join(body)) > room:
+            *earlier, job = once(earlier + [job])
+            body = job_block(job, earlier, True)
         while not big and len("\n".join(body)) > room:   # only what cannot fit whole is shortened, then the oldest named
             body = job_block(job, earlier[cut:], dropped=cut)
             if cut >= len(earlier) - NEAR:

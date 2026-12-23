@@ -40,7 +40,7 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from core import i18n  # noqa: E402
+from core import batchguard, i18n  # noqa: E402
 from core.config import STATE_DIR, WORKSPACE  # noqa: E402
 
 log = logging.getLogger("tenthlegion")
@@ -198,7 +198,7 @@ def browser_caches(pl, busy, tight):
 def lost_bytecode(pl, busy, tight):
     """Python's central bytecode cache, for folders that no longer exist."""
     base, out = pl.caches / "com.apple.python", []
-    places = [pl.root.parent, pl.root.parent / ".jwa", pl.worktrees, pl.root / "tests/private", pl.scratch, pl.scratch.parent.parent]
+    places = [pl.root.parent, pl.root.parent / ".jwa", pl.caches / "tenthlegion-push", pl.worktrees, pl.root / "tests/private", pl.scratch, pl.scratch.parent.parent]
     for top in [base / str(p).lstrip("/") for p in places] + folders(base, "private/var/folders/*/*/T"):
         out += [p for p in folders(top) if not os.path.lexists("/" + str(p.relative_to(base)))]
     return out
@@ -373,10 +373,10 @@ def child(tight) -> dict:
 # ---------------------------------------------------------------- the watch, ticked by core/starve.py
 
 class Watch:
-    def __init__(self, conf, say, state=None, free=free_gb, sweeper=child, wall=time.time):
+    def __init__(self, conf, say, state=None, free=free_gb, sweeper=child, wall=time.time, room=lambda: batchguard.may_start("disk", 6 * HOUR)[0]):
         self.c, self.say, self.state = conf, say, Path(state or STATE_DIR)
         self.line = conf["disk_gb"] or line_gb()
-        self.free, self.sweeper, self.wall = free, sweeper, wall
+        self.free, self.sweeper, self.wall, self.room = free, sweeper, wall, room
         self.next = self.next_sweep = 0.0
         self.value = None
         self.told = None                            # (step passed, when) of the last alert
@@ -398,7 +398,7 @@ class Watch:
             self.told = None
         if self.thread and self.thread.is_alive():
             return
-        if now >= self.next_sweep if low else self.wall() - self.swept >= self.c["disk_daily_s"]:
+        if now >= self.next_sweep if low else self.wall() - self.swept >= self.c["disk_daily_s"] and self.room():
             self.next_sweep, self.swept = now + self.c["disk_retry_s"] if low else self.next_sweep, self.wall()
             self.thread = threading.Thread(target=self.clean, args=(low, test), name="disk-sweep", daemon=True)
             self.thread.start()

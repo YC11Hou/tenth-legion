@@ -13,7 +13,8 @@ and lay there until he asked at 15:47. Here the program holds the word, not the 
  told in. Work under a checkpoint is registered for its look at that moment; the look may hold the piece back only
  while it is still early. One that is late already goes out at once, the look running beside it.
 4. look_ahead: LEAD_S before the time the real state is read; what cannot make it is said then, with the new time and
- the reason. At the time itself something is always said: rule needs neither the model nor the network.
+ the reason. At the time itself something is always said: rule needs neither the model nor the network. Work left
+ to a timed dispatch counts as work (timed): its start is the reason until it fires, then its job is bound.
 5. One piece once: its SHA-1 is compared with every file the chat already shows, and unsent takes a piece sent from
  here out of a report that attaches it again.
 6. An answer that only names a time settles nothing in the ledger: bind keeps the requirement open, paid meets it
@@ -50,6 +51,8 @@ TRIES, RETRY_S = 3, 20
 STEP_MIN = 10                   # a new time is at least this far away, more with every slip
 SLIPS_MAX = 2                   # moved at most this often; the next miss is put to him as a question, never moved again
 AHEAD_S, KEEP_S = 14 * 86400, 14 * 86400
+TIMED_S = 6 * 3600              # a timed dispatch starting this long after the promised time is still the work behind it
+TIMED_RUN_S = 15 * 60           # what a timed dispatch is given from its start to its report
 NIGHT = (23, 8)                 # from the second slip on, nobody is told new times through the night
 JOBS_MAX, FILES_MAX = 8, 14
 BIG = 20 * 1024 * 1024          # core/rich.py and the channels take no larger file
@@ -225,7 +228,8 @@ def listen(now):
         for r in rows:
             conv = [w for w in d["rows"] if w["state"] in OPEN and w["chat"] == (r.get("conv") or "home")]
             more = conv and (r.get("rich") or _p("off").search(r["text"]) or not r.get("job") and len(r["text"]) > 60 and any(w["kind"] == "words" for w in conv))
-            if r["role"] != "tenthlegion" or mine(r["text"]) or str(r["text"]).startswith(intake_noise()) or not (cue(r["text"]) or more):
+            # nopush: the screen recorder's own answer; it writes the file itself, no agent owes it
+            if r["role"] != "tenthlegion" or r.get("nopush") or mine(r["text"]) or str(r["text"]).startswith(intake_noise()) or not (cue(r["text"]) or more):
                 continue
             slim = {k: r[k] for k in ("id", "role", "text", "ts", "conv") if k in r}
             d["todo"].append({"row": dict(slim, rich=[m.get("caption") or m.get("name") for m in r.get("rich") or []], job=(r.get("job") or {}).get("id")), "n": 0, "next": 0})
@@ -520,12 +524,13 @@ def found(d, r, now):
 
 
 def settling(r, job, now) -> bool:
-    """The work has ended and a piece of this promise is there, newer than the word, waiting out its steady time."""
+    """The work has ended and a piece of this promise is there, waiting out its steady time: one newer than the word, or,
+ once ready takes it, one made before it (minutes ready 30 min before the word were said to be late)."""
     for p in places(r, job):
         st = p.stat()
         if (_steady.get(str(p)) or (None,))[0] != (st.st_size, st.st_mtime_ns):    # 12/21: a file ready never looks at
             _steady[str(p)] = ((st.st_size, st.st_mtime_ns), now)                  # was "settling" for ever, nothing said at 09:20
-        if max(st.st_mtime, st.st_ctime) >= r["said"] and now - _steady[str(p)][1] < PLAIN_S + 30:
+        if (fresh(p, r["said"]) or now >= r["at"] - LEAD_S) and now - _steady[str(p)][1] < PLAIN_S + 30:
             return True
     return False
 
@@ -888,11 +893,28 @@ def round_up(ts) -> float:
     return -(-ts // 300) * 300
 
 
+def timed(d, r) -> dict:
+    """The timed dispatch (dispatch/scheduled.py) made in this conversation that does an unbound promise, {} when none
+."""
+    chat, best, score = r["chan"].get("chat_id"), {}, FIT
+    for s in d.scheduled.items(d.STATE, ("pending", "firing", "fired")):
+        at = ledger.ts_of(s.get("at") or "")
+        if (s.get("origin") or {}).get("chat_id") != chat or not r["said"] - 60 <= at <= r["first"] + TIMED_S or s["status"] == "fired" and not s.get("job"):
+            continue
+        k = like(base(r["what"]), f"{s.get('title') or ''} {s.get('prompt') or ''}")
+        if k >= score:
+            best, score = s, k
+    return best
+
+
 def facts(d, r, job) -> dict:
     """{state, why, ends}: how the work really stands, from records alone."""
     from core import backlog
     if not backlog.is_up():
         return {"state": "net", "why": i18n.t("server.promise.why_net"), "ends": 0}
+    s = timed(d, r) if not job else {}
+    if s and s["status"] != "fired":
+        return {"state": "timed", "why": i18n.t("server.promise.why_timed", at=clock(ledger.ts_of(s["at"]))), "ends": ledger.ts_of(s["at"]) + TIMED_RUN_S}
     if not job:
         return {"state": "nobody", "why": i18n.t("server.promise.why_nobody"), "ends": 0}
     if job["status"] not in d.LIVE:
@@ -908,7 +930,7 @@ def rule(r, f, now) -> tuple:
     """(new time, why) without a model: the estimate when it is near, else a step that grows with every slip."""
     n = r["slips"]
     step = max(STEP_MIN, 15 if not n else 30 * n) * 60
-    at = f["ends"] if now + STEP_MIN * 60 <= f["ends"] <= now + 3 * 3600 else max(now, r["at"]) + step
+    at = f["ends"] if f["state"] == "timed" or now + STEP_MIN * 60 <= f["ends"] <= now + 3 * 3600 else max(now, r["at"]) + step
     return at, f["why"]
 
 
@@ -1086,6 +1108,9 @@ def one_step(d, r, tell, busy, ask, now):
         r = put(r["id"], files=keep, other=[Path(f).name for f in r["files"] if f not in keep][:3]) or r
     r = agree(d, r, job, now) if not r["files"] else r
     lead = min(LEAD_S, max(60, (r["at"] - r["said"]) / 2))
+    if not job and (now >= r["at"] - lead or r["slips"]) and timed(d, r).get("job"):      # the clock started it: its job is the work
+        r = put(r["id"], job=timed(d, r)["job"]) or r
+        job = leaf(d, r)
     if now >= r["at"] - lead and (not job or job["status"] not in d.LIVE) and not r["files"]:
         r = found(d, r, now)
         job = leaf(d, r)

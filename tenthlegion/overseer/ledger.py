@@ -14,8 +14,10 @@ closes only when every requirement is met or void. Python 3.9 compatible (import
 from __future__ import annotations
 
 import fcntl
+import functools
 import json
 import os
+import pickle
 import re
 import shutil
 import subprocess
@@ -39,6 +41,7 @@ SETTLED = ("met", "void")
 REF = re.compile(r"^(commit|msg|job|file|url|cmd):\S")
 WORDS_MAX, LOG_MAX, TITLE_MAX, REQ_MAX = 400, 40, 48, 160
 ARCHIVE_DAYS = 3
+READ_MAX, SETTLE_NS = 2000, 50_000_000
 LOCK_WAIT_S, LITTER_S = 30, 3600        # a writer gives up after this and says so; a half-written file older than this is cleared
 MIGRATE = {}                    # {from_version: fn(item) -> item of the next version}
 _mutex, _held = threading.RLock(), threading.local()
@@ -61,8 +64,13 @@ def now_iso(ts=None) -> str:
 
 
 def ts_of(iso) -> float:
+    return _ts_of(str(iso)[:19], localtz.STORE)
+
+
+@functools.lru_cache(maxsize=16384)
+def _ts_of(iso, zone) -> float:
     try:
-        return datetime.fromisoformat(str(iso)[:19]).replace(tzinfo=localtz.STORE).timestamp()
+        return datetime.fromisoformat(iso).replace(tzinfo=zone).timestamp()
     except ValueError:
         return 0.0
 
@@ -149,6 +157,30 @@ def _stored(path: Path):
         return None
 
 
+_READ: dict = {}                        # {path: (inode, mtime, size, what it held, pickled)}
+
+
+def _fresh(path: Path):
+    """_stored(PATH), parsed again only when the file changed: one round of the keeper reads all matters many times over.
+ Every caller gets a copy of its own to change; a broken or missing file is never kept."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return _stored(path)
+    sig, got = (st.st_ino, st.st_mtime_ns, st.st_size), _READ.get(str(path))
+    if got and got[0] == sig:
+        return pickle.loads(got[1])
+    data = _stored(path)
+    if data is None:
+        _READ.pop(str(path), None)
+        return None
+    if time.time_ns() - st.st_mtime_ns > SETTLE_NS:     # one written this instant may be written again under the same stamp
+        if len(_READ) >= READ_MAX:
+            _READ.clear()
+        _READ[str(path)] = sig, pickle.dumps(data, pickle.HIGHEST_PROTOCOL)
+    return data
+
+
 def read_json(path: Path, default=None):
     try:
         return json.loads(Path(path).read_text(encoding="utf-8"))
@@ -204,7 +236,7 @@ def _path(mid) -> Path:
 
 def load(mid) -> dict:
     p = _path(mid)
-    it = _stored(p)
+    it = _fresh(p)
     it = _upgrade(it) if _shape(it) else _restore(p)
     if it is None:
         raise LedgerError(f"{mid} is damaged and has no earlier version (kept in {home() / 'corrupt'})")
@@ -234,7 +266,7 @@ def items() -> list:
 def meta() -> dict:
     """The marks and the keeper's notes; broken or gone, from its copy, and without one the mark of what was read is set
  from the matters themselves: started at "now" instead, everything he had said meanwhile was never placed."""
-    m = _stored(home() / "meta.json")
+    m = _fresh(home() / "meta.json")
     m = m if isinstance(m, dict) and m else _stored(home() / "bak" / "meta.json")
     if isinstance(m, dict) and m:
         return m
@@ -348,6 +380,15 @@ def trusted(it) -> str:
         if "\0" in rest:
             return s["words"]
     return ""
+
+
+MAIN_WAIT_S = 6 * 3600      # how long a step left to the main session keeps the planner off the matter
+
+
+def main_step(text) -> dict:
+    """`next` for our own code waiting to go live (selfdo.own_code): the main session's, naming the commit in TEXT."""
+    sha = re.search(r"(?<![0-9a-zA-Z])(?=[a-f]*\d)(?=\d*[a-f])[0-9a-f]{8,40}(?![0-9a-zA-Z])", str(text or ""))
+    return {"who": "tenthlegion", "what": i18n.t("server.overseer.main_review", sha=sha[0][:8] + " " if sha else ""), "until": now_iso(time.time() + MAIN_WAIT_S)}
 
 
 NOTYET = "notyet"

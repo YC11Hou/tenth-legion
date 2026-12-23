@@ -494,10 +494,11 @@ def online(url=None, timeout=8) -> bool:
 
 def cli_ping(claude_bin, env=None, timeout=90):
     """One real one-turn claude call, the very path every turn uses -> (ok, text)."""
+    import submodel
     cmd = [claude_bin, "-p", "Reply with the single word OK.", "--effort", "medium", "--output-format", "json", "--max-turns", "1",
-           "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--no-session-persistence"]
+           "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--no-session-persistence", *submodel.flags(sys.executable)]
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env, stdin=subprocess.DEVNULL,
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env={**(os.environ if env is None else env), **submodel.env(env)}, stdin=subprocess.DEVNULL,
                            cwd=str(STATE_DIR))
     except Exception as e:
         return False, f"ping failed to run: {e}"

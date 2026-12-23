@@ -117,6 +117,8 @@ def hook_settings(python, script, turn_hook=False) -> str:
     publicgate.merge(hooks, python)
     import acctguard            # no password reset / change on his accounts without his words
     acctguard.merge(hooks, python)
+    import submodel             # no subagent on a small model but the page reader
+    submodel.merge(hooks, python)
     from core import ctxbudget  # a compaction keeps the task, his words and the checklist word for word
     ctxbudget.merge(hooks, python)
     return json.dumps({"hooks": hooks})

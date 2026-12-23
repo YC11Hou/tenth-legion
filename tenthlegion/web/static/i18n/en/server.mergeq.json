@@ -4,6 +4,7 @@
   "server.mergeq.main_red": "⚠️ Already failing on main before this batch, not blamed on it: {list}",
   "server.mergeq.night": "🌙 Left for the night run: {list}",
   "server.mergeq.none": "This round shipped nothing.",
+  "server.mergeq.up_bare": "✅ Changes are live.",
   "server.mergeq.sep": "; ",
   "server.mergeq.up": "✅ {n} change(s) went live together ({secs} s): {list}"
 }

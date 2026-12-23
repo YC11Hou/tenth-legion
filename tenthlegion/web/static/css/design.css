@@ -169,7 +169,6 @@
 :root body .cmd-opt .cmd-name { font: 500 var(--fs-m)/var(--lh-m) var(--sans); color: var(--text); }
 :root body .cmd-head { font: 500 var(--fs-s)/var(--lh-m) var(--sans); letter-spacing: 0; }
 :root body .cmd-pal { max-height: min(404px, calc(100dvh - var(--tabs-b) - var(--tabh) - var(--sp-3) - var(--dockh) - var(--compose-x, 0px) - 84px - env(safe-area-inset-top, 0px))); }   /* ends on a whole line of text */
-:root body .cmd-opt.on { background: var(--track); box-shadow: none; }
 :root[data-form="phone"] body .cmd-pal { max-height: min(359px, calc(100dvh - var(--m-dock) - var(--kb-lift, 0px) - 120px)); background: var(--bg-raise); -webkit-backdrop-filter: none; backdrop-filter: none; }   /* the chat showed through the names */
 @media (min-width: 421px) { :root body .cmd-opt { grid-template-columns: 160px minmax(0, 1fr); column-gap: var(--sp-4); } }
 /* Rows as roomy as ChatGPT's menus (M0003, 12/18: rows were 36 high with 6 of edge): 8 edge, 40-high rows (44 on the phone), 8 between groups; the list stops on a whole row
@@ -226,7 +225,7 @@
 :root body .sheet-body .two > * { min-width: 0; }
 .tfield { display: grid; gap: var(--sp-1); font: 400 var(--fs-s)/1.5 var(--sans); color: var(--text-2); }
 /* 12. Where a tint already lies under the small grey words (a chosen row, a key cap, the agent strip) they take a step up, so they stay at 4.5: 1 there too */
-:root body :is(.cv-row[aria-current], .dk-field kbd),
+:root body .cv-row[aria-current],
 :root:not([data-rail="on"]) body .jobs-dock { --text-3: var(--text-tint); }
 #page-initiative code { color: var(--text-2); }
 :root body .jst.running { color: color-mix(in srgb, var(--live) 78%, var(--text)); }
@@ -253,3 +252,6 @@
 :root[data-form="phone"] body .sheet-card:not(:has(.jsheet.tty)) .ov-x { top: var(--sp-3); }   /* the larger key ends where the old one did, clear of the first field */
 :root:not([data-form="phone"]) body .fv-btn { width: var(--sp-9); height: var(--sp-9); }   /* the file viewer's other keys the same size */
 :root:not([data-form="phone"]) body .fv-btn svg { width: var(--icon-m); height: var(--icon-m); stroke-width: var(--line-m); }
+/* 15. A cut row: the row a list's edge runs through is hidden whole (js/edges.js measures it), so a list starts and ends on whole rows wherever it is scrolled to */
+[data-edge] { --edge-m: linear-gradient(to bottom, transparent var(--edge-top, 0px), var(--white) var(--edge-top, 0px), var(--white) calc(100% - var(--edge-bot, 0px)), transparent calc(100% - var(--edge-bot, 0px)));
+  -webkit-mask-image: var(--edge-m); mask-image: var(--edge-m); }

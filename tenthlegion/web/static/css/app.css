@@ -297,7 +297,7 @@ a.btn { text-decoration: none; }
 /* tab bar: see tabbar.css */
 .sheet { position: fixed; inset: 0; z-index: 20; background: var(--scrim); display: flex; align-items: flex-end; justify-content: center;
   padding: 0 var(--sp-2) max(var(--sp-2), env(safe-area-inset-bottom, 0px)); }
-.sheet-card { position: relative; display: flex; flex-direction: column; width: min(560px, 100%); max-height: calc(100% - var(--sp-6) - env(safe-area-inset-top, 0px)); animation: up var(--t-move) var(--ease); }
+.sheet-card { position: relative; display: flex; flex-direction: column; width: min(var(--dlg-m), 100%); max-height: calc(100% - var(--sp-6) - env(safe-area-inset-top, 0px)); animation: up var(--t-move) var(--ease); }
 .sheet-body { min-height: 0; overflow: auto; border-radius: var(--r-l); padding: var(--sp-6) var(--sp-5) var(--sp-5);
   background: var(--glass-strong); box-shadow: var(--glass-shadow); -webkit-backdrop-filter: var(--glass-fx); backdrop-filter: var(--glass-fx); }
 .sheet-body > :first-child:not(.jsheet), .jsheet > :first-child { margin-right: var(--sp-10); }   /* room for the pinned close button */

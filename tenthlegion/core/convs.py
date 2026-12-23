@@ -24,6 +24,7 @@ from pathlib import Path
 
 import ai
 from . import i18n, localtz
+from .home import desk
 from .config import STATE_DIR, log
 
 HOME = "home"
@@ -520,7 +521,7 @@ def name_from(text, claude_bin, current="", model=TITLE_MODEL):
            "--no-session-persistence", "--disable-slash-commands", "--output-format", "json"]
     usage = {}
     try:
-        r = subprocess.run(cmd, cwd=tempfile.gettempdir(), env=env, stdin=subprocess.DEVNULL, capture_output=True,
+        r = subprocess.run(cmd, cwd=desk(), env=env, stdin=subprocess.DEVNULL, capture_output=True,
                            text=True, timeout=TITLE_TIMEOUT_S)
         data = json.loads(r.stdout.strip().splitlines()[-1])
         u = data.get("usage") or {}

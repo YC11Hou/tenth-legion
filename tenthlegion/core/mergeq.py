@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -55,6 +56,16 @@ sys.path.append(str(HERE.parent))
 from core import home as jvhome  # noqa: E402 (the data root)
 MAIN = Path(os.environ.get("TENTHLEGION_MERGEQ_REPO") or main_root())
 APPLE_PYC = Path.home() / "Library/Caches/com.apple.python"      # where the system Python keeps bytecode, by source path
+# A round's worktrees live outside every watched project tree: inside the repo each write of a checkout and its tests
+# reached ten Claude sessions watching it, fseventsd went to 110% and the screen stuck.
+WORK = Path(os.environ.get("TENTHLEGION_MERGEQ_WORK") or Path.home() / "Library/Caches/tenthlegion-mergeq"
+            / hashlib.sha1(str(MAIN).encode()).hexdigest()[:10])
+KEPT_TREES = ("batch", "probe")       # reused round after round: a checkout rewrites only the files that changed
+# tests/gate.py's clones of ignored inputs (about 9,000 files of venvs and vendor code) stay in a kept worktree; it is
+# built anew once a day, so they follow the main checkout's by then
+KEPT_INPUTS = ("tenthlegion/vendor", "tenthlegion/bin", "tenthlegion/voicechat/.venv", "tenthlegion/voicechat/aec/build",
+               "tenthlegion/voicechat/mouth/build", "skills/daily-check/.venv", "tests/private/swiftcache")
+KEPT_DAYS = 1
 STATE = Path(os.environ.get("TENTHLEGION_MERGEQ_STATE") or (jvhome.own_state("mergeq") if jvhome.root() else MAIN / "tenthlegion/state/mergeq"))
 QUEUE, ROUNDS, LOGS = STATE / "queue.json", STATE / "rounds.jsonl", STATE / "logs"
 TRUNK = os.environ.get("TENTHLEGION_MERGEQ_TRUNK") or "main"
@@ -70,9 +81,16 @@ class Refused(RuntimeError):
     """A branch that cannot go on; the text is what its agent gets."""
 
 
-def git(*args, cwd=None, check=True, env=None, data=None) -> str:
+def background():
+    """In a child before exec: efficiency cores and throttled I/O (PRIO_DARWIN_BG) at nice 15, as the veil sweeps."""
+    for which, prio in ((4, 0x1000), (os.PRIO_PROCESS, 15)):
+        with contextlib.suppress(OSError):
+            os.setpriority(which, 0, prio)
+
+
+def git(*args, cwd=None, check=True, env=None, data=None, bg=False) -> str:
     r = subprocess.run(["git", "-C", str(cwd or MAIN), *args], capture_output=True, text=data is None or isinstance(data, str),
-                       input=data, env={**os.environ, **env} if env else None)
+                       input=data, env={**os.environ, **env} if env else None, preexec_fn=background if bg else None)
     if check and r.returncode:
         raise RuntimeError(f"git {' '.join(args)[:120]}: {(r.stderr or r.stdout).strip()[-400:]}")
     return r.stdout.strip() if isinstance(r.stdout, str) else r.stdout
@@ -219,19 +237,50 @@ def failing(res) -> str:
 
 # ---------------------------------------------------------------- one round
 
+def workdir() -> Path:
+    """WORK, made once, kept out of Spotlight."""
+    WORK.mkdir(parents=True, exist_ok=True)
+    (WORK / ".metadata_never_index").touch(exist_ok=True)
+    return WORK
+
+
+def drop_tree(wt):
+    git("worktree", "remove", "--force", str(wt), check=False, bg=True)
+    shutil.rmtree(wt, ignore_errors=True)
+    shutil.rmtree(APPLE_PYC / str(wt).lstrip("/"), ignore_errors=True)      # its bytecode, kept there by Python
+    git("worktree", "prune", check=False)
+
+
+def reuse(wt, sha) -> bool:
+    """Move the kept worktree WT to SHA in place: only changed files are written, nothing left from the last round."""
+    stamp = wt / ".git"
+    if not stamp.is_file() or time.time() - stamp.stat().st_mtime > KEPT_DAYS * 86400 or not ok("rev-parse", "--git-dir", cwd=wt):
+        return False
+    try:
+        was = git("rev-parse", "HEAD", cwd=wt)
+        git("checkout", "-q", "--detach", "--force", sha, cwd=wt, bg=True)
+        git("clean", "-ffdxq", *(f"-e/{d}" for d in KEPT_INPUTS), cwd=wt, bg=True)
+        forget_bytecode(wt, files_of(was, sha, wt))
+        return git("rev-parse", "HEAD", cwd=wt) == git("rev-parse", sha)
+    except RuntimeError:
+        return False
+
+
 @contextlib.contextmanager
 def checkout(name, sha):
-    """A worktree of our own at SHA (.claude/worktrees/mergeq-NAME), removed afterwards."""
-    wt = MAIN / ".claude/worktrees" / f"mergeq-{name}"
-    git("worktree", "remove", "--force", str(wt), check=False)
-    wt.parent.mkdir(parents=True, exist_ok=True)
-    git("worktree", "add", "-q", "--detach", str(wt), sha)
+    """A worktree of our own at SHA (WORK/mergeq-NAME): the batch and probe ones are kept and moved, others removed."""
+    legacy = MAIN / ".claude/worktrees" / f"mergeq-{name}"
+    if legacy.exists():                                    # where rounds kept it before 12/21
+        drop_tree(legacy)
+    wt, keep = workdir() / f"mergeq-{name}", name in KEPT_TREES
+    if not (keep and reuse(wt, sha)):
+        drop_tree(wt)
+        git("worktree", "add", "-q", "--detach", str(wt), sha, bg=True)
     try:
         yield wt
     finally:
-        git("worktree", "remove", "--force", str(wt), check=False)
-        shutil.rmtree(APPLE_PYC / str(wt).lstrip("/"), ignore_errors=True)      # its bytecode, kept there by Python
-        git("worktree", "prune", check=False)
+        if not keep:
+            drop_tree(wt)
 
 
 OVERLAP = "another session's uncommitted edits in the main checkout overlap yours in "

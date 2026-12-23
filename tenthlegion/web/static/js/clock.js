@@ -51,7 +51,12 @@ const Clock = (() => {
     }
     return off || z;
   }
-  return { zone, parse, now, label };
+  // Time a task has used, the one way it is written (card, panel, drawer, sheet): whole minutes, hours past sixty.
+  function spent(secs) {
+    const m = Math.floor(Math.max(0, +secs || 0) / 60), h = Math.floor(m / 60), t = window.t;
+    return m < 1 ? t("ui.jobs.minUnder1") : m < 60 ? t("ui.jobs.min", { n: m }) : m % 60 ? t("ui.jobs.hourMin", { h, m: m % 60 }) : t("ui.jobs.hour", { h });
+  }
+  return { zone, parse, now, label, spent };
 })();
 
 // Live elapsed clocks (Thinking · N sec, the turn head, a running step, an agent's time): whole seconds floored from a base

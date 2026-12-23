@@ -52,9 +52,9 @@ PROCESS = ("server.gov.held_start", "server.gov.room", "server.gov.paused", "ser
            "server.gov.revoke_line", "server.gov.emergency_line", "server.gov.front_line", "server.gov.gate_told",
            "server.governor.throttled", "server.governor.ended_frozen", "server.pending.same_question",
            "server.pending.decide", "server.pending.release", "server.pending.entrusted", "server.pending.authorized",
-           "server.pending.decide_again", "server.pending.decide_held",
+           "server.pending.decide_again", "server.pending.decide_held", "server.pending.own_code",
            "server.pending.not_yet", "server.pending.unproven", "server.pending.checked", "server.pending.defer_failed",
-           "server.progress.paused", "server.later.later", "server.later.scheduled", "server.dispatch.pace_nudge",
+           "server.progress.paused", "server.later.later", "server.later.scheduled", "server.later.ungrounded", "server.later.own", "server.dispatch.pace_nudge",
            "server.dispatch.rename_queued", "server.overseer.stuck", "server.looks.again", "server.looks.broken", "server.looks.cap", "server.looks.cap_final",
            "server.pending.gone", "server.pending.promo_never", "server.tokens.go")
 FAILURE = ("server.pending.duty_failed", "server.pending.duty_stuck", "server.pending.stuck",
@@ -142,7 +142,12 @@ def plain(text: str) -> str:
 def untech(text: str) -> str:
     """TEXT without technical detail (code spans, ASCII-only brackets, paths, job and session ids, resume commands), and
  without what pointed at them (a 'results in' left with nothing after it, an empty bracket, a doubled separator)."""
-    out = re.sub(i18n.heard("patterns.quiet.dangling"), "", TECH.sub("", text or ""))
+    return mend(TECH.sub("", text or ""))
+
+
+def mend(text: str) -> str:
+    """TEXT that lost words, readable again: what pointed at them, empty brackets and doubled marks go too."""
+    out = re.sub(i18n.heard("patterns.quiet.dangling"), "", text)
     out = re.sub(r"(?<=[\s\uff08(])@\s*(?=[\s\uff09)\uff0c,\u3002]|$)", "", out)     # 'branch @ commit' with both gone
     out = re.sub(r"[\uff08(][\s.\u2026\u3001,\uff0c]*[\uff09)]", "", out)
     out = re.sub(r"(?<=[\uff08(\u3001\uff0c])\s+|[ \t]+(?=[\uff0c\u3002\uff1b\uff1a\uff09)])", "", out)     # space left before a mark
@@ -205,6 +210,7 @@ REVIEW_ID = re.compile(r"(?<![0-9A-Za-z])C\d{3,4}(?![0-9A-Za-z])|\b[QPRS]\d{8}-\
                        r"|\bJ\d{8}-(?:\d{6}-[0-9a-f]{4}\b)?|(?<![0-9A-Za-z])P\d{1,3}(?![0-9A-Za-z])|\bK-[a-z]+-\d+\b")     # labels (review, receipt, job, rule): go alone
 RULE_ID = re.compile(r"(?<![0-9A-Za-z])(?:P\d{1,3}|K-[a-z]+-\d+|R\d{1,3})(?![0-9A-Za-z])")     # a rule's number: Tenth Legion's
 LONG_ID = re.compile(r"(?<![\d.,:/\-])\d{7,}(?![\d.,:/\-])")     # a bare catalogue / photo id (40360320)
+MEDIA = re.compile(r"^\s*!?\[[^\]]*\]\((?:(?:rich:|file:|https?:|/)[^()\s]*|<(?:file:|https?:|/)[^<>\n]+>)\)\s*$")       # a line that is a picture or a file
 SENTENCE = re.compile(r"[^\u3002\uff1b\uff1f\uff01;\n]*(?:[\u3002\uff1b\uff1f\uff01;\n]|$)")
 
 
@@ -409,6 +415,15 @@ def idle(out: str, text: str) -> str:
     return ""
 
 
+def his_steps(lines: list, say=None) -> list:
+    """The LINES of a report that ask something of him, each through SAY (smooth: without ids); one the report gives to
+ Tenth Legion is not his."""
+    say = say or (lambda l: smooth(l, inner=True))
+    return [say(re.sub(r"^\s*(?:[-*]|\d+[.)])\s*|\*+", "", l)) for l in lines
+            if _heard("patterns.quiet.his_step").search(re.sub(r"\u300c[^\u300d]*\u300d?", "", l)) and not MEDIA.match(l)
+            and not _heard("patterns.quiet.for_tenthlegion").search(l) and not _not_needed().search(l)]
+
+
 def digest(text: str) -> str:
     """A finished job's report as it reaches him (/ 18:47: whole reports with receipts, commits, test
  names, script names and Tenth Legion's own to-dos): its heading, its opening conclusion without detail, any line that
@@ -417,7 +432,6 @@ def digest(text: str) -> str:
     head = next((i for i, l in enumerate(lines) if l.strip()), None)
     if head is None:
         return text
-    media = re.compile(r"^\s*!?\[[^\]]*\]\((?:rich:|file:|https?:|/)[^()\s]*\)\s*$")
     paras, cur = [], []
     for l in lines[head + 1:]:
         if l.strip():
@@ -431,7 +445,7 @@ def digest(text: str) -> str:
         words = ""
         for l in para:
             l = re.sub(r"^\s*(?:[-*]|\d+[.)])\s+", "", l.strip())
-            if l and not media.match(l):
+            if l and not MEDIA.match(l):
                 words += ("" if not words or re.search(r"[\u3002\uff1b\uff1a:\uff01\uff1f.!?]$", words) else "\uff1b") + l
         words = re.sub(r"\*+|__|`", "", words.split("\U0001f50e")[0]).strip()      # the supervisor's note is Tenth Legion's
         if (not words or para[0].lstrip().startswith(("#", "|", "-", "\U0001f50e")) or re.match(r"^\d+[.)]\s", para[0].strip())
@@ -447,10 +461,8 @@ def digest(text: str) -> str:
             break
     if not gist and took:
         gist = smooth(took, inner=True)
-    his = [smooth(re.sub(r"^\s*(?:[-*]|\d+[.)])\s*|\*+", "", l), inner=True) for l in lines[head + 1:]
-           if _heard("patterns.quiet.his_step").search(re.sub(r"\u300c[^\u300d]*\u300d?", "", l)) and not media.match(l)
-           and not _heard("patterns.quiet.for_tenthlegion").search(l) and not _not_needed().search(l)]
-    pics = [l.strip() for l in lines[head + 1:] if media.match(l)]
+    his = his_steps(lines[head + 1:])
+    pics = [l.strip() for l in lines[head + 1:] if MEDIA.match(l)]
     body = [x for x in [gist] + [h for h in his if h != gist] if x]
     return "\n".join([lines[head].strip()] + list(dict.fromkeys(body)) + ([""] + pics if pics else []))
 

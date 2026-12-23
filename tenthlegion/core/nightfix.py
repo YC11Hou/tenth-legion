@@ -18,6 +18,7 @@ nightly hands over a request file and folds the result file into state/nightly_t
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -30,7 +31,7 @@ from pathlib import Path
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from core import i18n  # noqa: E402
+from core import batchguard, i18n  # noqa: E402
 
 # the shell's python3: a benchmark that names no interpreter is written for it, not for the service's 3.9 (22 was red every night)
 PY = sys.executable if sys.version_info >= (3, 10) else shutil.which("python3", path="/opt/homebrew/bin:/usr/local/bin") or sys.executable
@@ -117,6 +118,10 @@ class Hunt:
     def one(self, name) -> dict:
         out = {"benchmark": name, "verdict": "unsure", "lines": [], "steps": 0}
         try:
+            for _ in range(20):                  # room first: 10 min at most
+                if batchguard.may_start("nightfix")[0]:
+                    break
+                time.sleep(30)
             ok, out["lines"] = self.run(self.ws, name)
             if ok is not False:
                 return dict(out, verdict="flake" if ok else "unsure")
@@ -241,9 +246,27 @@ def work(req, save, hunt=None, repair=dispatch_repair, missed=note_missed) -> di
     return out
 
 
+FIXTURE = re.compile(r"""tests/private/([\w.-]+)|["']private["']\s*/\s*["']([\w.-]+)""")
+OUTPUTS = {"logs", "shots", "design", "gate", "deps"}       # what tests write under tests/private, never read as input
+
+
+def inputs(ws) -> list:
+    """The git-ignored files a benchmark can need: the gate's own list plus every tests/private entry a tracked test names.
+ All 250,000 ignored files used to be cloned for one failed night."""
+    if str(Path(ws) / "tests") not in sys.path:
+        sys.path.insert(0, str(Path(ws) / "tests"))
+    import gate
+    names = set()
+    for rel in git(ws, "ls-files", "--", "tests").splitlines():
+        if rel.endswith((".py", ".sh", ".json")):
+            with contextlib.suppress(OSError, UnicodeDecodeError):
+                names |= {a or b for a, b in FIXTURE.findall((Path(ws) / rel).read_text(encoding="utf-8"))}
+    return [*gate.CLONE, *(f"tests/private/{n}" for n in sorted(names - OUTPUTS))]
+
+
 def _checkout(ws, sha):
     from core import autopush
-    return autopush.clean_checkout(ws, sha)
+    return autopush.clean_checkout(ws, sha, {"__pycache__"}, inputs=inputs(ws), role="night")
 
 
 # ---------------------------------------------------------------- nightly's side

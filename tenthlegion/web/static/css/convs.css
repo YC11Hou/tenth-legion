@@ -23,17 +23,17 @@
 .cv-all .cv-ic { width: var(--icon-s); height: var(--icon-s); stroke-width: var(--line-s); opacity: .8; }
 
 /* ---- phone drawer: 44 px rows on the drawer grid (text at the item's 10 px inset), 16 px titles ---- */
-.cv-phone .cv-label { margin: var(--sp-4) var(--sp-2) var(--sp-2); font: 500 var(--fs-s)/var(--lh-m) var(--sans); color: var(--text-3); }
+.cv-phone .cv-label { margin: var(--sp-5) var(--sp-2) var(--sp-2); font: 500 var(--fs-s)/var(--lh-m) var(--sans); color: var(--text-3); }
 .cv-phone .cv-group { gap: var(--sp-1); }
 .cv-phone .cv-row { min-height: var(--sp-11); padding: 0 var(--sp-2); border-radius: var(--r-s); font: 400 var(--fs-l)/1.4 var(--sans); }
 .cv-phone .cv-item { border-radius: var(--r-s); }
 .cv-phone .cv-row:active { background: var(--track); transform: scale(var(--press)); }
-.cv-phone .cv-item.on .cv-row { background: var(--track); }
+.cv-phone .cv-item.on .cv-row { background: var(--cv-on); }
 .cv-phone .cv-all { min-height: var(--sp-11); margin-top: var(--sp-1); padding: 0 var(--sp-2); border-radius: var(--r-s); font: 400 var(--fs-l)/1 var(--sans); color: var(--text-3); }
 .cv-phone .cv-all:active { background: var(--track); }
 
 /* ---- desktop sidebar: the sidebar's own row metric (--row-*, shell.css), 14 px titles, ⋯ on hover / focus like ChatGPT ---- */
-.cv-desk .cv-label { padding: var(--sp-3) var(--row-x, var(--sp-2)) var(--sp-2); font: 500 var(--fs-s)/var(--lh-s) var(--sans); color: var(--text-3); }
+.cv-desk .cv-label { padding: var(--sp-4) var(--row-x, var(--sp-2)) var(--sp-2); font: 500 var(--fs-s)/var(--lh-s) var(--sans); color: var(--text-3); }
 .cv-desk .cv-item { border-radius: var(--row-r, var(--r-s)); }
 .cv-desk .cv-group { gap: var(--row-gap, var(--sp-1)); }
 .cv-desk .cv-row { height: var(--row-h, var(--sp-9)); padding: 0 var(--row-x, var(--sp-2)); font: 400 var(--fs-m)/1 var(--sans); }
@@ -87,7 +87,7 @@
 
 /* dialog (rename / confirm): Grok / ChatGPT style card, 16 px corners */
 .cv-center { z-index: 1020; display: flex; align-items: center; justify-content: center; padding: var(--sp-6); }
-.cv-dlg { width: min(420px, 100%); padding: var(--sp-6) var(--sp-6) var(--sp-4); border-radius: var(--r-m); background: var(--surface);
+.cv-dlg { width: min(var(--dlg-s), 100%); padding: var(--sp-6) var(--sp-6) var(--sp-4); border-radius: var(--r-m); background: var(--surface);
   box-shadow: var(--sh-3); animation: cv-pop-c var(--t-fast) var(--ease); }
 .cv-center.cv-out .cv-dlg { animation: cv-fade-out var(--t-fast) var(--ease) forwards; }
 @keyframes cv-pop-c { from { opacity: 0; transform: translateY(4px) scale(.98); } }
@@ -105,7 +105,7 @@
 .cv-btn.primary { background: var(--text); color: var(--bg); }
 .cv-btn.danger { background: var(--bad); color: var(--on-accent); }
 .cv-btn:disabled { opacity: var(--off); cursor: default; filter: none; transform: none; }
-.cv-on-phone .cv-dlg { width: min(340px, 100%); padding: var(--sp-5) var(--sp-4) var(--sp-4); text-align: center; }
+.cv-on-phone .cv-dlg { width: min(var(--dlg-s), 100%); padding: var(--sp-5) var(--sp-4) var(--sp-4); text-align: center; }
 .cv-on-phone .cv-db { font-size: var(--fs-m); }
 .cv-on-phone .cv-in { font-size: var(--fs-l); text-align: left; }
 .cv-on-phone .cv-btns { display: grid; grid-template-columns: 1fr 1fr; margin-top: var(--sp-5); }
@@ -129,14 +129,14 @@
 .cv-seg { flex: none; display: grid; grid-template-columns: 1fr 1fr; padding: var(--sp-1); border-radius: var(--r-s); background: var(--track); }
 .cv-seg button { height: var(--sp-7); padding: 0 var(--sp-3); border: 0; border-radius: var(--r-s); background: none; font: 500 var(--fs-m)/1 var(--sans); color: var(--text-2); cursor: pointer; transition: background var(--t-fast), color var(--t-fast); }
 .cv-seg button[aria-selected="true"] { background: var(--seg-on); color: var(--text); box-shadow: var(--sh-1); }
-.cv-pbody { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; } .cv-pbody:is([data-up], [data-cut]) { --cv-m: linear-gradient(to bottom, var(--cv-u, var(--white)) var(--cv-top, 0px), var(--white) calc(var(--cv-top, 0px) + var(--sp-3)), var(--white) calc(100% - var(--cv-bot, 0px) - min(var(--sp-3), var(--cv-bot, 0px))), transparent calc(100% - var(--cv-bot, 0px))); -webkit-mask-image: var(--cv-m); mask-image: var(--cv-m); } .cv-pbody[data-up] { --cv-u: transparent; }   /* the row an edge cuts is hidden whole, a short fade above it, never a faded half line (12/18 C121, 12/21 C207) */
+.cv-pbody { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .cv-glabel { display: flex; align-items: baseline; gap: var(--sp-2); padding: var(--sp-3) var(--sp-2) var(--sp-2); font: 500 var(--fs-s)/var(--lh-s) var(--sans); color: var(--text-3); }
 .cv-glabel:first-child { padding-top: var(--sp-2); }
 .cv-n::before { content: "·"; margin-right: var(--sp-2); }
 .cv-pbody .cv-row { min-height: var(--sp-10); padding: 0 var(--sp-2); font: 400 var(--fs-m)/1.4 var(--sans); }
 .cv-pbody .cv-row .cv-time { margin-left: var(--sp-2); }
-.cv-pbody .cv-item:hover .cv-row { background: var(--track); }
-.cv-pbody .cv-item.on .cv-row { background: var(--track); font-weight: 500; }
+.cv-pbody .cv-item:hover .cv-row { background: var(--side-hover); }
+.cv-pbody .cv-item.on .cv-row { background: var(--side-on); }
 .cv-pbody .cv-item:is(:hover, :focus-within, .menu-open) .cv-row:has(+ .cv-more) .cv-time { visibility: hidden; }
 .cv-iacts { flex: none; display: flex; gap: var(--sp-2); margin-left: var(--sp-2); }
 .cv-ibtn { height: var(--sp-7); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-s); background: var(--track); font: 500 var(--fs-s)/1 var(--sans); color: var(--text); cursor: pointer; white-space: nowrap; }
@@ -158,7 +158,7 @@
 
 /* desktop: centred modal, 560 wide, at most 70vh */
 .cv-pdesk { display: flex; align-items: flex-start; justify-content: center; padding: max(10vh, calc(50vh - 35vh)) var(--sp-6) var(--sp-6); }
-.cv-pdesk .cv-panel { width: min(560px, 100%); height: min(70vh, 640px); border-radius: var(--r-m); overflow: hidden;
+.cv-pdesk .cv-panel { width: min(var(--dlg-m), 100%); height: min(70vh, 640px); border-radius: var(--r-m); overflow: hidden;
   box-shadow: var(--sh-3); animation: cv-pop-c var(--t-fast) var(--ease); }
 .cv-pdesk.cv-out .cv-panel { animation: cv-fade-out var(--t-fast) var(--ease) forwards; }
 .cv-pdesk .cv-ph { height: var(--sp-14); padding: 0 var(--sp-2) 0 var(--sp-5); }

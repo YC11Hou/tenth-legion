@@ -22,8 +22,9 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1] / "dispatch")]
 import ai  # noqa: E402
+import submodel  # noqa: E402
 from voicechat import focus, switch  # noqa: E402
 
 PARALLEL = 3                # the current question and the next two at once (global cap: 3 concurrent model calls)
@@ -81,10 +82,10 @@ def ask(d, q, run=subprocess.run):
     prompt = PROMPT.format(task=d.get("task") or "exam revision", files="\n".join(files), question=q)
     cmd = [ai.bin("judge", str(CLAUDE) if CLAUDE.exists() else "claude"), "-p", prompt, "--effort", "medium", "--model", "opus", "--output-format", "json",
            "--allowedTools=Read,Grep,Glob", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
-           "--no-session-persistence", *[a for x in dirs for a in ("--add-dir", x)]]
+           "--no-session-persistence", *submodel.flags(sys.executable), *[a for x in dirs for a in ("--add-dir", x)]]
     t0 = time.time()
     try:
-        r = run(cmd, capture_output=True, text=True, timeout=CALL_S, cwd=dirs[0] if dirs else None)
+        r = run(cmd, capture_output=True, text=True, timeout=CALL_S, cwd=dirs[0] if dirs else None, env={**os.environ, **submodel.env()})
         out = json.loads(r.stdout or "{}")
         text = out.get("result", "") if isinstance(out, dict) else ""
         body = json.loads(text[text.find("{"):text.rfind("}") + 1] or "{}")

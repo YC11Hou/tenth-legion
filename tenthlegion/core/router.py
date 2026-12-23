@@ -51,7 +51,6 @@ jobs it started (or corrects the job it followed into) and sends the same words 
 import json
 import re
 import subprocess
-import tempfile
 import threading
 import time
 import uuid
@@ -62,6 +61,7 @@ import ai
 import dispatch
 
 from . import features, i18n, owner, localtz
+from .home import desk
 from .config import STATE_DIR, log
 
 TENTHLEGION_TARGET = "tenthlegion"
@@ -253,7 +253,7 @@ def model_classify(cfg, text, recent, table, jobs, timeline=""):
     from .claude import claude_env
     # No CLAUDE.md, memory or skills: they are ~25K tokens rewritten into the cache on every call (~$0.10 vs ~$0.005).
     env = {**claude_env(), "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
-    r = subprocess.run(cmd, cwd=tempfile.gettempdir(), env=env, stdin=subprocess.DEVNULL,
+    r = subprocess.run(cmd, cwd=desk(), env=env, stdin=subprocess.DEVNULL,
                        capture_output=True, text=True, timeout=cfg.get("router_timeout_s", ROUTER_TIMEOUT_S))
     data, out = _routing_result(r)
     u = data.get("usage") or {}

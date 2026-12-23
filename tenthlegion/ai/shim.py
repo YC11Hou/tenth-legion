@@ -24,6 +24,13 @@ INJECTED = "TENTHLEGION_AI_ENV"          # names this module set for a Claude Co
 END = object()
 
 
+def helper_model(route, spec: dict) -> str:
+    """The model subagents run on: the maker's strongest ("helper" where the task's own default is not it), never the small
+ one; a strong model the user typed himself is kept."""
+    small = route.model == spec.get("small_model") or (spec.get("helper") and any(w in route.model for w in ("haiku", "sonnet")))
+    return spec.get("helper") or spec["model"] if small or route.model == spec["model"] else route.model
+
+
 def claude_env(route, env: dict, session: str = "") -> dict:
     """ENV for Claude Code driving ROUTE; another provider's address or key inherited from an outer run is removed."""
     env = {k: v for k, v in env.items() if k not in (env.get(INJECTED) or "").split(",") and k != INJECTED}
@@ -50,8 +57,11 @@ def claude_env(route, env: dict, session: str = "") -> dict:
     by_key = spec.get("auth") == "api_key"
     add.update({"ANTHROPIC_API_KEY": route.key if by_key else "", "ANTHROPIC_AUTH_TOKEN": "" if by_key else route.key or "local"})
     if route.model:
-        add.update({"ANTHROPIC_MODEL": route.model, "CLAUDE_CODE_SUBAGENT_MODEL": route.model, "ANTHROPIC_DEFAULT_OPUS_MODEL": route.model,
+        top = helper_model(route, spec)
+        add.update({"ANTHROPIC_MODEL": route.model, "CLAUDE_CODE_SUBAGENT_MODEL": top, "ANTHROPIC_DEFAULT_OPUS_MODEL": top,
                     "ANTHROPIC_DEFAULT_SONNET_MODEL": route.model, "ANTHROPIC_DEFAULT_HAIKU_MODEL": route.small_model or route.model})
+        # an address that serves Claude has a Fable of its own; its spare alias carries the helper model (dispatch/submodel.py alias)
+        add["ANTHROPIC_DEFAULT_SONNET_MODEL" if "claude" in (spec.get("helper") or "") else "ANTHROPIC_DEFAULT_FABLE_MODEL"] = top
     return {**env, **add, INJECTED: ",".join(add)}
 
 

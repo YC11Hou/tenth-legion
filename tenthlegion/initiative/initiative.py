@@ -84,6 +84,7 @@ NEW_REASON = i18n.t("server.initiative.main.new_reason")
 DEFAULTS = {
     "enabled": False,
     "tick_minutes": 5,
+    "idle_quota_minutes": 15,   # with none of our jobs running a reading this recent is used again (0 = read every tick)
     # Where: the folder (a dispatch project of its own, so `home_project` is its registry row).
     "home": "~/Tenth Legion/Initiative",
     "home_project": "INITIATIVE",
@@ -319,7 +320,7 @@ class Initiative(threading.Thread):
         tripped = (b.data["cycle"].get("tripped") if b.data["cycle"].get("key") == self.cycle_key(now) else "")
         act = self.act()
         mode, why = ("night", "") if force else window(now, act, c)
-        q = self.read_quota(b, now, ran or bool(live))     # every tick (free): his own rate needs readings while he works
+        q = self.recent_quota(b, now, ran or bool(live)) or self.read_quota(b, now, ran or bool(live))
         if self.daily and c["explore_enabled"]:
             daily.tick(self, b, now, q, mode, dispatch)
             live = b.having("running")
@@ -344,8 +345,12 @@ class Initiative(threading.Thread):
             if not day or not day["go"]:
                 why = day["reason"] if day else i18n.t("server.initiative.main.no_quota") + str(q.get("error"))[:120]
                 return self.keep(b, now, {"mode": mode, "go": False, "reason": why, "day": day and day["facts"]}, q)
-        d = quota.decide(q, mode, now, c, b.data["cycle"].get("spent", 0.0), b.data["week"].get("own", 0.0),
-                         min(seen) if seen else 0, b.data.get("samples") or [])
+        weigh = lambda: quota.decide(q, mode, now, c, b.data["cycle"].get("spent", 0.0), b.data["week"].get("own", 0.0),     # noqa: E731
+                                     min(seen) if seen else 0, b.data.get("samples") or [])
+        d = weigh()
+        if d["go"] and q.get("reused"):          # nothing starts on an old reading
+            q = self.read_quota(b, now, False)
+            d = weigh()
         out = {"mode": mode, "go": d["go"], "reason": d["reason"], "pace": d["pace"], **({"day": day["facts"]} if day else {})}
         if day and d["go"]:
             out["reason"] = i18n.t("server.initiative.main.two_reasons", reason=day['reason'], reason2=d['reason'])
@@ -435,6 +440,21 @@ class Initiative(threading.Thread):
     @staticmethod
     def cycle_key(now):
         return (now - timedelta(hours=12)).date().isoformat()
+
+    def recent_quota(self, b, now, live):
+        """The last good reading while it still stands, None when a new one is due. A reading starts a whole claude (11 s of
+ CPU, about 540 MB of pages touched): 22 % of the memory storms of 12/22-23 began on this tick's five minutes."""
+        import ai
+        last = (b.data.get("samples") or [{}])[-1]
+        five, week = last.get("five_hour") or {}, last.get("seven_day") or {}
+        if live or not last.get("ok") or not week.get("resets") or five.get("used", 0) >= 80 or Path(dispatch.claude_bin("dispatch")).parent == ai.ENTRY:
+            return None
+        age = (now - datetime.fromisoformat(last["at"])).total_seconds()
+        ends = [w["resets"] for w in (five, week) if w.get("resets")]
+        if not 0 <= age < self.c["idle_quota_minutes"] * 60 - 5 or any(datetime.fromisoformat(e) <= now for e in ends) \
+                or last.get("account") != quota.accountswitch.current()[:8]:
+            return None
+        return dict(last, reused=True)
 
     def read_quota(self, b, now, live):
         """One free reading; what the week gained while our jobs ran is charged to Initiative, not to normal use, and

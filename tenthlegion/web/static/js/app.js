@@ -1035,7 +1035,7 @@ const isClock = (n) => { const el = n.nodeType === 1 ? n : n.parentElement; retu
 // A clock inside a block content-visibility skips is not drawn: it is set when the block comes into view, not every second.
 const drawn = (x) => !x.checkVisibility || x.checkVisibility({ contentVisibilityAuto: true });
 function tickClocks(root, now, put) {
-  root.querySelectorAll("[data-jel]").forEach((x) => drawn(x) && put(x, dur(Live.secs(+x.dataset.jel, 1, now))));
+  root.querySelectorAll("[data-jel]").forEach((x) => drawn(x) && put(x, Clock.spent(Live.secs(+x.dataset.jel, 60, now))));
   // a running step's timer counts from its trace's start (Tenth Legion's turn or the job it belongs to)
   root.querySelectorAll("[data-run]").forEach((x) => {
     const box = x.closest("[data-t0]");
@@ -1054,7 +1054,9 @@ const unskip = new ResizeObserver((es) => es.forEach(({ target: el, contentRect:
 const laidOut = new MutationObserver(layOut);
 
 function renderChat() {
-  const parts = chatParts(S.chat.filter(VoiceLog.inMain).concat(Outbox.items())), turn = turnHtml();   // voice turns live in their own window (voicelog.js)
+  const list = S.chat.filter(VoiceLog.inMain);
+  Trace.hold(list);
+  const parts = chatParts(list.concat(Outbox.items())), turn = turnHtml();   // voice turns live in their own window (voicelog.js)
   // Before the first answer lands (no cached list, e.g. iOS reclaimed the app) the chat is loading, not empty.
   if (!parts.length && !S.turn && !S.chatReady) parts.push(`<div class="chat-loading" role="status" aria-live="polite">${t("ui.app.loadingChat")}</div>`);
   if (!parts.length && !S.turn) parts.push(`<div class="chat-hello"><span class="hello-mark" aria-hidden="true">T</span><h2>${OWNER.address ? t("ui.app.helloTo", { who: esc(OWNER.address) }) : t("ui.app.hello")}</h2><p class="empty">${Convs.id === "home" ? t("ui.app.helloHome") : t("ui.app.helloNew")}</p></div>`);

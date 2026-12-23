@@ -61,8 +61,7 @@ const Jobs = (() => {
   // The server's clock minus this device's, read once as a row comes in: read again at a later redraw, every age fell back to what it was then.
   const skew = (r) => Live.skew(`row:${r.kind || ""}:${r.id || r.job || ""}`, r.now);
   const t0 = (r) => r.started - skew(r);   // start on this device's clock
-  // Time used in minutes, as a person reads it: "<1 min", "12 min", "1 h 5 min".
-  const mins = (s) => { const m = Math.floor(Math.max(0, s) / 60); return m < 1 ? t("ui.jobs.minUnder1") : m < 60 ? t("ui.jobs.min", { n: m }) : m % 60 ? t("ui.jobs.hourMin", { h: Math.floor(m / 60), m: m % 60 }) : t("ui.jobs.hour", { h: Math.floor(m / 60) }); };
+  const mins = Clock.spent;
   const elapsed = (r) => (live(r) && !r.paused ? `<span class="mono" data-jel="${t0(r)}">${mins(Live.secs(t0(r), 60))}</span>` : mins(r.secs || 0));
   const used = (r) => `<span class="jd-k">${live(r) ? t("ui.jobs.usedLive") : t("ui.jobs.usedDone")}</span>${elapsed(r)}`;
 

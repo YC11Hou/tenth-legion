@@ -4,6 +4,7 @@
   "server.mergeq.main_red": "⚠️ 主线上原本就失败的，不算在这批头上：{list}",
   "server.mergeq.night": "🌙 留到夜里测的：{list}",
   "server.mergeq.none": "这一轮没有东西上线。",
+  "server.mergeq.up_bare": "✅ 有改动上线了。",
   "server.mergeq.sep": "；",
   "server.mergeq.up": "✅ {n} 件改动一起上线了（用时 {secs} 秒）：{list}"
 }

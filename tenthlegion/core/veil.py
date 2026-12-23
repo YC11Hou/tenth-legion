@@ -22,6 +22,7 @@ CLI: veil.py status | init | lookup CODE | rules | add (JSON lines on stdin) | k
  | scan [PATH..] | apply [--all] [PATH..] | unveil (JSON lines on stdin) | verify STAMP | restore STAMP PATH
 """
 import base64
+import contextlib
 import hashlib
 import hmac
 import json
@@ -498,19 +499,91 @@ def save_rules(rules, base=None):
 
 # ------------------------------------------------------------------ records on disk
 
+def roots_of(roots) -> list:
+    return list(map(Path, roots or [state_dir(), jvhome.context("RECENT.md"), jvhome.context("MEMORY.md"), jvhome.skill("worklog", "state")]))
+
+
+def walked(name) -> bool:
+    return name not in SKIP_DIRS and not name.startswith("ios-build") and not name.endswith(".app")
+
+
+def wanted(name) -> bool:
+    return name not in SKIP_FILES and bool(TEXT_EXT.search(name))
+
+
 def targets(roots=None):
     """Text records under the state folder (and the generated recent-work index), skipping builds and the veil itself."""
-    roots = roots or [state_dir(), jvhome.context("RECENT.md"), jvhome.context("MEMORY.md"),
-                      jvhome.skill("worklog", "state")]
-    for root in map(Path, roots):
+    for root in roots_of(roots):
         if root.is_file():
             yield root
             continue
         for dirpath, dirs, files in os.walk(root):
-            dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith("ios-build") and not d.endswith(".app")]
+            dirs[:] = [d for d in dirs if walked(d)]
             for f in files:
-                if f not in SKIP_FILES and TEXT_EXT.search(f) and not os.path.islink(os.path.join(dirpath, f)):
+                if wanted(f) and not os.path.islink(os.path.join(dirpath, f)):
                     yield Path(dirpath) / f          # a link leads to a file that is no record of this folder
+
+
+FULL_WALK_S = 900.0         # every record is looked at this often; in between only the lately changed ones
+LATELY_S = 6 * 3600.0       # a record untouched this long that is appended to again waits for the next full look
+
+
+def changed(since, mark: Path, now=None) -> list:
+    """[(mtime, path, stat)] of the targets changed after SINCE. Looking at all 44,000 of them every minute took 6 s of a
+ core each time: between full looks only the folders whose listing changed (a record made or replaced)
+ and the records changed in the last hours are read; both are kept beside MARK. A full look reaches back to the one
+ before it, so an old record appended to in between is not missed."""
+    now, keep = now or time.time(), mark.with_name("sweep-walk.json")
+    try:
+        memo = json.loads(keep.read_text(encoding="utf-8"))
+        last, dirs, hot = memo["at"], memo["dirs"], memo["hot"]
+    except (OSError, ValueError, KeyError, TypeError):
+        last, dirs, hot = 0.0, {}, []
+    full = not 0 <= now - last < FULL_WALK_S or now - since > LATELY_S
+    since = min(since, last - 5) if full and last else since
+    out, late = {}, []
+
+    def look(path):
+        with contextlib.suppress(OSError):
+            st = os.stat(path)
+            if st.st_mtime >= since:
+                out[path] = (st.st_mtime, Path(path), st)
+            if now - st.st_mtime < LATELY_S:
+                late.append(path)
+
+    def read(folder):
+        """FOLDER's records, and every folder below it that is not known yet."""
+        todo = [folder]
+        while todo:
+            d = todo.pop()
+            try:
+                dirs[d] = os.stat(d).st_mtime_ns     # before the listing: a record made meanwhile is seen next time
+                with os.scandir(d) as it:
+                    ents = [(e.name, e.path, e.is_dir(follow_symlinks=False), e.is_symlink()) for e in it]
+            except OSError:
+                dirs.pop(d, None)
+                continue
+            for name, path, folder_, link in ents:
+                if folder_ and walked(name) and path not in dirs:
+                    todo.append(path)
+                elif not folder_ and not link and wanted(name):
+                    look(path)
+    roots = [str(r) for r in roots_of(None)]
+    if full:
+        dirs, moved = {}, [r for r in roots if os.path.isdir(r)]
+    else:
+        for path in hot:
+            look(path)
+        moved = [d for d, was in dirs.items() if (os.stat(d).st_mtime_ns if os.path.isdir(d) else 0) != was]
+    for d in moved:
+        read(d)
+    for path in roots:
+        if os.path.isfile(path):
+            look(path)
+    tmp = keep.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"at": now if full else last, "dirs": dirs, "hot": sorted(set(late))}), encoding="utf-8")
+    tmp.replace(keep)
+    return list(out.values())
 
 
 def _rel(p: Path) -> str:
@@ -643,8 +716,8 @@ def sweep(paths=None, since=0.0, backup: Path = None, pace=0.0, mark: Path = Non
     if not paths and keep_names(named()):
         b = load()
     start, done, kept = time.time(), {}, time.monotonic()
-    todo = []
-    for p in (map(Path, paths) if paths else targets()):
+    todo = changed(since, mark) if mark and since and not paths else []
+    for p in () if mark and since and not paths else map(Path, paths) if paths else targets():
         try:
             st = p.stat()
         except OSError:

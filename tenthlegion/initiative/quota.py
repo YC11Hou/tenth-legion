@@ -18,7 +18,6 @@ import json
 import os
 import re
 import subprocess
-import tempfile
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 import sys
@@ -29,6 +28,7 @@ if str(Path(__file__).resolve().parents[1]) not in sys.path:
 import core  # noqa: E402,F401 puts tenthlegion/dispatch on sys.path
 import accountswitch  # noqa: E402
 from core import i18n  # noqa: E402 text in the interface language; recognizers take every pack
+from core.home import desk  # noqa: E402
 
 ROW = re.compile(r"^Current (session|week \(([^)]+)\)): (\d+)% used(?: \S (.+))?$")
 RESET = re.compile(r"resets\s+(?:(\w{3})\s+(\d{1,2})\s+at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?:\s*\(([^)]+)\))?", re.I)
@@ -97,7 +97,7 @@ def read(claude, now):
            if not (k == "CLAUDECODE" or k.startswith("CLAUDE_CODE_") or k == "DISPATCH_JOB")}
     cmd = [claude, "-p", "/usage", "--strict-mcp-config", "--no-session-persistence", "--output-format", "json"]
     try:
-        r = subprocess.run(cmd, cwd=tempfile.gettempdir(), env=env, stdin=subprocess.DEVNULL, capture_output=True,
+        r = subprocess.run(cmd, cwd=desk(), env=env, stdin=subprocess.DEVNULL, capture_output=True,
                            text=True, timeout=USAGE_TIMEOUT_S)
         data = json.loads(r.stdout.strip().splitlines()[-1])
     except (OSError, subprocess.SubprocessError, ValueError, IndexError) as e:

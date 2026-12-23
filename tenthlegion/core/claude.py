@@ -14,7 +14,7 @@ from pathlib import Path
 import ai
 from ai import effort
 
-from . import i18n, privacy
+from . import i18n, privacy, tokens
 from .config import log
 from .stream import StreamMapper
 
@@ -119,6 +119,8 @@ def chat_settings(workspace):
     publicgate.merge(hooks, sys.executable)
     import acctguard            # no password reset / change on his accounts without his words
     acctguard.merge(hooks, sys.executable)
+    import submodel             # no subagent on a small model but the page reader
+    submodel.merge(hooks, sys.executable)
     from . import ctxbudget     # what a compaction must keep
     ctxbudget.merge(hooks, sys.executable)
     return json.dumps({"permissions": {"deny": deny}, "hooks": hooks})
@@ -152,15 +154,17 @@ class ClaudeRunner:
         return cmd
 
     def run(self, prompt, cwd, system_prompt=None, session_id=None, resume=False,
-            timeout_min=60, strict_mcp=False, on_tick=None):
+            timeout_min=60, strict_mcp=False, on_tick=None, brief=False):
         import wechatguard
         import acctguard
         hooks = acctguard.merge(wechatguard.merge({}, sys.executable), sys.executable, bash=True)
+        import submodel
+        submodel.merge(hooks, sys.executable)
         # niced with all it starts, as agents are: a heartbeat step's WeChat scan took a whole core at normal priority (2026-12-16)
         cmd = [*NICED, *self.base_cmd(system_prompt, session_id, resume, strict_mcp, cwd), prompt, "--effort", "medium", "--output-format", "json",
                "--settings", json.dumps({"hooks": hooks})]
         log.info("claude start cwd=%s resume=%s session=%s prompt=%r", cwd, resume, session_id, prompt[:80])
-        proc = subprocess.Popen(cmd, cwd=cwd, env=claude_env(), stdin=subprocess.DEVNULL,
+        proc = subprocess.Popen(cmd, cwd=cwd, env={**claude_env(), **submodel.env(), **(tokens.brief_env() if brief else {})}, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         deadline = time.time() + timeout_min * 60
         out_holder = {}
@@ -243,7 +247,9 @@ class ClaudeStream:
                       settings=json.loads(settings or chat_settings(cwd))).command(program)
         self.native = program != str(ai.ENTRY / "chat")     # Claude Code itself; another AI raises a turn in ai/shim.py
         from . import ctxbudget
-        env = {**claude_env(), **ctxbudget.env(chat=True), "CLAUDE_CODE_SUBAGENT_MODEL": self.subagent_model,   # chat only, never the heartbeat
+        import submodel
+        env = {**claude_env(), **ctxbudget.env(chat=True), **submodel.mod_env(),
+               "CLAUDE_CODE_SUBAGENT_MODEL": self.subagent_model,
                "DISPATCH_FROM_CHAT": "1"}   # dispatch.py asked_now: what it dispatches here is the user's own
         log.info("claude stream start cwd=%s resume=%s session=%s", cwd, resume, session_id)
         self.proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.PIPE,

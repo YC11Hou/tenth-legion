@@ -61,19 +61,10 @@ const Desk = (() => {
     if (!dlg) {
       dlg = document.createElement("div");
       dlg.id = "dk-search"; dlg.className = "dk-scrim"; dlg.hidden = true;
-      dlg.innerHTML = `<div class="dk-dialog" role="dialog" aria-modal="true" aria-label="${t("ui.desk.searchChats")}"><label class="dk-field">${ICON.search}<input id="dk-q" type="search" placeholder="${t("ui.desk.searchAll")}" autocomplete="off"><kbd>esc</kbd></label><div id="dk-found" class="dk-found"></div></div>`;
+      dlg.innerHTML = `<div class="dk-dialog" role="dialog" aria-modal="true" aria-label="${t("ui.desk.searchChats")}"><label class="dk-field">${ICON.search}<input id="dk-q" type="search" placeholder="${t("ui.desk.searchAll")}" autocomplete="off"><button type="button" class="dk-x" aria-label="${t("ui.desk.close")}">${ICON.x}</button></label><div id="dk-found" class="dk-found"></div></div>`;
       document.body.append(dlg);
       $("#dk-q").addEventListener("input", typed);
-      const found = $("#dk-found"), more = () => {
-        found.toggleAttribute("data-more", found.scrollHeight - found.scrollTop - found.clientHeight > 2);
-        const up = found.scrollTop > 2, edge = found.getBoundingClientRect().top + found.clientTop;   // scrolled: the row the top edge cuts is hidden whole
-        found.toggleAttribute("data-up", up);
-        const over = up && [...found.querySelectorAll(".dk-hit, .dk-sec, .dk-hint")].map((e) => e.getBoundingClientRect()).find((r) => r.height && r.top < edge && r.bottom > edge);
-        found.style.setProperty("--dk-top", `${over ? Math.round(over.bottom - edge) + 2 : 0}px`);
-        const foot = found.getBoundingClientRect().bottom - found.clientTop, under = [...found.querySelectorAll(".dk-hit, .dk-sec, .dk-hint")].map((e) => e.getBoundingClientRect()).find((r) => r.height && r.top < foot && r.bottom > foot);
-        found.style.setProperty("--dk-bot", `${under ? Math.ceil(foot - under.top) : 0}px`);   // and the one the bottom edge cuts
-      };
-      found.addEventListener("scroll", more, { passive: true });   // the row the edge cuts fades out; at the end nothing fades (M0003)
+      const found = $("#dk-found"), more = Edges.rows(found, ".dk-hit, .dk-sec, .dk-hint");
       // The list ends on a whole row (12/18 review: the bottom row showed half): measured at the dialog's full height, the list
       // is cut back to the last row that fits, so the dialog is a little shorter instead of slicing a row; scrolling shows the rest.
       const fit = () => {
@@ -93,7 +84,7 @@ const Desk = (() => {
         if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); move(e.key === "ArrowDown" ? 1 : -1); }
         else if (e.key === "Enter" && !e.isComposing) { const on = $("#dk-found .dk-hit.on"); if (on) jump(on); }
       });
-      dlg.addEventListener("click", (e) => { const h = e.target.closest(".dk-hit"); if (h) jump(h); else if (e.target === dlg) closeSearch(); });
+      dlg.addEventListener("click", (e) => { const h = e.target.closest(".dk-hit"); if (h) jump(h); else if (e.target === dlg || e.target.closest(".dk-x")) closeSearch(); });
     }
     closeMenu();
     dlg.hidden = false;
@@ -118,7 +109,7 @@ const Desk = (() => {
     const box = document.createElement("div");
     box.className = "legal-sheet";
     box.innerHTML = `<div>` +
-      `<button type="button" class="dk-pill dk-go">${window.t("ui.desk.close")}</button></div><iframe title="${title}" src="${src}"></iframe>`;
+      `<button type="button" class="dk-x" aria-label="${window.t("ui.desk.close")}">${ICON.x}</button></div><iframe title="${title}" src="${src}"></iframe>`;
     box.querySelector("button").onclick = () => box.remove();
     document.body.appendChild(box);
   }
@@ -174,7 +165,7 @@ const Desk = (() => {
     if (!menu) {
       menu = document.createElement("div");
       menu.id = "dk-menu"; menu.className = "dk-scrim"; menu.hidden = true;
-      menu.innerHTML = `<div class="dk-dialog dk-settings" role="dialog" aria-modal="true" aria-label="${t("ui.desk.settings")}"><nav class="dk-nav"></nav>
+      menu.innerHTML = `<div class="dk-dialog dk-settings" tabindex="-1" role="dialog" aria-modal="true" aria-label="${t("ui.desk.settings")}"><nav class="dk-nav"></nav>
         <section class="dk-pane"><header><h2></h2><button type="button" class="dk-x" aria-label="${t("ui.desk.close")}">${ICON.x}</button></header><div class="dk-rows"></div></section></div>`;
       document.body.append(menu);
       menu.addEventListener("click", (e) => {
@@ -197,7 +188,7 @@ const Desk = (() => {
     menu.hidden = false;   // shown first: the tab strip is measured when painted
     paintMenu();
     $("#dk-gear")?.setAttribute("aria-expanded", "true");
-    $(".dk-nav [aria-current=true]", menu)?.focus();
+    $(".dk-dialog", menu).focus();   // the dialog, not its first row: a ring there read as a second kind of selected row
   }
   function closeMenu() { if (menu && !menu.hidden) { menu.hidden = true; $("#dk-gear")?.setAttribute("aria-expanded", "false"); } }
 

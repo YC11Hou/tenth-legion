@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime
 
-from . import i18n, localtz, nightfix
+from . import batchguard, i18n, localtz, nightfix, outlet
 from .config import STATE_DIR, WORKSPACE, log, read_json, write_json
 from .heartbeat import broadcast
 
@@ -101,6 +101,9 @@ class Nightly(threading.Thread):
         except Exception:                        # noqa: BLE001 (no judge: try, tests/run.py still defers)
             return ""
 
+    def room(self):
+        return batchguard.may_start("nightly", 3 * 3600)[0]
+
     def tick(self, now=None):
         now = now or datetime.now(self.tz)
         STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -118,7 +121,7 @@ class Nightly(threading.Thread):
             st = self.follow(st, now, state, end, window, keys)
             today = now.strftime("%Y-%m-%d")
             if window and keys and st.get("date") != today \
-                    and (st.get("finished") or not st.get("pid")):
+                    and (st.get("finished") or not st.get("pid")) and self.room():
                 st = self.start_run(name, keys, today, now)
                 state[name] = st
                 write_json(STATE_FILE, state)
@@ -165,7 +168,7 @@ class Nightly(threading.Thread):
             left = (now.replace(hour=int(end[:2]), minute=int(end[3:]), second=0, microsecond=0) - now).total_seconds()
             if pending and window and st["date"] == now.date().isoformat() and len(st.get("retries", [])) < RETRIES \
                     and ("33" not in pending or left >= NATIVE_LEFT_S):
-                if now.timestamp() >= st["retry_at"]:
+                if now.timestamp() >= st["retry_at"] and self.room():
                     hold = self.native_hold() if NATIVE & set(pending) else ""
                     if hold:                     # no room for the simulators yet: never burn a retry on a sure deferral
                         if not st.get("held"):
@@ -203,7 +206,9 @@ class Nightly(threading.Thread):
                     + (i18n.t("server.nightly.held", why=st["held"]) if st.get("missing") and st.get("held") else "")
                     + "".join(nightfix.report(r) for r in attempts)
                     + i18n.t("server.nightly.log", log=", ".join(r["log"] for r in attempts)))
-            broadcast([c for c in self.channels if c.name != "web"] or self.channels, text)
+            text = outlet.gate(outlet.process(text), "nightly")         # found and repaired by nightfix.py, not by him
+            if text:
+                broadcast([c for c in self.channels if c.name != "web"] or self.channels, text)
             st["reported"] = now.isoformat(timespec="seconds")
         return st
 

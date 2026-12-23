@@ -28,10 +28,8 @@ far more than usual is noticed before he has to ask).
  Python 3.9, stdlib only.
 6. Plan quota warnings live in
  core/quotawarn.py and run in the same tick, after the scan whose counts they name.
-7. own_cap: while pace holds, how many jobs on Tenth Legion's own code may be open at once (dispatch/governor.full): one
- integer that follows the week's measured burn against what the rest of the week can carry (M0093, 12/21: 1.9 %/h
- with six such jobs open, 0.55 %/h fits), lowered or raised one step per CAP_STEP_S, never below 1. Throughput only:
- nothing is cut or dropped, the jobs wait in line, his fresh and pinned ones never (governor.budget_free).
+7. How fast the week goes never lowers how many jobs run: the cap on
+ jobs on Tenth Legion's own code of 12/21 left one open and up to eight waiting 8-16 h; it is gone. burn is only shown.
 """
 from __future__ import annotations
 
@@ -53,12 +51,12 @@ from core import home, i18n, localtz, quotawarn  # noqa: E402
 KEEP_DAYS, ID_DAYS, SCAN_S = 30, 3, 900
 FLOOR, AHEAD, BACK, FRESH_S = 20, 10, 5, 3600      # percent; a quota reading older than FRESH_S decides nothing
 SOURCES = ("chat", "job", "follow", "overseer", "initiative", "standing", "supervise", "heartbeat", "subagent", "other")
-PARTS = ("keep", "window", "wait", "prefs_once", "tools", "pace", "slim", "budget")     # budget = own_cap; ctxbudget's put-back and window, waitguard rule 10, worker_note, toolset.env, pace, chat put-back / heartbeat preferences without repeats
+PARTS = ("keep", "window", "wait", "prefs_once", "tools", "pace", "slim", "cache")     # ctxbudget's put-back and window, waitguard rule 10, worker_note, toolset.env, pace, chat put-back / heartbeat preferences without repeats, heartbeat / judge prompt cache
 WATCHED = ("window", "wait", "prefs_once", "tools")           # the put-back itself only adds: it stays
 WATCH_MIN, WORSE = 15, 1.25                        # jobs judged since a part went live; times the old rate
 HEAD = 60             # characters of a task that tell it from every other
 FIELDS = ("calls", "in", "read", "write", "out")
-CAP_START, CAP_MAX, CAP_STEP_S, RATE_SPAN_S = 2, 6, 1800, 3 * 3600   # own-code jobs open at once while held; step; burn measured over
+RATE_SPAN_S = 3 * 3600     # burn measured over
 CLAUDE = ("opus", "sonnet", "haiku", "fable", "<synthetic>")
 
 
@@ -94,6 +92,12 @@ def switch(part, value, why="by hand", now=None):
     rows = _load(state() / "switches.json", {})
     rows[part] = {"on": bool(value), "at": now or time.time(), "why": why}
     _save(state() / "switches.json", rows)
+
+
+def brief_env() -> dict:
+    """Environment on top for a `claude -p` that is over in minutes and whose prompt no later call repeats: its cache is
+ kept 5 minutes, not an hour (written at 1.25 times the input price instead of 2). Not for a session that waits."""
+    return {"FORCE_PROMPT_CACHING_5M": "1"} if on("cache") else {}
 
 
 # ---------------------------------------------------------------- reading
@@ -480,28 +484,6 @@ def burn(now=None, path=None) -> dict:
     return {"rate": round((rows[-1][1] - rows[0][1]) / hours, 2), "need": round(max(0.0, 100 - q["used"]) / left, 2)}
 
 
-def own_cap(now=None, path=None, write=True) -> int:
-    """How many jobs on Tenth Legion's own code may be open at once, 0 = no limit (pace not held, no fresh reading, switch
- off). Starts at CAP_START when the hold begins; every CAP_STEP_S one step down while the measured burn is above
- what the week carries, one up while it is under 70 % of it; never below 1, the cap is gone once pace lets go."""
-    now = now or time.time()
-    p = pace(now, path)
-    st_path = state() / "cap.json"
-    if not p.get("hold") or not on("budget"):
-        return 0
-    was = _load(st_path, {})
-    same = abs(was.get("resets", 0) - p["resets"]) < 3600 and was.get("cap")
-    cap, at = (was["cap"], was.get("at", 0)) if same else (CAP_START, now)
-    b = burn(now, path)
-    if same and b and now - at >= CAP_STEP_S:
-        cap = max(1, cap - 1) if b["rate"] > b["need"] else min(CAP_MAX, cap + 1) if b["rate"] < 0.7 * b["need"] else cap
-        at = now
-    if write and (not same or cap != was.get("cap") or at != was.get("at")):
-        with contextlib.suppress(OSError):
-            _save(st_path, {"cap": cap, "at": at, "resets": p["resets"], "ahead": p["ahead"], **b})
-    return cap
-
-
 # ---------------------------------------------------------------- watching quality
 
 def sent_back(jobs) -> tuple:
@@ -617,7 +599,7 @@ def main(argv) -> int:
     elif cmd == "day":
         print(day_text(rest[0] if rest else datetime.now(localtz.STORE).strftime("%Y-%m-%d")))
     elif cmd == "pace":
-        print(json.dumps(dict(pace(), cap=own_cap(write=False), **burn()), ensure_ascii=False))
+        print(json.dumps(dict(pace(), **burn()), ensure_ascii=False))
     elif cmd == "switch":
         if len(rest) == 2 and rest[1] in ("on", "off"):
             switch(rest[0], rest[1] == "on")

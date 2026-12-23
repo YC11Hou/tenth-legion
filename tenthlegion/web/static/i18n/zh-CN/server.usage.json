@@ -17,6 +17,7 @@
   "server.tokens.source.initiative": "闲时主动",
   "server.tokens.source.standing": "常驻线",
   "server.tokens.source.supervise": "监督",
+  "server.tokens.source.told": "完成结论",
   "server.tokens.source.heartbeat": "心跳",
   "server.tokens.source.subagent": "子 agent",
   "server.tokens.source.other": "其他小调用"

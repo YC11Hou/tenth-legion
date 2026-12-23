@@ -32,6 +32,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import i18n, onboard, privacy, timeline_conf
+from .home import desk
 
 MODEL_S = 10                # seconds the model gets before the script answers itself
 LOOK_S = 3                  # seconds one look at the usual folders may take
@@ -293,7 +294,7 @@ def ask_model(facts: dict, text: str):
            "--strict-mcp-config", "--system-prompt", system, "--no-session-persistence", "--output-format", "json"]
     env = {**os.environ, "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
     try:
-        r = subprocess.run(cmd, cwd=tempfile.gettempdir(), env=env, stdin=subprocess.DEVNULL, capture_output=True,
+        r = subprocess.run(cmd, cwd=desk(), env=env, stdin=subprocess.DEVNULL, capture_output=True,
                            text=True, timeout=MODEL_S)
         res = json.loads(r.stdout.strip().splitlines()[-1])
         got = json.loads(res["result"][res["result"].find("{"):res["result"].rfind("}") + 1])

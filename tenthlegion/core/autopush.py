@@ -24,13 +24,17 @@ state/autopush/rounds.jsonl; a push failure or privacy hit is told in chat once 
 """
 import argparse
 import contextlib
+import ctypes
+import fcntl
 import fnmatch
+import hashlib
 import json
 import os
 import re
 import shutil
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -39,10 +43,12 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import i18n
+from . import batchguard, i18n
 from .config import STATE_DIR, WORKSPACE, log, read_json, write_json
 
 HOME = STATE_DIR / "autopush"
+# Kept checkouts of the repos whose pre-push hook runs tests: outside every folder an editor or agent watches
+WORK = Path(os.environ.get("TENTHLEGION_PUSH_WORK") or Path.home() / "Library/Caches/tenthlegion-push")
 STATE_FILE = HOME / "state.json"
 ROUNDS = HOME / "rounds.jsonl"
 CHECK_SH = WORKSPACE / "dev" / "tools" / "secrets-check.sh"
@@ -52,6 +58,7 @@ DEFAULTS = {"enabled": True, "every_min": 120, "machine": "mac", "root": None, "
                                                    "tests/private/~tmp"], "gate_keep": ["tests/private/deps"], "public_mirrors": [], "public_sync": True,
             "snapshot_max_mb": 5, "retry_min": 20}
 NICE = 15
+LOOK_WAIT_S = 60                      # a look is light, its heavy steps ask for room themselves: longer than this only an episode holds it (12/23: 17 min)
 LOOK_MIN, LOOK_MAX_H = 10, 6          # how often the pictures on show are compared with the newest set; a look older than this is a reused pid
 # Paths that never leave this Mac, whatever the repo (local config, state, sessions, keys, private data).
 PRIVATE_PATHS = ("*config.local.*", "*projects.local.*", ".env", "*/.env", "*.session", "*.session-journal",
@@ -412,13 +419,17 @@ def gate_memory(name, wt, rels, save):
 SCRATCH = re.compile(r"[-_](?=[a-z_]*[0-9_])[a-z0-9_]{8}$")
 
 
+def left_out(rel, skip) -> bool:
+    return rel in skip or any(part in skip for part in Path(rel).parts) or \
+        f"{Path(rel).parent}/~tmp" in skip and bool(SCRATCH.search(Path(rel).name))
+
+
 def clone_input(src, dst, rel, skip):
     """APFS-clone one ignored path. A directory holding a SKIP path or mkdtemp leftovers of killed test runs is cloned
  child by child without them; "DIR/~tmp" in SKIP means the leftovers directly in DIR
  (12/15: 3500 leftovers and old logs, 147k files, kept one clone running for hours)."""
     def out(r):
-        return r in skip or any(part in skip for part in Path(r).parts) or \
-            f"{Path(r).parent}/~tmp" in skip and bool(SCRATCH.search(Path(r).name))
+        return left_out(r, skip)
     if out(rel):
         return
     if src.is_dir() and not src.is_symlink():
@@ -438,42 +449,167 @@ def clone_input(src, dst, rel, skip):
         dst.symlink_to(src)
 
 
-@contextlib.contextmanager
-def clean_checkout(repo, sha, skip=()):
-    """A throwaway detached worktree at SHA, so the pre-push tests see only what is committed and pushed, never another
- agent's uncommitted or untracked files (the main branch was once held back by an untracked half-done
- benchmark). The repo's git-ignored local inputs (config.local, vendored libs, venvs, state, test fixtures and caches)
- are copied in as APFS clones (copy-on-write: seconds, no extra disk; sockets left out), so the tests see them as in
- the real checkout but cannot write into the real ones, and git never meets a symlinked directory ("beyond a
- symbolic link", 2026-12-15 35-endpoints); a symlink only where a clone fails. SKIP (names or repo paths) and
- leftover temp directories are left out. The path
- is kept short (Unix sockets the tests open must fit in 104 bytes). Working tree, index and refs are untouched."""
-    base = Path(repo).resolve().parent / ".jwa"
-    base.mkdir(parents=True, exist_ok=True)
-    wt = base / f"{Path(repo).name[:12]}-{os.getpid()}"
-    git_rc(repo, "worktree", "remove", "--force", str(wt))
-    rc, out = git_rc(repo, "worktree", "add", "--detach", str(wt), sha)
+def clone_file(src, dst):
+    """One file or link as an APFS clone with its times kept (that is how follow knows it again); a plain copy where cloning fails."""
+    if src.is_symlink():
+        dst.symlink_to(os.readlink(src))
+    elif CLONEFILE(os.fsencode(src), os.fsencode(dst), 0) != 0:
+        shutil.copy2(src, dst)
+
+
+def _libc_clonefile():
     try:
-        if rc:
-            raise RuntimeError(f"clean checkout failed: {tail(out)}")
-        for line in git(repo, "status", "--porcelain", "--ignored", "--untracked-files=normal").splitlines():
-            rel = line[3:].strip().strip('"').rstrip("/") if line.startswith("!! ") else ""
-            if not rel:
-                continue
-            dst = wt / rel
-            if dst.parent.is_dir() and not dst.exists() and not dst.is_symlink():
-                clone_input(Path(repo).resolve() / rel, dst, rel, skip)
-        # The configured hooks path is used as is: never a `git -c` override, which git exports to the hook as
-        # GIT_CONFIG_PARAMETERS and every git call in the tests would inherit (6-build / 9-router).
-        yield wt
-    finally:
-        # a slow removal must not raise: the push is done and its round still has to be written down 
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            git_rc(repo, "worktree", "remove", "--force", str(wt))
-        if wt.exists():
-            subprocess.Popen(["rm", "-rf", str(wt)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            git_rc(repo, "worktree", "prune")
+        return ctypes.CDLL(None, use_errno=True).clonefile
+    except (OSError, AttributeError):                # not macOS: copy
+        return lambda *a: -1
+
+
+CLONEFILE = _libc_clonefile()
+PACE_FILES, PACE_SEC = 10, 0.1            # a pause after this many files written one by one: each costs fseventsd about 2 ms
+PACE_GONE = 100                           # and after this many removed ones: about 0.1 ms each
+
+
+def remove(path):
+    if path.is_dir() and not path.is_symlink():
+        n = 0
+        for d, dirs, files in os.walk(path, topdown=False):
+            for f in files + [x for x in dirs if os.path.islink(os.path.join(d, x))]:
+                with contextlib.suppress(OSError):
+                    os.unlink(os.path.join(d, f))
+                n += 1
+                if n % PACE_GONE == 0:
+                    time.sleep(PACE_SEC)
+            with contextlib.suppress(OSError):
+                os.rmdir(d)
+        shutil.rmtree(path, ignore_errors=True)      # what a write meanwhile left
+    else:
+        with contextlib.suppress(OSError):
+            path.unlink()
+
+
+def whole(src, rel, skip) -> bool:
+    """Is everything under the folder SRC wanted (nothing SKIP leaves out, no socket or pipe)?"""
+    for d, dirs, files in os.walk(src):
+        at = rel if d == str(src) else f"{rel}/{os.path.relpath(d, src)}"
+        for k in dirs + files:
+            mode = os.lstat(os.path.join(d, k)).st_mode
+            if left_out(f"{at}/{k}", skip) or not (stat.S_ISREG(mode) or stat.S_ISDIR(mode) or stat.S_ISLNK(mode)):
+                return False
+    return True
+
+
+def follow(src, dst, rel, skip, done=None) -> list:
+    """Bring DST (a git-ignored input in a kept checkout) to SRC writing only what differs in size, time or kind; what SRC
+ no longer has goes. SKIP as in clone_input. DONE = [files written or removed], returned."""
+    done = [0] if done is None else done
+
+    def wrote():
+        done[0] += 1
+        if done[0] % PACE_FILES == 0:
+            time.sleep(PACE_SEC)
+    if left_out(rel, skip):
+        return done
+    try:
+        a = src.lstat()
+        if not (stat.S_ISREG(a.st_mode) or stat.S_ISDIR(a.st_mode) or stat.S_ISLNK(a.st_mode)):
+            return done                              # a socket or pipe
+        b = dst.lstat() if os.path.lexists(dst) else None
+        if b and stat.S_IFMT(a.st_mode) != stat.S_IFMT(b.st_mode):
+            remove(dst)
+            b = None
+        if stat.S_ISDIR(a.st_mode):
+            # a new folder goes over in one call and one file event: 4,600 files one by one held fseventsd at 60 % (12/22)
+            if not b and whole(src, rel, skip) and CLONEFILE(os.fsencode(src), os.fsencode(dst), 0) == 0:
+                wrote()
+                return done
+            dst.mkdir(exist_ok=True)
+            kids = {k.name for k in os.scandir(src)}
+            for old in [k.name for k in os.scandir(dst) if k.name not in kids] if b else ():
+                remove(dst / old)
+                wrote()
+            for k in sorted(kids):
+                follow(src / k, dst / k, f"{rel}/{k}", skip, done)
+        elif not b or (os.readlink(src) != os.readlink(dst) if stat.S_ISLNK(a.st_mode)
+                       else (a.st_size, a.st_mtime_ns, a.st_mode) != (b.st_size, b.st_mtime_ns, b.st_mode)):
+            if b:
+                dst.unlink()
+            clone_file(src, dst)
+            wrote()
+    except FileNotFoundError:                        # SRC changed under the walk: the next round has it
+        pass
+    return done
+
+
+def ignored(tree) -> list:
+    return [line[3:].strip().strip('"').rstrip("/") for line in
+            git(tree, "status", "--porcelain", "--ignored", "--untracked-files=normal").splitlines() if line.startswith("!! ")]
+
+
+def kept_tree(repo, wt, sha) -> bool:
+    """WT, kept from an earlier round, moved to SHA in place: git rewrites only the files that differ. False when it cannot serve."""
+    if not (wt / ".git").exists():
+        return False
+    # the lock of a git killed half way; the caller holds this tree's own lock, so no git is at work in it
+    lock = Path(git(wt, "rev-parse", "--path-format=absolute", "--git-path", "index.lock").strip() or wt / "no-lock")
+    lock.unlink(missing_ok=True)
+    return git_rc(wt, "checkout", "-q", "--detach", "--force", sha)[0] == 0 and git_rc(wt, "clean", "-qfd")[0] == 0 \
+        and git(wt, "rev-parse", "HEAD").strip() == git(repo, "rev-parse", f"{sha}^{{commit}}").strip()
+
+
+@contextlib.contextmanager
+def clean_checkout(repo, sha, skip=(), inputs=None, role="push"):
+    """A detached worktree at SHA, so the pre-push tests see only what is committed and pushed, never another agent's
+ uncommitted or untracked files (2026-12-14: tenthlegion-workspace main held back by an untracked half-done benchmark).
+ It is kept between rounds, outside every project folder: a new one each round cloned about 250,000 ignored files
+ beside ten Claude sessions watching that folder, fseventsd went to 178% and the Mac stuck.
+ The repo's git-ignored local inputs (config.local, vendored libs, venvs, fixtures) follow the real ones as APFS clones,
+ only what changed being written, so tests see them but cannot write into the real ones; INPUTS (globs) names the
+ ones needed, None = all of them, SKIP (names or repo paths) and leftover temp directories left out. One user at a
+ time per ROLE; a second one gets a throwaway. Working tree, index and refs of REPO are untouched."""
+    repo = Path(repo).resolve()
+    WORK.mkdir(parents=True, exist_ok=True)
+    name = f"{repo.name[:12]}-{hashlib.sha1(str(repo).encode()).hexdigest()[:4]}-{role[:5]}"     # short: Unix sockets fit 104 bytes
+    with open(WORK / f"{name}.lock", "w") as held:
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            wt, keep = WORK / name, True
+        except BlockingIOError:
+            wt, keep = WORK / f"{name}-{os.getpid()}", False
+        try:
+            if not (keep and kept_tree(repo, wt, sha)):
+                remove(wt)                           # paced; git's own removal is not
+                git_rc(repo, "worktree", "prune")
+                rc, out = git_rc(repo, "worktree", "add", "--detach", str(wt), sha)
+                if rc:
+                    raise RuntimeError(f"clean checkout failed: {tail(out)}")
+            rels = ignored(repo) if inputs is None else sorted({str(p.relative_to(repo)) for g in inputs for p in repo.glob(g)})
+            for rel in ignored(wt):                      # what the last round's hook made, or the repo no longer has
+                if not os.path.lexists(repo / rel):
+                    remove(wt / rel)
+            for rel in rels:
+                if inputs is not None:
+                    (wt / rel).parent.mkdir(parents=True, exist_ok=True)
+                    if git(wt, "ls-files", "--", rel).strip():
+                        continue                         # tracked: the commit's own version stands
+                if (wt / rel).parent.is_dir():
+                    follow(repo / rel, wt / rel, rel, skip)
+            # The configured hooks path is used as is: never a `git -c` override, which git exports to the hook as
+            # GIT_CONFIG_PARAMETERS and every git call in the tests would inherit (6-build / 9-router).
+            yield wt
+        finally:
+            if not keep:
+                # a slow removal must not raise: the push is done and its round still has to be written down 
+                remove(wt)
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    git_rc(repo, "worktree", "remove", "--force", str(wt))
+
+
+def refs_only(hook) -> bool:
+    """Does this pre-push hook read nothing but git objects (it says so: "autopush: refs-only")? Then it needs no checkout."""
+    try:
+        return "autopush: refs-only" in Path(hook).read_text(errors="replace")
+    except OSError:
+        return False
 
 
 def push(repo, refspec, verify=True, timeout=10800):
@@ -591,7 +727,12 @@ def do_repo(r, conf, state, dry=False):
             rec["pushed"].append({"ref": local, "commits": int(n or 0), "head": sha[:9], "dry": True})
             continue
         gate = {}
-        if pre_push_hook(repo):
+        hook = pre_push_hook(repo)
+        if hook and refs_only(hook):
+            rc, out = push(repo, f"{sha}:refs/heads/{remote}", timeout=conf["push_timeout"])
+            with contextlib.suppress(OSError):
+                gate["log"] = keep_gate_log(r["name"], sha, out, repo)
+        elif hook:
             try:
                 with clean_checkout(repo, sha, set(conf.get("clean_skip") or ())) as wt:
                     keep = conf.get("gate_keep") or []
@@ -814,6 +955,9 @@ def has_room(overdue=False):
         snap = governor.snapshot()
         if snap.get("starve"):
             return False, i18n.t("server.autopush.starving", starve=snap['starve'])
+        ok, why = batchguard.may_start("autopush")
+        if not ok:
+            return False, why
         verdict, why = governor.judge(snap)
         if verdict != "room" and overdue and swap_only(governor.judge, snap):
             return True, why
@@ -843,8 +987,8 @@ class AutoPush(threading.Thread):
 
     def tell(self, text):
         from .heartbeat import broadcast
-        from . import quiet
-        text = quiet.gate(text, "autopush")    #: a gate refusal stays off the chat, a push failure once per cause
+        from . import outlet
+        text = outlet.gate(text, "autopush")    #: a gate refusal stays off the chat, a push failure once per cause
         if text:
             broadcast(self.channels, text)          # every channel, the web / App chat included: he reads it there
 
@@ -863,7 +1007,7 @@ class AutoPush(threading.Thread):
         if last.get("pid") and now - last.get("at", 0) < LOOK_MAX_H * 3600 and alive(last["pid"]):
             return True
         if not (conf.get("public_mirrors") and conf.get("public_sync", True)) or now - last.get("at", 0) < LOOK_MIN * 60 \
-                or not (WORKSPACE / "dev" / "public" / "sync.py").is_file():
+                or not (WORKSPACE / "dev" / "public" / "sync.py").is_file() or not batchguard.may_start("public-sync", LOOK_WAIT_S)[0]:
             return False
         st = read_json(STATE_FILE, {})
         st["look"] = {"pid": self.look(), "at": now}
@@ -893,10 +1037,10 @@ class AutoPush(threading.Thread):
                 st["told"] = {k: v for k, v in told.items() if now - v < 14 * 86400}
             write_json(STATE_FILE, st)
         self.tell_gate(st, now)
+        if self.pictures(conf, st, now):          # what is public is checked whether or not the backup rounds run
+            return "pictures"
         if not conf.get("enabled"):
             return "off"
-        if self.pictures(conf, st, now):
-            return "pictures"
         due = st.get("last_start", 0) + conf["every_min"] * 60
         if now < due:
             return "wait"

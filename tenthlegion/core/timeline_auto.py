@@ -51,13 +51,13 @@ import json
 import re
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from datetime import datetime, timedelta
 
 import ai
 from . import i18n, localtz
+from .home import desk
 from .config import STATE_DIR, log, read_json, write_json
 
 STATE_FILE = STATE_DIR / "timeline_auto.json"
@@ -201,7 +201,7 @@ def model_title(job, claude_bin, known=()):
     cmd = [claude_bin, "-p", TITLE_PROMPT.format(label=label, known=listed) + request_text(job)[:1500], "--effort", "medium", "--model", "haiku", "--tools", "",
            "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands", "--output-format", "json"]
     try:
-        r = subprocess.run(cmd, cwd=tempfile.gettempdir(), env=env, stdin=subprocess.DEVNULL, capture_output=True,
+        r = subprocess.run(cmd, cwd=desk(), env=env, stdin=subprocess.DEVNULL, capture_output=True,
                            text=True, timeout=TITLE_TIMEOUT_S)
         data = json.loads(r.stdout.strip().splitlines()[-1])
         log.info("timeline auto title cost=%s", data.get("total_cost_usd"))
@@ -782,7 +782,7 @@ def live_tick(cfg=None, dry=False):
     from . import timeline_chat
     bin_ = ai.bin("judge", (cfg or {}).get("claude_bin") or dispatch.claude_bin())
     today = localtz.now().strftime("%Y-%m-%d")
-    jobs = [j for j in dispatch.all_jobs() if (j.get("created") or "") >= today]
+    jobs = dispatch.jobs_named([r["id"] for r in dispatch.job_index() if (r["created"] or "") >= today])
     return tick(jobs, titler=None if dry else (lambda j, known: model_title(j, bin_, known)), waiting=dispatch.waiting_on_him,
                 dry=dry, said=route_times(ROUTES_FILE), stems=note_stems, chat_dir=STATE_DIR / "web" / "conv",
                 labeler=None if dry else (lambda text: timeline_chat.model_label(text, bin_)))

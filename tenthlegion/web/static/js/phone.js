@@ -118,9 +118,6 @@ const Phone = (() => {
   // No list yet reads "loading", never "none running"; an agent the resource governor froze is marked paused. A list that can
   // no longer be had: its rows stay under the time they are from, an empty one says nothing about now (2026-12-16, seen in the app).
   const clock = (ms) => new Intl.DateTimeFormat("en-GB", { timeZone: localTz(), hour: "2-digit", minute: "2-digit", hour12: false }).format(ms);
-  // A drawer row's age in whole minutes down as the rail counts, '<1 min' under one (C109), hours past sixty.
-  const elapsedText = (secs) => { const m = Number.isFinite(secs) ? Math.floor(Math.max(0, secs) / 60) : 0, h = Math.floor(m / 60);
-    return m < 1 ? t("ui.phone.minutes", { n: "<1" }) : m < 60 ? t("ui.phone.minutes", { n: m }) : m % 60 ? t("ui.phone.hourMin", { h, m: m % 60 }) : t("ui.jobs.hour", { h }); };
   // Another project's name shows only whole: cut to 'evo…' or 'pr…' in the App's larger text it says nothing, so it is left out (C110).
   const fitPj = () => document.querySelectorAll("#md-agents .md-pj").forEach((e) => {
     e.hidden = false;
@@ -144,7 +141,7 @@ const Phone = (() => {
       const t0 = r.paused ? now - (r.secs || 0) : Jobs.t0(r), state = !frozen(r) ? "doing" : r.phase === "queued" ? "queued" : "paused";
       const word = t(state === "doing" ? "ui.jobs.stRunning" : state === "queued" ? "ui.jobs.stWaiting" : "ui.jobs.stPaused");
       // A waiting row keeps its place in line (next / N ahead), only one at work shows time used (C109).
-      const tail = state !== "doing" ? (r.ahead ? t("ui.phone.ahead", { n: r.ahead }) : t("ui.phone.next")) : elapsedText(now - t0);
+      const tail = state !== "doing" ? (r.ahead ? t("ui.phone.ahead", { n: r.ahead }) : t("ui.phone.next")) : Clock.spent(now - t0);
       // Another project's name goes last, so on a narrow phone it is what gets cut, never the number, state or place (C109, real App).
       const cut = who.indexOf(" \u00b7 "), no = cut > 0 ? who.slice(cut + 3) : who, pj = cut > 0 ? `<span class="md-pj">${esc(who.slice(0, cut))}</span>` : "";
       return `<button type="button" class="md-job" data-job-open="${esc(r.id)}" data-state="${state}"><i class="md-live${frozen(r) ? " held" : ""}" aria-hidden="true"></i><span class="md-jt"><b>${esc(r.task || who)}</b><small class="md-meta"><span class="md-who">${esc(no)}</span><span class="md-st">${word}</span><span class="md-el">${tail}</span>${pj}</small></span></button>`;
@@ -307,8 +304,18 @@ const Phone = (() => {
     sync();
     // The header gains its hairline only once the page has scrolled under it (iOS large-title behaviour).
     const scrolled = () => root.classList.toggle("m-scrolled", document.body.scrollTop > 4);
-    document.body.addEventListener("scroll", scrolled, { passive: true });
-    scrolled();
+    // On the move the page fades out under the header; at rest the line the header cuts is covered whole (M0003 12/22).
+    let rest = 0;
+    const settle = () => {
+      const page = document.querySelector(".page:not([hidden])");
+      if (!isPhone() || !page) return;
+      top.style.setProperty("--m-cut", `${document.body.scrollTop > 4 ? Edges.under(top.getBoundingClientRect().bottom, page) : 0}px`);
+      top.classList.add("m-rest");
+    };
+    const later = () => { clearTimeout(rest); rest = setTimeout(settle, 120); };
+    document.body.addEventListener("scroll", () => { scrolled(); top.classList.remove("m-rest"); later(); }, { passive: true });
+    document.querySelectorAll(".page").forEach((p) => new ResizeObserver(later).observe(p));   // a page switched to, a reply that grew
+    scrolled(); later();
   }
 
   function wireComposer() {

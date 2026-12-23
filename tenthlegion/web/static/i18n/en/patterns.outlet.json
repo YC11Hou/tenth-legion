@@ -1,0 +1,5 @@
+{
+  "patterns.outlet.own_step": "\\s*(?:\\(addition / correction[^\\n]*\\n\\s*)?\\(?Tenth ?Legion(?!\\s*(?:liveness|network))",
+  "patterns.outlet.quote_lead": "(?:(?:as|per|following) )?(?:you|he|your|his)?(?: (?:said|asked|words|request))?[:,]?\\s*",
+  "patterns.outlet.no_step": ":\\s*(?:none|nothing)(?: (?:now|for now|right now))?\\.?\\s*$"
+}

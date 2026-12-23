@@ -12,6 +12,7 @@
   "server.promise.already": "\"{what}\" was sent here at {at}",
   "server.promise.why_net": "the network is down and the agent on it has stopped; it goes on once the network is back",
   "server.promise.why_nobody": "no agent is working on it right now",
+  "server.promise.why_timed": "this work is set to start at {at}",
   "server.promise.why_ended": "the {project} agent ended at {at} without putting it in the agreed place",
   "server.promise.why_paused": "this computer is busy; the {project} agent is queued or paused and goes on when its turn comes",
   "server.promise.why_live": "the {project} agent is still working on it",

@@ -239,15 +239,21 @@ def plan(d, it, jobs, ask, facts, now) -> dict:
         p.update(action="own", text=f"{p['text']}\n{i18n.t('prompts.overseer.outward_hold', what=what)}",
                  why=ledger._clip(f" · {p['why']}", 120))
     x = {"step": p["next"], "blocked_on": p["why"], "question": p["next"] if p.get("options") else "", "options": p.get("options") or []}
-    if p["action"] == "him" and (d.selfdo.agent_can(x) or ledger.trusted(it) and d.pending.choice(dict(x, step=f"{p['next']} {p['text']}"))
+    was, own = p["action"], any(j["project"] in d.pending.OWN_PROJECTS for j in jobs) and d.selfdo.own_code(x)        # pending.py rule 27
+    kept = own and (d.pending.asked_back(jobs[0]) or d.pending.reads_first(jobs[0]))        # he looks at this change himself
+    if p["action"] == "him" and not kept and (d.selfdo.agent_can(x) or ledger.trusted(it) and d.pending.choice(dict(x, step=f"{p['next']} {p['text']}"))
                                  or not d.selfdo.his_part(x)):
         p["action"] = "own"
+    main = {}
+    if was == "him" and own and not kept:
+        main = ledger.main_step(f"{p['next']} {p['text']}")
+        p.update(action="wait", hours=ledger.MAIN_WAIT_S / 3600)
     if p["action"] == "resume" and not jobs:
         p["action"] = "dispatch"
     who = {"own": "tenthlegion", "wait": "tenthlegion", "him": "him"}.get(p["action"], "agent")
     extra = {"until": ledger.now_iso(now + 3600 * min(max(float(p.get("hours") or 6), 2), 24))} if p["action"] == "wait" else {}
     record(it, p["action"], p["method"], p["text"], p["reqs"], p["why"],
-           dict({"who": who, "what": ledger._clip(p["next"], 80)}, **extra), **extra)
+           main or dict({"who": who, "what": ledger._clip(p["next"], 80)}, **extra), **extra)
     return p
 
 

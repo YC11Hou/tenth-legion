@@ -18,6 +18,7 @@ import gzip
 import json
 import os
 import queue
+import select
 import subprocess
 import sys
 import threading
@@ -249,12 +250,16 @@ class EchoIO:
  Player (feed / flush / busy / played_at / headset / close); start(post) streams ("frame", int16[1280]) mic frames
  like listener.open_mic. Follows the system default input / output devices."""
 
+    READY_S = 12.0      # Apple's audio engine can deadlock while it starts (12/23): past this the caller takes the plain mic
+
     def __init__(self, binary=AEC_BIN):
         self.p = subprocess.Popen([str(binary)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        line = self.p.stderr.readline().decode(errors="replace")
+        said = select.select([self.p.stderr], [], [], self.READY_S)[0]
+        line = self.p.stderr.readline().decode(errors="replace") if said else f"nothing said in {self.READY_S:.0f} s"
         if '"ready"' not in line:
             self.p.kill()
-            raise RuntimeError(f"aec helper did not start: {line.strip() or self.p.poll()}")
+            code = self.p.wait()
+            raise RuntimeError(f"aec helper did not start: {line.strip() or code}")
         self.lock, self.until, self.played, self.played_at, self.headset = threading.Lock(), 0.0, 0.0, 0.0, False
 
     def start(self, post):

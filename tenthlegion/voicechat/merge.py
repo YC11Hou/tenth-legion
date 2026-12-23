@@ -23,13 +23,13 @@ import queue
 import re
 import shutil
 import subprocess
-import tempfile
 import threading
 import time
 from pathlib import Path
 
 import ai
 from core import i18n  # bridge lines in the interface language; correction words of every pack
+from core.home import desk
 
 JUDGE_TIMEOUT_S = 4.0      # from the newer reply's first line: no verdict by then -> append (the old keeps playing)
 GATHER_CHARS = 30          # the judge reads the newer reply once this much of it came...
@@ -146,7 +146,7 @@ class Judge:
     def _spawn(self):
         env = {**os.environ, "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
         return self.popen([self.bin, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-                           *FLAGS], cwd=tempfile.gettempdir(), env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                           *FLAGS], cwd=desk(), env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, text=True)
 
     def warm(self):
