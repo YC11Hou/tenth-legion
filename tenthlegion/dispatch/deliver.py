@@ -29,7 +29,7 @@ from core import home as jvhome, localtz  # noqa: E402 the data root; record clo
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
 from core import i18n  # noqa: E402 interface language (core/i18n.py)
-import jobfiles  # noqa: E402 (an ended job's log may sit gzipped in the archive)
+import joblog  # noqa: E402 (what a job's log says it did)
 
 TZ = localtz.STORE
 REPORT_EXT = {".pdf", ".md"}
@@ -38,7 +38,6 @@ DOC_NAMES = {"claude.md", "readme.md", "agents.md", "memory.md", "skill.md", "le
              "preferences.md", "recent.md", "mainlines.md", "map.md", "user.md", "soul.md", "identity.md", "tools.md", "heartbeat.md",
              "tech.md"}     # context/TECH.md (techview index) attached to an M0155 verification
 JOBS = jvhome.own_state("dispatch")
-WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch"}
 # Commands and script lines that only look at a file; a name the job meets only in these is someone else's report.
 READ_VERBS = {"ls", "cat", "grep", "rg", "find", "head", "tail", "sed", "stat", "wc", "file", "git", "du", "mdls", "shasum",
               "md5", "pdftotext", "pdfinfo", "test", "[", "readlink", "realpath", "mdfind", "awk", "sort", "uniq", "cut", "xxd"}
@@ -80,28 +79,10 @@ def _authored(job):
  call to judge by. another job's PDF made during this one, only listed by it, was attached as its report."""
     log = job.get("log") or (JOBS / f"{job['id']}.log" if job.get("id") else None)
     try:
-        lines = jobfiles.read_text(log).splitlines() if log else []
+        d = joblog.read(log) if log else {}
     except OSError:
         return None
-    writes, shells, seen = [], [], False
-    for line in lines:
-        if '"tool_use"' not in line:
-            continue
-        try:
-            ev = json.loads(line)
-        except ValueError:
-            continue
-        for c in (ev.get("message") or {}).get("content") or [] if isinstance(ev, dict) else []:
-            if not isinstance(c, dict) or c.get("type") != "tool_use":
-                continue
-            seen, inp = True, c.get("input") or {}
-            if c.get("name") in WRITE_TOOLS:
-                writes.append(json.dumps(inp, ensure_ascii=False))     # the path and any script it writes
-            elif isinstance(inp.get("command"), str):
-                shells.append(inp["command"])
-    if not seen:
-        return None
-    return writes, shells
+    return (d["writes"], d["shells"]) if d.get("tool_seen") else None
 
 
 def _wrote(path, authored) -> bool:
@@ -190,22 +171,10 @@ def is_stub(text) -> bool:
 
 def texts(log) -> list:
     """The main agent's text blocks in order, from the job's stream-json log (subagents left out)."""
-    out = []
     try:
-        lines = Path(log).read_text(encoding="utf-8", errors="replace").splitlines()
+        return joblog.read(log)["texts"]
     except (OSError, TypeError):
-        return out
-    for line in lines:
-        try:
-            ev = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(ev, dict) or ev.get("type") != "assistant" or ev.get("parent_tool_use_id") or ev.get("isSidechain"):
-            continue
-        for c in (ev.get("message") or {}).get("content") or []:
-            if isinstance(c, dict) and c.get("type") == "text" and (c.get("text") or "").strip():
-                out.append(c["text"])
-    return out
+        return []
 
 
 def substantive(final_text, log) -> str:

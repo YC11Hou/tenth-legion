@@ -21,6 +21,7 @@ if str(TENTHLEGION) not in sys.path:
 from core import home as jvhome, i18n  # noqa: E402 (data root, interface language)
 from link import crypto  # noqa: E402
 from link.apns import Apns  # noqa: E402
+from link.appnotice import AppNotice  # noqa: E402
 from link.notify import Notifier  # noqa: E402
 from link.store import PENDING_TTL, Store  # noqa: E402
 
@@ -267,6 +268,7 @@ class Base:
         self.cut = set()             # (dev, id) whose response lost pieces while the relay was down: ended on reconnect
         self.http = None
         self.pushed = []             # (time, dev, kind, ok, detail) for status and tests
+        self.appnotice = AppNotice(self, self.store.root)       # the app's own notifications without APNs
         self.notifier = Notifier(cfg.get("notify") or {}, self, self.store.root)   # APNs or the iMessage bridge
 
     # ------------------------------------------------------------ relay connection
@@ -522,8 +524,14 @@ class Base:
             (self.foreground.add if on else self.foreground.discard)(dev)
             self.store.touch(dev, fg=bool(on), fg_at=int(time.time()))
             if op == "hello":
-                self.store.touch(dev, app=str(p.get("app") or "")[:40] or None)
+                self.store.touch(dev, app=str(p.get("app") or "")[:40] or None, local=p.get("local") is True)
                 await self.to_device(dev, {"op": "relays", "urls": self.device_relays()})
+                if p.get("local") is True:
+                    await self.to_device(dev, {"op": "keepalive", "on": self.notifier.local_on()})
+        elif op == "notified":
+            self.appnotice.notified(dev, p)
+        elif op == "alive":
+            self.appnotice.alive(dev, p)
         elif op == "leave":   # the device unpaired itself (App Review 5.1.1(v)): the Base forgets it too, same as a revoke
             log.info("device %s left (unpaired on the device)", dev)
             await self.revoke(dev)

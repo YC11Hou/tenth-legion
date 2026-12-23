@@ -1179,7 +1179,8 @@ def mcp_scope(job) -> dict:
             inherited = list((parent.get("mcp") or {}).keys())
             log = STATE / f"{of}.log"     # a job from before scoping has no set: keep the MCP servers it really called
             if not parent.get("mcp") and jobfiles.exists(log):
-                inherited = sorted(set(re.findall(r'"name": ?"mcp__([A-Za-z0-9_-]+?)__', jobfiles.read_text(log, errors="ignore"))))
+                with jobfiles.open(log) as f:         # line by line: a log of 69 MB is never held whole (joblog.py)
+                    inherited = sorted({m.decode() for raw in f for m in re.findall(rb'"name": ?"mcp__([A-Za-z0-9_-]+?)__', raw)})
         except (DispatchError, ValueError, OSError):
             pass
     extra = list(job.get("mcp_extra") or []) + (["all"] if "*" in inherited else [])
@@ -1215,7 +1216,7 @@ def at_hand(job, text):
     return {"why": why, "at": now_iso()}
 
 
-def follow(job_id, text, origin=None, mcp=(), urgent=False, also=None) -> dict:
+def follow(job_id, text, origin=None, mcp=(), urgent=False, also=None, his=None) -> dict:
     """Hand a supplement or correction to the agent already on JOB. Live: into its inbox, delivered in order between
  its tool calls or as its next turn. Ended: its session continues as a new job. Returns {job, item | continued}.
  URGENT: the job is green-lit (governor.prioritize: urgent, a held or paused one
@@ -1230,7 +1231,7 @@ def follow(job_id, text, origin=None, mcp=(), urgent=False, also=None) -> dict:
     registry.check_job(job)
     reconcile(job)
     urgent, also, words, had = bool(urgent) and not line_of(job), (also or "").strip(), text, None
-    asked = urgent                                   # his own words now, before a continuation inherits the mark
+    asked = urgent if his is None else urgent and his     # his own words now, before a continuation inherits the mark; HIS False: an agent's --urgent
     with contextlib.suppress(Exception):             # these words turn a running job into visual work
         text += checkpoint.joined(job, text) if job["status"] in LIVE else ""
     with locked():
@@ -1247,10 +1248,12 @@ def follow(job_id, text, origin=None, mcp=(), urgent=False, also=None) -> dict:
             write_job(job)
     if live:
         if urgent:
+            if asked and not job.get("asked"):
+                update_job(job_id, asked=now_iso())      # his own words to it just now: governor.his
             job = governor.prioritize(sys.modules[__name__], job_id, present=at_hand(job, text))
         return {"job": job, "item": had or item, "continued": None, "duplicate": bool(had)}
     if continued_to(job):     # already continued: the latest continuation owns the session now
-        return follow(continued_to(job), text, origin, mcp, urgent, also)
+        return follow(continued_to(job), text, origin, mcp, urgent, also, his)
     if not also and twice.stopped(words, job):
         raise Duplicate(i18n.t("server.dispatch.dup_stopped", id=job_id, reason=job["abort_reason"]), job_id)
     if job["status"] == "done":
@@ -2367,7 +2370,7 @@ def main():
         elif a.cmd == "run":
             text = handed_brief(a)
             j = submit(a.project, text, a.resume, a.cont, parse_origin(a.origin), new=a.new, mcp=a.mcp, urgent=asked_now(a.urgent),
-                       also=a.also, asked=asked_now(a.urgent))
+                       also=a.also, asked=asked_now())
             if a.urgent:      # an explicit --urgent: the user said it is urgent, never frozen for room (governor.pin)
                 j = governor.prioritize(sys.modules[__name__], j["id"], pressing=True)
             print(f"dispatched {j['id']} → {j['project']} ({j['cwd']}), session {j['session']}; "
@@ -2377,7 +2380,7 @@ def main():
             if busy:
                 print(busy)
         elif a.cmd in ("follow", "restart"):
-            r = (follow(a.job, handed_brief(a, follow=True), parse_origin(a.origin), a.mcp, asked_now(a.urgent), a.also)
+            r = (follow(a.job, handed_brief(a, follow=True), parse_origin(a.origin), a.mcp, asked_now(a.urgent), a.also, his=asked_now())
                  if a.cmd == "follow" else restart(a.job, a.text, parse_origin(a.origin)))
             j, n = r["job"], r["item"]["n"]
             if r["continued"]:

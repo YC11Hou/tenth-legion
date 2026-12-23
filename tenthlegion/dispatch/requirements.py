@@ -41,6 +41,7 @@ if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
 from core import home as jvhome  # noqa: E402 (the data root)
 from core import i18n, owner  # noqa: E402 interface language (core/i18n.py)
+import joblog  # noqa: E402 (what a job's log says it did)
 
 HERE = Path(__file__).resolve().parent
 TENTHLEGION = HERE.parent
@@ -362,22 +363,10 @@ MAIL_WRITE = ("mcp__mail__mail_create_reply_draft", "mcp__mail__mail_create_draf
 
 def mail_calls(log) -> list:
     """(tool name, input) of every mail MCP write the main agent made in this job (stream-json log)."""
-    out = []
     try:
-        lines = Path(log).read_text(encoding="utf-8", errors="replace").splitlines()
+        return joblog.read(log)["mail"]
     except OSError:
-        return out
-    for line in lines:
-        try:
-            ev = json.loads(line)
-        except ValueError:
-            continue
-        if ev.get("type") != "assistant" or ev.get("parent_tool_use_id"):
-            continue
-        for c in (ev.get("message") or {}).get("content") or []:
-            if isinstance(c, dict) and c.get("type") == "tool_use" and str(c.get("name", "")).startswith("mcp__mail__"):
-                out.append((c["name"], c.get("input") or {}))
-    return out
+        return []
 
 
 def violations(job, log) -> list:

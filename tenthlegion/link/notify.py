@@ -8,7 +8,9 @@ others are notified (Mac App in front, iPhone app in the background → the iPho
  2. Web Push (link/webpush.py) to every subscribed browser / home-screen web app: Tenth Legion's own system notification
  without a developer account; never while a native phone app is
  paired: its push is APNs only;
- 3. his phone when neither reached it: the bridge, iMessage from this Mac to his own number
+ 3. the phone app itself (link/appnotice.py), while its free-signed build is kept alive in the background: the message
+ goes over the relay, the app shows a local notification and confirms it; `link.notify.local: false` turns it off;
+ 4. his phone when none of them confirmed it: the bridge, iMessage from this Mac to his own number
  (link.notify.imessage_to in config.local.json), which Apple fans out to his iPhone as a normal banner. TEMPORARY
  fallback only: it does not give the app its own notification, which
  needs the APNs key of the Apple developer account (ledger M0004); once APNs reaches the phone the bridge stays unused.
@@ -33,6 +35,7 @@ from pathlib import Path
 from core import examtime, i18n, localtz  # interface language (tenthlegion/ is on sys.path wherever link runs)
 
 from . import pushroute
+from .appnotice import notice_id
 from .webpush import WebPush
 
 log = logging.getLogger("link")
@@ -200,7 +203,17 @@ class Notifier:
             return "apns"
         if not self.webpush.ready() and not self.native():
             return "webpush"
+        if set(self.local_devs()) & self.phone_devs():
+            return "app"
         return "imessage" if not self.bridge.ready() else "none"
+
+    def local_on(self) -> bool:
+        return self.cfg.get("local", True) is not False
+
+    def local_devs(self) -> list:
+        """Devices whose app can show its own notification now (link/appnotice.py)."""
+        notice = getattr(self.base, "appnotice", None)
+        return notice.able() if notice and self.local_on() else []
 
     def native(self) -> bool:
         """A native phone app is paired: Web Push is not his route (pushroute.py rule 2)."""
@@ -319,7 +332,17 @@ class Notifier:
                                                    for r in res)    # a browser of unknown kind may be the phone: as before
                 else:
                     log.info("notify: web push reached no device, bridge takes it: %s", res)
-        if not phone_done:          # TEMPORARY fallback until APNs reaches the phone (module docstring, step 3)
+        took = {r.get("dev") for o in out if o["way"] == "apns" for r in o["res"] if r.get("ok")}
+        near = [d for d in self.local_devs() if d not in fr["devs"] and d not in took and not (d in phones and phone_done)]
+        if near:
+            res = await self.base.appnotice.send(near, notice_id(items), title, text, conv)
+            seen = [r["dev"] for r in res if r.get("why") == "front"]      # opened meanwhile: he is reading it there
+            aimed = aimed or len(seen) < len(res)
+            out.append({"way": "app", "res": res})
+            if any(r["ok"] for r in res):
+                ways.append("app")
+            phone_done = phone_done or any(r["dev"] in phones and (r["ok"] or r["dev"] in seen) for r in res)
+        if not phone_done:          # TEMPORARY fallback until APNs reaches the phone (module docstring, step 4)
             aimed = True
             if self.bridge.ready():
                 out.append({"way": "none", "missing": self.bridge.ready()})

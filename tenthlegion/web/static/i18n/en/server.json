@@ -107,6 +107,7 @@
   "server.gov.open_full": "{cap} agents are open at once, the most this Mac takes; number {n} in line, starts by itself when one ends",
   "server.gov.fits_no_cut": "priority jobs are running, not cutting in ({why})",
   "server.gov.fits_pinned": "never paused ({why}), starting now",
+  "server.gov.his_place": "making room for {label}, which he handed over himself",
   "server.gov.fits_urgent": "handed over just now, starting now",
   "server.gov.fits_urgent_tight": "handed over just now but this Mac is tight ({why}); queued, first to start once there is room",
   "server.gov.wait_about": "; about {mins} min (median of the last day's {n} waits for the same reason), judged again every {secs} s",

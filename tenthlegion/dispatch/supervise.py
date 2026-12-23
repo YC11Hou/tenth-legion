@@ -89,7 +89,7 @@ from datetime import datetime
 from pathlib import Path
 
 import deliver
-import jobfiles
+import joblog
 import donecheck
 import outward
 import checkpoint
@@ -370,9 +370,12 @@ def background(transcript, offset=0) -> tuple:
     try:
         with open(transcript, "rb") as f:
             f.seek(offset)
-            lines = f.read().decode("utf-8", "replace").splitlines()
+            return _background(raw.decode("utf-8", "replace") for raw in f)    # line by line: 4b0d's was 105 MB
     except OSError:
         return [], []
+
+
+def _background(lines) -> tuple:
     started, ended, agents = [], set(), set()
     for line in lines:
         if '"isSidechain":true' in line.replace(" ", ""):
@@ -468,30 +471,14 @@ def wait_nudge(job, ids, idle_min) -> str:
 
 def _tools(log: Path, limit=40) -> str:
     """Files the main agent edited and commands it ran in this job (from <job>.log, stream-json)."""
-    edited, cmds, count = [], [], {}
     try:
-        lines = jobfiles.read_text(log).splitlines()
+        d = joblog.read(log)
     except OSError:
-        lines = []
-    for line in lines:
-        try:
-            ev = json.loads(line)
-        except ValueError:
-            continue
-        if ev.get("type") != "assistant" or ev.get("parent_tool_use_id"):
-            continue
-        for c in (ev.get("message") or {}).get("content") or []:
-            if not isinstance(c, dict) or c.get("type") != "tool_use":
-                continue
-            name, inp = c.get("name") or "?", c.get("input") or {}
-            count[name] = count.get(name, 0) + 1
-            if inp.get("file_path") and name in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
-                edited.append(str(inp["file_path"]))
-            if name == "Bash" and inp.get("command"):
-                cmds.append(" ".join(str(inp["command"]).split())[:160])
+        d = {"edited": [], "cmds": [], "count": {}}
+    edited, cmds, count = d["edited"], d["cmds"], d["count"]
     out = [i18n.t("prompts.supervise.tool_counts") + (", ".join(f"{k}×{v}" for k, v in count.items()) or i18n.t("prompts.supervise.none"))]
     if edited:
-        out.append(i18n.t("prompts.supervise.edited") + "\n".join(list(dict.fromkeys(edited))[-limit:]))
+        out.append(i18n.t("prompts.supervise.edited") + "\n".join(edited[-limit:]))
     if cmds:
         out.append(i18n.t("prompts.supervise.recent_cmds") + "\n".join(cmds[-15:]))
     return "\n".join(out)
@@ -688,7 +675,7 @@ APP_WINDOW = re.compile(i18n.pattern("patterns.supervise.app_window"), re.I)
 def mail_called(log) -> bool:
     """The job's log shows a mail MCP call, so a read-back in its relay can be one; no log to read: not held against it."""
     try:
-        return log is None or "mcp__mail__" in Path(log).read_text(encoding="utf-8", errors="replace")
+        return log is None or joblog.read(log)["mail_named"]
     except OSError:
         return True
 

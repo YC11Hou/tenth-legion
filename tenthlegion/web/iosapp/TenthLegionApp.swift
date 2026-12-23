@@ -53,6 +53,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
                      didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         CrashReporter.shared.start()            // last run's crash / abnormal exit → the Base (crashlog.py), handlers on
         UNUserNotificationCenter.current().delegate = self
+        KeepAlive.register()                    // before launch ends (BGTaskScheduler)
         if simOrigin != nil { return true }     // test server: no notification prompt over the screenshots
         if !Front.on || LinkHub.shared.isPaired { Self.askNotifications() }     // App Store build: asked once paired, not over the welcome
         return true
@@ -79,7 +80,9 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
-        done([])
+        // A message handed to a backgrounded app (KeepAlive.swift) still shows while the app is only half in front.
+        let local = notification.request.content.userInfo["local"] != nil
+        done(local && UIApplication.shared.applicationState != .active ? [.banner, .list, .sound, .badge] : [])
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
@@ -133,6 +136,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func sceneDidBecomeActive(_ scene: UIScene) {
         ExitLog.shared.note("fg")
         LinkHub.shared.setForeground(true)
+        KeepAlive.shared.leave()
+        LocalNotice.clear()
         LocationSense.shared.foreground(true)       // location only while the app is in front (DeviceSense.swift)
         (window?.rootViewController as? ShellController)?.cameForward()
     }
@@ -142,7 +147,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         LocationSense.shared.foreground(false)
     }
 
-    func sceneDidEnterBackground(_ scene: UIScene) { ExitLog.shared.note("bg") }
+    func sceneDidEnterBackground(_ scene: UIScene) {
+        ExitLog.shared.note("bg")
+        KeepAlive.shared.enter(web: LocationSense.shared.web)
+    }
 }
 
 final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, UITabBarDelegate {

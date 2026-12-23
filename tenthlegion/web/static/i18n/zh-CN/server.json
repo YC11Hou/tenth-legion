@@ -107,6 +107,7 @@
   "server.gov.open_full": "同时在办已到上限 {cap} 个，排在第 {n} 位，空出位子自动开始",
   "server.gov.fits_no_cut": "优先任务在跑，先不插队（{why}）",
   "server.gov.fits_pinned": "永不挂起（{why}），直接开跑",
+  "server.gov.his_place": "给他当场交代的 {label} 让位",
   "server.gov.fits_urgent": "当场交代，直接开跑",
   "server.gov.fits_urgent_tight": "当场交代但本机吃紧（{why}），先排着，有余量第一个开跑",
   "server.gov.wait_about": "；预计约 {mins} 分钟（最近一天同样原因的 {n} 次等待取中位数），每 {secs} 秒重判一次",

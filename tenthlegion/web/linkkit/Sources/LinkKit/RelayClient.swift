@@ -60,7 +60,9 @@ public final class RelayClient: @unchecked Sendable {
     private var lastPong = Date()
     private var probing = false
     private let yield: AsyncStream<[String: Any]>.Continuation
-    private let pingEvery: TimeInterval
+    public static let foregroundPing: TimeInterval = 30
+    /// Longer while the app is kept alive in the background: each ping wakes the radio.
+    public var pingEvery: TimeInterval
     /// One ingress gets this long to say `ready`; a stopped one (no answer at all) would otherwise hold the socket for
     /// URLSession's 60 s while the shell gave up after 8 s and fell back to the Funnel.
     public var connectTimeout: TimeInterval = 6
@@ -77,7 +79,7 @@ public final class RelayClient: @unchecked Sendable {
     private var pathVia = ""
     #endif
 
-    public init(pairing: LinkPairing, identity: DeviceIdentity, session: URLSession = .shared, pingEvery: TimeInterval = 30,
+    public init(pairing: LinkPairing, identity: DeviceIdentity, session: URLSession = .shared, pingEvery: TimeInterval = RelayClient.foregroundPing,
                 store: LinkStore? = nil) {
         self.store = store
         self.pairing = pairing
@@ -248,10 +250,14 @@ public final class RelayClient: @unchecked Sendable {
         var authed = false
         let deadline = Date().addingTimeInterval(connectTimeout)
         let pinger = Task { [weak self] in
+            var asked = Date.distantPast, unanswered = 0
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: UInt64((self?.pingEvery ?? 30) * 1e9))
+                let every = self?.pingEvery ?? Self.foregroundPing
+                try? await Task.sleep(nanoseconds: UInt64(every * 1e9))
                 guard let self, !Task.isCancelled else { return }
-                if Date().timeIntervalSince(self.lastPong) > self.pingEvery * 2.5 { s.cancel(with: .goingAway, reason: nil); return }
+                unanswered = self.lastPong < asked ? unanswered + 1 : 0       // counted per ping, so the pace may change
+                if unanswered >= (every > 60 ? 1 : 2) { s.cancel(with: .goingAway, reason: nil); return }
+                asked = Date()
                 try? await s.send(.string("ping"))
             }
         }

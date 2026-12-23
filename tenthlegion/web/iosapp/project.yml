@@ -26,6 +26,7 @@ targets:
       - LinkAppShared.swift
       - CrashReporter.swift
       - DeviceSense.swift
+      - KeepAlive.swift
       - Front.swift
       - PublicShell.swift
       - Onboarding.swift

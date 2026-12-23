@@ -80,6 +80,13 @@ for a while instead of dispatching less, and when the computer gets bigger the l
  record was cleared and the panel then blamed an outside SIGSTOP. resume keeps the record while the process tree
  cannot be read; a round without a process table does nothing. A pause for a low weekly quota is judged again by a
  fresh reading of the account signed in now (requota); one that also waits for a job keeps waiting for it.
+ 17. What he handed over himself goes first and stops last. Of the 129 times his were frozen on 12/22-23, 76 stood beside a running job only
+ marked urgent, 10 beside a lower one, 18 more were only short of room for one MORE. Now: while a lower agent runs, his
+ keep going, also when severe (that one stops first, his the round after); with none left his stop only for a Mac short
+ in itself (judge at need 0). A start of his that has no room freezes running lower agents for it (step_back), counts
+ HIS_NEED beside the whole reserve and never waits for a storm longer than HIS_WAIT_SEC. Those frozen for it
+ are never ended for it (park_after): they go on in the same process. It still waits while memory is under the
+ reserve and freezing gives too little back: a SIGSTOP returns nothing by itself.
  3. A job about to start while the machine is tight does not launch its claude yet (admit, called by the worker):
  it waits as a held start and is released like a paused one. A new agent is the costliest moment (claude plus
  its MCP servers), so holding it frees real memory where freezing a running one cannot.
@@ -956,11 +963,26 @@ def asked_at(job) -> float:
         return 0.0
 
 
+def his(job) -> bool:
+    """He handed JOB over himself (docstring 17). `urgent` alone is not that: most urgent jobs are the overseer's or continuations."""
+    return bool(asked_at(job)) and not job.get("standing") and not initiative(job)
+
+
+def lower(job) -> bool:
+    """JOB makes way for his: not his, he is not at it right now, and it is not there to bring the load down."""
+    return not his(job) and not at_hand(job) and not relief(job)
+
+
 def fresh(job, now=None) -> bool:
-    """He handed JOB over himself within FRESH_SEC and it has not begun: it goes before older urgent work, past the open cap, and is held
- only while the Mac is truly short (10:59 mcps ninth behind eight urgent ones from 01:00-10:33, 11:55 machine-setup at the cap)."""
-    at = asked_at(job)
-    return bool(at) and not (job.get("started") and begun(job)) and (time.time() if now is None else now) - at <= FRESH_SEC
+    """He handed JOB over himself and it has not begun: it goes before all other work, past the open cap, and is held only while the Mac is truly short (10:59 mcps ninth
+ behind eight urgent ones from 01:00-10:33, 11:55 machine-setup at the cap). However long it has waited: it lost its place
+ after half an hour until 12/23."""
+    return his(job) and not (job.get("started") and begun(job))
+
+
+def lately(job, now=None) -> bool:
+    """His, handed over within FRESH_SEC: of several of his the one he asked for last stops last (RESEARCH 3)."""
+    return his(job) and (time.time() if now is None else now) - asked_at(job) <= FRESH_SEC
 
 
 COMING_SEC = 300.0            # from being let go to the first event of its session: longer, and it is no start any more
@@ -1011,7 +1033,9 @@ def present_words(text) -> str:
 
 HOT_DEADLINE_SEC = 48 * 3600   # a hard deadline this close: the matter is urgent
 CHASE_SEC = 2 * 3600            # his own words on the matter this recently: he is chasing it
-FRESH_SEC = float(os.environ.get("DISPATCH_FRESH_MIN") or 30) * 60   # he handed it over this recently: first in line
+FRESH_SEC = float(os.environ.get("DISPATCH_FRESH_MIN") or 30) * 60   # he handed it over this recently: stopped last of his
+HIS_NEED = JOB_CLAMP[0]         # beside the whole reserve, for a start of his: a new agent's median first 10 min is 280 MB
+HIS_WAIT_SEC = 120.0            # his start waits this long for a storm / load to pass once nothing lower runs, never for less memory
 WAIT_PAST_SEC = 24 * 3600       # the held starts the told waiting time is read from
 TICK_SEC = 15                   # the dispatch watcher runs tick this often (core/ops.py)
 ZONES = {w.lower(): tz for key, tz in (("patterns.governor.zone_beijing", "Asia/Shanghai"),
@@ -1172,7 +1196,7 @@ def kept(active) -> set:
     """Ids of the pinned jobs that stay at full speed while tight: at most PIN_FULL, strongest pin first, then the
  oldest. The rest are lowered and frozen like any other (six jobs
  pinned at once by an urgent mark / the user asked within two hours, swap 86 %, load 81 on 10 cores, and the governor did nothing)."""
-    pins = sorted((j for j in active if pinned(j)), key=lambda j: (pin_rank(j), j.get("started") or j["created"]))
+    pins = sorted((j for j in active if pinned(j)), key=lambda j: (not his(j), pin_rank(j), j.get("started") or j["created"]))
     return {j["id"] for j in pins[:PIN_FULL]}
 
 
@@ -1459,7 +1483,7 @@ def holds_place(job, table) -> bool:
 def full(job, jobs, table, total=None, more=0) -> bool:
     """Would opening JOB pass the cap, with MORE opened in this same tick? A frozen one is open already: going on adds
  nothing. One place past the cap is kept for a job he is waiting on at hand or one that brings the load down."""
-    if is_open(job, table) or rush(job) or fresh(job):
+    if is_open(job, table) or rush(job) or his(job):
         return False
     n = more + sum(1 for j in jobs if j["id"] != job["id"] and holds_place(j, table))
     return n >= open_cap(total) + (at_hand(job) or relief(job))
@@ -1488,8 +1512,10 @@ def fits(d, job_id, measure=snapshot, table=None):
         return False, i18n.t("server.gov.open_full", cap=open_cap(), n=ahead + 1) + told("server.gov.open_full")
     snap = measure()
     verdict, why = judge(snap, START_NEED)
-    fits_in = judge(with_starts(snap, starting(jobs, job_id) + 1), 0)[0]
-    ok = fits_in == "room" and (not ahead or rush(me)) or go_now(me, fits_in, jobs, keys)
+    n = starting(jobs, job_id)
+    fits_in = his_fit(me, snap, n, jobs, tbl) if his(me) else judge(with_starts(snap, n + 1), 0)[0]
+    first = rush(me) and (his(me) or not any(fresh(j) and waiting(j) for j in jobs if j["id"] != job_id))
+    ok = fits_in == "room" and (not ahead or first) or go_now(me, fits_in, jobs, keys)
     if ok:
         return True, i18n.t("server.gov.fits_urgent") if urgent(me) else why
     if verdict == "tight" or urgent(me) and fits_in == "tight":
@@ -1531,6 +1557,40 @@ def wait_told(jobs, key, now=None) -> str:
     return i18n.t("server.gov.wait_about", mins=max(1, round(m / 60)), n=len(w), secs=int(TICK_SEC))
 
 
+def his_fit(job, snap, n, jobs, table, now=None) -> str:
+    """The verdict on a start of his with N others still starting: HIS_NEED for its own, the reserve untouched. A storm, paging or
+ load that does not go away with every lower agent stopped comes from elsewhere: past HIS_WAIT_SEC it goes all the same,
+ unless the Mac is in danger (severe_why) or memory is short."""
+    s = dict(with_starts(snap, n), avail=snap["avail"] - n * START_NEED - HIS_NEED)
+    got = judge(s, 0)[0]
+    if got != "tight" or s["avail"] < reserve(s) or severe_why(s) or lag_short(s):
+        return got
+    since = (job.get("paused") or {}).get("since_ts")
+    long = since and (time.time() if now is None else now) - since >= HIS_WAIT_SEC
+    return "hold" if long and not any(running_lower(j, table) for j in jobs) else got
+
+
+def running_lower(job, table) -> bool:
+    """A lower agent at work, one his could take the place of."""
+    return job["status"] in ("queued", "running") and not paused(job) and lower(job) and job.get("claude_pid") in table \
+        and not stopped_ext(job, table)
+
+
+def step_back(jobs, table, short, now=None) -> list:
+    """Running lower agents to freeze so a start of his gets room: those only waiting for a result first, then the lowest tier,
+ newest first; as many as hold SHORT bytes, all of them when SHORT is None (load, a storm). Frozen only, never ended for it
+ (park_after): a stopped agent's pages age into the inactive ones, which count as available."""
+    can = sorted((j for j in jobs if running_lower(j, table)), key=lambda j: j.get("started") or j["created"], reverse=True)
+    can.sort(key=lambda j: (not only_waits(j, table, now), urgent(j), -tier(j)))
+    out = []
+    for j in can:
+        if short is not None and short <= 0:
+            break
+        out.append(j)
+        short = None if short is None else short - footprint(j["claude_pid"], table, j["id"])["rss"]
+    return out
+
+
 def go_now(job, fits_in, jobs, keys) -> bool:
     """a job he handed over now (urgent) starts whenever its start leaves the Mac short of nothing (FITS_IN, the
  verdict with its own and every pending start counted, is not tight), not only with the margin queued work waits for;
@@ -1539,7 +1599,7 @@ def go_now(job, fits_in, jobs, keys) -> bool:
     rank = pinned if pinned(job) else urgent         # an urgent one counts only the urgent ones running beside it
     running = sum(1 for j in jobs if j["id"] != job["id"] and rank(j) and j["status"] == "running" and not paused(j)
                   and j.get("claude_pid"))
-    return (urgent(job) and fits_in != "tight" and (running < PIN_FULL or fresh(job)) and not any(
+    return (urgent(job) and fits_in != "tight" and (running < PIN_FULL or his(job)) and not any(
         j["id"] != job["id"] and urgent(j) and waiting(j)
         and keys[j["id"]]["key"] < keys[job["id"]]["key"] for j in jobs))
 
@@ -1547,12 +1607,16 @@ def go_now(job, fits_in, jobs, keys) -> bool:
 def make_way(frozen, snap, starting_n, job, at_cap=False) -> list:
     """Frozen agents to end now (session kept) so JOB, urgent, can start: a SIGSTOP keeps all of an agent's memory and
  its place in the open count (jobhunt 2, 1176 MB). Unpinned, not urgent, largest first; one for a place
- (AT_CAP), else as many as its start needs in memory; [] when that would still not make room."""
-    can = sorted((j for j in frozen if j["id"] != job["id"] and j["paused"].get("kind") == "run" and not urgent(j)
-                  and not pinned(j)), key=lambda j: -(j["paused"].get("rss_mb") or 0))
+ (AT_CAP), else as many as its start needs in memory; [] when that would still not make room. Never for a job he handed
+ over: for that others are only frozen (step_back)."""
+    if his(job):
+        return []
+    can = sorted((j for j in frozen if j["id"] != job["id"] and j["paused"].get("kind") == "run"
+                  and not urgent(j) and not pinned(j) and not j["paused"].get("way")),
+                 key=lambda j: -(j["paused"].get("rss_mb") or 0))
     if at_cap:
         return can[:1]
-    gone, s = [], with_starts(snap, starting_n + 1)
+    gone, s = [], dict(snap, avail=snap["avail"] - starting_n * START_NEED - START_NEED)
     for j in can:
         if not mem_tight(s, 0):
             break
@@ -1571,7 +1635,7 @@ def in_line(jobs, asking="") -> dict:
  on record yet but is about to wait, so it stands in the line as well."""
     held = lambda j: "line" if j["id"] == asking or waiting(j) else "other" if paused(j) else ""   # noqa: E731
     return lineup.order([j for j in jobs if j["id"] == asking or j["status"] in ("queued", "running")],
-                        lambda j: (0 if at_hand(j) else 1 if fresh(j) else 2, not pinned(j), tier(j)), held)
+                        lambda j: (0 if at_hand(j) else (1 if lately(j) else 2) if fresh(j) else 3 if his(j) else 4, not pinned(j), tier(j)), held)
 
 
 def waiting(job) -> bool:
@@ -1847,8 +1911,11 @@ def emergency(d, why, table=None) -> list:
     lines, jobs = [], _jobs(d)
     keep = kept([j for j in jobs if j["status"] in ("queued", "running") and not paused(j) and not stopped_ext(j, tbl)
                  and j.get("claude_pid") in tbl])
+    out = [j for j in jobs if j["status"] in ("queued", "running") and not paused(j) and j.get("claude_pid") in tbl]
+    others = any(map(his, out)) and any(running_lower(j, tbl) for j in out)     # his stop only once nothing lower runs (next round)
     for job in jobs:
-        if job["status"] not in ("queued", "running") or paused(job) or job["id"] in keep or stopped_ext(job, tbl):
+        if job["status"] not in ("queued", "running") or paused(job) or stopped_ext(job, tbl) or (
+                his(job) if others else False) or job["id"] in keep and not (others and lower(job)):
             continue
         if not job.get("claude_pid") or job["claude_pid"] not in tbl:
             continue
@@ -1908,18 +1975,22 @@ def yield_lane(job_id, table):
 
 
 def pause(d, job, why, table) -> dict:
-    """Freeze JOB, its record written first: a stop nothing on record explains is never let go by itself."""
+    """Freeze JOB, its record written first: a stop nothing on record explains is never let go by itself.
+ `way` on the record: the start of his it makes room for (step_back)."""
     fp = footprint(job.get("claude_pid"), table, job["id"])
     out = _mark(d, job["id"], paused={"since": now_iso(), "since_ts": time.time(), "why": why, "kind": "run",
-                                      "rss_mb": round(fp["rss"] / (1 << 20)), "told": False})
+                                      "rss_mb": round(fp["rss"] / (1 << 20)), "told": False,
+                                      **({"way": job["_way"]} if job.get("_way") else {})})
     freeze(job.get("claude_pid"), fp["pids"], table)
     yield_lane(job["id"], table)
     return out
 
 
 def park_after(job) -> float:
-    """Seconds JOB may stay frozen before its session is ended: making way for another job is known to take long."""
-    return MAKE_WAY_PARK_SEC if (job.get("paused") or {}).get("for") else PARK_AFTER_SEC
+    """Seconds JOB may stay frozen before its session is ended: making way for another job is known to take long. Never for one
+ frozen to let a start of his in (`way`): it goes on by itself in the same process."""
+    p = job.get("paused") or {}
+    return float("inf") if p.get("way") else MAKE_WAY_PARK_SEC if p.get("for") else PARK_AFTER_SEC
 
 
 def park_due(job, table, now) -> bool:
@@ -2148,12 +2219,19 @@ def decide(snap, jobs, table, now, last_action):
     burning |= {k for k, fp in fps.items() if fp["rss"] >= HOG_FRAC * snap["total"]} if short_mem else set()
     # Priority is a tie breaker, never immunity when a job itself is burning CPU
     # or the foreground has stalled. Preserve progress among idle waiters.
+    mine, under = {j["id"] for j in active if his(j)}, {j["id"] for j in active if lower(j)}
     if lag_short(snap) or snap["level"] >= 4 or paging_of(snap) >= PAGING_FULL:
         keep = set()
     elif verdict == "tight":
         keep -= burning
         if len(keep) == len(active) and (lagging(snap) or mem_tight(snap, need)):
             keep = set()
+    if verdict == "tight" and mine:                  # while a lower one runs, his do not stop, not even severe: that one goes
+        if under:                                    # this round, his the next if it was not enough
+            keep, burning = (keep - (under if under <= keep else set())) | mine, burning - mine
+        elif not severe_why(snap) and judge(snap, 0)[0] != "tight":   # short only of room for one MORE (RESEARCH 3, 2.8 GB
+            keep = keep | mine                               # of 2.4 kept, nothing lower running): no reason to stop his
+            burning -= mine
     if snap["level"] < 4 and not snap.get("starve"):
         up = {j["id"] for j in active if coming(j, now)}
         keep, burning = keep | up, burning - up
@@ -2165,22 +2243,23 @@ def decide(snap, jobs, table, now, last_action):
             if j.get("demoted") and (verdict == "room" or j["id"] in keep and j["id"] not in burning)]
     shut = lambda j: full(j, jobs, table, snap["total"])
     keys = in_line(jobs) if frozen else {}
-    first = sorted((j for j in frozen if not shut(j)), key=lambda j: (not pinned(j), pin_rank(j) if pinned(j) else 0, keys[j["id"]]["key"]))   # at the cap only those open go on
+    first = sorted((j for j in frozen if not shut(j)), key=lambda j: (not (his(j) or at_hand(j)), not pinned(j), pin_rank(j) if pinned(j) else 0, keys[j["id"]]["key"]))   # at the cap only those open go on
     turn = lambda j, why: i18n.t("server.line.turn", why=why, line=lineup.why(keys[j["id"]], now))   # noqa: E731
     outside = any(stopped_ext(j, table) for j in live)
     if not snap.get("starve") and not lag_short(snap) and snap["level"] < 4 and paging_of(snap) < PAGING_FULL:
         n0 = starting(jobs, now=now)
         for j in sorted((j for j in frozen if urgent(j) and j["paused"].get("kind") in ("start", "park", "run")),
-                        key=lambda j: (j["paused"].get("kind") == "start" or begun(j), keys[j["id"]]["key"])):
+                        key=lambda j: (not his(j), j["paused"].get("kind") == "start" or begun(j), keys[j["id"]]["key"])):
             if j["paused"].get("kind") == "run":     # frozen: its memory is still held, going on takes none 
                 if not begun(j):                     # stopped while coming up (the Mac was starving): its start goes on now
                     return out + [("resume", j, turn(j, i18n.t("server.gov.fits_urgent")))], verdict, why
-                if now - j["paused"].get("since_ts", now) < MIN_PAUSE_SEC or verdict == "tight":
+                calm = judge(snap, 0)[0] if his(j) else verdict      # as it is stopped: not for want of room for one more
+                if now - j["paused"].get("since_ts", now) < MIN_PAUSE_SEC or calm == "tight":
                     break
-                if go_now(j, verdict, jobs, keys):
+                if go_now(j, calm, jobs, keys):
                     return out + [("resume", j, turn(j, i18n.t("server.gov.fits_urgent")))], verdict, why
                 break
-            fits_in = judge(with_starts(snap, n0 + 1), 0)[0]
+            fits_in = his_fit(j, snap, n0, jobs, table, now) if his(j) else judge(with_starts(snap, n0 + 1), 0)[0]
             if not shut(j) and go_now(j, fits_in, jobs, keys):
                 return out + [("release" if j["paused"]["kind"] == "start" else "resume", j,
                                turn(j, i18n.t("server.gov.fits_urgent")))], verdict, why
@@ -2188,6 +2267,13 @@ def decide(snap, jobs, table, now, last_action):
                    make_way(frozen, snap, n0, j) if mem_tight(with_starts(snap, n0 + 1), 0) else [])
             if way:
                 return out + [("park", v, i18n.t("server.gov.fits_urgent")) for v in way], verdict, why
+            if his(j) and fits_in == "tight":
+                room = snap["avail"] - n0 * START_NEED - HIS_NEED - reserve(snap)
+                due = sum((v["paused"].get("rss_mb") or 0) << 20 for v in frozen if v["paused"].get("way") == j["id"]
+                          and now - v["paused"].get("since_ts", now) < ACT_GAP_SEC)      # frozen for it just now: its pages are still ageing
+                back = step_back(jobs, table, None if room >= 0 else -room - due, now)
+                if back:
+                    return out + [("pause", dict(v, _way=j["id"]), i18n.t("server.gov.his_place", label=_label(j))) for v in back], verdict, why
             break                                    # the first urgent one waits for room; none slips past it
     if verdict != "tight" and (outside or now - last_action < ACT_GAP_SEC or any(a == "heavy" for a, _, _ in holds)):
         return out, verdict, why
@@ -2213,7 +2299,7 @@ def decide(snap, jobs, table, now, last_action):
     floor = 0 if snap.get("starve") or snap["level"] >= 4 else MIN_ACTIVE
     if verdict == "tight" and len(active) > floor and victims:
         heavy = line[0]                              # freezing the simulator holder stalls everyone queued behind it
-        order = sorted(victims, key=lambda j: (j["id"] != heavy, j["id"] in burning, not pinned(j), tier(j),
+        order = sorted(victims, key=lambda j: (not lately(j, now), -asked_at(j) if lately(j, now) else 0, j["id"] != heavy, j["id"] in burning, not pinned(j), tier(j),
                                                j.get("started") or j["created"]),
                        reverse=True)                 # the load itself first, then unpinned; pins past PIN_FULL after them
         # freeze until enough (load 434, one agent per 45 s): down to capacity, all of them when severe

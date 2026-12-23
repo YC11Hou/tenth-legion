@@ -85,6 +85,16 @@ generate() {  # team bundle origin session
   cd "$BUILD"
   TENTHLEGION_TEAM="$1" TENTHLEGION_BUNDLE="$2" TENTHLEGION_ORIGIN="$3" TENTHLEGION_SESSION="$4" \
     TENTHLEGION_APP_ENTITLEMENTS="$app_ent" TENTHLEGION_NOTIFY_ENTITLEMENTS="$notify_ent" xcodegen generate --quiet
+  keepalive "$2"
+}
+
+# KeepAlive.swift: only a build that cannot have push (free Apple ID, simulator) stays running in the background to show
+# its own notifications. Never the App Store / TestFlight project: audio for this purpose breaks App Review 2.5.4.
+keepalive() {  # bundle
+  [ "$PUBLIC" != 1 ] && [ "$MODE" != "--project" ] && [ "${TENTHLEGION_IOS_ENTITLEMENTS:-0}" != 1 ] || return 0
+  plutil -replace UIBackgroundModes -json '["remote-notification","audio","fetch"]' Info.plist
+  plutil -replace BGTaskSchedulerPermittedIdentifiers -json "[\"$1.refresh\"]" Info.plist
+  plutil -replace JVKeepAlive -string 1 Info.plist
 }
 
 [ "$PUBLIC" != 1 ] || [ "$MODE" != device ] || missing "TENTHLEGION_IOS_PUBLIC=1 is for release.sh and the simulator, never the phone's dev install"

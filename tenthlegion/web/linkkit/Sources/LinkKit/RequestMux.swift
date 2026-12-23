@@ -72,9 +72,9 @@ public final class RequestMux: @unchecked Sendable {
     }
 
     /// Fails every open request (socket lost, unpaired).
-    public func failAll(_ error: Error) {
+    public func failAll(_ error: Error, tellBase: Bool = false) {
         lock.lock(); let ids = Array(open.keys); lock.unlock()
-        ids.forEach { finish($0, error: error, tellBase: false) }
+        ids.forEach { finish($0, error: error, tellBase: tellBase) }
     }
 
     /// Feed every payload from the Base here; returns true when it was a response op.

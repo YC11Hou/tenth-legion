@@ -52,8 +52,11 @@ final class LinkHub {
         client.onReady = { [weak self] in self?.hello() }
         client.onMessage = { [weak self, weak mux] payload in
             if mux?.handle(payload) == true { return }
-            if payload["op"] as? String == "bye" {
-                DispatchQueue.main.async { self?.wipe(why: payload["why"] as? String ?? "removed") }
+            switch payload["op"] as? String {
+            case "bye": DispatchQueue.main.async { self?.wipe(why: payload["why"] as? String ?? "removed") }
+            case "notify": DispatchQueue.main.async { self?.notice(payload) }
+            case "keepalive": DispatchQueue.main.async { KeepAlive.shared.set(payload["on"] as? Bool ?? true) }
+            default: break
             }
         }
         self.client = client
@@ -100,13 +103,15 @@ final class LinkHub {
 
     func setForeground(_ on: Bool) {
         foreground = on
-        if on { client?.reconnectNow(); client?.probe(within: 2) }     // a socket iOS killed is found now, not by the first request
+        // a socket iOS killed is found now, not by the first request; one kept alive in the background pings less often
+        if on { client?.reconnectNow(staleAfter: KeepAlive.shared.on ? KeepAlive.pingEvery + 30 : 20); client?.probe(within: 2) }
         send(["op": "fg", "on": on])
     }
 
     private func hello() {
         let version = LinkApp.info["CFBundleShortVersionString"] as? String ?? "?"
-        send(["op": "hello", "app": "ios/\(version)", "os": "iOS \(UIDevice.current.systemVersion)", "fg": foreground])
+        send(["op": "hello", "app": "ios/\(version)", "os": "iOS \(UIDevice.current.systemVersion)", "fg": foreground,
+              "local": KeepAlive.allowed])
         sendPush()
     }
 
@@ -116,10 +121,40 @@ final class LinkHub {
         send(["op": "push", "token": token, "env": env == "development" ? "sandbox" : "production", "topic": topic])
     }
 
-    private func send(_ op: [String: Any]) {
+    func send(_ op: [String: Any]) {
         guard let client else { return }
         Task { try? await client.send(op) }
     }
+
+    private func notice(_ payload: [String: Any]) {
+        LocalNotice.show(payload) { [weak self] shown, why in
+            DispatchQueue.main.async {
+                var op = KeepAlive.shared.stats()
+                op["op"] = "notified"
+                op["id"] = payload["id"] as? String ?? ""
+                op["shown"] = shown
+                op["why"] = why
+                self?.send(op)
+            }
+        }
+    }
+
+    // MARK: the page while the app is kept alive in the background
+
+    private(set) var parked = false
+    private var whenBack: [() -> Void] = []
+
+    /// Parked: the page's open requests (its event stream above all) end and new ones wait until he is back, so the
+    /// background costs one quiet socket and no page traffic.
+    func park(_ on: Bool) {
+        parked = on
+        if on { mux?.failAll(LinkError.notConnected, tellBase: true); return }
+        let go = whenBack
+        whenBack = []
+        go.forEach { $0() }
+    }
+
+    func afterParked(_ go: @escaping () -> Void) { parked ? whenBack.append(go) : go() }
 }
 
 /// Cold start: every open fetched ~1.6 MB of page files through the
@@ -286,6 +321,14 @@ final class LinkSchemeHandler: NSObject, WKURLSchemeHandler {
             return
         }
         let hub = LinkHub.shared
+        if hub.parked {
+            let key = ObjectIdentifier(task)
+            waiting.insert(key)
+            return hub.afterParked { [weak self] in
+                guard let self, self.waiting.remove(key) != nil else { return }
+                self.webView(webView, start: task)
+            }
+        }
         guard hub.mux != nil else { return fail(task, NSURLErrorNotConnectedToInternet) }
         switch hub.state {
         case _ where held, .connecting, .idle, .relayDown:
