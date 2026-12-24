@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Tenth Legion's own hands on the ledger of what the user handed over (overseer/ledger.py).
+"""AI Legion's own hands on the ledger of what the user handed over (overseer/ledger.py).
 
  cli.py list [--all] the index, one line per matter
  cli.py show ID one matter in full: his words, requirements, proofs, dispatch chain
@@ -148,7 +148,7 @@ def main(argv=None):
             it = ledger.update(a.id, lambda x: x.update(next=None if a.who == "none" else {"who": a.who, "what": ledger._clip(a.what, 80)}), wake=True)
         elif a.cmd == "close":
             it = ledger.close(a.id, a.why)
-            keeper.tell(a.id, "done@" + it["closed"]["at"][:16], None)      # Tenth Legion closed it in a turn: it says so itself
+            keeper.tell(a.id, "done@" + it["closed"]["at"][:16], None)      # AI Legion closed it in a turn: it says so itself
         elif a.cmd == "reopen":
             it = ledger.reopen(a.id, a.why)
         elif a.cmd == "unlink":

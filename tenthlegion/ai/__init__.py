@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: MIT
-"""Which AI runs each part of Tenth Legion: one setting, one interface, one adapter per runtime.
+"""Which AI runs each part of AI Legion: one setting, one interface, one adapter per runtime.
 
 Call is the shared operation. bin selects either the default Claude executable or a role entry point.
-The latter accepts Tenth Legion requests and older executable clients. See runtime.py for the boundary.
+The latter accepts AI Legion requests and older executable clients. See runtime.py for the boundary.
 
  role what runs on it
  chat the conversation, incognito rooms, heartbeat rounds, connection pings
- dispatch agents that work inside a project (and Tenth Legion's own duty steps)
+ dispatch agents that work inside a project (and AI Legion's own duty steps)
  judge small questions: routing, titles, message screening, acceptance, progress briefs, voice quick answers
 
 See README.md for the capability table and how to add a provider.

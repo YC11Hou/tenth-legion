@@ -10,10 +10,13 @@ A pass whose window the service missed is skipped that day. Each pass is a detac
 restart) logging to tests/private/logs/nightly-<time>.log; state in state/nightly_tests.json. A failure is reported
 once, after quiet hours end; a green pass only logs a line. A failed night is followed, still inside its window, by the
 search for the commit that broke each benchmark and one repair job per such commit (core/nightfix.py); the report waits for it.
+Dispatched work goes first: a pass neither starts nor goes on while a job waits for room (`yields`);
+one that runs is ended, not paused, and what it had not finished is run again once there is room, inside its window.
 """
 import fcntl
 import os
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -54,6 +57,9 @@ def outcome(text):
 RETRIES = 3                     # re-runs of groups that left no result, per pass and night
 NATIVE = {"33"}                 # simulator benchmarks: re-run only once runlock.native_hold says there is room
 NATIVE_LOOK_S = 60              # how often the room for them is looked at: at night it comes and goes within minutes (12/23: 4.9 to 3.3 GB)
+SETTLE_S = 10 * 60              # after a start of the service the jobs held over it go first (the day pass took 2.7 GB in the first second)
+END_S = 10                      # a pass told to end sweeps its own benchmarks within this, else it is killed
+WAITED_S = 60                   # a job in the line this long ends a pass that runs
 NATIVE_LEFT_S = 45 * 60         # a re-run with the simulators (33) starts only this long before the window ends: never into his morning
 
 
@@ -69,6 +75,8 @@ class Nightly(threading.Thread):
         super().__init__(name="nightly-tests", daemon=True)
         self.cfg, self.channels, self.every = cfg, channels, every
         self.conf = {**DEFAULTS, **(cfg.get("nightly_tests") or {})}
+        self.alone = bool(os.environ.get("TENTHLEGION_NO_SETTINGS"))      # a test: never held by the live line of jobs
+        self.born = 0.0 if self.alone else time.time()
 
     def run(self):
         while True:
@@ -105,6 +113,57 @@ class Nightly(threading.Thread):
     def room(self):
         return batchguard.may_start("nightly", 3 * 3600)[0]
 
+    def line(self):
+        """(dispatched jobs waiting for room, memory pressure level), (None, 1) when it cannot be read."""
+        if self.alone:
+            return [], 1
+        where = str(WORKSPACE / "tenthlegion" / "dispatch")
+        try:
+            if where not in sys.path:
+                sys.path.insert(0, where)
+            import dispatch
+            import governor
+            live = dispatch.jobs_named([j["id"] for j in dispatch.job_index() if j.get("status") in ("queued", "running")])
+            level = int(governor._sysctl("kern.memorystatus_vm_pressure_level", "1") or 1)
+            return [dict(j, his=governor.his(j)) for j in live if governor.waiting(j) and not governor.initiative(j)], level
+        except Exception:                        # noqa: BLE001 (unreadable: a start waits, a pass that runs goes on)
+            log.exception("nightly tests: the line of jobs could not be read")
+            return None, 1
+
+    def yields(self, name, running=False):
+        """Why pass NAME makes way for dispatched work, '' when it need not: by day for any job in the line and for a
+ memory warning, at night only for one the user handed over himself."""
+        if not running and time.time() - self.born < SETTLE_S:
+            return "the service has just started"
+        jobs, level = self.line()
+        if jobs is None:
+            return "" if running else "the line of jobs cannot be read"
+        now = time.time()
+        jobs = [j for j in jobs if (name == "day" or j["his"]) and (not running or now - ((j.get("paused") or {}).get("since_ts") or now) >= WAITED_S)]
+        if jobs:
+            return f"{len(jobs)} job(s) wait for room, first {jobs[0]['id']}"
+        return "memory pressure warning" if name == "day" and level >= 2 else ""
+
+    def end(self, pid):
+        """End a pass with everything it started, stopped or not: its memory comes back, which a pause never gives."""
+        import heavylock                         # tenthlegion/dispatch/, on the path since line
+        pids = heavylock._tree(pid)
+        for sig, group in ((signal.SIGTERM, [pid]), (signal.SIGCONT, pids)):
+            for p in group:
+                self.kill(p, sig)
+        t = time.time() + END_S
+        while time.time() < t and alive(pid):
+            time.sleep(0.2)
+        for p in pids if alive(pid) else []:
+            self.kill(p, signal.SIGKILL)
+
+    @staticmethod
+    def kill(pid, sig):
+        try:
+            os.kill(pid, sig)
+        except OSError:
+            pass
+
     def tick(self, now=None):
         now = now or datetime.now(self.tz)
         STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -122,7 +181,7 @@ class Nightly(threading.Thread):
             st = self.follow(st, now, state, end, window, keys)
             today = now.strftime("%Y-%m-%d")
             if window and keys and st.get("date") != today \
-                    and (st.get("finished") or not st.get("pid")) and self.room():
+                    and (st.get("finished") or not st.get("pid")) and self.room() and not self.yields(name):
                 st = self.start_run(name, keys, today, now)
                 state[name] = st
                 write_json(STATE_FILE, state)
@@ -138,7 +197,12 @@ class Nightly(threading.Thread):
         if st.get("pid") and not st.get("finished") and not run.get("closed"):
             path = WORKSPACE / run["log"]
             if run.get("keys") and alive(run["pid"]):
-                return st
+                why = self.yields(st.get("pass", "night"), running=True)
+                if not why:
+                    return st
+                log.info("nightly tests %s ended to make way: %s", st.get("pass"), why)
+                self.end(run["pid"])
+                run["yielded"] = st["held"] = why
             text = path.read_text(errors="replace") if path.exists() else ""
             res = outcome(text)
             if not run.get("keys") and res is None and alive(run["pid"]):
@@ -150,11 +214,14 @@ class Nightly(threading.Thread):
             missing = [k for k in st.get("missing", run.get("keys", [])) if k not in done] \
                 if not (res and res[0] and not rows) else []      # only quiet-hours skips: nothing is missing
             failed = [k for k, passed in rows.items() if not passed]
-            if not res and not missing:
+            if not res and not missing and not run.get("yielded"):
                 failed.append("(the run ended without a summary)")
             run.update(closed=stamp, missing=missing)
             if not rows and set(re.findall(r"^run: (\d+)-\S+ DEFERRED: ", text, re.M)) >= set(run.get("keys") or ["?"]):
                 run["deferred"] = True           # the room was gone again by the time it started: no try was made
+            if run.get("yielded"):               # made way: what it had not finished is no failure and costs no try
+                run["deferred"] = True
+                failed = [k for k in failed if k in nightfix.results(text) or k in dict(nightfix.DONE_RE.findall(text))]
             st.update(missing=missing, incomplete=bool(missing), ok=False,
                       failed=list(dict.fromkeys(st.get("failed", []) + failed)),
                       lines=(st.get("lines", []) + (res[2] if res else []))[:8])
@@ -171,7 +238,7 @@ class Nightly(threading.Thread):
             left = (now.replace(hour=int(end[:2]), minute=int(end[3:]), second=0, microsecond=0) - now).total_seconds()
             if pending and window and st["date"] == now.date().isoformat() and len([r for r in st.get("retries", []) if not r.get("deferred")]) < RETRIES \
                     and ("33" not in pending or left >= NATIVE_LEFT_S):
-                if now.timestamp() >= st["retry_at"] and self.room():
+                if now.timestamp() >= st["retry_at"] and self.room() and not self.yields(st["pass"]):
                     hold = self.native_hold() if NATIVE & set(pending) else ""
                     if hold:                     # no room for the simulators yet: never burn a retry on a sure deferral
                         if not st.get("held"):

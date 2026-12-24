@@ -22,7 +22,7 @@ from pathlib import Path
 MATCHER = "Agent|Task|Workflow"
 MOD = Path(__file__).resolve().with_name("submodel-mod")
 KEPT = ("web-fetch", "fork")        # the page reader keeps its small model; a fork always runs on its parent's
-CODEX = "Blocked by Tenth Legion: do not name a model for a helper. Call spawn_agent again without `model`: it then runs on the strongest model of this account."
+CODEX = "Blocked by AI Legion: do not name a model for a helper. Call spawn_agent again without `model`: it then runs on the strongest model of this account."
 
 
 QUOTED = r"""(?P<q>['"`])(?P<model>%s)(?P=q)"""
@@ -44,7 +44,7 @@ def mod_env(env=None) -> dict:
 
 
 def env(base=None) -> dict:
-    """Both variables of a session that may start subagents. Every such session in Tenth Legion gets these and merge or flags."""
+    """Both variables of a session that may start subagents. Every such session in AI Legion gets these and merge or flags."""
     return {"CLAUDE_CODE_SUBAGENT_MODEL": "opus", **mod_env(base)}
 
 

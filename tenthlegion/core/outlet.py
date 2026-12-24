@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: MIT
-"""The one way out for every line Tenth Legion pushes by itself (M0191, 2026-12-22): what it is comes from where it was written.
+"""The one way out for every line AI Legion pushes by itself (M0191, 2026-12-22): what it is comes from where it was written.
 
 quiet.py knows a line by the template that wrote it and pushes what it does not know, so each new line leaked once before
 a rule for it existed (16 pushes of 12/22, 9 with receipts, paths, requirement lists or his own words in them). Here:
 
 1. The writer of a line says what it is: result, ask, process, message return a Line (a str with a `kind`).
- process: Tenth Legion's own work, kept in held.jsonl. ask: his decision or step, never held. message: someone else's words
+ process: AI Legion's own work, kept in held.jsonl. ask: his decision or step, never held. message: someone else's words
  or a figure he asked for (a new mail, a plan warning), passed on letter for letter.
 2. gate / report are the only exit. Whatever comes through is checked for what never belongs in his chat (faults:
  a path, an id, a command, a long quotation, a requirement list, a cut-off stub) by its form, not by its template.
@@ -177,10 +177,10 @@ def check(text: str, source: str = "", plain: str = "", asked: bool = False, who
 
 
 def gate(text, source: str = "", now=None):
-    """The text to push for a line Tenth Legion sends by itself, or None when it stays off the chat (held.jsonl has it)."""
+    """The text to push for a line AI Legion sends by itself, or None when it stays off the chat (held.jsonl has it)."""
     kind, plain = getattr(text, "kind", ""), getattr(text, "plain", "")
     if kind == "process":
-        quiet.keep(str(text), source, "process", "declared", why="Tenth Legion's own work, said by its writer")
+        quiet.keep(str(text), source, "process", "declared", why="AI Legion's own work, said by its writer")
         return None
     if kind == "message":
         return str(text)
@@ -190,7 +190,7 @@ def gate(text, source: str = "", now=None):
 
 
 def unwritten(job: dict) -> bool:
-    """Is finished JOB without a conclusion to tell him by? One that says nothing does for a step of Tenth Legion's own only."""
+    """Is finished JOB without a conclusion to tell him by? One that says nothing does for a step of AI Legion's own only."""
     told = job.get("told") or {}
     return not told or not (told.get("result") or told.get("ask") or own_step(job))
 
@@ -251,6 +251,6 @@ def report(job: dict, text: str, now=None):
 
 
 def own_step(job: dict) -> bool:
-    """Did Tenth Legion give JOB out by itself (the overseer, the patrol, a step taken back), not the user in a message?"""
+    """Did AI Legion give JOB out by itself (the overseer, the patrol, a step taken back), not the user in a message?"""
     return bool(job.get("pending_items") or job.get("pending_item") or job.get("standing")
                 or re.match(i18n.heard("patterns.outlet.own_step"), job.get("prompt") or ""))

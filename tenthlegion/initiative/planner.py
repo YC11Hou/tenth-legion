@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Iron law 1, what: the algorithm that works out everything Tenth Legion could usefully do for the user right now.
+"""Iron law 1, what: the algorithm that works out everything AI Legion could usefully do for the user right now.
 
  survey everything under way or coming up, from every source, not just the last conversation: dispatched jobs, the
  Timeline (done and planned), Reminders with dates, standing documents, mail and WeChat (sources.py: course
@@ -97,7 +97,7 @@ def reminder_lines(workspace):
     """Open items with dates in the important-items reminder list, the user's own list of what matters."""
     tool = Path(workspace) / "skills" / "reminders-date" / "list_reminders.swift"
     try:
-        r = subprocess.run(["swift", str(tool), localtz.setting("reminders_list", "Tenth Legion"), "14"], capture_output=True, text=True, timeout=60)
+        r = subprocess.run(["swift", str(tool), localtz.setting("reminders_list", "AI Legion"), "14"], capture_output=True, text=True, timeout=60)
         return r.stdout.strip().splitlines()[:80]
     except (OSError, subprocess.SubprocessError) as e:
         return [i18n.t("prompts.initiative.planner.no_reminders", squash=_squash(e, 80))]

@@ -36,7 +36,7 @@ const Convs = (() => {
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const enc = encodeURIComponent;
   const formNow = () => document.documentElement.dataset.form || (matchMedia("(max-width: 600px)").matches ? "phone" : "desktop");
-  const titleOf = (it) => (it && it.title) || (it && it.id === HOME ? "Tenth Legion" : t("ui.convs.newChatTitle"));
+  const titleOf = (it) => (it && it.id === HOME && (it.title || "AI Legion") === "AI Legion" ? t("ui.app.name") : (it && it.title) || t("ui.convs.newChatTitle"));
   const fail = (e) => { const m = (e && e.message) || String(e); if (typeof toast === "function") toast(m, true); else console.warn("[convs]", m); };
   const buzz = (k) => { try { hooks.buzz && hooks.buzz(k); } catch { /* optional */ } };
 
@@ -123,7 +123,7 @@ const Convs = (() => {
     } catch (e) {
       // The list API is out of reach (old service, network, restart): the main chat still shows, never an empty Recent.
       console.warn("[convs] list:", e.message);
-      if (!items.some((x) => x.id === HOME)) { items = order([{ id: HOME, title: "Tenth Legion" }, ...items]); paint(); changed(); }
+      if (!items.some((x) => x.id === HOME)) { items = order([{ id: HOME, title: "AI Legion" }, ...items]); paint(); changed(); }
       clearTimeout(timer); timer = setTimeout(load, 15000);
     }
     if (done) done(items.slice());
@@ -579,9 +579,9 @@ const Convs = (() => {
     if (panel.hits === null) return html + `<p class="cv-hint">${t("ui.convs.searchingMessages")}</p>`;
     if (panel.hits.length) {
       html += `<div class="cv-glabel">${t("ui.convs.messages")}<span class="cv-n">${panel.hits.length}</span></div><div class="cv-group">` + panel.hits.map((h) => {
-        const who = h.role === "user" ? t("ui.convs.you") + " · " : "";   // Tenth Legion is the one who answers anyway: its name beside a title often "Tenth Legion" only repeated it (12/18 C119)
+        const who = h.role === "user" ? t("ui.convs.you") + " · " : "";   // AI Legion is the one who answers anyway: its name beside a title often "AI Legion" only repeated it (12/18 C119)
         return `<button type="button" class="cv-hit" data-conv="${esc(h.conv)}" data-mid="${esc(h.id)}">`
-          + `<span class="cv-hl"><b>${esc(h.title || (h.conv === HOME ? "Tenth Legion" : t("ui.convs.newChatTitle")))}</b>${h.archived ? `<span class="cv-tag">${t("ui.convs.archived")}</span>` : ""}`
+          + `<span class="cv-hl"><b>${esc(titleOf({ id: h.conv, title: h.title }))}</b>${h.archived ? `<span class="cv-tag">${t("ui.convs.archived")}</span>` : ""}`
           + `<small>${who}${esc(rel(when(h.ts)))}</small></span><span class="cv-snip">${snip(h.snippet, h.at, q.length)}</span></button>`;
       }).join("") + "</div>";
     }

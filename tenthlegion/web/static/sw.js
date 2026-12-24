@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Service worker (README 4.2.16): only for opening the page. When Tenth Legion's Mac is out of reach the page itself cannot
+// Service worker (README 4.2.16): only for opening the page. When AI Legion's Mac is out of reach the page itself cannot
 // load (it is served by the Mac), so a navigation that fails, hangs or gets the relay's error page is answered with the
 // cached offline.html, which shows the offline banner and keeps a queue on the device. Nothing else is intercepted or
 // cached. The server stamps VERSION with offline.html's mtime, so a changed page installs a new worker.
@@ -39,7 +39,7 @@ self.addEventListener("push", (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch (err) { d = { body: e.data ? e.data.text() : "" }; }
   const conv = d.conv || "home", id = d.id || "";
-  const shown = self.registration.showNotification(d.title || "Tenth Legion", { body: d.body || t("ui.sw.newMessage"), tag: d.tag || "tenthlegion-" + conv,
+  const shown = self.registration.showNotification(d.title || "AI Legion", { body: d.body || t("ui.sw.newMessage"), tag: d.tag || "tenthlegion-" + conv,
     renotify: true, data: { conv, id }, icon: "/static/icons/icon-180.png", badge: "/static/icons/icon-180.png" });
   const badge = self.navigator && self.navigator.setAppBadge ? self.navigator.setAppBadge(d.n || 1).catch(() => {}) : null;
   e.waitUntil(Promise.all([shown, badge, id ? ack(id, "shown") : null]));

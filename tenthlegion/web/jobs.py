@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Live execution traces of dispatched project agents, for the web chat.
 
-A job is tracked once Tenth Legion's trace links a `dispatch.py run` step to it, or when a running job with origin web
+A job is tracked once AI Legion's trace links a `dispatch.py run` step to it, or when a running job with origin web
 shows up in the dispatch state dir. While a tracked job runs, poll tails its raw stream-json log
 (state/dispatch/<job>.log) from the last offset, maps the new lines with the same core.stream.StreamMapper the chat
 uses (so labels, outcomes and subagent nesting match) and folds them into a per-job trace (exectrace.py), publishing

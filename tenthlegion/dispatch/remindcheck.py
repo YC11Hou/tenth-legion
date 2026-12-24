@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Reminder check: the important-items reminders Tenth Legion built follow the matter, and go once it no longer applies.
+"""Reminder check: the important-items reminders AI Legion built follow the matter, and go once it no longer applies.
 
 Two stale reminders were
 still up: a deadline whose route the user had changed (scan -> follow-up mail), and a "you need to log in" item for
 re-take screenshot", a step the user did (that one also a blocked.py bug, see blocked.py rule 11). Rule:
-a reminder Tenth Legion built is deleted, never ticked, once the matter is done, rerouted, given up or settled, and the chat
+a reminder AI Legion built is deleted, never ticked, once the matter is done, rerouted, given up or settled, and the chat
 is told in one line.
 
-1. Ledger (only Tenth Legion's own): skills/reminders-date/add_reminder.swift, the one way Tenth Legion, its chat lanes and every
+1. Ledger (only AI Legion's own): skills/reminders-date/add_reminder.swift, the one way AI Legion, its chat lanes and every
  dispatched agent create a reminder, records each one it wrote here by its EventKit id (`record`). Reminders built
- before the ledger are adopted only when their title carries Tenth Legion's own convention (the wall time with its zone
- label, a zone-labelled time the user never types on a phone) or Tenth Legion's own output (a tenthlegion line in chat.jsonl,
+ before the ledger are adopted only when their title carries AI Legion's own convention (the wall time with its zone
+ label, a zone-labelled time the user never types on a phone) or AI Legion's own output (a tenthlegion line in chat.jsonl,
  a job result) names that exact title beside a creation word (`adopt`, run by every full sweep); an adopted one is
  judged only on what happens after its adoption. Nothing outside the ledger is ever touched:
  the user's own reminders and other lists stay as they are.
@@ -39,7 +39,7 @@ is told in one line.
  retried.
 7. A reminder he completed or deleted himself is marked so and left alone; one he moved to another list is his.
 State: tenthlegion/state/reminders.json (TENTHLEGION_REMINDERS for tests: with it set, tick works only with injected readers).
-CLI: `remindcheck.py record|list|tick [--full]|adopt [--dry]|note`. Python 3.9 compatible (imported by the Tenth Legion service).
+CLI: `remindcheck.py record|list|tick [--full]|adopt [--dry]|note`. Python 3.9 compatible (imported by the AI Legion service).
 """
 from __future__ import annotations
 
@@ -71,7 +71,7 @@ from core import localtz  # noqa: E402 record clock (config record_timezone)
 TZ = localtz.STORE     # record clock of chat.jsonl / job files
 STORE = Path(os.environ.get("TENTHLEGION_REMINDERS") or jvhome.own_state("reminders.json"))
 SWIFT = ROOT / "skills" / "reminders-date" / "reminder_ids.swift"
-LIST = localtz.setting("reminders_list", "Tenth Legion")   # the Reminders list (config `reminders_list`)
+LIST = localtz.setting("reminders_list", "AI Legion")   # the Reminders list (config `reminders_list`)
 EVERY_S = float(os.environ.get("REMINDCHECK_EVERY_S") or 60)
 REFRESH_MIN = 30
 VERIFY_H = 24
@@ -92,7 +92,7 @@ STOP = set(i18n.pattern("patterns.remindcheck.stop").split("|"))
 CJK2 = re.compile(r"(?=([\u4e00-\u9fff]{2}))")
 WORD = re.compile(r"[A-Za-z][A-Za-z0-9]{2,}")
 ASCII_STOP = {"SGT", "JST", "GMT", "AND", "THE", "FOR", "PDF", "ENTRY", "HTTPS", "HTTP", "WWW", "COM"}
-# Tenth Legion's own title convention; the user
+# AI Legion's own title convention; the user
 # does not type a zone label into his own phone reminders.
 SIGNED = re.compile(r"(local|local|local|" + i18n.pattern("patterns.remindcheck.zone") + r")\s*\d{1,2}/\d{1,2}(\((?:"
                     + i18n.pattern("patterns.remindcheck.weekday") + r")\))?\s*\d{1,2}:\d{2}")
@@ -307,7 +307,7 @@ def _job_ts(j) -> float:
 
 
 def his_words(since, chat=None) -> list:
-    """His own chat / voice messages after SINCE, each with the Tenth Legion lines just before and after it as context: a
+    """His own chat / voice messages after SINCE, each with the AI Legion lines just before and after it as context: a
  short "if not, forget it ... just send a follow-up mail" names its matter only through the conversation around it."""
     import blocked
     import livecheck
@@ -409,7 +409,7 @@ def verdict(e, items, judge) -> str:
 # ---------------------------------------------------------------- 1b. adopt
 
 def adopt(dry=False, live=None, chat=None, jobs_dir=None, now=None) -> list:
-    """Live reminders built before the ledger: adopted when Tenth Legion's own output names the exact title as made."""
+    """Live reminders built before the ledger: adopted when AI Legion's own output names the exact title as made."""
     import blocked
     now = now or now_ts()
     live = live if live is not None else live_list()

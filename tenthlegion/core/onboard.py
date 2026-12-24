@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""First-run setup: every value Tenth Legion needs from its user, asked once, each with why it is asked, each skippable.
+"""First-run setup: every value AI Legion needs from its user, asked once, each with why it is asked, each skippable.
 
 One table, QUESTIONS, lists everything the running system reads about its user (language, who they are, where they
 are, how the phone reaches the Mac, chat channels, the folders each generic feature writes to, macOS settings and
@@ -271,7 +271,7 @@ QUESTIONS = [
     Q("owner.name", "you", default="", detect=full_name,
       used_by=["core/owner.py name(): web page header, passkey user name, message sender labels"]),
     Q("owner.address", "you", default=lambda c: get(c, "owner.name") or "",
-      used_by=["core/owner.py address(): how Tenth Legion addresses you in replies, voice greeting (voicechat/realtime.py)"]),
+      used_by=["core/owner.py address(): how AI Legion addresses you in replies, voice greeting (voicechat/realtime.py)"]),
     Q("owner.formal", "you", default=lambda c: get(c, "owner.name") or "",
       used_by=["voicechat/quick.py, talker.py: the polite form in spoken holding lines"]),
     Q("owner.profile", "you", default="",
@@ -304,17 +304,17 @@ QUESTIONS = [
     Q("telegram.bot_token", "channels", "secret", default="",
       used_by=["channels/telegram.py"]),
     Q("telegram.allowed_chat_ids", "channels", "text", default=lambda c: [],
-      used_by=["channels/telegram.py: the only Telegram accounts Tenth Legion answers"]),
+      used_by=["channels/telegram.py: the only Telegram accounts AI Legion answers"]),
     Q("channels", "channels", "text", default=lambda c: ["web"],
       used_by=["channels/__init__.py: which chat channels start (web, discord, telegram)"]),
     Q("web.port", "channels", "number", default=8787, used_by=["web/server.py: the page on this Mac"]),
     Q("scan_roots", "folders", "path", store="registry", default=lambda c: ["~/Projects"], apply=mkdirs,
       used_by=["dispatch/registry.py scan_roots(): where projects live; dispatch.py new creates new ones here"]),
-    Q("initiative.home", "folders", "path", default="~/Tenth Legion/Initiative", apply=mkdir,
+    Q("initiative.home", "folders", "path", default="~/AI Legion/Initiative", apply=mkdir,
       used_by=["initiative/home.py: the one folder idle-time work may write to (OS-enforced)"]),
     Q("mcp_home", "folders", "path", default=lambda c: (_first_root() + "/mcps"), apply=mkdir,
       used_by=["tools/hb_doctor.py mcps_root(): where connector faults are diagnosed (your own MCP servers' folder)"]),
-    Q("reminders_list", "folders", "text", default="Tenth Legion",
+    Q("reminders_list", "folders", "text", default="AI Legion",
       used_by=["skills/reminders-date/*.swift, dispatch/blocked.py, pending.py, remindcheck.py: the Reminders list "
                "for dated important items"]),
     Q("timeline.store", "folders", "choice", default=lambda c: "notes" if timeline_conf.in_notes(c) else "local", options=list(timeline_conf.STORES),
@@ -329,7 +329,7 @@ QUESTIONS = [
       used_by=["skills/timeline/tl_ops.py template: what a day's summary is sorted by"]),
     Q("timeline.record", "folders", "text", default="", form_only=True,
       used_by=["skills/timeline/tl_ops.py template: what to record and what to leave out"]),
-    Q("evidence_home", "folders", "path", default="~/Tenth Legion/Proofs", apply=mkdir,
+    Q("evidence_home", "folders", "path", default="~/AI Legion/Proofs", apply=mkdir,
       used_by=["dispatch/proofshot.py: where screenshots of every errand's key steps are kept, with their index"]),
     Q("vault_cli", "folders", "path", default="",
       used_by=["core/vault.py, core/veil.py: a password vault CLI; empty = passwords typed in chat are only masked"]),
@@ -346,7 +346,7 @@ QUESTIONS = [
     Q("system.automation", "system", "check", check=lambda: tcc_on("kTCCServiceAppleEvents"),
       used_by=["Notes (Timeline), Reminders, Mail read through AppleScript"]),
     Q("system.microphone", "system", "check", check=lambda: tcc_on("kTCCServiceMicrophone"),
-      used_by=["voicechat/: talking to Tenth Legion on the Mac"]),
+      used_by=["voicechat/: talking to AI Legion on the Mac"]),
     Q("system.reminders", "system", "check", check=lambda: tcc_on("kTCCServiceReminders"),
       used_by=["skills/reminders-date: EventKit reminders with an explicit time zone"]),
     Q("mcp.connectors", "mcp", "check", check=lambda: _connectors(),

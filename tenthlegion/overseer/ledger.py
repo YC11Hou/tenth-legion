@@ -9,7 +9,7 @@ A requirement is `met` only with a proof {at, how, result, ref} whose reference 
 (a file, a commit, a page) makes it `claimed`, "produced, to be checked": `met` also needs `asked`, his own words on it,
 and `shown`, what the opened result shows, so a README or a setup made another way than he said is never reported as
 done (11:23). Only a probe, a chat answer or a command's read-back stands without them. A matter
-closes only when every requirement is met or void. Python 3.9 compatible (imported by the Tenth Legion service).
+closes only when every requirement is met or void. Python 3.9 compatible (imported by the AI Legion service).
 """
 from __future__ import annotations
 
@@ -371,7 +371,7 @@ def norm(text) -> str:
 
 
 def trusted(it) -> str:
-    """His words in matter IT that leave its choices to Tenth Legion, "" when he never said so or
+    """His words in matter IT that leave its choices to AI Legion, "" when he never said so or
  took it back later. Read here by everything that would put a question to him or show one as waiting for him."""
     for s in sorted(it.get("said") or [], key=lambda s: s["at"], reverse=True):
         rest = re.sub(i18n.pattern("patterns.overseer.trusts"), "\0", s["words"])
@@ -478,7 +478,7 @@ def new(title, said, reqs, jobs=(), created=None, nxt=None, due=None, closed=Non
 def update(mid, fn, what="", wake=False) -> dict:
     """Read-modify-write one matter under the lock; FN edits it in place. A record written by newer code is refused.
  A matter that has not started (notyet) keeps its `next`: only WAKE (keeper.wake: his words, his row, its date; or
- Tenth Legion's own `cli.py next`) moves it, never a settle, a plan or an own step (M0180)."""
+ AI Legion's own `cli.py next`) moves it, never a settle, a plan or an own step (M0180)."""
     with locked():
         it = load(mid)
         if it["v"] > VERSION:

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Route Tenth Legion requests to native adapters, accepting older CLI clients at the boundary."""
+"""Route AI Legion requests to native adapters, accepting older CLI clients at the boundary."""
 from __future__ import annotations
 
 import contextlib
@@ -151,7 +151,7 @@ def said(line: str):
 def anew(cwd: str, sid: str, prompt: str) -> str:
     """PROMPT of a task whose earlier conversation this AI does not have."""
     old = transcript(cwd, sid)
-    return ("[Tenth Legion: this task was started on another AI, or its conversation is gone, and you have no memory of it. "
+    return ("[AI Legion: this task was started on another AI, or its conversation is gone, and you have no memory of it. "
             + (f"Its full transcript (JSON lines) is {old}: read the end of it first." if old.exists() else
                "Its transcript is gone: check the state of the files before continuing.") + "]\n\n" + prompt)
 
@@ -172,7 +172,7 @@ def handback(args: list, sid: str, rec: dict) -> list:
         hits = sorted((Path.home() / ".codex/sessions").glob(f"*/*/*/rollout-*-{rec['thread']}.jsonl")) if rec.get("thread") else []
         where = (f"Its transcript from {rec.get('provider')} is {hits[-1]}: read the end of it first." if hits else
                  "Its transcript is not readable here: check the state of the files before continuing.")
-        out[at] = ("[Tenth Legion: this task was started on another AI and you have no memory of it. " + where + "]\n\n"
+        out[at] = ("[AI Legion: this task was started on another AI and you have no memory of it. " + where + "]\n\n"
                    + out[at])
     return out
 
@@ -238,7 +238,7 @@ def serve(ai, req, emit, first: str, box: queue.Queue, role: str) -> int:
                     reply, error, answer, usage = ai.turn(text)
                     if role == "chat" and ai.route.runtime == "codex":
                         ai.recovery = None
-                except Lost:                    # only its own program knew it: a task goes on from the transcript, a chat is opened again by Tenth Legion
+                except Lost:                    # only its own program knew it: a task goes on from the transcript, a chat is opened again by AI Legion
                     if role != "dispatch":
                         return unknown(ai.sid)
                     ai.thread = ai.told = ""
@@ -261,7 +261,7 @@ def main(argv: list) -> int:
     role, args = argv[0], argv[1:]
     if args[:1] in (["--version"], ["-v"]):
         r = store.route(role)
-        print(f"{catalog.PROVIDERS[r.provider]['name']} via {r.runtime}{' ' + r.model if r.model else ''} (Tenth Legion)")
+        print(f"{catalog.PROVIDERS[r.provider]['name']} via {r.runtime}{' ' + r.model if r.model else ''} (AI Legion)")
         return 0
     resume = args[args.index("--resume") + 1] if "--resume" in args[:-1] else None
     emit = None
@@ -269,7 +269,7 @@ def main(argv: list) -> int:
         req = None
         if args[:1] == [runtime.WIRE]:
             if len(args) != 2:
-                raise request.Unsupported("Invalid Tenth Legion request")
+                raise request.Unsupported("Invalid AI Legion request")
             req = runtime.Call(**json.loads(args[1]))
             resume = req.resume
         route = store.route(role, resume if role == "dispatch" else None)

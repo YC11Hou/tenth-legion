@@ -1,6 +1,6 @@
 {
-  "server.tokens.hold": "⏳ {used}% of this week's token quota is used, {ahead} points ahead of pace (resets {when}). Tenth Legion's work on its own code waits; everything you ask for goes on.",
-  "server.tokens.go": "✅ Token use is back on pace ({used}% used, resets {when}); Tenth Legion's own improvement work goes on.",
+  "server.tokens.hold": "⏳ {used}% of this week's token quota is used, {ahead} points ahead of pace (resets {when}). AI Legion's work on its own code waits; everything you ask for goes on.",
+  "server.tokens.go": "✅ Token use is back on pace ({used}% used, resets {when}); AI Legion's own improvement work goes on.",
   "server.tokens.worse": "⚠️ Since the token-saving changes went live, jobs were sent back {rate} times on average ({n} jobs), {before} before; the old behaviour is back.",
   "server.tokens.row": "{name}: {total}M tokens ({share}%), {calls} calls, {ctx}k context per call",
   "server.tokens.peak": ", peak {peak}k",

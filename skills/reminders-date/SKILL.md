@@ -16,5 +16,5 @@ description: Create Apple Reminders with an explicit time zone and read them bac
 ## 2. Rules
 
 1. Only matters with a date become reminders. Questions for the user are asked in the chat.
-2. Tenth Legion adds and deletes reminders. Ticking one off is the user's own act: never do it.
+2. AI Legion adds and deletes reminders. Ticking one off is the user's own act: never do it.
 3. Other scripts: `list_reminders.swift`, `delete_reminder.swift` (by id), `audit_reminders.swift` (finds wrong time zones).

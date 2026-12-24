@@ -56,7 +56,7 @@ let recordAbbr: String = {
 }()
 
 let args = Array(CommandLine.arguments.dropFirst())
-let listName = args.first ?? configValue("reminders_list") ?? "Tenth Legion"
+let listName = args.first ?? configValue("reminders_list") ?? "AI Legion"
 let days = Int(args.dropFirst().first ?? "14") ?? 14
 
 let store = EKEventStore()

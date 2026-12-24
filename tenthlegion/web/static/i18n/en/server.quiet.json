@@ -1,6 +1,6 @@
 {
   "server.quiet.quota": "⚠️ {ai} has used up its quota, so dispatched work is paused where it stopped (first [{project}] #{seq}); further stops for the same reason are not listed one by one. It goes on once the quota is back or another AI is chosen; details are on the Agent panel.",
-  "server.quiet.self": "{line}. Nothing for you to do; Tenth Legion handles it.",
-  "server.quiet.autopush": "⚠️ This round of the periodic GitHub push left {n} item(s) unpushed ({first}). Nothing for you to do; Tenth Legion handles it and the next round pushes again.",
+  "server.quiet.self": "{line}. Nothing for you to do; AI Legion handles it.",
+  "server.quiet.autopush": "⚠️ This round of the periodic GitHub push left {n} item(s) unpushed ({first}). Nothing for you to do; AI Legion handles it and the next round pushes again.",
   "server.quiet.his_unnamed": "One step here is yours, but the report does not say clearly which; open this job to see it."
 }

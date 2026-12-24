@@ -42,7 +42,7 @@ from core import i18n  # noqa: E402 persona and greeting in the interface langua
 REC_TZ = localtz.STORE
 LEDGER = jvhome.own_state("doubao_realtime_usage.jsonl")
 WAKE_CLIPS = jvhome.own_state("voicechat", "wake-clips")   # audio of wake attempts at / above threshold (wake.py)
-DEFAULTS = {"speaker": "zh_male_yunzhou_jupiter_bigtts", "bot_name": "Tenth Legion", "idle_s": 8.0, "stay_open": True,
+DEFAULTS = {"speaker": "zh_male_yunzhou_jupiter_bigtts", "bot_name": "AI Legion", "idle_s": 8.0, "stay_open": True,
             "stay_idle_s": 120.0,       # stay_open still closes after this much mutual silence
             "half_duplex": "auto", "aec": True,
             "system_role": i18n.t("prompts.voice.realtime.system_role"),
@@ -57,7 +57,7 @@ def _filled(d):
 
 
 DEFAULTS = _filled(DEFAULTS)
-GREET_GRACE_S = 0.4        # after the wake word fires, the tail of "Tenth Legion" itself is not him talking on
+GREET_GRACE_S = 0.4        # after the wake word fires, the tail of "AI Legion" itself is not him talking on
 GREET_RUN = 3              # this many 80 ms frames of speech in a row (local VAD) = he is already talking: no greeting
 BACKLOG_WARN = 25          # queued mic items (~1 s in split mode) worth a log line: this process is falling behind
 # client events
@@ -176,7 +176,7 @@ class Session:
                 await self.http.close()
 
 
-GATE_TAIL_S = 0.8          # after Tenth Legion stops, the mic stays gated this long (the room's echo tail)
+GATE_TAIL_S = 0.8          # after AI Legion stops, the mic stays gated this long (the room's echo tail)
 HEADSET = tuple(i18n.pattern("patterns.voice.realtime.headset").split("|"))
 
 
@@ -241,12 +241,12 @@ class Player:
 
 
 AEC_BIN = Path(__file__).resolve().parent / "aec" / "build" / "aec"
-AEC_WARM_S = 6.0           # Tenth Legion audio played before Apple's canceller has converged (measured: ~3 s leaks)
+AEC_WARM_S = 6.0           # AI Legion audio played before Apple's canceller has converged (measured: ~3 s leaks)
 
 
 class EchoIO:
     """Mic and speaker through aec/ (one AVAudioEngine with Apple voice processing, the FaceTime echo canceller):
- Tenth Legion's own voice is removed from the mic, so on a loudspeaker he can talk over it. Same face as
+ AI Legion's own voice is removed from the mic, so on a loudspeaker he can talk over it. Same face as
  Player (feed / flush / busy / played_at / headset / close); start(post) streams ("frame", int16[1280]) mic frames
  like listener.open_mic. Follows the system default input / output devices."""
 
@@ -391,7 +391,7 @@ class RealtimeChat:
             asyncio.run_coroutine_threadsafe(self._confirm(self.wake.recent() if self.checker else None), self.loop)
             return
         if self.sess is not None:
-            if self.gated():                           # Tenth Legion is speaking: its own voice must not reach the ASR
+            if self.gated():                           # AI Legion is speaking: its own voice must not reach the ASR
                 frame_ = frame_ * 0
             asyncio.run_coroutine_threadsafe(self.sess.audio(bytes(frame_)), self.loop)
 
@@ -460,7 +460,7 @@ class RealtimeChat:
                 pass
 
     def gated(self):
-        """Half duplex while Tenth Legion speaks on a loudspeaker and GATE_TAIL_S after (its voice once came back through
+        """Half duplex while AI Legion speaks on a loudspeaker and GATE_TAIL_S after (its voice once came back through
  the mic, was taken as his and answered: a loop). With a headset (half_duplex "auto") he can still barge in."""
         mode, p = self.cfg.get("half_duplex", "auto"), self.player
         if not mode or p is None or (mode == "auto" and (getattr(p, "headset", False) or getattr(p, "warm", False))):
@@ -539,7 +539,7 @@ class RealtimeChat:
 
     def on_event(self, ev, data):
         now = self.clock()
-        if ev == ASR_INFO:                            # he started talking: drop whatever Tenth Legion is still saying
+        if ev == ASR_INFO:                            # he started talking: drop whatever AI Legion is still saying
             if self.player is not None and self.player.busy:
                 self.player.flush()
                 self.log("voice: barge-in")
@@ -646,7 +646,7 @@ def main():
         print(f"voice: no local VAD for the greeting ({e})", flush=True)
     chat.beacon = activity.Beacon("doubao")
     chat.transcript = transcript_link()
-    if cfg.get("brain", True):                        # the slow layer behind it: Tenth Legion's main session (brain.py)
+    if cfg.get("brain", True):                        # the slow layer behind it: AI Legion's main session (brain.py)
         from voicechat import brain
         brain.attach(chat)
     frames = queue.Queue()

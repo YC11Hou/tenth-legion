@@ -77,7 +77,7 @@ def produced(c, topic, since) -> list:
 
 
 def write_index(c, tasks):
-    """INDEX.md: one line a task, newest first, the same list Tenth Legion answers from in chat."""
+    """INDEX.md: one line a task, newest first, the same list AI Legion answers from in chat."""
     lines = ["# Initiative index", "", "Rebuilt by tenthlegion/initiative after each job. Rules: CLAUDE.md.", ""]
     for name in sorted({t.get("topic") for t in tasks if t.get("topic") and t["status"] in ("done", "failed", "aborted")}):
         lines.append(f"## {name}")

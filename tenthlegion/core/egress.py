@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""This Mac's public egress IPs, current and recent: the address a site sees when Tenth Legion or an agent signs in.
+"""This Mac's public egress IPs, current and recent: the address a site sees when AI Legion or an agent signs in.
 
 An account-security notice that names a source IP may name this Mac's own egress while an agent worked on that account. core/inboxwatch.py holds a notice's IPs against this record before it calls anything foreign.
 
@@ -11,7 +11,7 @@ An account-security notice that names a source IP may name this Mac's own egress
 3. ours(ip, at) is true for an address seen within WINDOW_H of AT; an IPv6 matches on its /64 (privacy addresses
  rotate inside the prefix).
 
-Python 3.9 compatible (imported by the Tenth Legion service).
+Python 3.9 compatible (imported by the AI Legion service).
 """
 from __future__ import annotations
 

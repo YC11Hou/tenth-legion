@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Tells the Mac whether this page is in front (visible and focused) and on which conversation, so phone notifications
-// wait while he reads Tenth Legion on any device. Same file for
+// wait while he reads AI Legion on any device. Same file for
 // desktop web, TenthLegion.app, phone web and the iPhone app.
 const Presence = (() => {
   const page = Math.random().toString(36).slice(2) + Date.now().toString(36);

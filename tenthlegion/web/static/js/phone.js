@@ -290,7 +290,7 @@ const Phone = (() => {
     const sync = () => {
       const page = $("#app").dataset.page;
       const cv = (Convs.current() || {}).title;
-      title.textContent = page === "chat" ? (cv && cv !== window.t("ui.convs.newChatTitle") ? cv : "Tenth Legion") : Pages.of(page)?.name || "Tenth Legion";   // an untitled new chat shows the name, not "New chat" (P-40)
+      title.textContent = page === "chat" ? (cv && cv !== window.t("ui.convs.newChatTitle") && cv !== "AI Legion" ? cv : window.t("ui.app.name")) : Pages.of(page)?.name || window.t("ui.app.name");   // an untitled new chat shows the name, not "New chat" (P-40)
       title.hidden = !!seg && !seg.hidden;   // an entry with several pages shows its switch in the title's place
       fresh.hidden = page !== "chat";
       menu.querySelector(".m-badge").hidden = page === "chat" || $("#chat-badge")?.hidden !== false;

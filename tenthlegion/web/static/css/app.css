@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* Tenth Legion: a quiet, professional workspace in the manner of Claude / ChatGPT. Neutral near-white (light) and graphite (dark)
+/* AI Legion: a quiet, professional workspace in the manner of Claude / ChatGPT. Neutral near-white (light) and graphite (dark)
  surfaces, hairline borders instead of heavy shadows, one restrained clay accent for brand and selection, amber only for
  "now / running". Every colour, size and duration is a token of css/tokens.css (DESIGN.md 2).
  Floating chrome (header, tab bar, composer, sheets, toasts) keeps the iOS 26 style glass material over the page. */
@@ -379,7 +379,7 @@ a.btn { text-decoration: none; }
 .turn { width: 100%; }   /* same right edge as replies, the agent panel and the composer */
 .turn-head { display: flex; align-items: flex-start; gap: var(--sp-2); font-size: var(--fs-m); color: var(--text); }
 .turn-head .cur { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-weight: 500; line-height: 1.5; }
-.turn-head > .pulse { display: none; }   /* one live marker: the Tenth Legion chip's own dot breathes */
+.turn-head > .pulse { display: none; }   /* one live marker: the AI Legion chip's own dot breathes */
 .turn-head .el { flex: none; font-size: var(--fs-s); line-height: var(--lh-m); color: var(--text-3); }
 .pulse { flex: none; width: var(--dot); height: var(--dot); margin-top: var(--sp-2); border-radius: 50%; background: var(--live); animation: breathe var(--t-pulse) steps(6) infinite; }
 .turn > .steps { margin-top: var(--sp-2); padding-top: var(--sp-2); border-top: var(--line-1) solid var(--hair); }

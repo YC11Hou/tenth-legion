@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Scheduled dispatch: `dispatch.py run... --at "YYYY-MM-DD HH:MM"` (the user's local
-time, tenthlegion/core/localtz.py; stored on the record clock) keeps the whole job on disk and the Tenth Legion
+time, tenthlegion/core/localtz.py; stored on the record clock) keeps the whole job on disk and the AI Legion
 service starts it at that time.
 
 A session-only cron dies with the session. So the schedule lives in the service, not in any Claude session:
@@ -30,13 +30,13 @@ A session-only cron dies with the session. So the schedule lives in the service,
  `ground` and checks it against records an agent does not write (`ground_of`), so no wording gets through by itself:
  a. his own words (`--when-said`): verbatim in a message of his (the chat logs and the ledger beside STATE), about this
  matter, setting a time that --at agrees with (a push or a deadline sets none: it wants the work done before);
- b. an outside date or result (`--outside WHO --outside-date DAY --basis FILE`): WHO is no part of Tenth Legion and no AI vendor,
+ b. an outside date or result (`--outside WHO --outside-date DAY --basis FILE`): WHO is no part of AI Legion and no AI vendor,
  the task names it, and FILE exists and has WHO and DAY next to each other. That FILE is genuine is not provable here.
- Refused with any ground: a wait for an AI (`backend_wait`). Refused unless he set the time himself: Tenth Legion's own recheck,
+ Refused with any ground: a wait for an AI (`backend_wait`). Refused unless he set the time himself: AI Legion's own recheck,
  device acceptance or look after a night run (`self_check`): done now, or folded into the job it checks.
  The caller gets the reason and what to do now. Entries already on file are not judged again and fire as registered.
 
-State: STATE/scheduled.json {"<id>": {...}}. Python 3.9 compatible (imported by the Tenth Legion service).
+State: STATE/scheduled.json {"<id>": {...}}. Python 3.9 compatible (imported by the AI Legion service).
 """
 from __future__ import annotations
 
@@ -78,7 +78,7 @@ class BackendWait(Refused):
 
 
 class Ungrounded(Refused):
-    """The entry has neither his words nor an outside date behind it, or is Tenth Legion's own recheck; `why`: the reason alone."""
+    """The entry has neither his words nor an outside date behind it, or is AI Legion's own recheck; `why`: the reason alone."""
 
     def __init__(self, text, why=""):
         super().__init__(text)
@@ -124,7 +124,7 @@ def _ai_state(part, ai) -> bool:
 
 
 def self_check(text, outside=False) -> str:
-    """Rule 8: the words of TEXT that make it Tenth Legion's own recheck, "" when none do. A plain "review" in a line that names an
+    """Rule 8: the words of TEXT that make it AI Legion's own recheck, "" when none do. A plain "review" in a line that names an
  outside body or its notice is that body's; a night run, a device acceptance or a background run of ours never is. OUTSIDE: an outside
  body was given, so only the title and the first line count, not a test or log named further down."""
     lines = [ln for ln in str(text or "").splitlines() if ln.strip() and not re.match(rf"\s*(?:{_words('story')})", ln, re.I)]

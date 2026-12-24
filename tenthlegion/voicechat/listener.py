@@ -5,9 +5,9 @@ spoken request -> Whisper -> the Voice channel in the service; spoken briefs com
 One thread owns all state (Listener.loop); the microphone, the service link, transcription and speech only post
 events to its queue, so the state machine below is the whole behaviour and tests drive it with fake parts.
 
-The wake word opens a conversation and Tenth Legion answers at once (a short "I'm here" reply, pre-rendered so it starts in ~0.1 s). Inside
-it the ear never closes (full duplex): what he says while Tenth Legion thinks is sent as one more message, his voice over
-Tenth Legion stops it (barge-in, echo-aware via duplex.py), and session_idle_s with nothing said, spoken or awaited closes
+The wake word opens a conversation and AI Legion answers at once (a short "I'm here" reply, pre-rendered so it starts in ~0.1 s). Inside
+it the ear never closes (full duplex): what he says while AI Legion thinks is sent as one more message, his voice over
+AI Legion stops it (barge-in, echo-aware via duplex.py), and session_idle_s with nothing said, spoken or awaited closes
 it; a stop word closes it at once. Outside a conversation only the wake word is heard, so talk in the room is never
 sent; briefs that arrive then (a dispatched job finishing) are still spoken. Run with voicechat/.venv (README.md 4).
 
@@ -231,7 +231,7 @@ class Mic:
 
 def notify(text):
     """A macOS banner instead of speech; text goes as an argv item so Chinese survives (no MacRoman decoding)."""
-    subprocess.Popen(["osascript", "-e", "on run argv\ndisplay notification (item 1 of argv) with title \"Tenth Legion\"\nend run",
+    subprocess.Popen(["osascript", "-e", "on run argv\ndisplay notification (item 1 of argv) with title \"AI Legion\"\nend run",
                       text], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -338,7 +338,7 @@ class Listener:
             del self.frames[:-self.PRE_ROLL]
             if not (self.s["barge_in"] and self.barge.feed(level)):
                 return
-            self.interrupt()                        # his voice over Tenth Legion: Tenth Legion stops, the ear takes it from here
+            self.interrupt()                        # his voice over AI Legion: AI Legion stops, the ear takes it from here
             self.ep.started = True
             self.log("voice: barge-in")
         end = self.ep.feed(level)
@@ -425,7 +425,7 @@ class Listener:
 
 
 class PushToTalk(Listener):
-    """Hold the key to talk, release to send. The mic is open only while the key is held; pressing while Tenth Legion speaks
+    """Hold the key to talk, release to send. The mic is open only while the key is held; pressing while AI Legion speaks
  stops it (a short tap is just that, a stop). Replies are spoken when no other app is recording, else, unless the
  sound goes into headphones, shown as a notification so nothing reaches a meeting through its microphone."""
     VOICED_FRAMES = 4               # 0.32 s of speech
@@ -445,7 +445,7 @@ class PushToTalk(Listener):
         return self.LISTENING if self.held else self.IDLE if s == self.LISTENING else s
 
     def quiet_now(self):
-        """True when Tenth Legion must not make a sound: another app records and the output is not headphones."""
+        """True when AI Legion must not make a sound: another app records and the output is not headphones."""
         return bool(self.busy()) and self.output.kind != "headphones"
 
     def on_press(self):
@@ -565,7 +565,7 @@ def check(settings):
         print(f"ok   service link {path}")
     except OSError as e:
         ok = False
-        print(f"FAIL service link {path}: {e}  (add \"voice\" to channels in config.local.json, restart Tenth Legion)")
+        print(f"FAIL service link {path}: {e}  (add \"voice\" to channels in config.local.json, restart AI Legion)")
     finally:
         s.close()
     v = subprocess.run(["say", "-v", "?"], capture_output=True, text=True).stdout

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Initiative: what Tenth Legion does unasked in its free time. This file is the orchestrator; three modules hold the laws.
+"""Initiative: what AI Legion does unasked in its free time. This file is the orchestrator; three modules hold the laws.
 
  planner.py what: survey everything under way, derive each front's missing pieces (gaps), rank them
  home.py where: one dedicated folder, one subfolder per topic, enforced by the OS; nothing else is writable
@@ -24,7 +24,7 @@ once in full, what he has not dealt with once a day in a line) and `ack` for wha
  initiative.py run-now ask the running service for a forced tick
 
 State: tenthlegion/state/initiative/ (git-ignored). Settings: `initiative` in config.local.json over DEFAULTS.
-Python 3.9 compatible (imported by the Tenth Legion service).
+Python 3.9 compatible (imported by the AI Legion service).
 """
 from __future__ import annotations
 
@@ -89,7 +89,7 @@ DEFAULTS = {
     "idle_quota_minutes": 15,   # with none of our jobs running a reading this recent is used again (0 = read every tick)
     "live_quota_minutes": 15,   # the same while one runs; near the stop lines every tick reads (recent_quota)
     # Where: the folder (a dispatch project of its own, so `home_project` is its registry row).
-    "home": "~/Tenth Legion/Initiative",
+    "home": "~/AI Legion/Initiative",
     "home_project": "INITIATIVE",
     # When: a night window, or by day (day_enabled) an idle Mac and quiet chat; both need few other live jobs.
     "night_hours": [1, 7],

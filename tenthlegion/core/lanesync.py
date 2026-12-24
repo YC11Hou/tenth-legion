@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Cross-lane consistency: every Tenth Legion lane (main / spare1.. / voice) sees what the others are saying on the same matter.
+"""Cross-lane consistency: every AI Legion lane (main / spare1.. / voice) sees what the others are saying on the same matter.
 
 Two lanes (the main lane and spare1) once gave the user contradicting states of the same identity
 verification, each from its own view. Two pieces:

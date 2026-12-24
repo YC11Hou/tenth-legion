@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Which other apps are recording from a microphone right now (CoreAudio process objects,
 kAudioProcessPropertyIsRunningInput, macOS 14+), via ctypes. The push-to-talk listener asks before it speaks: a busy
-mic means a meeting or call is on, so Tenth Legion answers by notification instead of out of the speakers
+mic means a meeting or call is on, so AI Legion answers by notification instead of out of the speakers
 (listener.PushToTalk). System listeners that are always on ("Hey Siri", Sound Recognition) do not count.
 """
 import ctypes

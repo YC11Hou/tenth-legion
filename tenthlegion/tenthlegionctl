@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# tenthlegionctl: one-click install/uninstall and day-to-day control of the Tenth Legion launchd service.
+# tenthlegionctl: one-click install/uninstall and day-to-day control of the AI Legion launchd service.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -26,7 +26,7 @@ set_data
 choose_data() {
   local dir full
   [ -z "${TENTHLEGION_HOME:-}" ] && [ ! -f "$CONF" ] && [ -t 0 ] || return 0
-  echo "Where should Tenth Legion keep your chats, memory and settings? They stay on this Mac."
+  echo "Where should AI Legion keep your chats, memory and settings? They stay on this Mac."
   while read -r -p "Folder (Return = $HERE): " dir && [ -n "$dir" ]; do
     full="$("$PYTHON" "$HERE/core/onboard.py" data-folder "$dir")" || continue
     TENTHLEGION_HOME="$full"; set_data; echo "Your data: $DATA"; return 0
@@ -38,8 +38,8 @@ usage() {
   cat <<EOF
 usage: tenthlegionctl <command>
 
-  install     write launchd plist, start Tenth Legion (one click); --replace-openclaw also disables OpenClaw's launchd jobs
-  uninstall   stop Tenth Legion, remove its plist; add --restore-openclaw to re-enable OpenClaw
+  install     write launchd plist, start AI Legion (one click); --replace-openclaw also disables OpenClaw's launchd jobs
+  uninstall   stop AI Legion, remove its plist; add --restore-openclaw to re-enable OpenClaw
   start | stop | restart | status
   redeploy [--files F...] [--after-pid PID] [--restart]
               safe restart after committing service code: wait idle, import check, restart, read back the new
@@ -54,7 +54,7 @@ usage: tenthlegionctl <command>
               failed sends, the heartbeat, dispatched jobs), the outages, and the audit over the raw records
   logs        tail the bot log
   ai [list|connect ID|test ID|choose ID [--role chat|dispatch|judge]]
-              which AI runs Tenth Legion (ai/README.md): what this Mac has, connect one, a real test message, use it
+              which AI runs AI Legion (ai/README.md): what this Mac has, connect one, a real test message, use it
   heartbeat   run one full heartbeat now in the foreground (does not need the service)
   dry-run     run all heartbeat steps read-only under the service identity; nothing is sent or
               written, replies + errors land in state/dryrun_last.json (debugging)
@@ -79,14 +79,14 @@ usage: tenthlegionctl <command>
   funnel [on|off|status]  publish the web page over HTTPS with Tailscale Funnel (LocalAPI; see web/funnel.py)
   app         build TenthLegion.app (native Mac window around the web page) into ~/Applications
   voice <siri|deps|check|run|mic|start|stop|status>
-              voice chat: "Hey Siri, Tenth Legion" Shortcut for the iPhone, the wake phrase listener on this Mac (voicechat/README.md)
+              voice chat: "Hey Siri, AI Legion" Shortcut for the iPhone, the wake phrase listener on this Mac (voicechat/README.md)
   ios         build the iPhone app and install it on the connected iPhone (needs Xcode + an Apple ID; web/iosapp/build.sh)
   link <run|start|stop|status|pair|approve|deny|devices|revoke|push-test|deploy-relay>
               Base connector for the native apps: relay, device pairing, push (link/README.md)
   module <list|new|check|enable|disable|data|run>
               your own features: a blank one to edit, what it may do, on / off, its data (core/modules.py; docs/modules.md)
   erase-all [--dry-run] [--without-relay] [--confirm DELETE]
-              delete all Tenth Legion data of an install whose TENTHLEGION_HOME is its own folder: every paired device, this Mac's
+              delete all AI Legion data of an install whose TENTHLEGION_HOME is its own folder: every paired device, this Mac's
               entry on the relay, the background jobs, the folder; refused for data inside a source checkout (core/erase.py)
   demo <start|stop|status|payload>
               demo Base for App Review: invented data, prepared answers, its own folder; off unless started (demo/README.md)
@@ -105,7 +105,7 @@ write_plist() {
 <plist version="1.0">
 <dict>
   <key>Label</key><string>$LABEL</string>
-  <key>Comment</key><string>Tenth Legion Telegram bot + heartbeat (Claude Code backed)</string>
+  <key>Comment</key><string>AI Legion Telegram bot + heartbeat (Claude Code backed)</string>
   <key>ProgramArguments</key>
   <array>
     <string>$PYTHON</string>
@@ -219,7 +219,7 @@ case "$cmd" in
       echo "❌ $PYTHON cannot read the workspace: it needs Full Disk Access. Run: ./tenthlegionctl fda"; exit 1
     fi
     launchctl print "$DOMAIN/$LABEL" | grep -E 'state|pid' | head -3
-    echo "✅ Tenth Legion installed and running. Logs: $LOG_DIR/tenthlegion.log"
+    echo "✅ AI Legion installed and running. Logs: $LOG_DIR/tenthlegion.log"
     grep -q '"public_key"' "$STATE/web/auth.json" 2>/dev/null || "$HERE/tenthlegionctl" web-enroll   # first visit: the page needs a code
     ;;
   fda)
@@ -243,7 +243,7 @@ case "$cmd" in
     ;;
   uninstall)
     is_loaded "$LABEL" && launchctl bootout "$DOMAIN/$LABEL" || true
-    rm -f "$PLIST"; echo "Tenth Legion service removed"
+    rm -f "$PLIST"; echo "AI Legion service removed"
     [ "${1:-}" = "--restore-openclaw" ] && restore_openclaw
     ;;
   start)   is_loaded "$LABEL" || launchctl bootstrap "$DOMAIN" "$PLIST"; launchctl kickstart "$DOMAIN/$LABEL"; echo started ;;

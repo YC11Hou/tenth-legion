@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Project dispatch: hand a task to the Claude Code agent of the project it belongs to, instead of Tenth Legion doing it.
+"""Project dispatch: hand a task to the Claude Code agent of the project it belongs to, instead of AI Legion doing it.
 
-Tenth Legion owns its own duties (Timeline, reminders, message digests, preferences). Anything that belongs to
+AI Legion owns its own duties (Timeline, reminders, message digests, preferences). Anything that belongs to
 a project (buying things -> an errands project, a course assignment -> a course project,...) is sent here. Each job runs
 
  claude -p PROMPT --dangerously-skip-permissions --model opus --effort medium [--session-id NEW | --resume SID]
@@ -48,11 +48,11 @@ Jobs: tenthlegion/state/dispatch/<job>.json + <job>.log (raw stream-json). A job
 processes are gone by then; a live record whose worker vanished (killed, service restart) is settled as aborted the
 next time anyone reads the list. Each job carries `seq`, the lowest number not held by another live job of that
 project ("daily-review · agent 1"): it only tells concurrent jobs apart and is reused once a job ends; history is
-traced by job id. The Tenth Legion service reports finished jobs back to the chat they came from. There is no queue: every
+traced by job id. The AI Legion service reports finished jobs back to the chat they came from. There is no queue: every
 job starts the moment it is dispatched, in parallel with everything else, and is told what its running siblings in
 the same project are doing. Token cost is the trade-off (each live job is its own Opus session): the user dispatches
 what he wants running now, so a job is never held back; once BUSY_WARN or more run at once, `run` prints a BUSY
-line for Tenth Legion to relay instead. `queued` only lasts the instant between the record and its worker starting, or
+line for AI Legion to relay instead. `queued` only lasts the instant between the record and its worker starting, or
 while the governor holds the start (below).
 Governor (governor.py, resource scheduling): how many agents actually run is set by this Mac's live headroom (memory, pressure,
 swap, load per core), never a fixed cap. When it is tight one agent at a time is frozen (SIGSTOP, nothing cancelled)
@@ -86,7 +86,7 @@ the rounds do not block (topic_jobs); `status`, `route` and the SameTopic refusa
 Outward gate: a `run` / `follow` whose task cancels or declines an interview, declines an offer,
 withdraws, messages HR / a company or clicks a portal's reject button goes out only with the user's explicit words this
 turn in --said; a leaning or no --said is refused before anything is
-dispatched, telling Tenth Legion to ask him first; --no-outward "why" marks a task that sends nothing. Agents get the same
+dispatched, telling AI Legion to ask him first; --no-outward "why" marks a task that sends nothing. Agents get the same
 rule in SYSTEM_NOTE.
 Skipping tests: every job is told whether it may; only --skip-tests with the user's own words grants it,
 for that one matter. Words in --said that say it need a choice: --skip-tests or --tests-as-usual.
@@ -94,7 +94,7 @@ Credential-trial gate (credguard.py): a `run` / `follow` whose prompt or three p
 guess or construct credentials for an account login is refused before anything is dispatched (that wording trips the
 model's cyber safeguard and once kept three sessions on the fallback model); logins go only through his own
 channel (a face check, a code he types, a saved session).
-Python 3.9 compatible (imported by the Tenth Legion service).
+Python 3.9 compatible (imported by the AI Legion service).
 """
 from __future__ import annotations
 
@@ -126,7 +126,7 @@ import checkpoint  # noqa: E402 (Checkpoint: visual work is looked at as a draft
 import supervise  # noqa: E402 (supervise: checklist at the start, verdict at every turn end, sent back until done)
 import liveness  # noqa: E402 (liveness: a job that stopped without ending its turn is pushed on or resumed)
 import longrun  # noqa: E402 (background long tasks: what an agent leaves running is registered, watched, reported in chat)
-import drills  # noqa: E402 (drill: a tool rehearses the notice it sends Tenth Legion; kept as a receipt, nothing starts)
+import drills  # noqa: E402 (drill: a tool rehearses the notice it sends AI Legion; kept as a receipt, nothing starts)
 import pending  # noqa: E402 (held steps: steps a finished job left undone are kept, watched and brought back)
 import patrol  # noqa: E402 
 import approval  # noqa: E402 (permission approval: a permission dialog is shown on the web page and answered from there)
@@ -197,7 +197,7 @@ BRIEF = (("background", i18n.t("prompts.dispatch.brief_background")), ("problem"
 RULES = i18n.t("prompts.dispatch.rules")
 
 MEDIA_TOOL = Path(__file__).resolve().parents[2] / "skills" / "daily-check" / "media.py"
-# an agent asked to analyse a picture gets the original, and Tenth Legion's reading is only a label.
+# an agent asked to analyse a picture gets the original, and AI Legion's reading is only a label.
 IMAGES_NOTE = (i18n.t("prompts.dispatch.images_note"))
 
 # the user net-fallback's test went in and out of the hotspot for 177 s and left this Mac
@@ -209,7 +209,7 @@ NETWORK_NOTE = (
     "When the network you switched to is poor or gone, switch back to the original network at once, judge whether "
     "that network itself is the problem, note what you saw, and do not try it again and again.")
 
-# the user Tenth Legion's records hold codes for where he is in one region and its network.
+# the user AI Legion's records hold codes for where he is in one region and its network.
 VEIL_NOTE = (
     i18n.t("prompts.dispatch.veil_note"))
 
@@ -253,7 +253,7 @@ PARALLEL = re.compile(r"Parallel subagents:.*?(?=\n\n|\Z)", re.S)
 
 def system_note(parallel=True) -> str:
     """SYSTEM_NOTE with the relay language following the interface language (core/i18n.py), plus its reply rule.
- PARALLEL false: the AI behind the job has no parallel helpers Tenth Legion lets through, so the fan-out paragraph becomes one
+ PARALLEL false: the AI behind the job has no parallel helpers AI Legion lets through, so the fan-out paragraph becomes one
  telling it to work alone instead of trying again and again; "codex": Codex's own helpers (spawn_agent), not Agent."""
     note = SYSTEM_NOTE if i18n.is_zh() else SYSTEM_NOTE.replace("write it in Chinese,", f"write it in {lang_word()},")
     if parallel == "codex":
@@ -267,7 +267,7 @@ def brief(request, background="", problem="", goal="", follow=False, images=()) 
     """REQUEST followed by background / current constraints or problems / goal / rules, one line each. All three points are required, for a
  follow-up too (the agent sees nothing else); a missing one raises instead of going out as a placeholder. A
  follow-up has no rules line: the job's system note carries RULES on every turn. IMAGES (original files) are handed
- over as files, with Tenth Legion's reading of them marked as an annotation only."""
+ over as files, with AI Legion's reading of them marked as an annotation only."""
     missing = brief_missing(background, problem, goal)
     if missing:
         raise DispatchError(f"not dispatched: {' / '.join(missing)} missing or empty. Understand the conversation and "
@@ -284,7 +284,7 @@ def brief(request, background="", problem="", goal="", follow=False, images=()) 
 def handed_brief(a, follow=False) -> str:
     """The one place `run` and `follow` turn their arguments into a prompt: images checked, the gate (an
  irreversible outward action needs the user's explicit words this turn in --said, else it is refused before anything
- is dispatched; credguard refuses credential-trial wording first; his yes to Tenth Legion's own outward question, read
+ is dispatched; credguard refuses credential-trial wording first; his yes to AI Legion's own outward question, read
  from the chat log, counts for that one question, outward rule 7), his words / the waiver handed on so the agent
  can check too, then brief."""
     check_images(a.image)
@@ -659,7 +659,7 @@ def quota_closed(job, now) -> bool:
 
 
 def recover_lost(job):
-    """Continue the session of a job whose worker or claude was lost or that timed out (not one Tenth Legion stopped) as a new
+    """Continue the session of a job whose worker or claude was lost or that timed out (not one AI Legion stopped) as a new
  job, at most liveness.resume_cap times along one chain (no cap for a standing round's timeout while its line wants
  a round). Returns the continuation record, or None (report it)."""
     lv, why = job.get("liveness") or {}, liveness.end_reason(job)
@@ -706,7 +706,7 @@ def rehome(job_id, job, prompt=None) -> dict:
     if said and said != this and said != i18n.t("prompts.account.resume") and said not in this:
         this += "\n\n[Then:]\n" + said           # a follow-up typed into the stopped session is not lost
     if not cur.get("handover"):
-        parts = handover_parts(job_id, old, "[Tenth Legion: this task's session belongs to a Claude account the user has since left; it "
+        parts = handover_parts(job_id, old, "[AI Legion: this task's session belongs to a Claude account the user has since left; it "
                                "goes on here in a new session of the account signed in now, without its memory. The original "
                                "task, his words in it, and what the last round reported follow; check the files before going on.]")
         this = "\n\n".join([*parts, "[This round:]\n" + this])
@@ -794,7 +794,7 @@ DUTY_TIMEOUT_S = int(os.environ.get("DISPATCH_DUTY_TIMEOUT_S") or 600)
 
 
 def run_duty(it) -> dict:
-    """Tenth Legion itself on one duty step (pending rule 9, and rule 16's steps he handed to Tenth Legion): claude -p in this
+    """AI Legion itself on one duty step (pending rule 9, and rule 16's steps he handed to AI Legion): claude -p in this
  workspace (its CLAUDE.md, skills, Notes and reminder tools), behind the chat session's guard hook, no session kept;
  returns the DUTY_SCHEMA answer."""
     try:
@@ -814,7 +814,7 @@ def run_duty(it) -> dict:
     sendguard.merge(settings["hooks"], sys.executable)      # whatever its kind: no mail without his words
     if it.get("kind") == "authorized":
         env["TENTHLEGION_WECHAT_DUTY"] = it["id"]
-    # A step he handed to Tenth Legion (pending rule 16, e.g. a WeChat send) gets the MCP servers it needs; others get none.
+    # A step he handed to AI Legion (pending rule 16, e.g. a WeChat send) gets the MCP servers it needs; others get none.
     mcp = toolset.flags(WORKSPACE, toolset.servers(WORKSPACE, it.get("step") or "")) if it.get("kind") == "authorized" else []
     cmd = [os.environ.get("DISPATCH_DUTY_BIN") or claude_bin("dispatch"), "-p", pending.duty_request(it, job) + i18n.t("prompts.told.duty"), "--effort", "medium", "--model", "opus",
            "--permission-mode", "bypassPermissions", "--settings", json.dumps(settings), "--no-session-persistence",
@@ -830,7 +830,7 @@ def run_duty(it) -> dict:
 
 
 def pending_duties(run=None, wait=False) -> list:
-    """Hand every claimed duty step to Tenth Legion at once, each in its own thread (the watcher never blocks on it); its
+    """Hand every claimed duty step to AI Legion at once, each in its own thread (the watcher never blocks on it); its
  result line is posted by the next tick (pending.duty_notices). WAIT joins them (tests). Returns stuck lines."""
     todo, out = pending.claim_duties(STATE)
 
@@ -1121,7 +1121,7 @@ def submit(project_name, prompt, resume=None, cont=False, origin=None, new=None,
                 job.update(pins, urgent=True)   # governor.pin: never held or frozen (urgent / the user waits at hand / relief)
             prio = p.get("priority") or ("low" if Path(p["path"]).resolve() == WORKSPACE.resolve() else "normal")
             if prio != "normal":
-                job["priority"] = prio       # governor tier: Tenth Legion's own changes are the lowest
+                job["priority"] = prio       # governor tier: AI Legion's own changes are the lowest
             if hold:
                 job["paused"] = hold         # created making way: the worker waits (governor.wait_admitted) until it ends
             write_job(job)
@@ -1263,7 +1263,7 @@ def follow(job_id, text, origin=None, mcp=(), urgent=False, also=None, his=None)
     # A job whose claude never started has no session to resume: start afresh with its original task.
     resume, body = (job["session"], head + text.strip()) if job.get("model") else \
         (None, job["prompt"].strip() + "\n\n" + head + text.strip())
-    # A job Tenth Legion stopped is not relaunched over a higher-priority one by a later remark (039a -> 9c8a ->
+    # A job AI Legion stopped is not relaunched over a higher-priority one by a later remark (039a -> 9c8a ->
     # jobs each restarted beside another project): the continuation takes the words and waits, paused, until that job ends.
     present = at_hand(job, text) if urgent else None
     urgent = urgent or bool(job.get("urgent"))
@@ -1919,7 +1919,7 @@ def work_terminal(job_id, job, note, env, deadline, timed_out, live, switch=Fals
             if not ask:
                 hook_lines = terminal._hook_lines(turns_path)
                 autos = approval.auto_log(hook_lines, auto_seen)
-                if autos:               # Tenth Legion approved these in the hook (auto-approval): log them, nobody was asked
+                if autos:               # AI Legion approved these in the hook (auto-approval): log them, nobody was asked
                     auto_seen = autos[-1]["at"]
                     with locked():
                         cur = read_job(job_id)
@@ -1928,7 +1928,7 @@ def work_terminal(job_id, job, note, env, deadline, timed_out, live, switch=Fals
                 ask = approval.from_hooks(hook_lines, ask_seen) or approval.screen(fresh)
                 if ask:
                     ask_seen = ask["at"]
-                    if approval.auto_key(ask):      # routine dialog no hook saw, or the safeguard notice: Tenth Legion presses Enter
+                    if approval.auto_key(ask):      # routine dialog no hook saw, or the safeguard notice: AI Legion presses Enter
                         if ask.get("press"):        # seen by its hook, before the dialog is drawn: let it draw first
                             time.sleep(max(0.0, ask["at"] + 1.5 - time.time()))
                         term.press(approval.KEYS["yes"])
@@ -2054,7 +2054,7 @@ def work_terminal(job_id, job, note, env, deadline, timed_out, live, switch=Fals
 
 def turn_hook():
     """UserPromptSubmit / Stop hook body (terminal jobs only): see terminal.record_hook. For a PermissionRequest it also
- prints Tenth Legion's own allow decision when the request is routine (approval.decide: approve on the user's behalf)."""
+ prints AI Legion's own allow decision when the request is routine (approval.decide: approve on the user's behalf)."""
     try:
         payload = json.loads(sys.stdin.read() or "{}")
     except ValueError:
@@ -2068,7 +2068,7 @@ def turn_hook():
 
 
 def abort(job_id, reason=i18n.t("server.dispatch.abort_default")) -> dict:
-    """Stop a live job: SIGTERM its worker (which kills claude and records `aborted`), escalate if it does not. Tenth Legion
+    """Stop a live job: SIGTERM its worker (which kills claude and records `aborted`), escalate if it does not. AI Legion
  stopped it itself, so no report is sent back to chat."""
     job = read_job(job_id)
     if job["status"] not in LIVE:
@@ -2093,7 +2093,7 @@ def abort(job_id, reason=i18n.t("server.dispatch.abort_default")) -> dict:
 
 def restart(job_id, text=i18n.t("server.dispatch.restart_default"), origin=None) -> dict:
     """Stop a live job and continue its session at once as a new job (same context, fresh process: picks up new
- Tenth Legion code, e.g. the web terminal). Same as `abort` then `follow`; returns follow's record."""
+ AI Legion code, e.g. the web terminal). Same as `abort` then `follow`; returns follow's record."""
     registry.check_job(read_job(job_id))
     abort(job_id, i18n.t("server.dispatch.restart_resume"))
     return follow(job_id, text, origin)
@@ -2122,7 +2122,7 @@ def longrun_cli(a) -> str:
         raise DispatchError(str(e))
     first = longrun.read_status(rec["status"]).get("state")
     return (f"registered {rec['id']}: [{rec['project']}] {rec['name']}, watching {rec['status']}"
-            f" (state now: {first or 'no status yet'}); Tenth Legion pushes resource / billing / done / failed / lost to chat")
+            f" (state now: {first or 'no status yet'}); AI Legion pushes resource / billing / done / failed / lost to chat")
 
 
 def standing_cli(a) -> str:
@@ -2240,7 +2240,7 @@ def main():
     q.add_argument("--also", help="why this is a different piece of work although the same words were just handed to another job (twice.py)")
     q.add_argument("--at", help=f"dispatch at this time on {owner.ref()}'s local clock (localtz), \"YYYY-MM-DD HH:MM\": kept on disk, started by the service (scheduled.py). Refused unless grounded: --when-said, or --outside with --outside-date and --basis")
     q.add_argument("--when-said", dest="when_said", default="", help=f"with --at: {owner.ref()}'s own words from the chat that set this time, verbatim (checked against the chat log)")
-    q.add_argument("--outside", default="", help="with --at: the outside body that sets the date or gives the result (never Tenth Legion, an agent or an AI's quota)")
+    q.add_argument("--outside", default="", help="with --at: the outside body that sets the date or gives the result (never AI Legion, an agent or an AI's quota)")
     q.add_argument("--outside-date", dest="outside_date", default="", help="with --outside: its date, YYYY-MM-DD")
     q.add_argument("--basis", default="", help="with --outside: a local file that names both that body and that date")
     q.add_argument("--drill", action="store_true", help="a rehearsal of a tool's notice: same gates, nothing starts, only a receipt in drills.jsonl (drills.py)")
@@ -2334,7 +2334,7 @@ def main():
             print("\n".join(f"{p['name']}\t{p['path']}" + ("" if p.get("registered", True) else
                              f"\tUNREGISTERED: `run` registers it automatically (then give it a purpose in {REGISTRY.name})")
                              + "".join("\n  " + job_line(j) for j in (live_in(p["name"]) if p.get("registered", True) else []))
-                             for p in hits) or "no project matched; Tenth Legion decides or asks")
+                             for p in hits) or "no project matched; AI Legion decides or asks")
         elif a.cmd == "run" and a.drill:
             text = handed_brief(a)
             r = drills.receive(STATE, project(a.project)["name"], a.prompt, text, datetime.now(TZ))
@@ -2351,7 +2351,7 @@ def main():
             except ValueError as e:
                 raise DispatchError(str(e))
             print(f"scheduled {r['id']} → {r['project']} at {scheduled.shown(r['at'])} (kept in {STATE / scheduled.FILE}; "
-                  f"the Tenth Legion service dispatches it then, or at once after a restart if that time has passed); "
+                  f"the AI Legion service dispatches it then, or at once after a restart if that time has passed); "
                   f"dispatch.py scheduled list / cancel {r['id']}")
         elif a.cmd == "scheduled":
             if a.action == "cancel":

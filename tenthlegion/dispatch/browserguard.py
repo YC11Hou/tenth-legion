@@ -37,7 +37,7 @@ PLAYWRIGHT_SHOWS = {"open", "codegen", "cr", "wk", "ff", "--headed", "--ui", "--
 OWN = re.compile(r"/mcps/(?:browser|agent-browser-control)/")
 DOC = re.compile(r"\.(?:pdf|png|jpe?g|gif|webp|heic|docx?|pptx?|xlsx?|csv|txt|md)$", re.I)
 DEPTH = 3
-ADVICE = ("Blocked by Tenth Legion browserguard: {what} shows a browser window on the user's screen. Agents and tests run browsers "
+ADVICE = ("Blocked by AI Legion browserguard: {what} shows a browser window on the user's screen. Agents and tests run browsers "
           "headless only: launch() with no headless argument (or headless=True), no --headed / --ui. To look at a page, take "
           "a headless screenshot and read the png. For a site that needs a real signed-in browser use the agent-browser tools "
           "or the launcher in mcps/browser. To show him a page or a file, name it in the final message.")

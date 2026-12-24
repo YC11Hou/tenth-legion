@@ -7,7 +7,7 @@ requirement short of closing its matter waited behind new work. The order now:
  He waits on it at hand first, then what he handed over in the last half hour and has not begun (governor.fresh,
  M0195: mcps stood ninth behind urgent work from 01:00-10:33), then the rest.
  2. The rest by stage of the matter: closing (nothing open, only checking left; or one requirement open with three
- made) -> half (something made, or this job has begun) -> new. Tenth Legion's own work stands half a stage lower.
+ made) -> half (something made, or this job has begun) -> new. AI Legion's own work stands half a stage lower.
  3. Waiting counts: a stage is worth STEP_S of it. The key is `created + stages x STEP_S`, a fixed moment, so nobody
  waits behind an endless flow of later arrivals and the order does not flap.
  4. One matter, one place: every further job of a matter stands one stage lower per job of it running or ahead of it.

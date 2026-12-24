@@ -31,7 +31,7 @@ stage() {
   mkdir -p "$BUILD/Assets.xcassets/AppIcon.appiconset" "$BUILD/LinkKit" "$BUILD/UITests"
   cp "$HERE"/*.swift "$HERE/project.yml" "$HERE"/*.entitlements "$BUILD/"
   cp "$TENTHLEGION/web/linkkit/Sources/LinkKit/"*.swift "$BUILD/LinkKit/"
-  [ ! -d "$HERE/UITests" ] || cp "$HERE/UITests/"*.swift "$BUILD/UITests/"     # this tree ships without the UI tests
+  [ ! -d "$HERE/UITests" ] || cp "$HERE/UITests/"*.swift "$BUILD/UITests/"     # the public tree ships without them
   cp "$TENTHLEGION/web/static/offline.html" "$BUILD/"     # cold start with the Mac offline (README 4.2.16)
   local front=(); [ "$PUBLIC" = 1 ] && front=(--public)
   OWNER_CONFIG="$TENTHLEGION/config.local.json" /usr/bin/python3 "$HERE/bundle_front.py" "$TENTHLEGION/web/static" "$BUILD/front" ${front[@]+"${front[@]}"}
@@ -62,6 +62,7 @@ export DEVELOPER_DIR="$XCODE"     # per-process, so the machine-wide Command Lin
 command -v xcodegen >/dev/null || brew install xcodegen
 export TENTHLEGION_APS_ENV="${TENTHLEGION_APS_ENV:-development}"
 export TENTHLEGION_IOS_BUILD="${TENTHLEGION_IOS_BUILD:-1}"
+export TENTHLEGION_SWIFT_FLAGS=""; [ "$PUBLIC" != 1 ] || TENTHLEGION_SWIFT_FLAGS="-DJV_PUBLIC"
 export TENTHLEGION_PUBLIC="$PUBLIC" TENTHLEGION_DEMO_PAIRING="${TENTHLEGION_DEMO_PAIRING:-}"
 
 # Funnel origin for the fallback: config web.origin, else https://<this Mac's tailnet name>; empty if neither is known.
@@ -133,7 +134,7 @@ fi
 
 ORIGIN="$(origin)"
 TOKEN="$("$TENTHLEGION/tenthlegionctl" web-session)"
-[ -n "$TOKEN" ] || missing "tenthlegionctl web-session returned nothing: is the Tenth Legion service set up?"
+[ -n "$TOKEN" ] || missing "tenthlegionctl web-session returned nothing: is the AI Legion service set up?"
 
 generate "$TEAM" "${TENTHLEGION_IOS_BUNDLE:-local.tenthlegion.$(echo "$TEAM" | tr '[:upper:]' '[:lower:]').app}" "$ORIGIN" "$TOKEN"
 # Build for the connected iPhone itself: a free (Personal Team) account only gets a profile for a device it has
@@ -158,4 +159,4 @@ if [ -n "${TENTHLEGION_IOS_GATE:-}" ] && ! eval "$TENTHLEGION_IOS_GATE"; then
 fi
 xcrun devicectl device install app --device "$DEVICE" "$APP"
 cp "$APP/embedded.mobileprovision" "$BUILD/installed.mobileprovision"     # what the phone now runs on (autoupdate.py)
-echo "installed Tenth Legion on $DEVICE (free Apple ID: first launch needs Settings > General > VPN & Device Management > Trust)"
+echo "installed AI Legion on $DEVICE (free Apple ID: first launch needs Settings > General > VPN & Device Management > Trust)"

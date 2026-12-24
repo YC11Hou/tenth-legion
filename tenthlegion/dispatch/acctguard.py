@@ -13,7 +13,7 @@ my password yourself?", "don't reset my passwords"). Logging in yourself means o
 2. MCP (tool): a browser call opening such a page or pressing such a button, any press or typing on a page the
  session's browser stands on that is one of them, a mail lookup for reset mail.
 3. allow SITE --said "<his words>": his quote must stand word for word in one of his own chat messages of the last
- ALLOW_S (or in this job's record, where Tenth Legion hands his words over), not as a ban, and SITE must be
+ ALLOW_S (or in this job's record, where AI Legion hands his words over), not as a ban, and SITE must be
  named in that message or in his messages of the same conversation within the window; it then opens SITE for
  ALLOW_S. Every allowance and denial goes to state/acctguard/.
 Code that only reads or writes text (grep, a heredoc into a file, this repo's committed code) passes. An internal

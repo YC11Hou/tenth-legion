@@ -29,7 +29,7 @@ when that lane's claude exited without a result.
  records, heartbeat report, tenthlegion.log) and adds what the store lacks, logged as a reconciliation pickup.
 5. CLI: `./tenthlegionctl backlog list | done | outages | audit [--dry] | status`.
 
-Python 3.9 compatible (imported by the Tenth Legion service).
+Python 3.9 compatible (imported by the AI Legion service).
 """
 from __future__ import annotations
 
@@ -444,7 +444,8 @@ def mark_up(via="call"):
             if d["outages"] and d["outages"][-1].get("up") is None:
                 d["outages"][-1]["up"] = now
             log.info("net backlog: network back (%s) after %.0f min", via, (now - n.get("since", now)) / 60)
-            n.update(up=True, since_up=now, last_up_via=via, just_up=True)
+            # the outage is over, and with it the distrust: kept, a waiting item had a claude started every 30 s, 725 times
+            n.update(up=True, since_up=now, last_up_via=via, just_up=True, cheap_ok=True)
         elif via == "call":
             n["last_up_via"] = "call"               # a real call went through: the probe's last word is moot
         n.update(checked=now, via=via)
@@ -540,6 +541,8 @@ def _check(ping_now=False):
     log.info("net backlog: real claude ping -> %s %s", "up" if ok else "down", "" if ok else text[:100])
     if ok:
         mark_up("ping")
+        with _locked() as d:                          # the open web may still answer nothing while the AI's own route is up
+            d["net"].update(ping_n=0, next_ping=now + PING_S[-1])
         return
     with _locked() as d:
         n = d["net"]

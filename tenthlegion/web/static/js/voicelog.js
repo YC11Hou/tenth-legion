@@ -4,7 +4,7 @@
 // web_page.mark), sent and dispatched exactly as before. One switch decides where they show: split (default) keeps them
 // here and out of the main chat; merged puts them back in the main chat as before. inMain is the only filter app.js uses.
 // Live orb (Orb below): while the window is open it follows the Mac ear over /api/voice/meter (web/voicemeter.py) and
-// shows listening / thinking / speaking with bars that move with the mic level, so the user sees at once whether Tenth Legion hears them.
+// shows listening / thinking / speaking with bars that move with the mic level, so the user sees at once whether AI Legion hears them.
 // Uses app.js globals: $, esc, S, msgHtml, renderChat, Trace, Call.
 "use strict";
 
@@ -91,7 +91,7 @@ const VoiceLog = (() => {
     return { html, start, stop, setPhase, phase: () => phase, live: () => !!es && es.readyState === 1, feed: (m) => { setPhase(m.s); target = +m.l || 0; } };
   })();
 
-  // voice_channel tags Doubao's own lines and the old fast tiers in their text; any other Tenth Legion line in a voice turn
+  // voice_channel tags Doubao's own lines and the old fast tiers in their text; any other AI Legion line in a voice turn
   // came from the main session (the brain: answers, reports, route notices) and also shows in the main chat, whole,
   // so a cut-off spoken answer can be read there. His words and Doubao's chat stay here only.
   const OWN = new RegExp(window.t("ui.pat.voiceOwn"));

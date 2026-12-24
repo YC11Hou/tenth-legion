@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """index.html as a server sends it: file versions on every /static/ URL, the owner's name, the interface language.
 
-Shared by the Tenth Legion web page (server.py) and the demo Base (demo/app.py); nothing else of the service is imported here.
+Shared by the AI Legion web page (server.py) and the demo Base (demo/app.py); nothing else of the service is imported here.
 """
 from __future__ import annotations
 

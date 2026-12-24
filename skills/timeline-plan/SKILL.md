@@ -16,7 +16,7 @@ description: Plan the rest of the week in the user's time log from deadlines, op
 1. Plan inside the working hours of the template. Work back from deadlines; put the hardest work where the user is usually at their best.
 2. Estimate from how long similar rows took, not from hope, and leave gaps.
 3. Add only open rows (○). Never change a row the user wrote, and never plan over a fixed appointment.
-4. Move or drop only rows that Tenth Legion itself planned and that no longer hold.
+4. Move or drop only rows that AI Legion itself planned and that no longer hold.
 
 ## 3. Writing
 

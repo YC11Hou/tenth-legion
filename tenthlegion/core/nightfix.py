@@ -84,11 +84,11 @@ def run_bench(root, name, timeout):
 def blame(ws, sha) -> dict:
     """Commit SHA as the report names it: short id, subject, branch, the dispatched job in its trailer (a merge: in what it merged)."""
     subject = git(ws, "log", "-1", "--format=%s", sha)
-    trailer = "--format=%(trailers:key=Tenth Legion-Job,valueonly)"
+    trailer = "--format=%(trailers:key=AI Legion-Job,valueonly)"
     parents = git(ws, "log", "-1", "--format=%P", sha).split()
     jobs = git(ws, "log", "-1", trailer, sha).split() or (git(ws, "log", trailer, f"{sha}^1..{sha}").split() if len(parents) > 1 else [])
     m = MERGE_RE.match(subject)
-    entry = git(ws, "log", "-1", "--format=%(trailers:key=Tenth Legion-Queue,valueonly)", sha).split()     # a merge queue commit
+    entry = git(ws, "log", "-1", "--format=%(trailers:key=AI Legion-Queue,valueonly)", sha).split()     # a merge queue commit
     return {"commit": sha, "subject": subject[:120], "branch": m[1] if m else entry[0] if entry else git(ws, "branch", "--show-current"),
             "job": jobs[0] if jobs else ""}
 

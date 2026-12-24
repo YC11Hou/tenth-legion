@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Small helpers an Agent Client Protocol program starts by itself (acp.py); standard library only.
 
- bridge.py tools SOCKET an MCP server over stdio whose answers come from the Tenth Legion run behind SOCKET
+ bridge.py tools SOCKET an MCP server over stdio whose answers come from the AI Legion run behind SOCKET
  bridge.py only PREFIX a PreToolUse hook: allows the connector tools whose name starts with PREFIX, denies all else
 """
 import json
@@ -32,7 +32,7 @@ def only(prefix: str):
     except (ValueError, AttributeError):
         name = ""
     ok = name.startswith(prefix) or name == "search_tool"
-    print(json.dumps({"decision": "allow" if ok else "deny", "reason": "only Tenth Legion's own tools may run here"}))
+    print(json.dumps({"decision": "allow" if ok else "deny", "reason": "only AI Legion's own tools may run here"}))
 
 
 if __name__ == "__main__":

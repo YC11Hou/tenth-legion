@@ -43,7 +43,7 @@ class AppServer:
         self.inbox.put(END)
 
     def hello(self):
-        self.ask("initialize", {"clientInfo": {"name": "tenthlegion", "title": "Tenth Legion", "version": "1"}}, START_S)
+        self.ask("initialize", {"clientInfo": {"name": "tenthlegion", "title": "AI Legion", "version": "1"}}, START_S)
         self._write({"method": "initialized"})
 
     def _write(self, d: dict):
@@ -100,7 +100,7 @@ class AppServer:
         return d
 
     def reply(self, d: dict) -> dict:
-        return {"error": {"code": -32601, "message": "not available in Tenth Legion"}}
+        return {"error": {"code": -32601, "message": "not available in AI Legion"}}
 
     @staticmethod
     def words(error: dict) -> str:

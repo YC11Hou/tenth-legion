@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""What Tenth Legion does about the ledger without being asked: verify, take up again, unfreeze, remind, report.
+"""What AI Legion does about the ledger without being asked: verify, take up again, unfreeze, remind, report.
 
 tick(d) is run by the service's overseer-keeper thread (core/ops.py) when poked (a message came in, a job ended) and
 every few minutes as a backstop. Rules decide; a model is asked only to place new messages (intake.py) and to compare
@@ -19,17 +19,17 @@ the result of a finished job with his requirements (judge). For every open matte
 3. thaw: stopped from outside (SIGSTOP without a governor record) for EXT_S -> resumed once this Mac has room; stopped
  again after MAX_THAW times -> he is told, no tug of war.
 4. nudge: a live agent that only waits for the test lane for WAIT_S is told once to go on with the rest meanwhile.
-5. own step: the plan is Tenth Legion's own work (verify a claim, look something up): Tenth Legion itself is run on it in its
+5. own step: the plan is AI Legion's own work (verify a claim, look something up): AI Legion itself is run on it in its
  workspace (dispatch.run_duty, the channel pending.py uses for its duties), never an agent overseeing for it.
  Checking what is produced has its own daily number, outside the hourly share, and no held step stops it (verify).
-6. tell him only when a matter is really finished, late, stuck beyond Tenth Legion, or his step never reached him; in
+6. tell him only when a matter is really finished, late, stuck beyond AI Legion, or his step never reached him; in
  SPEAK hours; each once. The 8:30 brief is written after every unsettled matter was read back, within READBACK_S.
 7. not started (ledger.notyet, `cli.py next ID notyet`): his own future plan, not stuck (M0180, the user): never continued, planned, reminded or counted late, its `next` never rewritten (ledger.update); it wakes
  (wake) on his new words on it, a row of his Timeline naming it once that row has come (today's ◐, a ○ whose slot or
  work day has begun), or its --until, and is then planned once.
  A report that comes back once everything is settled, the matter closed or not, is compared the same way
  (view.late_back, recheck): a gap it shows opens the matter again, else the matter stays as it was.
-8. checks Tenth Legion owes (urge): a result waiting for Tenth Legion's check longer than view.VERIFY_LATE_S counts as backlog in
+8. checks AI Legion owes (urge): a result waiting for AI Legion's check longer than view.VERIFY_LATE_S counts as backlog in
  every count and is taken first in the round, its own check step without the tight-Mac wait; noted once in the matter.
 Sends to the outside and paused lines are never started here: those stay with patrol.
 """
@@ -64,7 +64,7 @@ SPEAK = (8, 23)
 WEB = {"channel": "web", "chat_id": "web"}      # a line with no chat of its own goes to the main conversation
 BRIEF_AT = 8.5                  # his local clock
 JUDGE_DAY, INTAKE_DAY = 96, 60   # model calls a day: comparing and planning; placing his words, never short of the others
-CHECK_DAY = 40                  # Tenth Legion's own steps that only check what is produced: outside OWN_DAY's hourly share
+CHECK_DAY = 40                  # AI Legion's own steps that only check what is produced: outside OWN_DAY's hourly share
 READ_DAY, READ_ROUND = 160, 6   # opening results and comparing them: calls a day (not by the hour) and per round
 READ_BATCH, READ_CHARS = 6, 40000        # results opened in one call
 REREAD_S = 900                  # a result that keeps changing is read again after this, then twice, four times... as long
@@ -82,7 +82,7 @@ _plan = {"at": 0.0, "want": "", "hits": {}}
 
 
 class Slots:
-    """Tenth Legion's own steps running now: a step that works one at a time, read-only checks beside it by the room."""
+    """AI Legion's own steps running now: a step that works one at a time, read-only checks beside it by the room."""
 
     def __init__(self):
         self._lock, self.n = threading.Lock(), {"own": 0, "check": 0}
@@ -248,7 +248,7 @@ def facts(job) -> str:
             f"{'exists ' if Path(os.path.expanduser(p)).exists() else 'MISSING'} {p}" for p in seen))
     svc = ledger.read_json(ledger.state_dir() / "service.json") or {}
     if Path(cwd).resolve() == ledger.ROOT.resolve() and svc:
-        out.append(f"Tenth Legion service: running version {svc.get('head')}, started {svc.get('started')}")
+        out.append(f"AI Legion service: running version {svc.get('head')}, started {svc.get('started')}")
     return "\n\n".join(out)
 
 
@@ -314,7 +314,7 @@ def review(it, rows, cwd, ask, now, opened=None) -> dict:
     try:
         ans = ask(i18n.t("prompts.overseer.review_system"),
                   i18n.t("prompts.overseer.review_request", title=it["title"], said=words, items="\n\n".join(body)), REVIEW)
-    except Exception:                               # noqa: BLE001 (it stays "to be checked"; Tenth Legion's own step opens it)
+    except Exception:                               # noqa: BLE001 (it stays "to be checked"; AI Legion's own step opens it)
         return out
     for a in ans.get("reqs") or []:
         n = a.get("n")
@@ -390,7 +390,7 @@ def settle(d, it, jobs, ask, now) -> dict:
             budget(now, "done", free=True)          # a result is compared whatever is left of the day: each job once
             try:
                 ans = ask(i18n.t("prompts.overseer.judge_system"), judge_request(it, j, todo), SCHEMA)
-            except Exception as e:                  # noqa: BLE001 (asked again at the next ticks; left to Tenth Legion only when others do get answers)
+            except Exception as e:                  # noqa: BLE001 (asked again at the next ticks; left to AI Legion only when others do get answers)
                 n, since = a.get("judge_fail", 0) + (not isinstance(e, Down)), a.get("judge_since") or now
                 act(mid, judge_fail=n, judge_since=since, error=f"{ledger.now_iso(now)} {type(e).__name__}"[:120])
                 if met or n < 3 or (ledger.meta().get("model") or {}).get("ok", 0) <= since:
@@ -573,7 +573,7 @@ def reread(it, jobs, ask, now, ln) -> dict:
         if ok:
             ledger.set_req(mid, r["n"], "met", f"probe {p['kind']}", said, at, by="probe")
         if ok is not None or (LOOKS.search(ref) and r["state"] == "claimed"):
-            remember(mid, r["n"], mark, now)            # decided by code, or only eyes can settle it: Tenth Legion's own step
+            remember(mid, r["n"], mark, now)            # decided by code, or only eyes can settle it: AI Legion's own step
         else:
             left.append((r, ref, mark))
     while left:
@@ -629,7 +629,7 @@ def own_code(d, it) -> dict:
 
 
 def own_choice(d, it) -> dict:
-    """He left this matter's choices to Tenth Legion (ledger.trusted): what stands as waiting for him to choose is Tenth Legion's, by
+    """He left this matter's choices to AI Legion (ledger.trusted): what stands as waiting for him to choose is AI Legion's, by
  rule and without a call. A payment, a face check, a signature or a fact only he knows stays his (M0004,)."""
     it = own_code(d, it)
     said = ledger.trusted(it)
@@ -697,7 +697,7 @@ def replies(it, rows) -> list:
 
 
 def answered(d, it, jobs, ask, now, ln) -> dict:
-    """Cross off what Tenth Legion has answered in the chat, in the round after the answer and without an own step: at four answered matters waited 45 min for one, the day's share of them being used up. The model only points at
+    """Cross off what AI Legion has answered in the chat, in the round after the answer and without an own step: at four answered matters waited 45 min for one, the day's share of them being used up. The model only points at
  the reply; code checks that it came after his words and after the last look, and that both quotes stand there."""
     mid, left = it["id"], [r for r in it["reqs"] if r["state"] in ("open", "claimed") and intake.chat_requirement(r)]
     if not left:
@@ -747,7 +747,7 @@ def answered(d, it, jobs, ask, now, ln) -> dict:
 def nothing_sent(d, it, jobs, now) -> dict:
     """"Send nothing" is met once everything else is settled, nobody works on the matter and the record of outward sends
  (dispatch/sendguard.py) shows none since his first words. That record keeps WINDOW_S, so it is read every round; a
- gap or any send leaves the requirement to Tenth Legion's own step."""
+ gap or any send leaves the requirement to AI Legion's own step."""
     import sendguard            # dispatch/, on sys.path once the service or the CLI runs
     a = acts(it["id"])
     bans = a.get("bans") or {}
@@ -806,7 +806,7 @@ def push_text(it, job, why, n) -> str:
 
 
 def own_work(d, it, jobs) -> bool:
-    """Tenth Legion started this matter by itself, on its own code. One that holds his words is his, whatever code it touches
+    """AI Legion started this matter by itself, on its own code. One that holds his words is his, whatever code it touches
  (12/17: 11 of the 16 open matters were his and on this code; a fast week would have held them all)."""
     return not it.get("said") and bool(jobs) and all(Path(j.get("cwd") or "/") == d.WORKSPACE for j in jobs)
 
@@ -868,7 +868,7 @@ def replan(d, it, jobs, ask, now, room) -> tuple:
 
 
 def verify(d, it, jobs, a, now) -> bool:
-    """Only produced results are left: the next step is Tenth Legion opening them, written down by rule. A held step of a job or
+    """Only produced results are left: the next step is AI Legion opening them, written down by rule. A held step of a job or
  a question to him keeps nobody from looking. Once; a check that settled nothing is planned like everything else."""
     left = [r["n"] for r in it["reqs"] if r["state"] == "claimed"]
     asked = (it.get("plans") or [{}])[-1].get("action") == "him"
@@ -931,7 +931,7 @@ def nudge(d, it, jobs, now):
         act(mid, wait=wait, nudged=sent)
 
 
-# ---------------------------------------------------------------- 5. Tenth Legion's own step
+# ---------------------------------------------------------------- 5. AI Legion's own step
 
 def own_since(it) -> str:
     """When IT's own step that still has to start was planned: one runs at a time, so the one waiting longest goes first."""
@@ -940,7 +940,7 @@ def own_since(it) -> str:
 
 
 def own_step(d, it, now, jobs, run=None, checks_only=False) -> bool:
-    """The plan is Tenth Legion's own step: a step that works runs one at a time while this Mac has room and he is not engaged,
+    """The plan is AI Legion's own step: a step that works runs one at a time while this Mac has room and he is not engaged,
  OWN_DAY a day by the hour; checking what came back (read-only) runs up to CHECK_WIDE at once, one while tight, paused
  only by an interview going on, CHECK_DAY a day at any hour and past that cap once it waited OWN_TIGHT_S. The run writes what it
  found into the ledger itself (cli.py); True when started."""
@@ -979,7 +979,7 @@ def own_step(d, it, now, jobs, run=None, checks_only=False) -> bool:
     def go():
         try:
             ans = (run or d.run_duty)({"job": job.get("id"), "project": job.get("project") or "tenthlegion-workspace", "step": step})
-            ledger.update(mid, lambda x: ledger.note(x, f"Tenth Legion's own step: {ans.get('outcome')} {ans.get('result') or ''}"))
+            ledger.update(mid, lambda x: ledger.note(x, f"AI Legion's own step: {ans.get('outcome')} {ans.get('result') or ''}"))
             planner.mark(mid, ran=ledger.now_iso(), back=ledger._clip(f"{ans.get('outcome')}: {ans.get('result') or ''}", 200))
             if ans.get("outcome") == "needs_him" and job:
                 d.pending.ask(d.STATE, job, {"step": ans.get("question") or ans.get("result") or it["title"], "blocked_on": "",
@@ -997,7 +997,7 @@ def own_step(d, it, now, jobs, run=None, checks_only=False) -> bool:
 # ---------------------------------------------------------------- 6. tell him
 
 def engaged() -> bool:
-    """He is in an interview / a test, or asked for quiet: nothing of Tenth Legion's own starts and no line is sent."""
+    """He is in an interview / a test, or asked for quiet: nothing of AI Legion's own starts and no line is sent."""
     if examtime.active():
         return True
     import frontgate            # dispatch/, on sys.path once the service or the CLI runs
@@ -1118,7 +1118,7 @@ def planned(wants, now) -> dict:
 
 def wake(it, now, rows=None) -> dict:
     """A matter that has not started (ledger.notyet) comes back once his new words are on it, a row of his Timeline names
- it (ROWS: planned), or its --until has come: `next` goes to Tenth Legion, so the keeper plans it once, from scratch."""
+ it (ROWS: planned), or its --until has come: `next` goes to AI Legion, so the keeper plans it once, from scratch."""
     nx = it.get("next") or {}
     if nx.get("who") != ledger.NOTYET or it.get("closed"):
         return it
@@ -1178,7 +1178,7 @@ def _job(d, i):
 
 
 def urge(now) -> set:
-    """Matters whose check Tenth Legion has owed for over view.VERIFY_LATE_S (read from the last index): taken first this round,
+    """Matters whose check AI Legion has owed for over view.VERIFY_LATE_S (read from the last index): taken first this round,
  each noted once per result it waits on."""
     rows = (ledger.read_json(ledger.home() / "index.json") or {}).get("rows") or []
     late = {r["id"]: r.get("since") or r["back"] for r in rows if view.late(r, now)}

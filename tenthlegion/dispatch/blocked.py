@@ -19,11 +19,11 @@ tried: a step on his own phone or face (scan a QR with his app, approve on his p
  one "Zhongyao Shixiang" (Important Items) reminder "Xuyao ni lai deng yixia <channel> (<entry>)" (you need to log in to <channel> (<entry>)) via skills/reminders-date/add_reminder.swift (EventKit, his local
  zone), once per block, ringing ahead of the matter's deadline and never at night (deadline_of, plan_due; one rang in his sleep), never with the link of a live code (no_code); a failed write is retried every RETRY_MIN.
  pending.py plans the reminders of his other steps with the same functions.
-5. Recover (clear): an `UNBLOCKED:` line, hb_doctor's OK probe, or `blocked.py clear <channel>` (Tenth Legion when he says it
+5. Recover (clear): an `UNBLOCKED:` line, hb_doctor's OK probe, or `blocked.py clear <channel>` (AI Legion when he says it
  is done) closes the record; the next tick deletes its reminder (delete_reminder.swift, by its exact title) and says
  so in one line. A later block of the same channel opens a new record.
 6. Settled elsewhere (settle / reconcile; two login records stayed open although
- later jobs had submitted the form / found the step void, and Tenth Legion listed both to him as logins he still owed):
+ later jobs had submitted the form / found the step void, and AI Legion listed both to him as logins he still owed):
  a later job on the same matter (same Claude session as a source job, the record's entry link, or its own subject
  words in the same project) whose result's conclusion says it went through (submitted / done ...) or is void (voided /
  cannot be done ...) clears the record like an UNBLOCKED line; the same job reporting the block again, or a sentence on the
@@ -41,16 +41,16 @@ tried: a step on his own phone or face (scan a QR with his app, approve on his p
  stayed open for three hours): reconcile also reads two completion signals of a step only he could do. (a) His
  own words after the block was told (state/web/chat.jsonl, web and voice): a sentence naming the matter (its channel,
  or any 4-character run of its own words, e.g. a vendor name) with paid / already paid / logged in / scanned / signed / done ..., not about
- Tenth Legion's own work and not negated (his_said). (b) A probe the agent left on its BLOCKED line,
+ AI Legion's own work and not negated (his_said). (b) A probe the agent left on its BLOCKED line,
  `| check: python3 tenthlegion/tools/checks/<name>.py` (only committed read-only scripts in that folder are ever run, no
  shell; done = exit 0 AND a `state=paid|done` line AND no arrears / unpaid / failure words), run by the service tick
  and `list` every RECHECK_MIN, never by system_note (probe); a matter with a known check (a cloud top-up ->
  cloud_balance.py) gets it even when its record has none (MATTER_CHECKS). A reminder that fails to delete is told in
  chat once and retried every tick.
-9. Not reopened right after it ended (the user paid one bill and told Tenth Legion to handle another account itself): a channel
- he closed (Tenth Legion's `clear` on his word, his own words, a check) or a job settled is not reopened for QUIET_H hours by
+9. Not reopened right after it ended (the user paid one bill and told AI Legion to handle another account itself): a channel
+ he closed (AI Legion's `clear` on his word, his own words, a check) or a job settled is not reopened for QUIET_H hours by
  a job, pending, the patrol or hb_doctor; and a matter whose read-only check already says done (MATTER_CHECKS) is
- not opened at all. `blocked.py report` (Tenth Legion, on his word) still reopens it.
+ not opened at all. `blocked.py report` (AI Legion, on his word) still reopens it.
 10. Closed only on a verified done (after an "all tasks done" claim once rested on a
  half-loaded page): a job's "done" settles a record only when that job's supervisor accepted it and its result passes
  donecheck.verify (the one completion gate shared with supervise, pending and the chat reply); otherwise the record
@@ -59,27 +59,27 @@ tried: a step on his own phone or face (scan a QR with his app, approve on his p
  gone was still on his list the next morning with the same EventKit id: iCloud sync put
  it back after the delete). A closed record's reminder is read again every VERIFY_EVERY_MIN for VERIFY_H hours after
  it was deleted and deleted again if it came back, with one chat line. Every closed record is also noted to
- remindcheck.py (reminder check), which checks the other reminders Tenth Legion built against it.
+ remindcheck.py (reminder check), which checks the other reminders AI Legion built against it.
 12. One state, read live right before the user is told or reminded (the user scanned and said "done, authorised"
  the running agent logged "authorization succeeded", the remaining check was done shortly after, and then the 30-minute timer
  still produced a "you need to log in to X" item). The record
  was one copy and the matter's real state another, and the timer fired from the record alone. Now every tick reads
  the matter's live sources through livecheck.py and writes what they say into the record at once (settle_by_him):
- the user's words (also a short "done, authorized" answering a Tenth Legion line that names the matter within CTX_MIN, or, with only
+ the user's words (also a short "done, authorized" answering a AI Legion line that names the matter within CTX_MIN, or, with only
  one record open, any phone-step done word), an agent on the matter (running or ended, started after the block)
  writing that the login / authorization went through (agent_said), and the matters.py item this login was for
  verified (matter_said); and right before a tell or a reminder the full reconcile (later jobs, probes) runs first,
  so nothing goes out for a step no longer on him.
 13. Only the matter's own evidence closes it (was closed as done by
- a project's job-site login job, because its result carried a QR page on the same Tenth Legion host and the
- agent line "the login success page only appears after the code is scanned" passed as a login done). A link that is only a site's root (the Tenth Legion host
+ a project's job-site login job, because its result carried a QR page on the same AI Legion host and the
+ agent line "the login success page only appears after the code is scanned" passed as a login done). A link that is only a site's root (the AI Legion host
  itself) ties no job to a record; an agent's progress line counts only when it names the matter, or comes from a job
  handed this matter in its prompt or running in the source job's own session; a "login success page / screen" is a page, not a login done.
 14. Not his at all: a block asking him to open Safari / add
  the page to the home screen / allow Web Push is never opened, kept or reminded while a native phone app is paired
  (link/pushroute.py wrong_ask): that app's push is APNs, waiting on the developer account, an agent's continuation.
 State: <dispatch state>/blocked/state.json. CLI: `blocked.py report|clear|list [--open]|tick`.
-Python 3.9 compatible (imported by the Tenth Legion service, pending.py, patrol.py, hb_doctor.py).
+Python 3.9 compatible (imported by the AI Legion service, pending.py, patrol.py, hb_doctor.py).
 """
 from __future__ import annotations
 
@@ -109,7 +109,7 @@ from link import pushroute  # noqa: E402 rule 14: a home-screen / Web Push ask i
 TZ = localtz.STORE
 ROOT = Path(__file__).resolve().parents[2]
 REMIND_DIR = ROOT / "skills" / "reminders-date"
-REMIND_LIST = localtz.setting("reminders_list", "Tenth Legion")   # the Reminders list (config `reminders_list`)
+REMIND_LIST = localtz.setting("reminders_list", "AI Legion")   # the Reminders list (config `reminders_list`)
 REMIND_MIN = float(os.environ.get("BLOCKED_REMIND_MIN") or 0)      #: he is away by default, so at once
 WAKING = (8, 22)                # his local hours in which a reminder may ring
 QUIET_HOURS = "0-8"             #... and in which the chat is left alone (env PENDING_QUIET_HOURS, "" = none)
@@ -662,7 +662,7 @@ def unproven(rec, kind, job, ev="") -> str:
 
 CHAT_FILE = Path(os.environ.get("BLOCKED_CHAT_FILE") or default_state().parent / "web" / "chat.jsonl")
 CHAT_TAIL = livecheck.CHAT_TAIL
-CTX_MIN = 30                # a Tenth Legion line this recent names the matter his short answer is about (rule 12)
+CTX_MIN = 30                # a AI Legion line this recent names the matter his short answer is about (rule 12)
 HIS_DONE, NOT_HIS = livecheck.HIS_DONE, livecheck.NOT_HIS
 
 
@@ -681,7 +681,7 @@ def loose_names(rec, text) -> bool:
 
 def his_said(rec, chat=None, sole=False, others=()) -> str:
     """The sentence in which he said, after the block was told, that he did this step himself ("" if none). The
- sentence names the matter, or it names nothing and (rule 12) the Tenth Legion line he answered within CTX_MIN put only
+ sentence names the matter, or it names nothing and (rule 12) the AI Legion line he answered within CTX_MIN put only
  this matter to him, none of OTHERS, or SOLE (the only record, open then too) and the sentence is about a step on his phone
  (authorization succeeded / scanning done / logged in)."""
     known = " ".join(str(rec.get(k) or "") for k in ("channel", "subject", "reason"))
@@ -942,7 +942,7 @@ def settled_line(r) -> str:
 
 
 def note_closed(r):
-    """Tell the reminder check (remindcheck.py) a matter closed, so the other reminders Tenth Legion built for it are read."""
+    """Tell the reminder check (remindcheck.py) a matter closed, so the other reminders AI Legion built for it are read."""
     try:
         import remindcheck
         s = r.get("settled") or {}

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""The iPhone's ear: "Hey Siri, Tenth Legion" runs an iOS Shortcut that dictates, posts the words to /api/voice/say and has
+"""The iPhone's ear: "Hey Siri, AI Legion" runs an iOS Shortcut that dictates, posts the words to /api/voice/say and has
 Siri say the brief that comes back. This module owns the one secret that Shortcut carries and builds the Shortcut file.
 
 The token only opens /api/voice/say (web/server.py guard), never the rest of the API, so a Shortcut copied off the phone
@@ -22,13 +22,13 @@ from core import i18n  # noqa: E402 spoken lines in the interface language
 
 HERE = Path(__file__).resolve().parent
 TENTHLEGION = HERE.parent
-HEADER = "X-Tenth Legion-Voice"
+HEADER = "X-AI Legion-Voice"
 PATH = "/api/voice/say"
 NEXT_PATH = "/api/voice/next"     # the Shortcut's loop: each call returns the next line of the same turn
-NAME = "Tenth Legion"                  # the Shortcut's name is what Siri listens for: "Hey Siri, Tenth Legion"
+NAME = "AI Legion"                  # the Shortcut's name is what Siri listens for: "Hey Siri, AI Legion"
 WAIT_S = 60                      # the Shortcut's URL timeout; the server answers within siri_first_s / siri_next_s
 ACK = i18n.t("server.voice.siri.ack")                    # said the moment the Shortcut starts, so a Vocal Shortcut (the wake phrase) answers like Siri
-ROUNDS = 100                     # rounds (he speaks, Tenth Legion answers) per wake; ending is his dismissal, this is a backstop
+ROUNDS = 100                     # rounds (he speaks, AI Legion answers) per wake; ending is his dismissal, this is a backstop
 LOOPS = 30                       # follow-up polls per turn (each waits up to voice.siri_next_s): ~10 min at most
 
 
@@ -145,7 +145,7 @@ KEYBOARD_PROMPT = i18n.t("server.voice.siri.keyboard_prompt")
 def workflow(url, secret, next_url=None, dictate=False, loops=LOOPS, name=NAME, rounds=ROUNDS):
     """The Shortcut, one conversation per wake: say the ack, then round after round:
  Dictate (Mandarin, stops after a pause) -> POST {"text"} to say -> speak "speak" -> while "mode" is "more" POST
- {"id"} to next and speak each line -> "listen" dictates again, "bye" (he dismissed Tenth Legion, or went quiet for
+ {"id"} to next and speak each line -> "listen" dictates again, "bye" (he dismissed AI Legion, or went quiet for
  convo.EMPTY_LIMIT rounds) stops. The ear is a text box: he taps the keyboard's microphone and
  talks as long as they like (iOS keyboard dictation, no cut at the first pause), fixes a word if needed, taps Done.
  DICTATE=True uses the Shortcut's own Dictate Text instead, which ends at the first pause.)"""
@@ -179,9 +179,9 @@ CALL_PAGE = "/#call"
 
 
 def call_workflow(page, name=NAME):
-    """The call Shortcut, the default ("Hey Siri, Tenth Legion" goes straight into the app's
- long voice conversation, not one question per run): open the Tenth Legion page in call mode (static/js/call.js); the
- call says "I'm here", listens round after round and hangs up when the user dismisses Tenth Legion (convo.dismissed)."""
+    """The call Shortcut, the default ("Hey Siri, AI Legion" goes straight into the app's
+ long voice conversation, not one question per run): open the AI Legion page in call mode (static/js/call.js); the
+ call says "I'm here", listens round after round and hangs up when the user dismisses AI Legion (convo.dismissed)."""
     u = str(uuid.uuid4()).upper()
     actions = [{"WFWorkflowActionIdentifier": "is.workflow.actions.url",
                 "WFWorkflowActionParameters": {"UUID": u, "WFURLActionURL": page}},

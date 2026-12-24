@@ -34,7 +34,7 @@ import frontgate  # noqa: E402
 from overseer import keeper as overseer_keeper  # noqa: E402 (what he handed over, until it is really done)
 from overseer import view as overseer_view  # noqa: E402
 from overseer import promises  # noqa: E402 (convention: a time he is told is kept by the service, not by this session)
-import requirements  # noqa: E402 (requirements roll-up: this matter's earlier requirements before Tenth Legion replies,)
+import requirements  # noqa: E402 (requirements roll-up: this matter's earlier requirements before AI Legion replies,)
 threading.Thread(target=requirements.warm, name="requirements-warm", daemon=True).start()
 from .rich import deliver, missed_note
 from .router import Router, candidates, chat_note, notice
@@ -64,7 +64,7 @@ AGAIN_WORDS = tuple(i18n.pattern("patterns.chat.again").split("|"))
 
 
 def repeats(reply, recent, said=""):
-    """REPLY says nothing a recent Tenth Legion line did not already say (two lanes once said the same thing back
+    """REPLY says nothing a recent AI Legion line did not already say (two lanes once said the same thing back
  to back), unless he asked to hear it again."""
     if any(w in (said or "").lower() for w in AGAIN_WORDS):
         return False
@@ -73,7 +73,7 @@ def repeats(reply, recent, said=""):
     r = norm(reply)
     return bool(r) and any(len(norm(t)) >= 8 and nums(r) == nums(norm(t))
                            and (r in norm(t) or difflib.SequenceMatcher(None, r, norm(t)).ratio() >= 0.85)
-                           for who, t in recent[-6:] if who == "Tenth Legion")
+                           for who, t in recent[-6:] if who == "AI Legion")
 
 
 def hold_silent(b, texts, resubmit):
@@ -90,7 +90,7 @@ def hold_silent(b, texts, resubmit):
 
 
 def hold_handoff(b, reply, resubmit):
-    """Self-do check before a reply is sent: a reply that hands the user work Tenth Legion or an agent can do (a login,
+    """Self-do check before a reply is sent: a reply that hands the user work AI Legion or an agent can do (a login,
  a code, a lookup, "look it up yourself") is held once and the same session is told to do it; so is one that puts
  an interview / test inside a travel window to the user as a decision. The second reply of the
  turn is sent as it is. True when held."""
@@ -228,7 +228,7 @@ def park(w, ch, chat_id, msgs, error, progress, res=None, net=True):
             log.exception("backlog notice send failed")
 
 
-NET_CUT = "API Error: network down, turn cut by Tenth Legion after {s:.0f} s with no progress (probe and real ping down)"
+NET_CUT = "API Error: network down, turn cut by AI Legion after {s:.0f} s with no progress (probe and real ping down)"
 
 
 def net_cut(s):
@@ -317,7 +317,7 @@ def hand_over(ch, chat_id, reply, workspace):
 
 
 class Brain:
-    """One more always-on Tenth Legion session beside the main one (lane "voice", "spare1".."spareN"). Same system prompt,
+    """One more always-on AI Legion session beside the main one (lane "voice", "spare1".."spareN"). Same system prompt,
  permissions, envelope and reply checks as the main session; its transcript is kept and resumed (key "<chat>#lane",
  renewed daily like the main one). It is told the shared recent conversation and what the main session is busy
  with; the main session hears its answers through route notes."""
@@ -517,7 +517,7 @@ class Brain:
         end_turn(self, w.lock, "msgs", mine)
         ch.progress(chat_id, self.own_ids({"type": "end", "has_reply": bool(reply)}))
         if reply:
-            w.router.remember("Tenth Legion", reply)
+            w.router.remember("AI Legion", reply)
             lanesync.record(w.replies(), w.tag(self.lane), self.said, reply)
             sent = None
             try:
@@ -803,7 +803,7 @@ class ChatWorker(threading.Thread):
             self.drop_stream()
             self.lesson_watch = None
             self.sessions.reset(msg.get("session_key", chat_id))
-            for b in self.brains():         # every lane is the same Tenth Legion: all start over
+            for b in self.brains():         # every lane is the same AI Legion: all start over
                 b.stop("session reset by " + cmd)
                 self.sessions.reset(f"{msg.get('session_key', chat_id)}#{b.lane}")
             ch.send(chat_id, i18n.t("server.chat.cleared") if cmd == "/clear" else i18n.t("server.chat.new_session"))
@@ -876,7 +876,7 @@ class ChatWorker(threading.Thread):
             log.info("backlog: message kept behind %d waiting one(s)", len(backlog.chat_items(self.owner())) - 1)
             return
         with self.lock:
-            if ch.name == "voice" or self.deep():   # Tenth Legion never queues a message: another lane takes it now
+            if ch.name == "voice" or self.deep():   # AI Legion never queues a message: another lane takes it now
                 b = self.lane_for(ch)
                 if correction:
                     b.lesson_watch = b.lesson_watch or watch
@@ -901,7 +901,7 @@ class ChatWorker(threading.Thread):
 
     def route(self, msg, text, attachments):
         """Intent routing before the chat session: project parts are dispatched here and announced; returns the part
- left for Tenth Legion itself ("" when nothing is)."""
+ left for AI Legion itself ("" when nothing is)."""
         ch = self.chs.get(msg["channel"], self.ch)
         ch.typing(msg["chat_id"])
         decision = self.router.decide(msg, text)
@@ -923,7 +923,7 @@ class ChatWorker(threading.Thread):
 
     def announce(self, chat_id, rec, ch=None):
         line = notice(rec)
-        self.router.remember("Tenth Legion", line)
+        self.router.remember("AI Legion", line)
         try:
             (ch or self.ch).send_route(chat_id, line, rec, candidates(rec))
         except Exception:
@@ -1047,7 +1047,7 @@ class ChatWorker(threading.Thread):
                 self.sessions.mark_started(self.session_key, s.sid)
             if res.get("fell_back"):
                 fresh_after_fallback(self, self.session_key, s, res["fell_back"])
-                self.route_notes.append(f"[Runtime: the previous Tenth Legion session was flagged by the Opus safeguards and "
+                self.route_notes.append(f"[Runtime: the previous AI Legion session was flagged by the Opus safeguards and "
                                         f"answered on {res['fell_back']}; this is a fresh session on the latest Opus. "
                                         f"Last exchanges:\n" + "\n".join(self.router.recent_text().splitlines()[-4:]) + "]")
         reply = secretgate.outbound(clean_reply(res["text"]))      # a known secret never leaves in a reply
@@ -1064,7 +1064,7 @@ class ChatWorker(threading.Thread):
         reply = ai.faults.visible(self, reply, res)
         end_turn(self, self.lock, "turn_msgs", mine)
         if reply:
-            self.router.remember("Tenth Legion", reply)
+            self.router.remember("AI Legion", reply)
             lanesync.record(self.replies(), self.tag("main"), getattr(self, "said", ""), reply)
         self.progress({"type": "end", "has_reply": bool(reply)})
         if reply:

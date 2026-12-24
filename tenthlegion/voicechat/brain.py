@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""The bridge between the fast voice (Doubao's realtime model, the "cerebellum") and the slow brain (Tenth Legion's Claude
+"""The bridge between the fast voice (Doubao's realtime model, the "cerebellum") and the slow brain (AI Legion's Claude
 main session) in the Mac conversation.
 
 Designs it follows (RESEARCH.md 4, 6): Talker-Reasoner (DeepMind, arXiv 2410.08328): the talker keeps the
@@ -137,7 +137,7 @@ BACKCHANNEL = re.compile(i18n.pattern("patterns.voice.brain.backchannel"))
 
 
 def backchannel(text):
-    """A bare "mm / right / ok" while Tenth Legion speaks: listening, not cutting in."""
+    """A bare "mm / right / ok" while AI Legion speaks: listening, not cutting in."""
     return bool(BACKCHANNEL.match(core(text)))
 
 
@@ -178,7 +178,7 @@ def trails(text):
 
 
 ASIDE_KEEP_S = 90.0        # a turn held as talk to the people around him is sent if he asks for it within this long
-COMPANY_S = 600.0          # after the user says they were not talking to Tenth Legion, their turns may be for the people around them for this long
+COMPANY_S = 600.0          # after the user says they were not talking to AI Legion, their turns may be for the people around them for this long
 COMPANY_HINT = (i18n.t("prompts.voice.brain.company_hint"))
 OWN_MAX = 24               # Doubao's own small talk longer than this, or containing the Chinese word for "background" or bracketed asides, is cut
 REPORT_STALE_S = 300.0     # a dispatch report not said within this long is left to the chat, not read late
@@ -217,7 +217,7 @@ def voice_off(text):
 
 
 def dismisses(text):
-    """The user sends Tenth Legion away: convo.dismissed plus "you can go now"-style phrasings."""
+    """The user sends AI Legion away: convo.dismissed plus "you can go now"-style phrasings."""
     t = NAME_FIX.sub("", text or "")
     if cancels(t):
         return False                                # "never mind, no need" calls a request off, it does not end the chat
@@ -233,7 +233,7 @@ TAIL_GO = re.compile(i18n.pattern("patterns.voice.brain.tail_go"))
 
 
 def dismiss_tail(text):
-    """(True, words before it) when the user's turn ends with a goodbye to Tenth Legion, a tag question after it allowed (went to the brain with a "one moment / checking" filler)."""
+    """(True, words before it) when the user's turn ends with a goodbye to AI Legion, a tag question after it allowed (went to the brain with a "one moment / checking" filler)."""
     parts = addressee.clauses(NAME_FIX.sub("", text or ""))
     while parts and TAG.match(parts[-1]):
         parts.pop()
@@ -249,7 +249,7 @@ FILLER = re.compile(i18n.pattern("patterns.voice.brain.filler"))
 
 def dismiss_clause(text):
     """a goodbye clause anywhere in a turn whose other
- clauses only say it was not meant for Tenth Legion (or are fillers) ends the chat; any other content keeps it a turn."""
+ clauses only say it was not meant for AI Legion (or are fillers) ends the chat; any other content keeps it a turn."""
     parts = [c for c in addressee.clauses(NAME_FIX.sub("", text or "")) if not TAG.match(c)]
     go = [c for c in parts if GO.match(c) or TAIL_GO.match(c)]
     rest = [c for c in parts if c not in go and not FILLER.match(c)]
@@ -330,7 +330,7 @@ class Brain:
         self.kept, self.chained = set(), set()      # older replies an append keeps ahead / newer ones appended behind
         self.chain_old = []                 # what the kept replies say: appended lines skip it
         self.aside_held = None              # (time, text) of a turn read as talk to the people around him (2.14)
-        self.company_at = -1e9              # when the user last said they were not talking to Tenth Legion: people are around them
+        self.company_at = -1e9              # when the user last said they were not talking to AI Legion: people are around them
 
     # ------------------------------------------------------------ the fast voice's events
     def on_doubao(self, ev, data):
@@ -418,7 +418,7 @@ class Brain:
         if self.away:                               # after the dismiss command, a follow-up "are you still there" got "I'm here"
             self.log(f"voice brain: dismissed, not answering {text!r} until the next wake word")
             return
-        text = NAME_FIX.sub("Tenth Legion", text)        # ASR mishearings of "Tenth Legion" are the user calling Tenth Legion
+        text = NAME_FIX.sub("AI Legion", text)        # ASR mishearings of "AI Legion" are the user calling AI Legion
         self.note(i18n.t("prompts.voice.brain.who_him"), text)
         self.last_user, self.sent_last = text, False
         d = addressee.disowns(text)                 #: the last answer is void now
@@ -430,7 +430,7 @@ class Brain:
                     return
                 text = self.last_user = d[1]        # the rest of his words is his turn
         elif self.aside_held and addressee.recalls(text) and now - self.aside_held[0] < ASIDE_KEEP_S:
-            self.log(f"voice brain: {text!r}: the held turn was for Tenth Legion after all, sending it")
+            self.log(f"voice brain: {text!r}: the held turn was for AI Legion after all, sending it")
             text, self.aside_held = self.aside_held[1] + text, None
         if stops(text):                             # and it kept saying "I'm checking"
             for tid in self.owed():
@@ -479,7 +479,7 @@ class Brain:
         why = "" if addressee.recalls(text) else addressee.aside(text, self.last_bot())
         if why:                                     # a third party's words retold to someone nearby
             self.aside_held = (self.clock(), text)
-            self.log(f"voice brain: not for Tenth Legion ({why}), held {ASIDE_KEEP_S:.0f}s in case he asks: {text!r}")
+            self.log(f"voice brain: not for AI Legion ({why}), held {ASIDE_KEEP_S:.0f}s in case he asks: {text!r}")
             return
         d = self.focus()
         hint, hold = "", True
@@ -623,7 +623,7 @@ class Brain:
         self.log(f"voice brain: void ({why}): dropped {sorted(ids)}, nothing of them is said again")
 
     def last_bot(self):
-        """What Tenth Legion said last in this conversation, before his latest words."""
+        """What AI Legion said last in this conversation, before his latest words."""
         last = next((h for h in reversed(self.history) if not h.startswith(i18n.t("prompts.voice.brain.him_prefix"))), "")
         return last.split(i18n.t("prompts.voice.brain.history_sep"), 1)[-1]
 

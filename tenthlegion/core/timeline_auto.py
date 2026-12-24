@@ -17,7 +17,7 @@ dispatch job records, because every such matter he hands over becomes a job:
  existing stem, character for character, when it is the same matter, else a new short "<project> <matter>") and
  the detail line; no answer: same project and module sharing a word with a short stem;
  a thread whose matter already has a thread today is absorbed into it (its jobs, his messages, its detail),
- and one whose matter is a hand row's stem (e.g. the row Tenth Legion merged by hand) is added into that row
+ and one whose matter is a hand row's stem (e.g. the row AI Legion merged by hand) is added into that row
  (tl_service.join_hand: stretches merged and re-clustered, detail appended, his words kept; a row he has
  open himself, e.g. his ◐ plan row, is never closed or set ● by a dispatch's end); `adopt` binds
  threads to such a hand row by hand
@@ -69,7 +69,7 @@ QUOTE_BACK = timedelta(minutes=60)    # a quoted "the user HH:MM" older than thi
 BLIP_S = 120                          # a job aborted this soon (a duplicate dispatch) is no matter at all
 HANDOVER = timedelta(minutes=5)       # a stopped job named by a job started at most this long after the stop was handed on
 SETTLE_S = 90                         # an ended job may be resumed within seconds (liveness): wait before closing
-GRACE_S = 180                         # a new row waits this long, so a row Tenth Legion writes for it by hand comes first
+GRACE_S = 180                         # a new row waits this long, so a row AI Legion writes for it by hand comes first
 COVER_BEFORE = timedelta(minutes=10)  # a hand row naming the project (or the same matter, this long either side) covers it
 KEEP_DAYS = 3
 ENDED = ("done", "failed", "aborted")
@@ -91,7 +91,7 @@ TITLE_RETRY = timedelta(minutes=10)   # a title call that failed is tried again 
 TITLE_PROMPT = (i18n.t("prompts.timeline_auto.title_prompt"))
 MATTER_MAX = 20
 DETAIL_MAX = 40
-FALLBACK_STOP = frozenset({i18n.t("server.timeline_auto.dispatch_word")})   # a module word so common across Tenth Legion that sharing it says nothing
+FALLBACK_STOP = frozenset({i18n.t("server.timeline_auto.dispatch_word")})   # a module word so common across AI Legion that sharing it says nothing
 
 
 def rec_time(iso):
@@ -187,8 +187,8 @@ def short_detail(title, project):
 
 
 def project_label(project):
-    """How a row names the project for a stranger: Tenth Legion for this workspace, else the project's folder name."""
-    return "Tenth Legion" if project == "tenthlegion-workspace" else (project or "")
+    """How a row names the project for a stranger: AI Legion for this workspace, else the project's folder name."""
+    return "AI Legion" if project == "tenthlegion-workspace" else (project or "")
 
 
 def model_title(job, claude_bin, known=()):
@@ -348,7 +348,7 @@ def join(thread, job):
 
 
 def merge_carried(threads, links):
-    """A thread opened by a job that turns out to carry on another thread's job (Tenth Legion's hand-over note reached it
+    """A thread opened by a job that turns out to carry on another thread's job (AI Legion's hand-over note reached it
  after it was assigned) joins that thread; its row, if written, is taken back by tick (state "merged")."""
     order = sorted(threads.values(), key=lambda t: t["id"])
     for t in order:
@@ -801,7 +801,7 @@ def note_stems(day):
 
 
 def adopt(day, stem, ids, state_file=STATE_FILE):
-    """Bind threads to the row STEM (a row Tenth Legion or he merged by hand): the first thread takes the matter, the others are
+    """Bind threads to the row STEM (a row AI Legion or he merged by hand): the first thread takes the matter, the others are
  absorbed into it (their own rows, if still there, are taken back), and the details already listed are not re-added."""
     state = read_json(state_file, {})
     threads = state.get("threads", {})

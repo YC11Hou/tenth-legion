@@ -11,7 +11,7 @@ dispatch or of his voice message. One name per job, kept on its record as `name`
  better one costs no extra call; `refine` takes it unless the name came from a matter or an earlier job.
 3. Jobs from before this have no `name`: `of` names them by the ledger matter they belong to, else by `tidy`.
 
-Python 3.9 compatible (imported by the Tenth Legion service and the dispatch CLI).
+Python 3.9 compatible (imported by the AI Legion service and the dispatch CLI).
 """
 from __future__ import annotations
 

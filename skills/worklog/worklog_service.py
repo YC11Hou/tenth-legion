@@ -11,7 +11,7 @@
  worklog_service.py show ID one matter in full: every job of the chain, result text, paths
  worklog_service.py list [--days 7] [--project P]
  worklog_service.py add --title T --conclusion C [--path P]... [--project P]
- a conclusion Tenth Legion reached itself in chat (no dispatch job behind it)
+ a conclusion AI Legion reached itself in chat (no dispatch job behind it)
 
 Source of truth stays where it is: dispatch job records (tenthlegion/state/dispatch/J*.json) and the files the jobs wrote.
 This module only indexes them; a matter is a job plus the follow-ups that resumed it, keyed by the first job's id.
@@ -81,7 +81,7 @@ def _short(path):
 
 
 def title_of(prompt):
-    """The ask in a few words: Tenth Legion's own goal line when present, else the first line of the prompt."""
+    """The ask in a few words: AI Legion's own goal line when present, else the first line of the prompt."""
     m = GOAL.search(prompt or "")
     if m:
         return m.group(1).strip()
@@ -239,7 +239,7 @@ def matters(days=WINDOW_DAYS):
                     "jobs": [r["id"] for r in chain], "paths": paths,
                     "standing": bool(chain[0]["standing"])})
     for r in manual(days):
-        out.append({"id": r["id"], "project": r.get("project") or "Tenth Legion", "created": r["created"],
+        out.append({"id": r["id"], "project": r.get("project") or "AI Legion", "created": r["created"],
                     "updated": r["created"], "title": r["title"], "conclusion": r["conclusion"], "status": "done",
                     "finished": r["created"],
                     "jobs": [], "paths": r.get("paths") or [], "standing": False})
@@ -383,7 +383,7 @@ def _blocked():
 
 def _scan_paths(m, cwd, blocked):
     """A report sits beside its data, so the folder holding each report is searched too, but never a whole project
- or a top-level folder (then only the file itself), and never Tenth Legion's own workspace (its job texts are searched)."""
+ or a top-level folder (then only the file itself), and never AI Legion's own workspace (its job texts are searched)."""
     out = []
     root = Path(cwd).resolve() if cwd else None
     for p in m["paths"]:
@@ -488,7 +488,7 @@ def main(argv=None):
     p.add_argument("--title", required=True)
     p.add_argument("--conclusion", required=True)
     p.add_argument("--path", action="append", default=[])
-    p.add_argument("--project", default="Tenth Legion")
+    p.add_argument("--project", default="AI Legion")
     a = ap.parse_args(argv)
     if a.cmd == "refresh":
         text = refresh()

@@ -5,10 +5,10 @@
 One answer to "is he in a written test / an interview now", for every process: active. While it is on
  1. nothing is pushed to his phone: link/notify.py, the Discord heartbeat channel and core/starve.py put what they would
  have pushed into one store on disk (hold), and link/notify.py sends it as ONE notification once it is over;
- 2. no job of Tenth Legion's own starts (initiative.py, overseer/keeper.py engaged). His own messages are still answered.
+ 2. no job of AI Legion's own starts (initiative.py, overseer/keeper.py engaged). His own messages are still answered.
 It starts
  1. on his words, at ChatWorker.put, so also in the middle of a running turn (patterns.exam.start);
- 2. when Tenth Legion closes the front gate for a test (`dispatch.py front quiet --why`), or by `examtime.py start`;
+ 2. when AI Legion closes the front gate for a test (`dispatch.py front quiet --why`), or by `examtime.py start`;
  3. when a Timeline row of his that is a test / an interview, not the preparing of one, is running.
 It ends on his words, on `front open`, when that row closes, or MAX_H after the start: words he forgets to say never keep
 the phone silent. A row still open after the end does not start it again. Kept in state/exam.json, so a restart changes
@@ -94,12 +94,12 @@ def _stop(d, now, by):
     d.update(ended=now, ended_by=by, past=d.get("rows") or [])
 
 
-def start(why="", by="Tenth Legion", hours=MAX_H, now=None):
+def start(why="", by="AI Legion", hours=MAX_H, now=None):
     with _edit("exam.json") as d:
         _begin(d, time.time() if now is None else now, why, by, hours)
 
 
-def end(by="Tenth Legion", now=None):
+def end(by="AI Legion", now=None):
     now = time.time() if now is None else now
     with _edit("exam.json") as d:
         if _on(d, now):
@@ -225,7 +225,7 @@ def clear(ids):
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="Is he in a test or an interview: phone silent, nothing of Tenth Legion's own starts")
+    ap = argparse.ArgumentParser(description="Is he in a test or an interview: phone silent, nothing of AI Legion's own starts")
     ap.add_argument("cmd", nargs="?", default="status", choices=["status", "start", "end", "keep"])
     ap.add_argument("text", nargs="?", default="")
     ap.add_argument("--why", default="")

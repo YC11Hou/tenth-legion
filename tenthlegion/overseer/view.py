@@ -21,7 +21,7 @@ BRIEF_MAX = 6
 STEP_MAX, HIM_MAX = 30, 60       # characters of a side note in the brief; his own step is given more room
 REPORT_MIN = 80                 # a job that failed: a shorter text is only the reason it ended
 ORDER = ("him", "broken", "frozen", "idle", "verify", "check", "doing", "paused", "wait", "notyet", "done")
-VERIFY_LATE_S = 2 * 3600        # a result Tenth Legion has not checked for this long is backlog, and the keeper takes it first
+VERIFY_LATE_S = 2 * 3600        # a result AI Legion has not checked for this long is backlog, and the keeper takes it first
 STUCK, OWED = ("broken", "frozen", "idle"), ("verify", "check")
 
 
@@ -88,7 +88,7 @@ def job_state(d, job, table=None) -> str:
 
 
 def entrusted(d, job) -> dict:
-    """The open matter of JOB in which he left the choices to Tenth Legion, {} when there is none. A job on several matters
+    """The open matter of JOB in which he left the choices to AI Legion, {} when there is none. A job on several matters
  needs his word in each of them."""
     try:
         job = d.read_job(job["id"])
@@ -116,7 +116,7 @@ def after_met(r, j) -> bool:
 
 def late_back(d, it, jobs) -> list:
     """Jobs of IT that handed a report back after everything was settled, not compared yet: closed or not, that is a check
- Tenth Legion owes. One that broke off or says nothing is none, nor one looked at since."""
+ AI Legion owes. One that broke off or says nothing is none, nor one looked at since."""
     if not it.get("closed") and not {r["state"] for r in it["reqs"]} <= set(ledger.SETTLED):
         return []
     since = (it.get("closed") or {}).get("at") or ""
@@ -133,7 +133,7 @@ def line_on(d, job) -> bool:
 
 
 def waits_him(d, it, jobs, table=None) -> bool:
-    """A job of IT ended on him and nobody took the step over. A next step of Tenth Legion's or an agent's is no wait for him
+    """A job of IT ended on him and nobody took the step over. A next step of AI Legion's or an agent's is no wait for him
  whatever an old job ended on, unless the last job itself stopped at a
  payment, a face check or the like after an agent was named."""
     his, who = [j for j in jobs if job_state(d, j, table) == "him"], (it.get("next") or {}).get("who")
@@ -184,7 +184,7 @@ def status(d, it, table=None, jobs=None) -> str:
     lined = "open" in reqs and any(line_on(d, j) for j in jobs)
     if last and "open" in reqs and job_state(d, last, table) == "broken" and not lined:
         return "check" if last.get("notified") and uncompared(d, last, a) else "wait" if held else "broken"
-    if plan.get("action") == "own" and not plan.get("ran"):     # Tenth Legion itself is on it, or will be in its turn
+    if plan.get("action") == "own" and not plan.get("ran"):     # AI Legion itself is on it, or will be in its turn
         return "doing" if plan.get("began") else "paused" if "open" in reqs else "verify"
     who = (it.get("next") or {}).get("who")
     if "him" in reqs or ("open" in reqs and waits_him(d, it, jobs, table)) or (plan.get("action") in ("him", "own") and who == "him"):
@@ -227,7 +227,7 @@ def row(d, it, table=None) -> dict:
 
 
 def owed_since(it, jobs, st) -> str:
-    """Since when a matter has waited for Tenth Legion's check: the newest job that came back, or the newest claim's proof time;
+    """Since when a matter has waited for AI Legion's check: the newest job that came back, or the newest claim's proof time;
  never `updated`, which every note moves (urging it would reset its own clock)."""
     back = [j.get("finished") or "" for j in jobs if j.get("finished")]
     claims = [(r.get("proof") or {}).get("at") or "" for r in it["reqs"] if r["state"] == "claimed"]
@@ -247,7 +247,7 @@ def unread_since(d, it, jobs) -> str:
 
 
 def late(r, now=None) -> bool:
-    """R waits for Tenth Legion's check longer than VERIFY_LATE_S: the matter owes a check, or a job of it came back unread."""
+    """R waits for AI Legion's check longer than VERIFY_LATE_S: the matter owes a check, or a job of it came back unread."""
     now = now or time.time()
     return (r["status"] in OWED and bool(r.get("since")) and now - ledger.ts_of(r["since"]) >= VERIFY_LATE_S) \
         or (r["status"] != "done" and bool(r.get("back")) and now - ledger.ts_of(r["back"]) >= VERIFY_LATE_S)
@@ -263,7 +263,7 @@ def tier(r, now=None) -> str:
 
 def tally(rows, now=None) -> dict:
     """The one count of the ledger every reader shows (head, brief, page, MAINLINES): `open` is what really moves or is
- stuck; checks Tenth Legion owes and his own future plans are counted apart, never in it."""
+ stuck; checks AI Legion owes and his own future plans are counted apart, never in it."""
     tiers = [tier(r, now) for r in rows]
     n = {k: tiers.count(k) for k in ("backlog", "doing", "paused", "wait", "him", "verify", "notyet")}
     n["late"] = sum(late(r, now) for r in rows)                 # an overdue check counts as one whatever the status

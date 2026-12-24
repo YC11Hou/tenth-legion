@@ -24,7 +24,7 @@ read from ~/.claude.json (user + project scope) and the project's.mcp.json; noth
 
  toolset.py pick PROJECT "TASK TEXT" which servers a task would get, and why
  toolset.py measure [--json] live dispatched jobs: processes and memory per job tree
-Python 3.9 compatible (imported by the Tenth Legion service).
+Python 3.9 compatible (imported by the AI Legion service).
 """
 from __future__ import annotations
 
@@ -170,7 +170,7 @@ def system_note(chosen) -> str:
     names = i18n.t("prompts.toolset.join").join(chosen) or i18n.t("prompts.toolset.none")
     return (f"MCP servers loaded for this job (scoped to the task to save memory): {names}. Others are off"
             f"{', and so is the built-in Artifact tool (name: artifact)' if env(chosen) else ''}. If the "
-            f"task truly needs one that is missing, say so in your final message with its exact name; Tenth Legion "
+            f"task truly needs one that is missing, say so in your final message with its exact name; AI Legion "
             f"continues the session with `--mcp NAME` added.")
 
 

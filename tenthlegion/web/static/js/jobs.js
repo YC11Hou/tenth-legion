@@ -418,7 +418,7 @@ const Jobs = (() => {
 
   // ------------------------------------------------------------ mentions in replies → links
 
-  // Job ids and "<project> number N" in a rendered Tenth Legion message become links to that job. A number is resolved among
+  // Job ids and "<project> number N" in a rendered AI Legion message become links to that job. A number is resolved among
   // the jobs this message dispatched first, then the job of that project and number started closest before the message.
   let index = null;
   // Every agent a text can name, with the pattern that finds them: the same object until one is added or renamed, so a

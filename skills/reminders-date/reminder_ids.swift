@@ -7,7 +7,7 @@
 // swift reminder_ids.swift live <list> every incomplete reminder of <list>: ID<TAB>live<TAB>title<TAB>notes
 //
 // Used by tenthlegion/dispatch/remindcheck.py (reminder check). A title can be edited by the user; the id cannot, so the reminders
-// Tenth Legion built are followed by id. `gone` = no such reminder (deleted); `elsewhere` = it now sits in another list,
+// AI Legion built are followed by id. `gone` = no such reminder (deleted); `elsewhere` = it now sits in another list,
 // which is his move and is never deleted here. Tabs / newlines inside a title or note are printed as spaces.
 
 import EventKit

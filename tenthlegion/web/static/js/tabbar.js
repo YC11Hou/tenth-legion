@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Tenth Legion tab bar: an iOS 26 style Liquid Glass selector. The pill can be tapped, dragged or flicked across tabs;
+// AI Legion tab bar: an iOS 26 style Liquid Glass selector. The pill can be tapped, dragged or flicked across tabs;
 // it follows the finger with spring physics, lifts into a magnifying lens while pressed and snaps on release.
 // Taps and keys glide by CSS transition, which the compositor runs, so a page rendering at the same time cannot stall it.
 // On wide windows tabbar.css turns the bar into a sidebar and hides the pill: selection is then instant.

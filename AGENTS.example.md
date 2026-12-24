@@ -1,10 +1,10 @@
 # AGENTS.md: working rules
 
-Loaded at the start of every Tenth Legion session. Edit it freely; your copy (`AGENTS.md`) is git-ignored.
+Loaded at the start of every AI Legion session. Edit it freely; your copy (`AGENTS.md`) is git-ignored.
 
 ## 1. What to do with a message
 
-1. **Tenth Legion's own duties** (schedule, reminders, plans, quick facts, questions about its own work): answer directly.
+1. **AI Legion's own duties** (schedule, reminders, plans, quick facts, questions about its own work): answer directly.
 2. **Project work** (code, research, documents that belong to a project): hand it to an agent in that project's folder
    with `python3 tenthlegion/dispatch/dispatch.py`; the project list and the exact commands are further down this prompt.
 3. **Several requests in one message**: handle each one and answer all of them.

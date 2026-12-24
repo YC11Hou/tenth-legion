@@ -124,7 +124,7 @@ class Talk:
         self.jobs, self.newest = OrderedDict(), {}          # by id; key in sample.json -> its newest agent
         for k in ("website", "travel", "budget"):
             self.start(k, now)
-        self.convs = OrderedDict(home={"id": "home", "title": "Tenth Legion", "title_auto": False, "created": stamp(now - 86400), "items": [], "turn": None})
+        self.convs = OrderedDict(home={"id": "home", "title": "AI Legion", "title_auto": False, "created": stamp(now - 86400), "items": [], "turn": None})
         for m in SAMPLE["chat"]:
             at = now - m["ago"]
             extra = {"trace": self.trace(m["steps"])} if m.get("steps") else {}
@@ -140,7 +140,7 @@ class Talk:
         return item
 
     def step(self, i: int, s: dict, state="done") -> dict:
-        out = {"id": f"d{i}", "parent": None, "t": 0.4 * (i + 1), "by": "Tenth Legion", "state": state,
+        out = {"id": f"d{i}", "parent": None, "t": 0.4 * (i + 1), "by": "AI Legion", "state": state,
                **{k: v for k, v in s.items() if k != "job" and (state == "done" or k != "out")}}
         if s["kind"] == "tool":
             out["dur"] = 0.4
@@ -152,7 +152,7 @@ class Talk:
         return out
 
     def trace(self, steps: list) -> dict:
-        return {"secs": 2, "n": sum(s["kind"] == "tool" for s in steps), "actor": "Tenth Legion", "steps": [self.step(i, s) for i, s in enumerate(steps)]}
+        return {"secs": 2, "n": sum(s["kind"] == "tool" for s in steps), "actor": "AI Legion", "steps": [self.step(i, s) for i, s in enumerate(steps)]}
 
     def publish(self, ev: dict):
         for q in list(self.queues):
@@ -290,7 +290,7 @@ class Demo:
         if c["turn"]:
             return
         t0 = time.time()
-        turn = c["turn"] = {"started": t0, "now": t0, "n": 0, "actor": "Tenth Legion", "steps": []}
+        turn = c["turn"] = {"started": t0, "now": t0, "n": 0, "actor": "AI Legion", "steps": []}
         out = lambda ev: t.publish({"type": "turn", "conv": conv, **ev})
         try:
             out({"op": "start", "turn": turn})
@@ -307,7 +307,7 @@ class Demo:
                     await wait(0.7)
             if say.get("job"):
                 t.publish({"type": "jobs", "items": t.panel(time.time())})
-            last = {"id": "answer", "parent": None, "t": round(time.time() - t0, 1), "by": "Tenth Legion", "kind": "text", "state": "run", "text": ""}
+            last = {"id": "answer", "parent": None, "t": round(time.time() - t0, 1), "by": "AI Legion", "kind": "text", "state": "run", "text": ""}
             turn["steps"] = turn["steps"] + [last]
             out({"op": "step", "step": dict(last), "n": turn["n"]})
             for piece in re.findall(r"\S+\s*", say["reply"]):
@@ -438,7 +438,7 @@ class Demo:
 
     def initiative(self) -> dict:
         now = localtz.now()
-        return {"now": now.isoformat(timespec="seconds"), "enabled": False, "home": "~/Tenth Legion/Initiative", "rules": {"night": [1, 7]},
+        return {"now": now.isoformat(timespec="seconds"), "enabled": False, "home": "~/AI Legion/Initiative", "rules": {"night": [1, 7]},
                 "now_state": {"at": None, "mode": None, "mode_label": "Off in the demo", "go": False, "allowed": False, "reason": "", "next_check": None, "tripped": ""},
                 "quota": {"ok": False, "week": None, "five_hour": None, "read_at": None, "own_week": 0.0, "cycle_spent": 0.0, "cycle_cap": None, "today_his": 0.0,
                           "today_own": 0.0, "pace": None, "day": None, "own_limit": None},

@@ -1,6 +1,6 @@
 {
-  "server.tokens.hold": "⏳ 本周 token 额度已用 {used}%，比时间进度快了 {ahead} 个百分点（{when} 重置）。Tenth Legion 自己改进自己的单先停，你交代的事照常。",
-  "server.tokens.go": "✅ token 用量回到时间进度附近（已用 {used}%，{when} 重置），Tenth Legion 自己的改进单继续。",
+  "server.tokens.hold": "⏳ 本周 token 额度已用 {used}%，比时间进度快了 {ahead} 个百分点（{when} 重置）。AI 军团自己改进自己的单先停，你交代的事照常。",
+  "server.tokens.go": "✅ token 用量回到时间进度附近（已用 {used}%，{when} 重置），AI 军团自己的改进单继续。",
   "server.tokens.worse": "⚠️ 省 token 的改动上线后，单子平均被打回 {rate} 次（{n} 单），之前是 {before} 次，已自动退回旧做法。",
   "server.tokens.row": "{name}：{total} 百万 token（{share}%），{calls} 次调用，平均每次带 {ctx}k",
   "server.tokens.peak": "，最高 {peak}k",

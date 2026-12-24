@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Shared long-term memory across conversations: what changed in the memory files since a chat last heard.
 
-Every Tenth Legion conversation (core/convs.py) loads the same memory files when its Claude session starts (prompts.build). A
+Every AI Legion conversation (core/convs.py) loads the same memory files when its Claude session starts (prompts.build). A
 session lives on for hours or days, so a preference, lesson or conclusion written meanwhile (by another conversation, a
 dispatched agent, the heartbeat) never reached it. scan compares the tracked files with a shared snapshot and appends
 the lines added / removed to one journal; note(owner) returns the journal entries after that conversation's mark and

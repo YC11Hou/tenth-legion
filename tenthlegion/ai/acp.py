@@ -3,9 +3,9 @@
 
  copilot GitHub Copilot CLI grok Grok CLI (SuperGrok / X Premium) muse Muse Code (Meta)
 
-1. Each program keeps its own sign-in. Tenth Legion only asks whether a conversation opens; it never starts a sign-in, reads a
+1. Each program keeps its own sign-in. AI Legion only asks whether a conversation opens; it never starts a sign-in, reads a
  credential or calls the service behind the program itself.
-2. The program gets no tools of its own. Bash, Read, Write and Edit are Tenth Legion's (builtin.py), offered to it as one connector
+2. The program gets no tools of its own. Bash, Read, Write and Edit are AI Legion's (builtin.py), offered to it as one connector
  whose calls run in this process, behind gate.Gate. Muse Code cannot be limited to a connector, so it gets no tools at all.
 3. prove runs that very setup against a stand-in model (acp_check.py, free, no account) which tries the program's own
  shell and a command the gate forbids. Until a build has passed, nothing is sent through it.
@@ -35,7 +35,7 @@ from core import i18n                                   # noqa: E402 (store puts
 BRIDGE = Path(__file__).with_name("bridge.py")
 OURS = re.compile(r"(?:mcp__)?tenthlegion[-_]+(" + "|".join(TOOLS) + r"|mcp__[\w.-]+?__[\w.-]+)")
 EXPOSED: set = set()      # connector tools this run put behind the tenthlegion connector (mcp__<server>__<tool>)
-INIT = {"protocolVersion": 1, "clientInfo": {"name": "tenthlegion", "title": "Tenth Legion", "version": "1"},
+INIT = {"protocolVersion": 1, "clientInfo": {"name": "tenthlegion", "title": "AI Legion", "version": "1"},
         "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}}
 BILLED = ("XAI_API_KEY", "META_API_KEY", "GH_TOKEN", "GITHUB_TOKEN")        # a plan row never falls back to a key billed by use
 SIGN_IN_S, CHECK_TTL = 20, 60
@@ -47,7 +47,7 @@ _signed: dict = {}
 
 
 class Peer(AppServer):
-    """One Agent Client Protocol program. Its permission questions are answered here: Tenth Legion's own tools yes, all else no."""
+    """One Agent Client Protocol program. Its permission questions are answered here: AI Legion's own tools yes, all else no."""
     TAIL, HEAD = (), {"jsonrpc": "2.0"}
 
     def __init__(self, name, program, flags, cwd, env):
@@ -70,7 +70,7 @@ class Peer(AppServer):
 
 
 def ours(call: dict) -> str:
-    """The Tenth Legion tool behind a tool call, "" for any other."""
+    """The AI Legion tool behind a tool call, "" for any other."""
     inp = call.get("rawInput") if isinstance(call.get("rawInput"), dict) else {}
     m = OURS.fullmatch(str(inp.get("tool_name") or "")) or OURS.fullmatch(str(call.get("title") or "").strip())
     if m:
@@ -80,7 +80,7 @@ def ours(call: dict) -> str:
 
 
 def flags(agent: str, tmp: Path, model: str, tools: list) -> list:
-    """The arguments that leave a program with Tenth Legion's tools only."""
+    """The arguments that leave a program with AI Legion's tools only."""
     if agent == "copilot":
         return ["--acp", "--no-auto-update", "--no-custom-instructions", "--no-ask-user", "--disable-builtin-mcps", "--available-tools",
                 *([f"tenthlegion-{t}" for t in tools] or ["tenthlegion-none"]), *(["--model", model] if model else [])]
@@ -89,11 +89,11 @@ def flags(agent: str, tmp: Path, model: str, tools: list) -> list:
                 "-c", "run.toolset=[]", *(["--model", model] if model else [])]
     plug, profile = tmp / "gate", tmp / "tenthlegion.md"
     (plug / "hooks").mkdir(parents=True)
-    (plug / "plugin.json").write_text(json.dumps({"name": "tenthlegion-gate", "version": "1.0.0", "description": "Tenth Legion's tools only"}))
+    (plug / "plugin.json").write_text(json.dumps({"name": "tenthlegion-gate", "version": "1.0.0", "description": "AI Legion's tools only"}))
     cmd = " ".join(shlex.quote(x) for x in (sys.executable, str(BRIDGE), "only", "tenthlegion__"))
     (plug / "hooks/hooks.json").write_text(json.dumps({"hooks": {"PreToolUse": [{"hooks": [
         {"type": "command", "command": cmd, "timeout": 30, "failClosed": True}]}]}}))
-    profile.write_text("---\nname: tenthlegion\ndescription: Tenth Legion\ntools: search_tool, use_tool\npermissionMode: default\n---\n"
+    profile.write_text("---\nname: tenthlegion\ndescription: AI Legion\ntools: search_tool, use_tool\npermissionMode: default\n---\n"
                        "Your tools are those of the connector named tenthlegion; call them with use_tool.\n")
     return ["--no-auto-update", "agent", "--no-leader", "--plugin-dir", str(plug), "--agent-profile", str(profile),
             *(["-m", model] if model else [])]
@@ -152,7 +152,7 @@ def forget():
 
 
 def prove(agent: str, program: str, again=False) -> bool:
-    """Whether this build, set up this way, runs nothing but Tenth Legion's tools. Once per build; a failure is tried again after an hour."""
+    """Whether this build, set up this way, runs nothing but AI Legion's tools. Once per build; a failure is tried again after an hour."""
     from . import acp_check
     key, known = acp_check.stamp(program), store._read(PROOFS, {})
     mine = known.get(agent) or {}
@@ -297,8 +297,8 @@ class Acp:
         return text, store.redact(error), structured(text, schema) if schema and not error else None, usage
 
     def connectors(self, prompt: str) -> list:
-        """The task's connectors, opened by Tenth Legion and offered only behind the tenthlegion connector, so every call passes the gate first."""
-        if not self.tools:          # a program run without Tenth Legion's tools (Muse Code) gets none: it names them instead
+        """The task's connectors, opened by AI Legion and offered only behind the tenthlegion connector, so every call passes the gate first."""
+        if not self.tools:          # a program run without AI Legion's tools (Muse Code) gets none: it names them instead
             from . import runtime
             try:
                 self.box.missing = sorted(runtime.scope(self.req, getattr(self, "role", "dispatch"), self.cwd, prompt))
@@ -390,7 +390,7 @@ class Acp:
         return u if isinstance(u, dict) and u.get("sessionUpdate") == "retry_state" and u.get("type") == "retrying" else {}
 
     def foreign(self, u: dict) -> bool:
-        """A tool that is not Tenth Legion's has begun to run. One the program refused or never had only ever fails."""
+        """A tool that is not AI Legion's has begun to run. One the program refused or never had only ever fails."""
         kind = u.get("sessionUpdate")
         if kind == "tool_call":
             self.calls[u.get("toolCallId")] = bool(ours(u)) or u.get("title") == "search_tool"
@@ -400,6 +400,6 @@ class Acp:
             and not self.calls.get(u.get("toolCallId"))
 
     def use(self, name, inp) -> str:
-        """One call of a Tenth Legion tool: the gate, the tool, the hooks after it."""
+        """One call of a AI Legion tool: the gate, the tool, the hooks after it."""
         call = {"id": f"call_{uuid.uuid4().hex[:12]}", "function": {"name": str(name), "arguments": json.dumps(inp)}}
         return self.box.run(call, [])["content"]

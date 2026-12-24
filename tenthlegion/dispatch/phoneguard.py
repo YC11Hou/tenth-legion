@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""No agent kills or replaces the Tenth Legion app on the user's own iPhone while he is using it.
+"""No agent kills or replaces the AI Legion app on the user's own iPhone while he is using it.
 
-Once the phone held no Tenth Legion crash report at all; the "crashes" were agents' own commands: a cold-start
+Once the phone held no AI Legion crash report at all; the "crashes" were agents' own commands: a cold-start
 measurement ran `devicectl device process launch --terminate-existing` on his iPhone several times in a few minutes,
 and several jobs reinstalled the dev build (`iosapp/build.sh`, `devicectl device install app`), each of
 which kills the running app. Called by procguard.py (every dispatched job) and guard.py (chat lanes) on every Bash call:
@@ -43,7 +43,7 @@ def link_file() -> Path:
 
 
 def in_use(now: float = None):
-    """(True, device name, since) when the Tenth Legion app is in front on a paired phone, per the Base's record."""
+    """(True, device name, since) when the AI Legion app is in front on a paired phone, per the Base's record."""
     now = time.time() if now is None else now
     try:
         devices = json.loads(link_file().read_text(encoding="utf-8")).get("devices") or {}

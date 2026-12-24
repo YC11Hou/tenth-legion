@@ -137,7 +137,7 @@ final class PublicGate {
     }
 }
 
-/// "Tenth Legion on your Mac needs an update": covers the page while the Mac is older than the bundled front end can use.
+/// "AI Legion on your Mac needs an update": covers the page while the Mac is older than the bundled front end can use.
 final class UpdateView: UIView {
     var onRetry: (() -> Void)?
     var onDevice: (() -> Void)?

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Timeline housekeeping duties driven by the Tenth Legion heartbeat.
+"""Timeline housekeeping duties driven by the AI Legion heartbeat.
 
  tl_ops.py check # exit 0 + duty list when something is pending, exit 3 when nothing
  tl_ops.py section NOTE_ID "<day header>" # plaintext of one day section (input for writing its summary)

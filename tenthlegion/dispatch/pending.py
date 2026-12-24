@@ -43,15 +43,15 @@ job on its own turn; the step one job could not finish and another job unblocked
  deferred-tasks ledger and taken up by the line's next round (it restarts within minutes, standing.py), so holding them
  here only doubled the line's own queue on the panel. capture now says one line for an agent step of a standing
  round (its `standing` mark) and holds nothing; a step for the user is still asked (rule 7).
-9. Tenth Legion's own duty is done at once, never held: a project recorded that
- an accepted interview left a reminder-note edit marked "needs Tenth Legion to rebuild"
- (an agent may only add / delete reminders); it sat on the panel as held until he saw it. A step that is Tenth Legion's own
+9. AI Legion's own duty is done at once, never held: a project recorded that
+ an accepted interview left a reminder-note edit marked "needs AI Legion to rebuild"
+ (an agent may only add / delete reminders); it sat on the panel as held until he saw it. A step that is AI Legion's own
  duty is who="tenthlegion"
  (the verdict says so, or TENTHLEGION_DUTY backstops it): capture stores it as status "duty" (never on the panel), and the
- dispatch watcher runs Tenth Legion itself on it in the workspace right away (dispatch.pending_duties: claim_duties ->
+ dispatch watcher runs AI Legion itself on it in the workspace right away (dispatch.pending_duties: claim_duties ->
  duty_request -> finish_duty); the chat gets one line with the result (duty_notices). Only a duty step that waits on an
- outside condition (waits_outside) is held, and once cleared it goes to Tenth Legion, not back into the agent's session.
- If Tenth Legion finds it needs the user it is asked (rule 7); if it fails it stops as stuck with the reason.
+ outside condition (waits_outside) is held, and once cleared it goes to AI Legion, not back into the agent's session.
+ If AI Legion finds it needs the user it is asked (rule 7); if it fails it stops as stuck with the reason.
 10. One topic, one row: a job waiting for him to enable USB debugging left 4 steps, stored as 4 open items and 4
  panel rows; another job added 2 more, and when its session was continued its open items stayed beside the live
  continuation, 7 rows for one topic. Now sweep marks an open agent item whose job was continued as resumed into the
@@ -64,7 +64,7 @@ job on its own turn; the step one job could not finish and another job unblocked
  such a wait, rule 15); a step on the user doing something is asked (rule 7). A step that only waits for a date to come or for information to be published later (time_only: the
  blocker names a date / announcement and nothing that will answer or be built) is not held: the chat gets one line,
  the project's own patrol or next job takes it up then, and only a concrete deadline (a deadline word + a day) becomes a
- Tenth Legion duty to add an important-items reminder. A lookup reported from what is known now is done, not a leftover
+ AI Legion duty to add an important-items reminder. A lookup reported from what is known now is done, not a leftover
  (supervise VERDICT_SYSTEM). settle and migrate release such items the same way.
  Onboarding papers: a project held "check the contract terms once the formal contract is issued" blocked on "waiting for the other side to issue it",
  which only arrives at onboarding; no date word, so time_only missed it, and a held item is pushed by
@@ -100,17 +100,17 @@ job on its own turn; the step one job could not finish and another job unblocked
  says one line (the project's own standing line / patrol follows it, and follows up if nothing comes), settle
  releases a returned item whose new blocker is one, and migrate releases such open, stuck or resumed items already
  held. A wait on the user is still asked (rule 7), a wait on another agent / job still held (patrol rule 11).
-16. What he already handed to Tenth Legion is done, not held:
- the user said that once three conditions are met Tenth Legion sends some files over a chat app;
- the project confirmed the conditions, yet the verdict's leftover "Tenth Legion, per the user's words ... send the files"
+16. What he already handed to AI Legion is done, not held:
+ the user said that once three conditions are met AI Legion sends some files over a chat app;
+ the project confirmed the conditions, yet the verdict's leftover "AI Legion, per the user's words ... send the files"
  was stored as an agent's held step and kept back (rule 14 b) until the user
- asked again. A step that names Tenth Legion as the doer and cites his words, whose job's request or follow-ups really carry
- the user's own words from within AUTH_HOURS of its end that hand it to Tenth Legion ("you do it", or an explicit
+ asked again. A step that names AI Legion as the doer and cites his words, whose job's request or follow-ups really carry
+ the user's own words from within AUTH_HOURS of its end that hand it to AI Legion ("you do it", or an explicit
  instruction) and share the step's matter, and that waits on nothing of his (authorized) is
- Tenth Legion's (who "tenthlegion", kind "authorized", his words kept on it): with nothing blocking it is a duty run at once
- (rule 9; duty_request tells Tenth Legion to check the condition and that nobody did it already, then do only that; the
+ AI Legion's (who "tenthlegion", kind "authorized", his words kept on it): with nothing blocking it is a duty run at once
+ (rule 9; duty_request tells AI Legion to check the condition and that nobody did it already, then do only that; the
  run gets the MCP servers the step needs, dispatch.run_duty), the report gets one "not held" line; still blocked by
- another job, it is held and, once cleared, goes to Tenth Legion. A send rule 14 gates still needs his explicit words.
+ another job, it is held and, once cleared, goes to AI Legion. A send rule 14 gates still needs his explicit words.
 17. Closed only on a verified done (after an "all tasks done" claim once rested on a half-loaded
  page): a held step is closed as done (settle, the judge's apply_verdicts) only when the job's result passes
  donecheck.verify, the completion gate shared with supervise, blocked and the chat reply; otherwise it stays open,
@@ -143,39 +143,39 @@ job on its own turn; the step one job could not finish and another job unblocked
  are blocked on something and name the matter (a case number, the sender's address or organisation): the reply
  replaces the route they wait on. Steps of other projects, other jobs or other matters stay as they are.
 
-23. A choice on a matter he left to Tenth Legion (the ledger held
+23. A choice on a matter he left to AI Legion (the ledger held
  a choice already left to the program must not be asked again). ask, which every question passes, looks at the user's
- words up (overseer view.entrusted): the choice becomes a duty item of kind `entrusted`. Tenth Legion itself decides by the
+ words up (overseer view.entrusted): the choice becomes a duty item of kind `entrusted`. AI Legion itself decides by the
  agent's advice and the standing rules and goes on in the same session by follow; the outward gate stays, whether his
- words cover such a step is Tenth Legion's call, never the agent's. Still his: a payment, a face check, a signature, a fact only
- he knows, a paused line, what Tenth Legion hands back (`decided`), and the same question a third time (TRUST_MAX).
+ words cover such a step is AI Legion's call, never the agent's. Still his: a payment, a face check, a signature, a fact only
+ he knows, a paused line, what AI Legion hands back (`decided`), and the same question a third time (TRUST_MAX).
 24. Only his own part reaches him; his
  held six "needs you personally" reminders, five of them a choice, an internal step or a dead job's empty result).
  takeover, run by ask and capture before anything is recorded for him: a step that is the empty result of a
  process that broke off is carried on by liveness / the patrol (one line, nothing for him); a promotion step that
  would send something other than the Bilibili / X video is dropped, never sent nor asked (outward.promo_never); every
  step selfdo.his_part does not name his (payment, face check, signature, a login only he approves, a fact only he
- knows, his own avatar) becomes a duty item of kind `decide` (or `entrusted`, rule 23): Tenth Legion decides it by the
- standing rules, hands it back by follow and writes the reason into the ledger. What Tenth Legion itself hands back
+ knows, his own avatar) becomes a duty item of kind `decide` (or `entrusted`, rule 23): AI Legion decides it by the
+ standing rules, hands it back by follow and writes the reason into the ledger. What AI Legion itself hands back
  (`decided`) is his only when it is no outward choice. remind_all makes no reminder for a record that is not his
  (`not_his`), whatever path stored it. The Bilibili / X video itself (posting, which one, editing its description;
- outward.promo_video) is a `decide` item with `release` platforms: Tenth Legion decides and sends it through the release gate
+ outward.promo_video) is a `decide` item with `release` platforms: AI Legion decides and sends it through the release gate
  (release.py check / register / go), never with --no-outward and never asks him (rule 24 d, same words).
 25. Not started is not held: a step of a job whose ledger matter waits for his schedule (overseer
  ledger.notyet, `cli.py next ID notyet`) is no held step: capture keeps none for it (one line says so), ready brings
  none back, the panel and `pending list` do not count it, the patrol leaves it. His own part (payment, face, signature)
  still goes to him as before.
 26. No wait for an AI: a step of an
- agent or Tenth Legion that waits for a backend's quota, rate limit or free slot has nothing to wait on. leftovers and
+ agent or AI Legion that waits for a backend's quota, rate limit or free slot has nothing to wait on. leftovers and
  migrate clear its blocked_on and prefix it with NOW_ON, so it goes back at once on the AI in use, never timed or held.
- The same for Tenth Legion's own recheck, device acceptance or look after a night run that only waits for its hour (OWN_ON;
+ The same for AI Legion's own recheck, device acceptance or look after a night run that only waits for its hour (OWN_ON;
  what can be done is done now, the rest goes into that job's own acceptance as not
  verified. Once per job: what it still leaves after that is a start condition (later.py 3), so it neither loops nor is lost.
-27. Our own code going live is Tenth Legion's main session's: main_review, run
+27. Our own code going live is AI Legion's main session's: main_review, run
  by takeover before anything is recorded for him, puts it on the ledger matter as `next` of who tenthlegion (read the
- diff, approve and hand in outside the fence), also when Tenth Legion's own step handed it back as `decided`.
+ diff, approve and hand in outside the fence), also when AI Legion's own step handed it back as `decided`.
 
-Python 3.9 compatible (imported by the Tenth Legion service).
+Python 3.9 compatible (imported by the AI Legion service).
 """
 from __future__ import annotations
 
@@ -211,7 +211,7 @@ from blocked import i18n, owner  # interface language (core/i18n.py) of the chat
 TZ = localtz.STORE
 MAX_TRIES = int(os.environ.get("PENDING_MAX_TRIES") or 2)
 RETRY_SEC = 300             # a failed unblock check is retried at most this often (the judge may be down)
-REMIND_LIST = localtz.setting("reminders_list", "Tenth Legion")   # the Reminders list (config `reminders_list`)
+REMIND_LIST = localtz.setting("reminders_list", "AI Legion")   # the Reminders list (config `reminders_list`)
 ASK_DEDUPE_DAYS = 7         # the same question is not asked again within this many days
 ANSWER_HOURS = 12           # a follow of the user's into a job asked within this many hours answers that question
 REMIND_DIR = Path(__file__).resolve().parents[2] / "skills" / "reminders-date"
@@ -226,7 +226,7 @@ WAITS_CHOICE = re.compile(i18n.pattern("patterns.pending.waits_choice"), re.I)
 TRUST_MAX, TRUST_MARK = 2, "\U0001f9ed"
 MAX_OPTIONS = 12
 SHOWN = ("open", "stuck")      # resumed items show as the live job they went back into (rule 10)
-# Tenth Legion's own duty (rule 9): its reminders, and its four writable Notes folders; code / page work is never duty.
+# AI Legion's own duty (rule 9): its reminders, and its four writable Notes folders; code / page work is never duty.
 TENTHLEGION_DUTY = re.compile(i18n.pattern("patterns.pending.tenthlegion_duty"), re.I)
 NOT_DUTY = re.compile(i18n.pattern("patterns.pending.not_duty"), re.I)
 OUTSIDE = re.compile(i18n.pattern("patterns.pending.outside"))
@@ -251,11 +251,11 @@ HUMAN = re.compile(i18n.pattern("patterns.pending.human"), re.I)   # his / a per
 DATE_STEP = re.compile(i18n.pattern("patterns.pending.date_step"))
 DEADLINE = re.compile(i18n.pattern("patterns.pending.deadline"), re.I)
 DAY = re.compile(i18n.pattern("patterns.pending.day"))
-# Rule 16: a step that names Tenth Legion as its doer and cites the user's words; his own quoted words in a job's request.
+# Rule 16: a step that names AI Legion as its doer and cites the user's words; his own quoted words in a job's request.
 TENTHLEGION_DOER = re.compile(i18n.pattern("patterns.pending.tenthlegion_doer"), re.I)
 CITES = re.compile(i18n.pattern("patterns.pending.cites"), re.I)
 QUOTE = re.compile(i18n.pattern("patterns.pending.quote"))
-ASSIGN = re.compile(i18n.pattern("patterns.pending.assign"), re.I)   # his words handing it to Tenth Legion
+ASSIGN = re.compile(i18n.pattern("patterns.pending.assign"), re.I)   # his words handing it to AI Legion
 RUN_CHARS = 2               # shared run that puts his words on the step's matter
 AUTH_HOURS = 12             # his words this long before a job ended still count as tonight's (rule 16)
 DUTY_STALE_SEC = 1200       # a duty claimed this long ago with no result (the service restarted) is run again
@@ -278,7 +278,7 @@ UNBLOCK_SCHEMA = {
         "why": {"type": "string"}}, "required": ["id", "state", "why"]}}},
     "required": ["items"],
 }
-UNBLOCK_SYSTEM = owner.fill("""You help Tenth Legion, <NAME>'s assistant, keep track of steps that dispatched jobs left unfinished.
+UNBLOCK_SYSTEM = owner.fill("""You help AI Legion, <NAME>'s assistant, keep track of steps that dispatched jobs left unfinished.
 You get the open items (each: the step, the job it came from, what it waits on) and one job that has just ended
 (its project, request and final result). For every item answer:
 - "done": the ended job itself already did this step (e.g. it sent the very file to the very person). Never let a
@@ -383,7 +383,7 @@ def waits_on_him(x) -> bool:
 
 
 def is_duty(x) -> bool:
-    """Whether a step is Tenth Legion's own duty (reminders, Timeline notes), not project work."""
+    """Whether a step is AI Legion's own duty (reminders, Timeline notes), not project work."""
     text = f"{x.get('step') or ''} {x.get('blocked_on') or ''}"
     return bool(TENTHLEGION_DUTY.search(text)) and not NOT_DUTY.search(text)
 
@@ -446,7 +446,7 @@ def agent_wait(x) -> bool:
 
 
 def outside(x) -> bool:
-    """Rule 18: a step an agent / Tenth Legion would hold that waits on the outside world (an event, a date, the other side's
+    """Rule 18: a step an agent / AI Legion would hold that waits on the outside world (an event, a date, the other side's
  act, a document not issued yet), not on another agent, the user or a step of his own."""
     if x.get("who") in ("user", "block", "done") or x.get("kind") == "authorized":
         return False
@@ -484,7 +484,7 @@ def his_words(job) -> list:
 
 
 def authorized(x, job) -> list:
-    """Rule 16: his words that hand step X to Tenth Legion, when X names Tenth Legion as its doer, cites them, is not code work and
+    """Rule 16: his words that hand step X to AI Legion, when X names AI Legion as its doer, cites them, is not code work and
  waits on nothing of his; [] otherwise. A send rule 14 gates needs one of them to be an explicit instruction."""
     step = x.get("step") or ""
     if NOT_DUTY.search(step) or waits_on_him(x):
@@ -509,7 +509,7 @@ def authorized_line(x) -> str:
 
 
 def choice(x) -> bool:
-    """Rule 23: X is a choice Tenth Legion can make for him, not something only he can do or know."""
+    """Rule 23: X is a choice AI Legion can make for him, not something only he can do or know."""
     text = "\n".join(str(x.get(k) or "") for k in ("step", "question", "blocked_on")) + "\n" + "\n".join(map(str, x.get("options") or []))
     if selfdo.PERSONAL.search(text) or selfdo.HIS_OWN.search(text) or selfdo.live_login(text) or HIS_FACT.search(text) \
             or outward.PAUSED_LABEL in outward.gated(text):
@@ -518,7 +518,7 @@ def choice(x) -> bool:
 
 
 def entrust(state, job, x) -> str:
-    """Rule 23: X as Tenth Legion's own duty when he left the choices of its matter to Tenth Legion; the chat line, '' when it is his."""
+    """Rule 23: X as AI Legion's own duty when he left the choices of its matter to AI Legion; the chat line, '' when it is his."""
     if x.get("decided") or not choice(x):
         return ""
     key = norm(x.get("question") or x["step"])
@@ -586,8 +586,8 @@ def waiting() -> list:
 
 
 def decide(state, job, x, release=None) -> str:
-    """Rule 24: X as Tenth Legion's own duty of kind `decide`; the chat line. RELEASE: the platforms of the Bilibili / X
- video he allowed, sent by Tenth Legion through the release gate (rule 24 d)."""
+    """Rule 24: X as AI Legion's own duty of kind `decide`; the chat line. RELEASE: the platforms of the Bilibili / X
+ video he allowed, sent by AI Legion through the release gate (rule 24 d)."""
     what = (x.get("question") or x["step"])[:120]
     line = i18n.t("server.pending.release", mark=TRUST_MARK, what=what, places=" / ".join(release)) if release else \
         i18n.t("server.pending.decide", mark=TRUST_MARK, what=what)
@@ -621,7 +621,7 @@ def asked_back(job) -> bool:
     return False
 
 
-OWN_PROJECTS = ("tenthlegion-workspace", "mcps")        # Tenth Legion's own code; another project's release is decided by rule 24
+OWN_PROJECTS = ("tenthlegion-workspace", "mcps")        # AI Legion's own code; another project's release is decided by rule 24
 
 
 def reads_first(job) -> bool:
@@ -634,7 +634,7 @@ def reads_first(job) -> bool:
 
 
 def main_review(job, x) -> bool:
-    """Rule 27: X, whether our own code goes live, becomes the next step of Tenth Legion's main session in its ledger matter."""
+    """Rule 27: X, whether our own code goes live, becomes the next step of AI Legion's main session in its ledger matter."""
     if job.get("project") not in OWN_PROJECTS or not selfdo.own_code(x):
         return False
     mid = _matter_of(job)
@@ -646,7 +646,7 @@ def main_review(job, x) -> bool:
 
 
 def takeover(state, job, x) -> str:
-    """Rule 24: the chat line when step X does not go to the user (carried on, dropped, or decided by Tenth Legion); '' when it is his."""
+    """Rule 24: the chat line when step X does not go to the user (carried on, dropped, or decided by AI Legion); '' when it is his."""
     text, what = _text(x), (x.get("question") or x.get("step") or "")[:120]
     if i18n.t("server.dispatch.gone") in text:
         return i18n.t("server.pending.gone", mark=TRUST_MARK, what=what)
@@ -666,7 +666,7 @@ def takeover(state, job, x) -> str:
 
 
 def his_record(r) -> bool:
-    """Rule 24: whether ask record R may become a reminder (his own part, or Tenth Legion's own verdict that is no outward choice)."""
+    """Rule 24: whether ask record R may become a reminder (his own part, or AI Legion's own verdict that is no outward choice)."""
     if r.get("his") or selfdo.his_part(r):              # "his" = what ask judged when it stored R
         return True
     return bool(r.get("decided")) and not outward.gated(_text(r)) and not outward.promo_never(_text(r))
@@ -682,7 +682,7 @@ def external_line(project, x) -> str:
 
 
 def deadline_duty(x):
-    """Rule 11: a time-only step with a concrete deadline day becomes Tenth Legion's reminder duty; None otherwise."""
+    """Rule 11: a time-only step with a concrete deadline day becomes AI Legion's reminder duty; None otherwise."""
     text = f"{x.get('step') or ''} {x.get('blocked_on') or ''}"
     if not (DEADLINE.search(text) and DAY.search(text)):
         return None
@@ -702,7 +702,7 @@ def self_test(x) -> dict:
 
 
 def own_wait(x) -> bool:
-    """Rule 26: whether X is Tenth Legion's own recheck that only waits for its hour, not for another agent, him or someone outside."""
+    """Rule 26: whether X is AI Legion's own recheck that only waits for its hour, not for another agent, him or someone outside."""
     b = x.get("blocked_on") or ""
     if not b or x.get("who") not in ("agent", "tenthlegion") or x.get("kind") == "authorized" or agent_wait(x) or external_wait(x) or waits_on_him(x):
         return False
@@ -710,7 +710,7 @@ def own_wait(x) -> bool:
 
 
 def now_on(x, job=None) -> dict:
-    """Rule 26: the fields that send a step waiting for an AI backend, or Tenth Legion's own recheck waiting for its hour, back at
+    """Rule 26: the fields that send a step waiting for an AI backend, or AI Legion's own recheck waiting for its hour, back at
  once; {} for any other step, and for one JOB was already sent back with (what it still leaves goes to later.route)."""
     step, b = x.get("step") or "", x.get("blocked_on") or ""
     if x.get("who") not in ("agent", "tenthlegion") or step.startswith((NOW_ON, OWN_ON)):
@@ -743,7 +743,7 @@ def leftovers(job) -> list:
         if selfdo.test_wait(it):            # rule 21: a test he would run is the agent's own
             it.update(self_test(it))
         elif selfdo.OPTIONAL.search(it["step"]) and (it["who"] == "user" or waits_on_him(it)):
-            it["who"] = "user"              # rule 24: whether to do an optional step at all is Tenth Legion's (takeover)
+            it["who"] = "user"              # rule 24: whether to do an optional step at all is AI Legion's (takeover)
         elif blocked.needs_him(i18n.t("server.pending.step_dot", step=it['step'], blocked_on=it['blocked_on'])) or blocked.not_his(
                 {"subject": it["step"], "reason": it["blocked_on"]}):     # rule 13; blocked rule 14 drops a native-push ask
             it["who"] = "block"
@@ -751,14 +751,14 @@ def leftovers(job) -> list:
             it["who"] = "block"
         elif it["who"] == "user" and selfdo.agent_can(it):    # rule 12: his login / lookup is the agent's own step
             it.update(who="agent", blocked_on="")
-        elif it["who"] in ("agent", "tenthlegion") and authorized(it, job):     # rule 16: he already handed it to Tenth Legion
+        elif it["who"] in ("agent", "tenthlegion") and authorized(it, job):     # rule 16: he already handed it to AI Legion
             it.update(who="tenthlegion", kind="authorized", his_words=authorized(it, job)[-3:])
         elif it["who"] in ("agent", "tenthlegion") and waits_on_him(it):
             it.update(who="user", follows=True)
         elif it["who"] == "agent" and is_duty(it):
             it["who"] = "tenthlegion"
         if it["who"] == "tenthlegion" and not waits_outside(it) and it.get("kind") != "authorized":
-            it["blocked_on"] = ""           # "an agent cannot edit a reminder" is why it is Tenth Legion's, not a wait
+            it["blocked_on"] = ""           # "an agent cannot edit a reminder" is why it is AI Legion's, not a wait
         it.update(now_on(it, job))          # rule 26
         out.append(it)
     return out
@@ -877,7 +877,7 @@ def gate(state, it, job=None) -> str:
                             "question": i18n.t("server.pending.gate_question", step=it['step'][:80], what=what,
                                                project=it['project']),
                             "options": [], "gate": True})
-    mine = line.startswith(TRUST_MARK)          # rule 24: Tenth Legion decides it (or drops it), he is not asked
+    mine = line.startswith(TRUST_MARK)          # rule 24: AI Legion decides it (or drops it), he is not asked
     it.update(status="dropped" if mine else "asked", who="tenthlegion" if mine else "user", closed=now_iso(),
               closed_by="" if mine else "", gated=labels)
     save(state, it)
@@ -923,7 +923,7 @@ def match(it, left):
 
 
 def own(lines) -> list:
-    """LINES as they leave this module: a line whose writer said nothing else is Tenth Legion's own work on a held step, and
+    """LINES as they leave this module: a line whose writer said nothing else is AI Legion's own work on a held step, and
  what came of it stands in the report of the job that did it (12/22: six such lines under finished reports)."""
     return [x if getattr(x, "kind", "") else outlet.process(x) for x in lines if x]
 
@@ -973,7 +973,7 @@ def settle(state, job, it, ok, left) -> list:
         elif nxt["who"] == "user":
             it.update(status="asked", blocked_on=nxt["blocked_on"], closed=now_iso(), closed_by=job["id"])
             lines.append(ask(state, job, dict(nxt, step=it["step"])))
-        elif nxt["who"] == "tenthlegion":    # rule 9: Tenth Legion takes it over at once
+        elif nxt["who"] == "tenthlegion":    # rule 9: AI Legion takes it over at once
             it.update(status="open" if nxt["blocked_on"] else "duty", who="tenthlegion", blocked_on=nxt["blocked_on"])
         else:
             it.update(status="open", who="agent", blocked_on=nxt["blocked_on"])
@@ -1089,7 +1089,7 @@ def capture(state, job, dispatcher=None) -> tuple:
         if parked:                                       # rule 25: not started, his schedule starts it
             lines.append(i18n.t("server.pending.notyet", step=x["step"], id=parked))
             continue
-        if x["who"] == "tenthlegion" and not x["blocked_on"]:     # rule 9: done by Tenth Legion now, its result is the line
+        if x["who"] == "tenthlegion" and not x["blocked_on"]:     # rule 9: done by AI Legion now, its result is the line
             touched.append(new_item(state, job, x, "duty"))
             if x.get("kind") == "authorized":               # rule 16: say why it is not held
                 lines.append(authorized_line(x))
@@ -1172,7 +1172,7 @@ def claim_duties(state) -> tuple:
 
 
 def duty_request(it, job=None) -> str:
-    """The prompt Tenth Legion gets in its own workspace for one duty step."""
+    """The prompt AI Legion gets in its own workspace for one duty step."""
     job = job or {}
     if it.get("kind") == "authorized":
         return authorized_request(it, job)
@@ -1195,14 +1195,14 @@ def duty_request(it, job=None) -> str:
 
 
 def authorized_request(it, job) -> str:
-    """Rule 16: the duty prompt for a step the user already handed to Tenth Legion in his own words, its condition now met."""
+    """Rule 16: the duty prompt for a step the user already handed to AI Legion in his own words, its condition now met."""
     said = i18n.t("prompts.pending.quote_join").join(it.get("his_words") or [])
     ups = "\n".join(f"- {f.get('at')}: {str(f.get('text') or '')[:800]}" for f in (job.get("followups") or [])[-4:])
     return (i18n.t("prompts.pending.authorized_request", project=it['project'], job=it['job'], step=it['step'], said=said, prompt=(job.get('prompt') or '')[:2000], ups=ups or i18n.t("prompts.pending.none_paren"), result=(job.get('result') or '')[:3000]) + i18n.t("server.pending.one_sentence") + i18n.t("prompts.pending.authorized_tail"))
 
 
 def finish_duty(state, it, ans, job=None):
-    """Store what Tenth Legion did on a duty item (ANS: DUTY_SCHEMA, None when the run itself failed) and the one chat line
+    """Store what AI Legion did on a duty item (ANS: DUTY_SCHEMA, None when the run itself failed) and the one chat line
  duty_notices posts."""
     ans = ans or {"outcome": "failed", "result": i18n.t("server.pending.duty_no_result")}
     from core import quiet      # same path as core.i18n above
@@ -1228,7 +1228,7 @@ def finish_duty(state, it, ans, job=None):
 
 
 def duty_notices(state) -> list:
-    """The result lines of duty items Tenth Legion finished since the last call, each posted once: [(origin, line)]."""
+    """The result lines of duty items AI Legion finished since the last call, each posted once: [(origin, line)]."""
     out = []
     for it in items(state, ("done", "stuck")):
         if it.get("notice") and not it.get("noticed"):
@@ -1690,7 +1690,7 @@ def migrate(state) -> list:
 
 
 def judge_request(open_items, job) -> str:
-    rows = "\n".join(i18n.t("prompts.pending.judge_row", id=it['id'], step=it['step'], project=it['project'], job=it['job'], blocked_on=it.get('blocked_on') or i18n.t("prompts.pending.none"), v6=i18n.t("prompts.pending.only_him") if it['who'] == 'user' else 'agent / Tenth Legion') for it in open_items)
+    rows = "\n".join(i18n.t("prompts.pending.judge_row", id=it['id'], step=it['step'], project=it['project'], job=it['job'], blocked_on=it.get('blocked_on') or i18n.t("prompts.pending.none"), v6=i18n.t("prompts.pending.only_him") if it['who'] == 'user' else 'agent / AI Legion') for it in open_items)
     return (i18n.t("prompts.pending.judge_request", rows=rows, project=job['project'], id=job['id'], status=job.get('status'), prompt=(job.get('prompt') or '')[:3000], result=(job.get('result') or '')[:3000]))
 
 

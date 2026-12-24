@@ -53,7 +53,7 @@ def details_sink(channels, workers, tag="timeline", sender=SENDER):
 
 
 def watch_page_errors(channels, deliver):
-    """A new error of the web page (web/crashlog.py PageErrors) becomes a message to Tenth Legion, who finds it before he has to tell."""
+    """A new error of the web page (web/crashlog.py PageErrors) becomes a message to AI Legion, who finds it before he has to tell."""
     for ch in channels:
         errors = getattr(getattr(ch, "app", None), "page_errors", None)
         if errors:

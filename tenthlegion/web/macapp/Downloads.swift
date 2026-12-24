@@ -40,6 +40,6 @@ final class Downloads: NSObject, WKDownloadDelegate {
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
         dest.removeValue(forKey: ObjectIdentifier(download))
-        NSLog("Tenth Legion: download failed: \(error.localizedDescription)")
+        NSLog("AI Legion: download failed: \(error.localizedDescription)")
     }
 }

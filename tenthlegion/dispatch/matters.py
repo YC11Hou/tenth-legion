@@ -15,7 +15,7 @@ deadline found it still open.
 3. sync(name) reads the sources (readers injectable for tests) at most every SYNC_MIN minutes.
 4. tick(name, key, proof) is called only by donecheck after the proof passed; open_items is what is still unverified.
 CLI: matters.py list | show NAME | new NAME --org ORG --kind KIND | sync NAME | add NAME ITEM --source TEXT
-Python 3.9 compatible (imported by the Tenth Legion service through donecheck.py).
+Python 3.9 compatible (imported by the AI Legion service through donecheck.py).
 """
 from __future__ import annotations
 

@@ -1,6 +1,6 @@
 #!/Library/Developer/CommandLineTools/usr/bin/python3
 # SPDX-License-Identifier: MIT
-"""Keep every Tenth Legion end on the newest build (the user phone and computer always on the latest,
+"""Keep every AI Legion end on the newest build (the user phone and computer always on the latest,
 guaranteed by the process, on any network).
 
  autoupdate.py status one line per end: web / Mac / iPhone, latest or not, and why
@@ -87,7 +87,7 @@ def newest_source(end: str) -> float:
 
 def baseline(st: dict) -> dict:
     """First run: an installed build newer than every source of its end counts as current."""
-    for end, built in (("mac", MAC_APP / "Contents" / "MacOS" / "Tenth Legion"), ("ios", IOS_APP)):
+    for end, built in (("mac", MAC_APP / "Contents" / "MacOS" / "AI Legion"), ("ios", IOS_APP)):
         e = st.setdefault(end, {})
         if not e.get("hash") and built.exists() and built.stat().st_mtime > newest_source(end):
             e["hash"] = source_hash(end)
@@ -116,7 +116,7 @@ def profile_expiry():
 
 
 def set_aside_profiles(now: float) -> list:
-    """Move Xcode's cached profiles of the Tenth Legion app that end within RENEW_DAYS away; returns [(from, to)]."""
+    """Move Xcode's cached profiles of the AI Legion app that end within RENEW_DAYS away; returns [(from, to)]."""
     moved = []
     for f in [f for d in PROFILES if d.is_dir() for f in d.glob("*.mobileprovision")]:
         prof = read_profile(f)
@@ -141,7 +141,7 @@ def iphone_reachable() -> bool:
 
 
 def phone_in_use() -> bool:
-    """The Tenth Legion app is in front on his iPhone (the Base's record, dispatch/phoneguard.py): no reinstall now."""
+    """The AI Legion app is in front on his iPhone (the Base's record, dispatch/phoneguard.py): no reinstall now."""
     sys.path.insert(0, str(TENTHLEGION / "dispatch"))
     try:
         import phoneguard
@@ -277,7 +277,7 @@ def apply(end: str) -> int:
     if end == "mac":
         r = subprocess.run(HEAVY + ["bash", str(TENTHLEGION / "web" / "macapp" / "build.sh")], cwd=str(WS))
         ok = r.returncode == 0
-        if ok and subprocess.run(["pgrep", "-x", "Tenth Legion"], capture_output=True).returncode == 0 and left_mac_app():
+        if ok and subprocess.run(["pgrep", "-x", "AI Legion"], capture_output=True).returncode == 0 and left_mac_app():
             subprocess.run(["osascript", "-e", 'tell application id "local.tenthlegion.app" to quit'], capture_output=True)
             time.sleep(2)
             subprocess.run(["open", "-g", str(MAC_APP), "--args", "--quiet"])

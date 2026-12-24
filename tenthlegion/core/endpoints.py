@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Device endpoints: every device the user talks to Tenth Legion from, what it may sense, and where the user's phone last was.
+"""Device endpoints: every device the user talks to AI Legion from, what it may sense, and where the user's phone last was.
 
 Design and failure modes: dev/plan/2026-12-11-device-endpoints.md.
 
@@ -11,7 +11,7 @@ Design and failure modes: dev/plan/2026-12-11-device-endpoints.md.
 3. Location is only ever taken from a phone form: a fix reported by a Mac or desktop page is refused, so the Mac's own
  position is never taken for his.
 4. Everything stays in state/endpoints/ on this Mac (git-ignored): no geocoding or map service is called from here (the
- iPhone names the place with its own system geocoder); coordinates go only into Tenth Legion's own prompt and into the map
+ iPhone names the place with its own system geocoder); coordinates go only into AI Legion's own prompt and into the map
  links he taps.
 
 CLI (read back what a real device sent): `python3 tenthlegion/core/endpoints.py list | where | history [N]`.
@@ -298,7 +298,7 @@ def map_links(lat: float, lon: float, cc: str = "") -> dict:
 
 
 def location_meta(w: dict) -> dict:
-    """The location block Tenth Legion sees in each message's metadata (core/chat.py envelope)."""
+    """The location block AI Legion sees in each message's metadata (core/chat.py envelope)."""
     if w.get("state") == "none":
         return {"state": "none", "why": w["why"],
                 "rule": i18n.t("prompts.endpoints.rule_none")}

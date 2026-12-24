@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 """Mail he asked for: sent directly, or left as a draft only on his word.
 
-a reply to a notice mail: the user asked for the mail to be sent without extra words, Tenth Legion only left a draft; the user then had to say "send it
-send it, do not ask me": by default Tenth Legion sends mail the user asked for directly, unless the user explicitly says to leave it as a draft for review. / stay: covers only a mail the user asked for, never a mail Tenth Legion decides to send by itself.
+a reply to a notice mail: the user asked for the mail to be sent without extra words, AI Legion only left a draft; the user then had to say "send it
+send it, do not ask me": by default AI Legion sends mail the user asked for directly, unless the user explicitly says to leave it as a draft for review. / stay: covers only a mail the user asked for, never a mail AI Legion decides to send by itself.
 
 1. mode(text): what the user's own words say about a mail: "draft" (write as draft / I will review / don't send yet: leave it in Drafts, never
  send), "send" (he asks for a mail to be written / sent / replied: send it and read back Sent Items), "" (nothing,
@@ -27,8 +27,16 @@ send it, do not ask me": by default Tenth Legion sends mail the user asked for d
  state/dispatch/mailgate.jsonl.
 4. Release in context: after a hold, release(text) is his go-ahead in
  the same conversation when the talk just before it is about the drafts. It lifts the hold only for a draft he was
- shown there before the go-ahead (seen: recipients, subject and body in one Tenth Legion line); a later "don't send yet" takes it
+ shown there before the go-ahead (seen: recipients, subject and body in one AI Legion line); a later "don't send yet" takes it
  back. A draft that cannot be read stays held.
+ Changed since he saw it (2026-12-24: he ordered a mail three times and was refused three times, two hours late): his
+ go-ahead still covers that letter, to recipients he was shown, once mailmatch finds it to be the one he ordered. Said
+ before any draft was shown, or naming a mail not among those shown, it is an order like any other (3a, 3e).
+4b. Excluding something from the mail does not stop it: parted(text) removes phrases such as "don't send screenshots" or "no attachments" from the user's text before the text is
+ read, and a mail still carrying such a picture or file is refused until it is taken out (kept_out). "Send only to X" narrows
+ whom the release reaches. His standing rule about drafts (POLICY) orders and holds nothing. A reminder (CAUTION:
+ "be sure not to send it to the wrong person") says nothing either; "don't send to X" (KEPT_FROM) keeps X off the recipients (kept_from), while
+ "Do not send to X yet" and "don't send it to him", which may be the mail itself, still stop it.
 5. RULE: the agent-side sentence in every dispatched job's system note.
 6. order(text): what the user's words amount to for a mail: mode first, then "stop" ("don't send yet"), "send" ("you take care of the mail"),
  "go" ("OK to send now" / "move it to next week": an order only where the talk or the job is about a mail).
@@ -86,6 +94,24 @@ SHOWN_S = 24 * 3600        # a draft pasted longer ago than this is no longer on
 SAME_BODY = 0.85           # share of the draft's 4-character runs that stood in what he saw or in his own words
 READ_S = 25                # the draft is read through the mail MCP within this, well inside the hook's own timeout
 VERIFY_S = 10              # and whom a reply answers is looked up within this; not known in time = not told to the judge
+PART = re.compile(i18n.pattern("patterns.mailmode.part"), re.I)
+PART_NOUN = re.compile(i18n.pattern("patterns.mailmode.part_noun"), re.I)
+PART_BEFORE = re.compile(i18n.pattern("patterns.mailmode.part_before"), re.I)
+PART_AFTER = re.compile(i18n.pattern("patterns.mailmode.part_after"), re.I)
+PART_SPLIT = re.compile(i18n.pattern("patterns.mailmode.part_split"), re.I)
+PART_JOIN = re.compile(i18n.pattern("patterns.mailmode.part_join"), re.I)
+PART_ALL = re.compile(i18n.pattern("patterns.mailmode.part_all"), re.I)
+PART_IN = re.compile(i18n.pattern("patterns.mailmode.part_in"), re.I)
+ONLY = re.compile(i18n.pattern("patterns.mailmode.only"), re.I)
+WHOLE = re.compile(i18n.pattern("patterns.mailmode.whole"), re.I)
+POLICY = re.compile(i18n.pattern("patterns.mailmode.policy"), re.I)
+CAUTION = re.compile(i18n.pattern("patterns.mailmode.caution"), re.I)
+KEPT_FROM = re.compile(i18n.pattern("patterns.mailmode.kept_from"), re.I)
+KEPT_FROM_NOT = re.compile(i18n.pattern("patterns.mailmode.kept_from_not"), re.I)
+KEPT_FROM_JOIN = re.compile(i18n.pattern("patterns.mailmode.kept_from_join"), re.I)
+TITLE = re.compile(i18n.pattern("patterns.mailmode.title"), re.I)
+FILE_KINDS = re.compile(i18n.pattern("patterns.mailmode.file_kinds"), re.I)
+IMAGE_FILE = re.compile(r"\.(?:png|jpe?g|gif|webp|heic|bmp|tiff?)$", re.I)
 NOT_TO = re.compile(i18n.pattern("patterns.mailmode.not_to"), re.I)
 HANDLE = re.compile(i18n.pattern("patterns.mailmode.handle"), re.I)
 HANDLE_NOT = re.compile(i18n.pattern("patterns.mailmode.handle_not"), re.I)
@@ -93,13 +119,67 @@ MOVE_DATE = re.compile(i18n.pattern("patterns.mailmode.move_date"), re.I)
 BAN = re.compile(i18n.pattern("patterns.mailmode.ban"), re.I)
 SAID_BY = re.compile(i18n.pattern("patterns.mailmode.said_by"), re.I)
 CONTINUES = re.compile(r"J\d{8}-\d{6}-[0-9a-f]{4}")
+COMMA = "\uff0c,"
 EDGE = "\uff0c,\u3002\uff01!\uff1f?\uff1b;\n"
 SENTENCE = re.compile(r"[^\u3002\uff01!\uff1f?\uff1b;\n]+[\uff1f?]?")
 
 
+def _part(text, clauses, n, pos):
+    """The next clause piece (start, end) from POS in clause N that only keeps a picture or file out of the mail; (None,
+ end) when the wording may be about the mail as well, None when there is none."""
+    start, end = clauses[n]
+    before, after = PART_BEFORE.search(text, pos, clauses[-1][1]), PART_AFTER.search(text, pos, end)
+    if before and before.start() >= end:
+        before = None
+    m = min((x for x in (before, after) if x), key=lambda x: x.start(), default=None)
+    if not m:
+        return None
+    head = text[pos:m.start()]
+    cuts = [x.end() if GO.search(x.group(0)) else x.start() for x in PART_SPLIT.finditer(head)]
+    k = max(cuts, default=0)
+    sure = not any(rx.search(head[k:]) for rx in (MAIL, PART_JOIN, STOP))
+    if m is before:
+        was = text[slice(*clauses[n - 1])] if n else ""         # "the mail, and the screenshot, don't send"
+        listed = MAIL.search(was) and not GO.search(was) and (PART_ALL.search(m.group("fill")) or not _bare(was))
+        sure = sure and not listed and not (m.group("gap") and _bare(head))
+    return (pos + k if sure else None), m.end()
+
+
+def parted(text) -> tuple:
+    """Rule 4b: (TEXT without the clauses that only keep a picture or attachment out of the mail, those clauses)."""
+    text, out, cut, end = str(text or ""), [], [], 0
+    for s in SENTENCE.finditer(text):
+        clauses = [(s.start() + c.start(), s.start() + c.end()) for c in re.finditer("[^" + COMMA + "]+", s.group(0))]
+        for n, (pos, _) in enumerate(clauses):
+            pos = max(pos, end)
+            while True:
+                got = _part(text, clauses, n, pos)
+                if not got:
+                    break
+                a, pos = got
+                if a is not None:
+                    out.append(text[end:a])
+                    cut.append(text[a:pos].strip())
+                    end = pos
+    return " ".join(out + [text[end:]]), cut
+
+
+def _whom(m) -> list:
+    """The people a KEPT_FROM match names, [] when it says "him", "anyone", "not yet": that may be the mail itself."""
+    who = (m.group("who") or m.group("whom") or "").strip()
+    return [] if not who or KEPT_FROM_NOT.search(who) else [x for x in KEPT_FROM_JOIN.split(who) if x.strip()]
+
+
+def _words(text) -> str:
+    """TEXT as rules 1, 4 and 6 read it: no quotations, no word on what stays out of the mail or whom it does not go to,
+ no reminder to send it right, no standing rule."""
+    t = CAUTION.sub(" ", parted(QUOTED.sub("", str(text or "")))[0])
+    return POLICY.sub("", KEPT_FROM.sub(lambda m: " " if _whom(m) else m.group(0), t))
+
+
 def mode(text) -> str:
     """Rule 1: "draft", "send" or "" for his words TEXT."""
-    t = QUOTED.sub("", str(text or ""))
+    t = _words(text)
     if not t.strip():
         return ""
     send = False
@@ -139,7 +219,7 @@ def _bare(text) -> str:
 def release(text):
     """Rule 4: None, or what the go-ahead TEXT names ([] = the drafts as a whole, ["SomeBank"] = only that one). Any
  negation, condition, question about sending or other thing to send (a video, WeChat) in it makes it none."""
-    t = LOOKED.sub("", QUOTED.sub("", str(text or "")))
+    t = LOOKED.sub("", _words(text))
     if OTHER.search(t) or STOP.search(t) or UNLESS.search(t) or REVIEW.search(t):
         return None
     named, go = [], False
@@ -162,7 +242,7 @@ def order(text) -> str:
     m = mode(text)
     if m:
         return m
-    t = QUOTED.sub("", str(text or ""))
+    t = _words(text)
     if STOP.search(t) and not OTHER.search(t):
         return "stop"
     asking = lambda s: QUESTION.search(s) or ASKING.search(s) or REPORT.search(s)
@@ -248,9 +328,19 @@ def _more(cur, m, at, text, conv) -> list:
     return ((cur or {}).get("orders") or []) + [(at, text, conv)] if m == "send" else []
 
 
+def _reach(cur, named, text) -> list:
+    """Rule 4: which drafts his release reaches once TEXT is said, a release of his still standing taken into account."""
+    was = cur["go"]["named"] if cur and cur["go"] else None
+    if was is None or (named and ONLY.search(text)):
+        return named
+    if not named:
+        return [] if any(WHOLE.search(s) for s in SENTENCE.findall(_words(text)) if GO.search(s)) else was
+    return was and was + named
+
+
 def standing(now=None, chat=None, window=RECENT_S, rows=None) -> dict:
     """Rules 3, 4: {conversation: {mode, words, at, go}} from his messages of the last WINDOW seconds. go = his standing
- release after a hold: {named, shown: the Tenth Legion lines carrying a mail address before it, his: his words so far}."""
+ release after a hold: {named, shown: the AI Legion lines carrying a mail address before it, his: his words so far}."""
     now = time.time() if now is None else now
     if rows is None:
         try:
@@ -266,15 +356,17 @@ def standing(now=None, chat=None, window=RECENT_S, rows=None) -> dict:
             shown = [r[2] for r in before if r[1] != "user" and at - r[0] <= SHOWN_S and ADDRESS.search(r[2])]
             named = release(text) if shown and (cur or DRAFT.search(text)) else None
             m, o = mode(text), order(text)
+            if named and m == "send" and not any(_flat(n) in _flat(s) for n in named for s in shown):
+                named = None                    # a mail he names that was never shown: an order, not a release
             if named is not None and (not cur or cur["mode"] == "draft") and _about_mail(before):
                 his = [r[2] for r in before if r[1] == "user" and at - r[0] <= SHOWN_S] + [text]
                 out[conv] = {"mode": "draft" if cur else "send", "words": words, "at": at,
-                             "go": {"named": named, "shown": shown, "his": his}, "orders": [] if cur else [(at, text, conv)]}
+                             "go": {"named": _reach(cur, named, text), "shown": shown, "his": his}, "orders": _more(cur, "send", at, text, conv)}
             elif m:
                 out[conv] = {"mode": m, "words": words, "at": at, "go": None, "orders": _more(cur, m, at, text, conv)}
             elif cur and o == "stop":
                 out[conv] = {"mode": "draft", "words": words, "at": at, "go": None}
-            elif o == "send" or (o == "go" and (not cur or cur["mode"] == "send") and _about_mail(before)):
+            elif o == "send" or (o == "go" and (not cur or cur["mode"] == "send" or (not shown and release(text) is not None)) and _about_mail(before)):
                 out[conv] = {"mode": "send", "words": words, "at": at, "go": None, "bare": o == "go",
                              "orders": _more(cur, "send", at, text, conv)}
         before.append(row)
@@ -366,19 +458,20 @@ def _heading(line, to) -> str:
     return "\n".join(x for x in head if not x.lstrip().startswith(">"))
 
 
-def seen(draft, go) -> bool:
+def seen(draft, go, changed=False) -> bool:
     """Rule 4: whether release GO reaches DRAFT: one line shown to him before it carries all its recipients, its subject
- and its body (his own wording changes aside), and it is the one he named, if he named any."""
+ and its body (his own wording changes aside), and it is the one he named, if he named any. CHANGED asks only for the
+ recipients and the name: the letter itself is then for mailmatch to judge."""
     to = [str(a).lower() for k in ("to", "cc", "bcc") for a in draft.get(k) or []]
     subject, body = _flat(draft.get("subject")), _flat(_body(draft.get("body_html")))
     if not to or not subject or len(body) < 4:
         return False
     runs = {body[i:i + 4] for i in range(len(body) - 3)}
     for line in go["shown"]:
-        if not set(to) <= {a.lower() for a in ADDRESS.findall(line)} or subject not in _flat(line):
+        if not set(to) <= {a.lower() for a in ADDRESS.findall(line)} or (subject not in _flat(line) and not changed):
             continue
         known = _flat(line) + "\n" + "\n".join(_flat(x) for x in go["his"])
-        if sum(r in known for r in runs) < SAME_BODY * len(runs):
+        if not changed and sum(r in known for r in runs) < SAME_BODY * len(runs):
             continue
         name = _flat(_heading(line, to)) + "\n" + subject + "\n" + body
         if not go["named"] or any(len(_flat(n)) > 1 and _flat(n) in name for n in go["named"]):
@@ -394,6 +487,88 @@ def _mail_of(item) -> dict:
     if "draft" not in item:
         item["draft"] = read_draft(item["rcpt"].split(":", 1)[1]) if item["rcpt"].startswith("mail-draft:") else {}
     return item["draft"]
+
+
+def _carried(item) -> tuple:
+    """(names of the pictures in a mail's own part and among its files, names of its other files)."""
+    m = _mail_of(item)
+    own = _body(re.sub(r"(?is)<img\b[^>]*>", " \ue000 ", str(m.get("body_html") or "")))
+    files = [os.path.basename(str(f)) for f in m.get("attach") or []]
+    more = [a for a in m.get("attachments") or [] if not a.get("isInline")]
+    pics = ["<img>"] * own.count("\ue000") + [f for f in files if IMAGE_FILE.search(f)]
+    pics += [str(a.get("name")) for a in more if IMAGE_FILE.search(str(a.get("name"))) or str(a.get("contentType")).startswith("image/")]
+    return pics, [f for f in files + [str(a.get("name")) for a in more] if f not in pics]
+
+
+def _kinds(text) -> set:
+    """The kinds of document TEXT names (a CV, a transcript,...)."""
+    return {m.lastgroup for m in FILE_KINDS.finditer(text)}
+
+
+def kept_out(items, texts) -> str:
+    """Rule 4b: the deny reason when a mail of ITEMS carries what TEXTS (his, oldest first) keep out, else ""."""
+    barred = {}
+    for text in texts:
+        rest, cut = parted(QUOTED.sub("", text))
+        if any(PART_IN.search(s) and not QUESTION.search(s) for s in SENTENCE.findall(rest)):
+            barred = {}
+        for c in cut:
+            if not OTHER.search(c):
+                every = [x.group(0) for x in PART_NOUN.finditer(c)]
+                barred.update({"file": c, "kinds": _kinds(c)} if any(PART.search(x) for x in every) else {})
+                barred.update({"picture": c} if any(not PART.search(x) for x in every) else {})
+    for i in items if barred else []:
+        if not _mail_of(i):
+            raise Unsure("mail")
+        pics, files = _carried(i)
+        words = barred.get("picture") if pics else ""
+        kinds = barred.get("kinds")             # a CV kept out: a file plainly named as something else may stay
+        attached = [f for f in files + [p for p in pics if p != "<img>"] if not kinds or not _kinds(f) or _kinds(f) & kinds]
+        words = words or (barred.get("file") if attached else "")
+        if words:
+            return i18n.t("prompts.mailmode.refuse_part", words=words[:80], files=", ".join((pics if words == barred.get("picture") else attached)[:5]))
+    return ""
+
+
+def kept_names(texts) -> dict:
+    """Rule 4b: {name: his words} of everyone TEXTS (his, oldest first) keep the mail from; a later "send it to X" lifts X."""
+    barred = {}
+    for text in texts:
+        t = CAUTION.sub(" ", parted(QUOTED.sub("", text))[0])
+        rest = KEPT_FROM.sub(" ", t)
+        barred = {n: w for n, w in barred.items() if not any(n in s and SEND_VERB.search(s) and not (QUESTION.search(s) or STOP.search(s)) for s in SENTENCE.findall(rest))}
+        barred.update({n: m.group(0).strip() for m in KEPT_FROM.finditer(t) for n in _whom(m)})
+    return barred
+
+
+def kept_from(items, names, orders) -> str:
+    """Rule 4b: the deny reason when a mail of ITEMS goes, or by its greeting or his own ORDERS may go, to one of NAMES.
+ Whom an address belongs to is mailmatch's to tell, which is given the NAMES as well."""
+    said = _flat(" ".join(KEPT_FROM.sub(" ", o[1]) for o in orders))
+    for i in items if names else []:
+        m = _mail_of(i)
+        if not m:
+            raise Unsure("mail")
+        to = " ".join(str(a) for k in ("to", "cc", "bcc") for a in m.get(k) or []).lower()
+        greeting = _flat(next((x for x in _body(m.get("body_html")).splitlines() if x.strip()), ""))
+        for name, words in names.items():
+            flat, own = _flat(name), _flat(TITLE.sub("", name))
+            marks = {flat} | ({own} if len(own) > 1 else set()) | {own[n:n + 2] for n in range(len(own) - 1) if not own.isascii()}
+            if any(k in x for k in marks if k for x in (to, greeting, said)):
+                return i18n.t("prompts.mailmode.refuse_person", words=words[:80], who=name[:40])
+    return ""
+
+
+def limits(mails, texts, orders) -> tuple:
+    """Rule 4b for MAILS under his words TEXTS: (deny reason or "", the names he keeps the mail from)."""
+    names = kept_names(texts)
+    return kept_out(mails, texts) or kept_from(mails, names, orders), names
+
+
+def _near(rows, conv, orders) -> list:
+    """His words in CONV from RECENT_S before the newest of ORDERS on: what they keep out is kept out of those mails."""
+    since = max((o[0] for o in orders), default=0.0) - RECENT_S
+    return [r[2] for r in rows if r[1] == "user" and r[3] == conv and r[0] >= since] if orders else []
 
 
 def released(items, states) -> bool:
@@ -486,15 +661,16 @@ def _spoken(piece, at, his):
 
 def job_order(job, rows) -> dict:
     """Rule 3b: {mode, words, at, quoted, orders, task}: what JOB's texts come to, the newest order of his or hold
- deciding; orders = his orders since the last hold, task = the texts that quote them."""
+ deciding; orders = his orders since the last hold, task = the texts that quote them, said = all found words of his."""
     his = [(at, text) for at, role, text, _ in rows if role == "user"]
-    got = {"mode": "", "words": "", "at": 0.0, "quoted": "", "orders": [], "task": ""}
+    got = {"mode": "", "words": "", "at": 0.0, "quoted": "", "orders": [], "task": "", "said": []}
     for at, text in _texts(job):
         for piece in quoted(text):
             said = _spoken(piece, at, his)
             if not said:
                 got["quoted"] = piece
                 continue
+            got["said"].append(piece)
             o = max((order(said[1]), order(piece)), key=lambda x: ("", "go", "send", "stop", "draft").index(x))
             if o == "go" and not MAIL.search(text) or (o == "stop" and not (GO.search(piece) or MAIL.search(piece))):
                 continue
@@ -562,7 +738,7 @@ def _told(item) -> dict:
     """What a mail's log line keeps for mailcheck.py to know the same mail by at the place that sends it."""
     m = item.get("mail") or item.get("draft") or {}
     return {"to": sorted(str(a).lower() for k in ("to", "cc", "bcc") for a in m.get(k) or []), "subject": _flat(m.get("subject")),
-            "body": _flat(_body(m.get("body_html")))[:4000]} if m else {}
+            "body": _flat(_body(m.get("body_html")))[:4000], "files": sorted(n for part in _carried(item) for n in part)} if m else {}
 
 
 def record(payload, items, verdict, why):
@@ -578,7 +754,7 @@ def record(payload, items, verdict, why):
         print(f"tenthlegion mailmode: verdict not recorded: {e!r}", file=sys.stderr)
 
 
-def matched(mails, orders, rows, task="") -> str:
+def matched(mails, orders, rows, task="", names=()) -> str:
     """Rule 3e: "" when each of MAILS is one that ORDERS of his ask for, else the deny reason; Unsure when unclear."""
     import mailmatch
     asked = []
@@ -591,8 +767,8 @@ def matched(mails, orders, rows, task="") -> str:
                       "subject": str(m.get("subject") or ""), "body": own, "answers": whole[len(own):].strip(),
                       "to_sender": str(i["rcpt"]).startswith("mail-draft:") and str(m.get("subject") or "").lower().startswith("re:")
                       and to_sender(i["rcpt"].split(":", 1)[1]),
-                      "files": [os.path.basename(str(f)) for f in m.get("attach") or []]})
-    ok, why = mailmatch.match(asked, orders, rows, task)
+                      "files": [n for part in _carried(i) for n in part]})
+    ok, why = mailmatch.match(asked, orders, rows, task, names)
     if ok is None:
         raise Unsure("match")
     return "" if ok else i18n.t("prompts.mailmode.refuse_other", words=" / ".join(o[1] for o in orders)[-120:], why=why)
@@ -634,19 +810,23 @@ def judge(payload, mails, now) -> tuple:
     rows, bad = talk()
     talks = standing(now, window=ORDER_S, rows=rows)
     own, new = talks.get(conv), max(talks.values(), key=lambda v: v["at"], default=None)
-    held = next((v for v in (own, new) if v and v["mode"] == "draft"), None)     # another chat's words never lift this one's hold
+    held = next((v for v in (own, new) if v and v["mode"] == "draft" and (v is own or not v["go"])), None)     # another chat's words never lift this one's hold
     held = held or _held_elsewhere(own, talks)
+    out, names = limits(mails, _near(rows, conv, own["orders"]), own["orders"]) if own and own.get("orders") else ("", {})
     if (held or not own or own["go"]) and released(mails, list(talks.values())):
-        return "", "released: " + next(v["words"] for v in talks.values() if v["go"])[:80]
+        out = out or (matched(mails, own["orders"], rows, names=names) if names else "")
+        return out, "" if out else "released: " + next(v["words"] for v in talks.values() if v["go"])[:80]
     if held and held["go"]:
-        return i18n.t("prompts.mailmode.refuse_unseen", words=held["words"][:80]), ""
+        if not all(_mail_of(i) and seen(_mail_of(i), held["go"], changed=True) for i in mails):
+            return i18n.t("prompts.mailmode.refuse_unseen", words=held["words"][:80]), ""
+        held = None
     if held:
         return i18n.t("prompts.mailmode.refuse", said=i18n.t("prompts.mailmode.said_now", words=held["words"][:80])), ""
-    if not own or own["mode"] != "send":
+    if not own or not (own["mode"] == "send" or own["go"]):
         return i18n.t("prompts.mailmode.refuse_none", where=i18n.t("server.mailmode.this_chat")), ""
     if any(t >= own["at"] for t in bad):        # a line after his order cannot be read: it may be his "stop"
         raise Unsure("chat")
-    other = matched(mails, own["orders"], rows)
+    other = out or matched(mails, own["orders"], rows, names=names)
     return (other, "") if other else ("", "his words: " + own["words"][:80])
 
 
@@ -664,9 +844,15 @@ def _judge_job(job, mails, now) -> tuple:
         g = grant(job, mails, now)
         if g:
             return "", "grant: " + g
-        other = matched(mails, got["orders"], rows, got["task"])
+        out, names = limits(mails, got["said"], got["orders"])
+        other = out or matched(mails, got["orders"], rows, got["task"], names)
         return (other, "") if other else ("", "his words: " + got["words"][:80])
     if released(mails, list(talks.values())):
+        for c, v in talks.items():
+            out, names = limits(mails, _near(rows, c, v["orders"]), v["orders"]) if v["go"] else ("", {})
+            out = out or (matched(mails, v["orders"], rows, names=names) if names else "")
+            if out:
+                return out, ""
         return "", "released: " + next(v["words"] for v in talks.values() if v["go"])[:80]
     if got["mode"] == "draft":
         said = i18n.t("prompts.mailmode.said_dispatch") + got["words"][:80] + i18n.t("prompts.mailmode.close_quote")
@@ -679,7 +865,7 @@ def _judge_job(job, mails, now) -> tuple:
 
 
 def _judge_duty(duty, mails, now) -> tuple:
-    """Rule 3c: a step he handed to Tenth Legion, its words read again in the chat log."""
+    """Rule 3c: a step he handed to AI Legion, its words read again in the chat log."""
     import pending
     try:
         item = pending.load(_state_dir(), duty) if re.fullmatch(r"[\w-]+", duty) else {}
@@ -694,7 +880,9 @@ def _judge_duty(duty, mails, now) -> tuple:
             o = order(said[1]) if said else ""
             if o == "send" or (o == "go" and MAIL.search(str(item.get("step")) + w)):
                 conv = next((c for t, role, _, c in rows if t == said[0] and role == "user"), "home")
-                other = matched(mails, [(said[0], said[1].strip(), conv)], rows, str(item.get("step")))
+                orders = [(said[0], said[1].strip(), conv)]
+                out, names = limits(mails, _near(rows, conv, orders), orders)
+                other = out or matched(mails, orders, rows, str(item.get("step")), names)
                 return (other, "") if other else ("", "his words: " + w[:80])
     return i18n.t("prompts.mailmode.refuse_none", where=i18n.t("server.mailmode.this_job")), ""
 

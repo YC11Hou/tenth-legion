@@ -54,14 +54,14 @@ func localZoneName() -> String {
 }
 let hereName = localZoneName()
 
-// The Reminders list for dated important items: config `reminders_list` (first-run setup), else "Tenth Legion".
+// The Reminders list for dated important items: config `reminders_list` (first-run setup), else "AI Legion".
 func configuredList() -> String {
     let data = ProcessInfo.processInfo.environment["TENTHLEGION_HOME"] ?? ""      // the data root (tenthlegion/core/home.py)
     let cfg = !data.isEmpty ? URL(fileURLWithPath: data + "/config.local.json") : URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .appendingPathComponent("../../tenthlegion/config.local.json").standardized
     if let d = try? Data(contentsOf: cfg), let j = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
        let l = j["reminders_list"] as? String, !l.isEmpty { return l }
-    return "Tenth Legion"
+    return "AI Legion"
 }
 
 // ---------- arg parsing ----------
@@ -249,7 +249,7 @@ if (back.alarms?.count ?? 0) < 1 {
     FileHandle.standardError.write("FAIL: no alarm attached\n".data(using: .utf8)!); exit(1)
 }
 
-// ---------- ledger: every reminder Tenth Legion builds is followed and deleted once stale (tenthlegion/dispatch/remindcheck.py) ----------
+// ---------- ledger: every reminder AI Legion builds is followed and deleted once stale (tenthlegion/dispatch/remindcheck.py) ----------
 let ledger = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
     .appendingPathComponent("../../tenthlegion/dispatch/remindcheck.py").standardized
 if FileManager.default.fileExists(atPath: ledger.path) {

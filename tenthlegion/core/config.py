@@ -56,7 +56,7 @@ def load_config():
     cfg.setdefault("session_reset_hour", 4)
     cfg.setdefault("chat_timeout_min", 60)
     cfg["chat_effort"] = "medium"  # a previous persistent override must not affect later turns
-    cfg.setdefault("router", False)         # classifier before the chat session (core/router.py); off since Tenth Legion routes itself
+    cfg.setdefault("router", False)         # classifier before the chat session (core/router.py); off since AI Legion routes itself
     cfg.setdefault("web", {})
     cfg.setdefault("heartbeat", {})
     hb = cfg["heartbeat"]

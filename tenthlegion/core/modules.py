@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Modules: the user's own features, one folder each, read by every part of Tenth Legion from this one registry.
+"""Modules: the user's own features, one folder each, read by every part of AI Legion from this one registry.
 
  <data root>/modules/<id>/module.json what it is called, where it sits, which parts it has, what it may do
  <data root>/state/modules/<id>/data.json its data, written only here, kept when it is turned off or replaced

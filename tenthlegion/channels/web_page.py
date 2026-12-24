@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""The Tenth Legion web page as a chat channel; the HTTP server itself is web/server.py."""
+"""The AI Legion web page as a chat channel; the HTTP server itself is web/server.py."""
 
 import sys
 from pathlib import Path
@@ -15,7 +15,7 @@ def mark(voice):
 
 
 class Web(Channel):
-    """The Tenth Legion web page as a chat channel (server in web/server.py). Its main conversation has no session of its
+    """The AI Legion web page as a chat channel (server in web/server.py). Its main conversation has no session of its
  own: messages typed there carry the session key of the channel it shares with (Discord by default), so both feed
  one Claude conversation. Every other conversation (core/convs.py) is a chat id of its own (`c_…`): sends and
  progress addressed to it land in its room, and its messages go to its own chat worker (core/convhub.py)."""

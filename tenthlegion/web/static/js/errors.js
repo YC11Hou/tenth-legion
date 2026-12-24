@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // A page error said to the Mac (the user "Maximum call stack size exceeded" stood 8 s on his screen and no
 // log knew of it): message, file and line, whole stack, page, conversation and front-end version, to POST /api/client/error
-// (web/crashlog.py drops what could carry chat words, writes it down and tells Tenth Legion). The same error goes once a minute with
+// (web/crashlog.py drops what could carry chat words, writes it down and tells AI Legion). The same error goes once a minute with
 // a count, at most MAX a load; one the Mac could not take (it was restarting) waits here and goes later. Loaded before every
 // other script, so what breaks while they load is said too; the notice he sees stays app.js's.
 "use strict";

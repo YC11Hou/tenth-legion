@@ -13,8 +13,8 @@ duty runs. For each Bash call that uses pkill / killall / kill / pgrep-into-kill
  2. denies user-wide kills (pkill -u / -U with no pattern, killall -u with no name, kill -1, kill 0),
  3. dry-runs the match with pgrep (same arguments) and denies when it would hit a process the agent does not own:
  a GUI app, any Claude Code process,
- Tenth Legion's service / workers / MCP hub, or more than MAX_FOREIGN processes outside the agent's own tree.
-It also runs phoneguard.py: no launching / killing the Tenth Legion app on the user's iPhone, no install over it while he
+ AI Legion's service / workers / MCP hub, or more than MAX_FOREIGN processes outside the agent's own tree.
+It also runs phoneguard.py: no launching / killing the AI Legion app on the user's iPhone, no install over it while he
 is using it, and settingsguard.py: no agent opens System Settings. Killing by exact pid (`kill 12345`) stays allowed: that is the way out the denial names. Any internal error allows
 the call (never wedge an agent). Every denial is appended to tenthlegion/state/procguard.log. Python 3.9 compatible.
 """
@@ -187,7 +187,7 @@ def dry_run(pgrep_args, table):
 
 
 def launchd_pids() -> set:
-    """Main processes of launchd jobs (the Tenth Legion services, his menu-bar tools): not an agent's, whatever runs them."""
+    """Main processes of launchd jobs (the AI Legion services, his menu-bar tools): not an agent's, whatever runs them."""
     out = subprocess.run(["launchctl", "list"], capture_output=True, text=True, timeout=10).stdout
     return {int(l.split()[0]) for l in out.splitlines() if l[:1].isdigit()}
 
@@ -213,7 +213,7 @@ def judge(pids, table, signals=("TERM",)):
         return None
     shown = hits or [(p, table[p][2]) for p in foreign]
     sample = "; ".join(f"{p} {c[:70]}" for p, c in shown[:6])
-    what = (f"{len(hits)} protected process(es) (apps / Claude Code sessions / Tenth Legion service)" if hits
+    what = (f"{len(hits)} protected process(es) (apps / Claude Code sessions / AI Legion service)" if hits
             else f"{len(foreign)} processes outside your own process tree")
     return f"it would signal {what}, e.g. {sample}"
 
@@ -317,7 +317,7 @@ def verdict(command):
                 break
     if not problem:
         return None
-    return (f"Blocked by Tenth Legion procguard: {problem}. Once a broad `pkill -f` from one agent closed all of "
+    return (f"Blocked by AI Legion procguard: {problem}. Once a broad `pkill -f` from one agent closed all of "
             f"the user's apps and three other Claude sessions. Kill only what you started: by exact pid (`kill <pid>`, "
             f"from your own `$!` or a pid file), or with a pkill -f pattern unique to your process (full script path "
             f"plus arguments), options before the pattern. Check first with `pgrep -lf '<pattern>'`.")

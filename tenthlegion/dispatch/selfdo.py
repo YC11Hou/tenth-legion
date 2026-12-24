@@ -3,7 +3,7 @@
 
 Three results in a row handed the user work an agent could do: jobhunt held a step "wait for the user to log in to a job portal",
 RESEARCH asked the user to log in to two social / business-lookup sites, and a RESEARCH dossier wrote "these sites cannot be scraped by Claude, the user must verify manually",
-which Tenth Legion relayed as "you can check it yourself". Nothing checked for it: the dispatch note itself listed "a login, a
+which AI Legion relayed as "you can check it yourself". Nothing checked for it: the dispatch note itself listed "a login, a
 verification code" as his, the supervisor accepted it as need_user, pending / patrol asked him, the chat passed it on.
 The rule since: logins, codes, lookups and verification are always the agent's; only what the law
 requires of him personally goes to him: face verification, a payment, signing.
@@ -51,14 +51,14 @@ requires of him personally goes to him: face verification, a payment, signing.
  GitHub picture; only the avatar he wanted to see). his_part(x) names why a step is his: a payment, a face check or a
  signature (PERSONAL / HIS_OWN), a login only his live approval passes, a fact only he knows (pending HIS_FACT), or
  what he said he looks at himself (HIS_LOOK: his own avatar / portrait); "" for everything else (a choice, whether to
- do it, whether it goes outward, and whether to do an optional step at all), which pending.ask hands to Tenth Legion to
- decide (pending rule 24), never to him; only Tenth Legion's own verdict on such a step (`decided`) may come back as his.
+ do it, whether it goes outward, and whether to do an optional step at all), which pending.ask hands to AI Legion to
+ decide (pending rule 24), never to him; only AI Legion's own verdict on such a step (`decided`) may come back as his.
 13. Whether our own code goes live is never his (at 09:07 the
  going live with two release-gate fixes, commit 33d9074d, offered as a choice): own_code(x) names such a step
- and pending.main_review gives it to Tenth Legion's main session, which reads the diff and approves and hands it in
+ and pending.main_review gives it to AI Legion's main session, which reads the diff and approves and hands it in
  outside the fence. His stay a payment, a face check, a signature, a login only he passes, and what he said he reads
  first (HIS_REVIEW). fence.py's approval rule is untouched: a fenced agent still cannot approve.
-Python 3.9 compatible (imported by the Tenth Legion service and by dispatch.py).
+Python 3.9 compatible (imported by the AI Legion service and by dispatch.py).
 """
 from __future__ import annotations
 
@@ -150,7 +150,7 @@ HIS_DEVICE = re.compile(i18n.pattern("patterns.selfdo.his_device"), re.I)   # hi
 HIS_VALUE = re.compile(i18n.pattern("patterns.selfdo.his_value"), re.I)   # a value about him only he can give
 OWN_CODE = [re.compile(i18n.heard("patterns.selfdo." + k), re.I) for k in ("code_ship", "code_piece", "code_yes")]     # rule 13
 HIS_REVIEW = re.compile(i18n.heard("patterns.selfdo.his_review"), re.I)
-OPTIONAL = re.compile(i18n.pattern("patterns.selfdo.optional"), re.I)   # whether to do an optional step at all is Tenth Legion's
+OPTIONAL = re.compile(i18n.pattern("patterns.selfdo.optional"), re.I)   # whether to do an optional step at all is AI Legion's
 
 
 # A login or authorization only his live approval passes (GovID, a bank app, a scan with his phone; rule 11), and a
@@ -250,7 +250,7 @@ def decision(x) -> bool:
 
 def his_part(x) -> str:
     """Rule 12: why step X (step, blocked_on, question, options) is the user's own ("personal", "login", "fact", "look", "device"),
- "" when Tenth Legion decides it."""
+ "" when AI Legion decides it."""
     x = x or {}
     asked = "\n".join(str(x.get(k) or "") for k in ("step", "question"))
     text = asked + "\n" + str(x.get("blocked_on") or "") + "\n" + "\n".join(map(str, x.get("options") or []))
@@ -264,7 +264,7 @@ def his_part(x) -> str:
         return "look"
     if HIS_DEVICE.search(text):
         return "device"
-    said = asked + "\n" + str(x.get("blocked_on") or "")      # options name what Tenth Legion may pick, never what he knows
+    said = asked + "\n" + str(x.get("blocked_on") or "")      # options name what AI Legion may pick, never what he knows
     return "fact" if HIS_FACT.search(said) or HIS_VALUE.search(said) else ""
 
 

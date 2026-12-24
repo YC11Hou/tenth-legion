@@ -19,7 +19,7 @@ appending a brand new one:
 
 Since the v2 table format this is a thin wrapper over tl_line.py (the document model);
 `normalize` re-renders any body (v1 lines, flattened checklists) into the canonical table form.
-Semantic matching between what the user typed and the prefilled wording is done by Tenth Legion, not here.
+Semantic matching between what the user typed and the prefilled wording is done by AI Legion, not here.
 
 Hard platform limit:
 Notes flattens every checklist into plain bullets on any `set body`, and

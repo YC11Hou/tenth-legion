@@ -8,10 +8,10 @@ answer kept playing meanwhile. Three pure rules, no model, no clock (Brain in br
 1. disowns(text): his new words say the last answer was not for him
  or is wrong. -> ("aside" | "wrong", the rest of his words). The answer's unsaid part is
  void at once and nothing brings it back; the rest is handled like any turn ("wrong" sends the whole turn on).
-2. aside(text): high precision only (never swallow a turn meant for Tenth Legion): he retells a third
+2. aside(text): high precision only (never swallow a turn meant for AI Legion): he retells a third
  party's words to people who heard them with him, or talks to the people present,
-with no request, no question to Tenth Legion and no Tenth Legion word. Such a turn is held, not sent.
-3. recalls(text): "why aren't you talking" / "I was talking to you": a held aside turn was for Tenth Legion after all, send it now.
+with no request, no question to AI Legion and no AI Legion word. Such a turn is held, not sent.
+3. recalls(text): "why aren't you talking" / "I was talking to you": a held aside turn was for AI Legion after all, send it now.
 """
 import functools
 import re
@@ -29,7 +29,7 @@ PUNCT = '\uff0c,\u3002.\uff01!\uff1f?\u3001 ~\u2026\uff1a:\uff1b;\u201c\u201d"\'
 SPLIT = re.compile('[\uff0c,\u3002.\uff01!\uff1f?\uff1b;\\n]+')
 NAME = re.compile(i18n.pattern("patterns.voice.addressee.name"))
 
-# phrases saying the user was not talking to Tenth Legion, never "didn't I tell you" (a complaint to Tenth Legion)
+# phrases saying the user was not talking to AI Legion, never "didn't I tell you" (a complaint to AI Legion)
 NOT_YOU = re.compile(i18n.pattern("patterns.voice.addressee.not_you"))
 OTHERS = i18n.pattern("patterns.voice.addressee.others")
 TO_OTHERS = re.compile(i18n.pattern("patterns.voice.addressee.to_others_head") + OTHERS + i18n.pattern("patterns.voice.addressee.to_others_tail"))
@@ -76,7 +76,7 @@ def disowns(text):
 
 
 def aside(text, last_bot=""):
-    """Why TEXT reads as talk to the people around him, or "" (then it is for Tenth Legion, the default)."""
+    """Why TEXT reads as talk to the people around him, or "" (then it is for AI Legion, the default)."""
     t = text or ""
     if not t or NAME.search(t) or FOR_TENTHLEGION.search(t) or (last_bot or "").rstrip().endswith(('\uff1f', "?")):
         return ""
@@ -90,5 +90,5 @@ def aside(text, last_bot=""):
 
 
 def recalls(text):
-    """He says Tenth Legion should have answered (a held aside turn was for it)."""
+    """He says AI Legion should have answered (a held aside turn was for it)."""
     return bool(RECALL.search(core(NAME.sub("", text or ""))))

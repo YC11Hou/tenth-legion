@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Passkey (WebAuthn) login for the Tenth Legion web page, plus cookie sessions.
+"""Passkey (WebAuthn) login for the AI Legion web page, plus cookie sessions.
 
 The page is public on the internet (Tailscale Funnel), so every API call needs a session. A session is
 created only by a passkey assertion (Face ID on the iPhone, Touch ID on the Mac; iCloud Keychain syncs the
@@ -45,7 +45,7 @@ def digest(s: str) -> str:
 
 
 class Auth:
-    def __init__(self, state_dir: Path, rp_id: str, origin: str, user_name="Tenth Legion user", local=""):
+    def __init__(self, state_dir: Path, rp_id: str, origin: str, user_name="AI Legion user", local=""):
         self.path = state_dir / "auth.json"
         self.rp_id, self.origin, self.user_name = rp_id, origin, user_name
         self.local = local              # http://localhost:PORT, the page on this Mac: a WebAuthn party of its own
@@ -157,7 +157,7 @@ class Auth:
             raise PermissionError(i18n.t("server.auth.code"))
         data = self._load()
         opts = generate_registration_options(
-            rp_id=self.party(origin)[0], rp_name="Tenth Legion", user_id=unb64u(data["user_id"]), user_name=self.user_name,
+            rp_id=self.party(origin)[0], rp_name="AI Legion", user_id=unb64u(data["user_id"]), user_name=self.user_name,
             user_display_name=self.user_name,
             exclude_credentials=[PublicKeyCredentialDescriptor(id=unb64u(c["id"])) for c in data["credentials"]],
             authenticator_selection=AuthenticatorSelectionCriteria(resident_key=ResidentKeyRequirement.REQUIRED,

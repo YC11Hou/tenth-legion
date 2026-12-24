@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """The safety gate in front of every tool call an adapter runs: the caller's own hooks and deny rules, fail closed.
 
-Tenth Legion hands its guards to Claude Code as --settings (PreToolUse / PostToolUse / Stop hooks, permission deny rules).
+AI Legion hands its guards to Claude Code as --settings (PreToolUse / PostToolUse / Stop hooks, permission deny rules).
 Gate runs exactly those for the other runtimes, with Claude Code's tool names and hook input, so each guard is written
 once. Claude Code lets a call through when a guard crashes; here a guard that fails, times out or cannot start denies.
 
@@ -26,7 +26,7 @@ READ_ONLY = frozenset({"Read"})
 CODEX_READ = frozenset({"view_image", "update_plan", "list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource",
                         "tool_search"})
 DEFAULT_TIMEOUT = 60
-NO_GATE = "Tenth Legion's safety checks cannot run on this AI, so it may only read: {tool} was not run."
+NO_GATE = "AI Legion's safety checks cannot run on this AI, so it may only read: {tool} was not run."
 # Codex's own parallel helpers (multi-agent tools): refused, and the model is told plainly so it stops asking again
 # (12/19-12/21: 1049 refused spawn_agent calls in 54 sessions, up to 202 in one).
 HELPER = re.compile(r"spawn_agent|wait_agent|send_input|close_agent|interrupt_agent|followup_task|list_agents|collaboration", re.I)
@@ -41,7 +41,7 @@ HELPERS_ON = ("Parallel subagents: when the task holds independent pieces of wor
               "before your final answer, and close_agent the ones you no longer need. Their commands, edits and connector "
               "calls pass the same safety checks as yours; your turn ends only after all of them have finished. Do small or "
               "strictly sequential work yourself.")
-HELPERS_OFF = (". Parallel helpers are not available in Tenth Legion on this AI; every such call is refused. Do not call it again: "
+HELPERS_OFF = (". Parallel helpers are not available in AI Legion on this AI; every such call is refused. Do not call it again: "
                "do the work yourself in this thread.")
 
 
@@ -243,9 +243,9 @@ def codex_hook(state: Path) -> int:
             note = "\n\n".join(x for x in (gate.after(n, i, d.get("tool_response"), d.get("tool_use_id") or "") for n, i in calls or []) if x)
             reason = ""
         elif calls is None:
-            reason = f"{d.get('tool_name')} is not a tool Tenth Legion's safety checks cover" + (HELPERS_OFF if HELPER.search(str(d.get("tool_name"))) else "")
+            reason = f"{d.get('tool_name')} is not a tool AI Legion's safety checks cover" + (HELPERS_OFF if HELPER.search(str(d.get("tool_name"))) else "")
         elif not alive(conf["owner"]):
-            reason = "the Tenth Legion run this belongs to has ended"     # Codex left over after its adapter was killed
+            reason = "the AI Legion run this belongs to has ended"     # Codex left over after its adapter was killed
         else:
             allowed = conf.get("tools")
             off = [n for n, _ in calls if allowed is not None and n not in allowed and n not in MANAGE]

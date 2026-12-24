@@ -1,6 +1,6 @@
 # LESSONS.md - mistakes the user corrected and what to do from now on (read every session)
 
-> Copy to `context/LESSONS.md` (not in git), maintained by Tenth Legion itself. Injected in full into the system prompt every session (`tenthlegion/core/prompts.py` `BOOTSTRAP_FILES`);
+> Copy to `context/LESSONS.md` (not in git), maintained by AI Legion itself. Injected in full into the system prompt every session (`tenthlegion/core/prompts.py` `BOOTSTRAP_FILES`);
 > Every correction is recorded; the runtime backstop is `tenthlegion/core/lessons.py`. These rules bind like PREFERENCES.md; cite the entry when a decision follows one.
 
 ## 1. When to record

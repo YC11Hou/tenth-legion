@@ -35,7 +35,7 @@
   "patterns.onboard.chat.faq.private": "隐私|安全吗|存在哪|保存在哪|谁(能)?看|上传|泄露|发(到|给)",
   "patterns.onboard.chat.faq.how_long": "多久|还有多少|还要多|几个问题|快好了",
   "patterns.onboard.chat.faq.cost": "收费|免费|多少钱|花钱|付费|要钱",
-  "patterns.onboard.chat.faq.who": "你是谁|你能(做|干)什么|你会什么|tenth ?legion 是什么|你是什么",
+  "patterns.onboard.chat.faq.who": "你是谁|你能(做|干)什么|你会什么|(?:tenth ?legion|ai ?legion|ai ?军团) 是什么|你是什么",
   "patterns.onboard.chat.step.language": "语言",
   "patterns.onboard.chat.step.ai.roles": "模型|人工智能|\\bai\\b",
   "patterns.onboard.chat.step.owner.address": "称呼|怎么叫",

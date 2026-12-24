@@ -31,6 +31,7 @@ import select
 import signal
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -55,14 +56,15 @@ WORKS = {
 }
 FOLDERS = {"autopush": "Library/Caches/tenthlegion-push", "merge": "Library/Caches/tenthlegion-mergeq"}      # under the home folder; not in their command lines
 BATCH = {name: re.compile(PY + w[0]) for name, w in WORKS.items()}
-RESTART = re.compile(r"/core/deploy\.py\b|tenthlegionctl\s+(?:redeploy|restart)\b")      # stopped halfway it would leave the service down
+# And the live check after it: stopped, it reports its own 27 s of standing still as the service's (22, a good batch taken back).
+RESTART = re.compile(r"/core/deploy\.py\b|/tools/smoke\.py\b|tenthlegionctl\s+(?:redeploy|restart)\b")      # stopped halfway it would leave the service down
 SELF = re.compile(PY + r"\S*/core/batchguard\.py watch\b")
 CLAUDE = re.compile(r"^\S*(?:/|^)(?:claude|codex)\s")
 APP = re.compile(r"^/(?:System|usr/libexec)/|\.app/Contents/MacOS/(?!Python)")     # an app of his an agent happened to open
 LANE = "--input-format stream-json"
 AUTO = re.compile(r"/Chrome Auto\.app/|/ms-playwright/")                 # browsers only agents use
 SHARED = re.compile(r"/social-chrome\b|-jobhunt-comms\b")                      # one login many jobs or a standing line live on
-OURS = re.compile(r"(app|macOS|other): ")                              # what `whose` puts before everything that is not Tenth Legion's
+OURS = re.compile(r"(app|macOS|other): ")                              # what `whose` puts before everything that is not AI Legion's
 OPEN = {"fix/mergeq-fsevents", "fix/stopgap-storm"}
 MARK = "batchguard"
 LINES = {"files": 50.0, "cpu": 8.0, "decomp": 8000.0, "swap": 1500.0, "avail": 700.0}     # as governor FSEV_TIGHT, DECOMP_TIGHT, PAGING_TIGHT; MB
@@ -73,7 +75,10 @@ SLOW_S = 30.0                                # an episode longer than this is a 
 SHARE = 0.15                                 # of what all units made: less names no source
 THIRD = 0.3                                  # while memory has room: with less, pausing it changes nothing (15 %, the burst went on 10 s)
 PART = 0.1                                   # one that goes along with the source
+MISREAD = 5                                  # a count this many times the Mac's own rate is a misread one (a bash at 99 %, 64 GB in 10 s)
+NAP_S = 2.0                                  # waking work that takes pages back over the line goes on and rests by turns (28 s without a rest)
 CRUMB = 0.03                                 # each of several that only together make a third (five agents, none with a tenth)
+CRUNCH_N, CRUNCH_S = 3, 300.0                 # this many memory episodes within this long are one shortage of the whole Mac, over only once none came for as long
 KEEP_MB = 4                                  # of finished episodes on file
 DRAIN_S = 20                               # fseventsd goes on this long with what was written before its writer was paused (18 s)
 STALE_S = 15.0
@@ -424,7 +429,7 @@ def profile(cmd) -> str:
 
 
 def whose(pid, procs, found, service) -> str:
-    """The owner of PID in words for the record: a unit, a part of Tenth Legion that is never pressed, `app: ` his, `macOS: ` or `other: `."""
+    """The owner of PID in words for the record: a unit, a part of AI Legion that is never pressed, `app: ` his, `macOS: ` or `other: `."""
     name = next((u[0] for u in found.values() if pid in u[1]), None)
     if name:
         return name
@@ -444,7 +449,7 @@ def whose(pid, procs, found, service) -> str:
         if "/TenthLegion.app/" in head:
             return "TenthLegion.app"
         if "/tenthlegion-workspace/" in cmd[:400] or "/mcps/" in cmd[:400] or "mcp-proxy" in cmd[:200]:
-            return f"Tenth Legion: {called(cmd)}"
+            return f"AI Legion: {called(cmd)}"
         app = re.match(r"/(?:System/)?Applications/(?:[^/]+/)?([^/]+)\.app/|.*?/([^/]+)\.app/Contents/", head)
         if app and "Python" not in app.groups() and not head.startswith("/System/Library/"):
             return f"app: {app[1] or app[2]}"
@@ -521,6 +526,7 @@ class Guard:
         self.meter, self.exact, self.lines_of = meter or (lambda: None), False, {}
         old = read(self.file)
         self.episodes = (old.get("episodes") or [])[-50:]
+        self.crunch, self.bursts = old.get("crunch") or None, []
         for r, h in (old.get("held") or {}).items():       # stopped before the guard was started anew
             if h.get("cmd"):
                 self.held[int(r)] = dict({"kind": "work", "for": CALM_S}, **{k: v for k, v in dict(h, at=None).items() if k != "left"})
@@ -566,6 +572,8 @@ class Guard:
             self.begin(now, kind)
         if self.ep:
             self.press(now, bad, kind)
+        elif self.crunch and self.wall() - self.crunch["last"] >= CRUNCH_S:
+            self.eased(now)
         self.calm_at = None if bad or self.ep else now if self.calm_at is None else self.calm_at
         self.release(now)
         if now - self.saved >= 5:
@@ -586,7 +594,9 @@ class Guard:
             made = {p: max(0, s[3] - base.get(p, 0)) for p, s in spent.items()}
         elif by == 2 and count is not None:      # the kernel's own count; it starts from nothing when a process turns into another program
             seen = self.counted if self.exact and self.marks else None
-            made = {p: (n - (seen[p] if seen.get(p, n + 1) <= n else 0) if seen is not None else 0) + 0.7 * (was.get(p, 0) if self.exact else 0) for p, n in count.items()}
+            new = {p: n - (seen[p] if seen.get(p, n + 1) <= n else 0) if seen is not None else 0 for p, n in count.items()}
+            most = MISREAD * max(self.values["decomp"], self.lines["decomp"])        # no process takes back more than the whole Mac did
+            made = {p: (n if n <= most else 0) + 0.7 * (was.get(p, 0) if self.exact else 0) for p, n in new.items()}
         elif by == 2:                            # out of the compressor: more in memory, not more of its own; faults also count fresh and shared pages
             made = {p: (max(0, s[4] - old[p][4] - max(0, s[3] - old[p][3])) if p in old else 0) + 0.7 * was.get(p, 0) for p, s in spent.items()}
         else:
@@ -626,7 +636,7 @@ class Guard:
                 out[u[0]] = out.get(u[0], 0) + small
         for p, n in rest.items():
             side = OURS.match(whose(p, procs, found, self.service)) if n >= 50 else None
-            name = "other: many small ones" if n < 50 else f"{side[1] if side else 'Tenth Legion'}: small ones"
+            name = "other: many small ones" if n < 50 else f"{side[1] if side else 'AI Legion'}: small ones"
             out[name] = out.get(name, 0) + n
         return out
 
@@ -674,6 +684,28 @@ class Guard:
         self.ep = {"kind": kind, "start": self.stamp(self.first), "t0": self.first, "values": self.values, "source": "", "steps": [], "found_s": None,
                    "pressed_s": None, "recovered_s": None, "step": -1, "at": None, "owners": {}}
         log.warning("batchguard: %s over the line: %s", kind, self.values)
+        if kind == "mem":
+            self.count()
+
+    def count(self):
+        """Bursts one after another are one shortage: nobody has a third of it, the Mac is asked for more than it has
+ (91 bursts, each on record as recovered, 82 times nothing to press). dispatch/governor.py relieve
+ ends processes of ours for it, sessions kept, while `crunch` stands in the guard's file."""
+        t = self.wall()
+        self.bursts = [b for b in self.bursts if t - b[0] <= CRUNCH_S] + [[t, 0.0]]
+        if self.crunch:
+            self.crunch.update(n=self.crunch["n"] + 1, last=t)
+        elif len(self.bursts) >= CRUNCH_N:
+            self.crunch = {"at": self.bursts[0][0], "n": len(self.bursts), "over_s": sum(b[1] for b in self.bursts), "last": t}
+            log.warning("batchguard: %d bursts within %.0f s: short of memory as a whole", len(self.bursts), t - self.bursts[0][0])
+        self.save(self.first)
+
+    def eased(self, now):
+        c, self.crunch, self.bursts = self.crunch, None, []
+        self.keep({"kind": "crunch", "start": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(c["at"])), "n": c["n"], "over_s": round(c["over_s"], 1),
+                   "recovered_s": round(c["last"] - c["at"], 1)})
+        log.warning("batchguard: the shortage is over: %d bursts in %.0f s", c["n"], c["last"] - c["at"])
+        self.save(now)
 
     def press(self, now, bad, kind):
         ep = self.ep
@@ -821,7 +853,7 @@ class Guard:
         for r, h in list(self.held.items()):
             if "left" in h:                      # waking: in a real shortage it is a unit like any other again, judged by what it makes
                 if kind and not self.mild(kind):
-                    self.send([p for g in h["left"] for p in g], signal.SIGCONT)
+                    self.send([*h.get("up", ()), *(p for g in h["left"] for p in g)], signal.SIGCONT)
                     del self.held[r]
                 continue
             if r in self.last["units"]:
@@ -839,13 +871,19 @@ class Guard:
     def end(self, now):
         self.effect(now, True)
         ep = {k: v for k, v in self.ep.items() if k not in ("t0", "at", "step")}
-        ep["slow"] = ep["recovered_s"] > SLOW_S
+        ep["over_s"] = ep["recovered_s"]
+        ep["slow"] = ep["over_s"] > SLOW_S
+        if ep["kind"] == "mem" and self.bursts:
+            self.bursts[-1][1] = ep["over_s"]
+        if self.crunch and ep["kind"] == "mem":  # one burst of a shortage that goes on is no recovery
+            self.crunch.update(last=self.wall(), over_s=self.crunch["over_s"] + ep["over_s"])
+            ep["recovered_s"] = None
         whole = sum(ep["owners"].values()) or 1
         ep["owners"] = {k: round(n / whole, 3) for k, n in sorted(ep["owners"].items(), key=lambda x: -x[1])[:8]}
         self.episodes = [*self.episodes, ep][-50:]
         self.keep(ep)
         self.ep, self.first, self.hot = None, None, {}          # the next one counts from its own first reading
-        log.warning("batchguard: over after %.1f s (source %s, steps %s)%s", ep["recovered_s"], ep["source"] or f"outside Tenth Legion: {ep.get('outside')}",
+        log.warning("batchguard: over after %.1f s (source %s, steps %s)%s", ep["over_s"], ep["source"] or f"outside AI Legion: {ep.get('outside')}",
                     [s["step"] for s in ep["steps"]], " SLOW: a defect to repair" if ep["slow"] else "")
         self.save(now)
 
@@ -865,7 +903,7 @@ class Guard:
     def release(self, now):
         for r, h in list(self.held.items()):
             if "left" in h:
-                self.wake(r, h, now)
+                self.next_up(r, h, now)
                 continue
             h["at"] = now if h["at"] is None else h["at"]
             quiet = self.calm_at is not None and now - self.calm_at >= h["for"]
@@ -875,10 +913,10 @@ class Guard:
             same = {int(p) for p, cmd in h.get("who", {}).items() if procs.get(int(p), (0, ""))[1][:200] == cmd}     # never a reused pid
             if procs.get(r, (0, ""))[1][:200] == h["cmd"]:
                 same |= {p for p in {*tree(r, family(procs)), *h["pids"]} if p in procs}
-            h.update(left=self.branches(r, same, procs), woke=None)
+            h.update(left=self.branches(r, same, procs), woke=None, on=now, up=[], nap=None)
             self.calm_at = now if quiet else self.calm_at
             log.warning("batchguard: resumed %s (pid %s): %s", h["name"], r, self.values)
-            self.wake(r, h, now)
+            self.next_up(r, h, now)
             self.save(now)
             return
         if self.lowered and not self.held and self.calm_at is not None and now - self.calm_at >= 3 * CALM_S:
@@ -891,6 +929,15 @@ class Guard:
                         except OSError:
                             pass
             self.lowered = {}
+
+    def next_up(self, r, h, now):
+        """One bad record never ends the readings (11:03-11:13: each failed at its end, nothing was saved, the guard was started again every minute)."""
+        try:
+            self.wake(r, h, now)
+        except Exception:
+            log.exception("batchguard: %s could not be woken in turn, all of it goes on", h.get("name"))
+            self.send([*h.get("up", ()), *h.get("pids", ()), *(p for g in h["left"] for p in g)], signal.SIGCONT)
+            self.held.pop(r, None)
 
     def branches(self, r, pids, procs) -> list:
         """PIDS of the paused tree R in the order they wake: the stem down to where it forks, then each branch by itself."""
@@ -905,15 +952,27 @@ class Guard:
         return [g for g in [stem, *([p for p in tree(p, kids) if p in left] for p in roots)] if g]
 
     def wake(self, r, h, now):
-        """The next branch goes on once the last one has its pages back, WAKE_LATE_S later whatever the readings say."""
+        """The next branch goes on once the last one has its pages back, WAKE_LATE_S later whatever the readings say.
+ Those awake rest every other NAP_S while they alone keep the Mac over the line: they lose no page by it."""
+        if h.get("nap") is not None:
+            if now - h["nap"] >= NAP_S:
+                self.send(h["up"], signal.SIGCONT)
+                h.update(nap=None, on=now)
+            return
+        if h.get("up") and self.by == 2 and self.values["decomp"] >= self.lines["decomp"] and self.mild("mem") and now - h["on"] >= NAP_S + (h["on"] == h["woke"]) \
+                and self.last["rate"].get(r, 0) >= THIRD * self.last["all"]:
+            self.send(h["up"], signal.SIGSTOP)
+            h["nap"] = now
+            return
         if h["woke"] is not None and now - h["woke"] < WAKE_S or h["left"] and h["woke"] is not None \
                 and self.values["decomp"] >= 0.5 * self.lines["decomp"] and now - h["woke"] < WAKE_LATE_S:
             return
         if h["left"]:
             procs = self.procs()
-            self.send([p for p in h["left"].pop(0) if procs.get(p, (0, ""))[1][:200] == h.get("who", {}).get(str(p), procs.get(p, (0, ""))[1][:200])], signal.SIGCONT)
-            h["woke"] = now
-        elif now - h["woke"] >= (SETTLE_S if self.values["decomp"] < 0.5 * self.lines["decomp"] else CALM_S):
+            go = [p for p in h["left"].pop(0) if procs.get(p, (0, ""))[1][:200] == h.get("who", {}).get(str(p), procs.get(p, (0, ""))[1][:200])]
+            self.send(go, signal.SIGCONT)
+            h.update(woke=now, on=now, up=[*h.get("up", ()), *(p for p in go if p in h["pids"] and p not in h.get("keep", ()))])
+        elif h["woke"] is None or now - h["on"] >= SETTLE_S and self.values["decomp"] < 0.5 * self.lines["decomp"] or now - h["woke"] >= MILD_MAX_S:
             del self.held[r]
             log.warning("batchguard: %s is awake (pid %s): %s", h["name"], r, self.values)
             self.save(now)
@@ -921,7 +980,7 @@ class Guard:
     def save(self, now):
         self.saved = now
         tmp = self.file.with_suffix(f".{os.getpid()}.tmp")
-        tmp.write_text(json.dumps({"at": self.wall(), "pid": os.getpid(), "values": self.values, "episode": self.ep, "held": self.held,
+        tmp.write_text(json.dumps({"at": self.wall(), "pid": os.getpid(), "values": self.values, "episode": self.ep, "crunch": self.crunch, "held": self.held,
                                    "lowered": self.lowered, "episodes": self.episodes}, ensure_ascii=False, indent=1))
         os.replace(tmp, self.file)
 
@@ -1006,7 +1065,8 @@ def may_start(name, patience=None, state=None, now=None) -> tuple:
 class Keeper:
     """Ticked by core/starve.py: keeps the guard's process alive and the merge queue's hold in step with it."""
 
-    def __init__(self, home, port=8787, start=None, gone=away, queue=None, wall=time.time):
+    def __init__(self, home, port=8787, start=None, gone=away, queue=None, wall=time.time, relieve=None):
+        self.relieve, self.relief = relieve, None
         self.home, self.port, self.start, self.gone, self.queue, self.wall = Path(home), port, start or self.spawn, gone, queue, wall
         self.proc, self.next, self.born = None, 0.0, 0.0
 
@@ -1021,6 +1081,9 @@ class Keeper:
             alive = False
         if not alive:
             self.proc, self.born = self.start(), now
+        if self.relieve and read(self.home / "batchguard.json").get("crunch") and not (self.relief and self.relief.is_alive()):
+            self.relief = threading.Thread(target=self.relieve, name="memory-relief", daemon=True)
+            self.relief.start()
         self.merges()
 
     def spawn(self):
@@ -1098,8 +1161,8 @@ def told(home) -> str:
         out.append(f"now: fseventsd {v['files']:.0f}% CPU, CPU {v['idle']:.0f}% idle, compressor {v['decomp']:.0f} pages/s, swapped out {v['swap']:.0f} pages/s, {v['avail'] / 1024:.1f} GB available")
     for h in (d.get("held") or {}).values():
         out.append(f"paused: {h['name']}")
-    one = lambda e: (f"{e['start']} {e['kind']}: source {e['source'] or 'outside Tenth Legion, most by ' + (e.get('outside') or '?')}; found {e['found_s']} s, pressed "
-                     f"{e['pressed_s']} s, recovered {e['recovered_s']} s; " + ("; ".join(f"{s['step']} {', '.join(s['on'])} at {s['s']} s" for s in e["steps"]) or "no step")
+    one = lambda e: (f"{e['start']} {e['kind']}: source {e['source'] or 'outside AI Legion, most by ' + (e.get('outside') or '?')}; found {e['found_s']} s, pressed "
+                     f"{e['pressed_s']} s, {'recovered %s s' % e['recovered_s'] if e['recovered_s'] is not None else 'over the line %s s, not recovered' % e.get('over_s')}; " + ("; ".join(f"{s['step']} {', '.join(s['on'])} at {s['s']} s" for s in e["steps"]) or "no step")
                      + ("  ** over 30 s: a defect **" if e.get("slow") else ""))
     out.append("episode now: " + (one(d["episode"]) if d.get("episode") else "none"))
     out += ["last episodes:"] + [one(e) for e in reversed((d.get("episodes") or [])[-5:])] if d.get("episodes") else []

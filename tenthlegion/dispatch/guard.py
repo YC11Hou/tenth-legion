@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""PreToolUse hook for Tenth Legion's own chat session: project work goes to that project's agent, never to Tenth Legion.
+"""PreToolUse hook for AI Legion's own chat session: project work goes to that project's agent, never to AI Legion.
 
 Claude Code runs this before every Edit / Write / MultiEdit / NotebookEdit / Bash call of the chat stream (installed
 by core.claude.ClaudeStream through --settings; dispatched jobs and heartbeat steps do not get it). It is the last
 of three layers: the intent router (core/router.py) dispatches project work before the chat session sees it, and the
-chat session's permission rules (core.claude.chat_settings) already deny its file tools outside Tenth Legion's own data.
+chat session's permission rules (core.claude.chat_settings) already deny its file tools outside AI Legion's own data.
 It denies:
  file edits whose target lies inside a registered project folder (dispatch/projects.local.json), or inside this
- workspace outside Tenth Legion's own data (TENTHLEGION_DATA): Tenth Legion's own code is the tenthlegion-workspace agent's work, and
+ workspace outside AI Legion's own data (TENTHLEGION_DATA): AI Legion's own code is the tenthlegion-workspace agent's work, and
  Bash commands that touch a project folder unless every part of the command is read-only (cat, ls, grep, git log…)
  or a viewer `open`, or the command is a dispatch.py
  invocation, and Bash commands that write this workspace's code (redirects, sed -i,
- cp / mv / rm …, python writing a file, git commits). Tenth Legion's own Notes tools, dispatch.py and the window screenshot
+ cp / mv / rm …, python writing a file, git commits). AI Legion's own Notes tools, dispatch.py and the window screenshot
  tool wincap.py (TENTHLEGION_TOOLS) pass:
  their words (a dispatch prompt included) are arguments, not writes. So does the one-day wake-up alarm (wake_alarm):
- setting, reading and stopping it is Tenth Legion's own duty; a dispatch to stop a ringing one took 3 min.
+ setting, reading and stopping it is AI Legion's own duty; a dispatch to stop a ringing one took 3 min.
 It also denies broad kills (procguard.py: pkill / killall / kill that would hit processes the session does not own).
 The denial reason tells the model to dispatch instead. Any internal error allows the call (never wedge the chat).
 Python 3.9 compatible.
@@ -37,7 +37,7 @@ READ_ONLY = {"cat", "head", "tail", "less", "ls", "grep", "egrep", "rg", "find",
              "cut", "nl", "diff", "cmp", "jq", "awk", "sed", "date", "true", "test", "["}
 GIT_READ = {"log", "status", "diff", "show", "rev-parse", "ls-files", "blame", "shortlog", "describe"}
 SAFE_REDIRECT = re.compile(r"\d?>&\d|\d?>>?\s*/dev/null")
-TENTHLEGION_DATA = ("context", "reference", "modules", "tenthlegion/state", "tenthlegion/dispatch/projects.local.json")   # all Tenth Legion writes
+TENTHLEGION_DATA = ("context", "reference", "modules", "tenthlegion/state", "tenthlegion/dispatch/projects.local.json")   # all AI Legion writes
 FILE_OPS = {"cp", "mv", "rm", "trash", "touch", "ln", "install", "rsync", "tee", "truncate", "mkdir", "rmdir", "unlink",
             "chmod", "patch"}
 OUTPUT_FLAG_FREE = {"grep", "egrep", "fgrep", "rg", "ag", "jq"}     # -o / -P are match options, not output files
@@ -82,7 +82,7 @@ def self_name():
 
 
 def own_code(path, cwd=None):
-    """PATH lies in this workspace but outside Tenth Legion's own data (context/, reference/, tenthlegion/state/)."""
+    """PATH lies in this workspace but outside AI Legion's own data (context/, reference/, tenthlegion/state/)."""
     real = os.path.realpath(os.path.join(cwd or str(WORKSPACE), os.path.expanduser(path)))
     ws = os.path.realpath(WORKSPACE)
     if not (real == ws or real.startswith(ws + os.sep)):
@@ -113,7 +113,7 @@ def segments(command):
 
 
 def tenthlegion_tool(words):
-    """A python call of Tenth Legion's own tools (Notes writers, dispatch.py): every script it runs is on TENTHLEGION_TOOLS."""
+    """A python call of AI Legion's own tools (Notes writers, dispatch.py): every script it runs is on TENTHLEGION_TOOLS."""
     scripts = [words[i + 1] for i, w in enumerate(words[:-1]) if re.fullmatch(r"(?:.*/)?python3?(?:\.\d+)?", w)]
     return bool(scripts) and all(os.path.normpath(s) in TENTHLEGION_TOOLS or any(os.path.normpath(s).endswith(os.sep + t)
                                                                          for t in TENTHLEGION_TOOLS) for s in scripts)
@@ -121,7 +121,7 @@ def tenthlegion_tool(words):
 
 def write_targets(command):
     """Paths a shell command writes, as far as its words show: redirects, -o / --output (curl, yt-dlp), sed -i, file
- commands, python writing a file, git commits. Tenth Legion's own tools (TENTHLEGION_TOOLS) write only Notes / job state."""
+ commands, python writing a file, git commits. AI Legion's own tools (TENTHLEGION_TOOLS) write only Notes / job state."""
     try:
         parts = segments(command)
     except ValueError:
@@ -156,8 +156,8 @@ def write_targets(command):
 
 
 def own_tools(command):
-    """Every part of the line is one of Tenth Legion's own tools (TENTHLEGION_TOOLS): a project path in it is an argument they
- read (`focus.py set --files <course.md>` was denied), they write only Tenth Legion's state / Notes."""
+    """Every part of the line is one of AI Legion's own tools (TENTHLEGION_TOOLS): a project path in it is an argument they
+ read (`focus.py set --files <course.md>` was denied), they write only AI Legion's state / Notes."""
     try:
         parts = segments(command)
     except ValueError:
@@ -264,7 +264,7 @@ def verdict(event, dirs):
         return None
     if not name:
         return None
-    return (f"Blocked: {target} belongs to the project {name}. Tenth Legion never does project work itself, not even when "
+    return (f"Blocked: {target} belongs to the project {name}. AI Legion never does project work itself, not even when "
             f"that project's agent is busy. Dispatch it now: python3 tenthlegion/dispatch/dispatch.py run {name} "
             f"\"<the request in full>\" --background \"…\" --problem \"…\" --goal \"…\" --origin <reply_to>. A job already running in {name} is no reason to wait: "
             f"jobs in one project run in parallel and each is told what the others are doing. Reading project files "

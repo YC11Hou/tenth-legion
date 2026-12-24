@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Execution traces for the chat: every step is attributed to its actor - Tenth Legion, a subagent it started
-// (Tenth Legion > subtask n / opus) or a dispatched project agent (daily-review / agent 7), each with its own chip colour.
+// Execution traces for the chat: every step is attributed to its actor - AI Legion, a subagent it started
+// (AI Legion > subtask n / opus) or a dispatched project agent (daily-review / agent 7), each with its own chip colour.
 // Tool calls read as in Claude Code's transcript (Name(argument), ⎿ result); a file edit shows its diff (diff.js), open;
 // a command its first output lines; TodoWrite its checklist. Uses app.js globals at call time: esc, md, dur, and S.jobs (dispatched jobs' views by id, fed by /api/chat and SSE).
 // Running jobs no message links to are not drawn here: the task panel (jobs.js) lists every job.
@@ -13,7 +13,7 @@ const Trace = (() => {
   // An agent's name as the page shows it: the Chinese page drops the English "agent" tail;
   // the full name stays the trace's key and the tooltip (M0003, 12/18).
   const TAIL = (() => { try { return new RegExp(t("ui.pat.actorTail")); } catch { return /(?!)/; } })();
-  const shown = (s) => String(s || "").replace(TAIL, "");
+  const shown = (s) => String(s || "").replace(TAIL, "").replace(/^AI Legion(?= ›|$)/, () => t("ui.app.name"));   // the assistant's id in the records, its name on the page
   const chip = (text, cls, title) => `<span class="actor ${cls}" title="${esc(title || text)}">${esc(shown(text))}</span>`;
   const jobActor = (j) => j.actor || (j.seq ? t("ui.trace.jobAgentNo", { project: j.project || t("ui.trace.project"), n: j.seq }) : t("ui.trace.jobAgent", { project: j.project || t("ui.trace.project") }));
   const jobChip = (j) => chip(jobActor(j), "");   // the job id stays out of the chat, tooltip too (M0003 12/21); its sheet shows it
@@ -126,9 +126,9 @@ const Trace = (() => {
     try { return drawn(list, o); } finally { inside.delete(o.job); }
   }
   function drawn(list, o) {
-    const live = !!o.live, keep = o.keep || 8, root = o.root || "Tenth Legion";
+    const live = !!o.live, keep = o.keep || 8, root = o.root || "AI Legion";
     // a step still "run" in an ended trace was cut off (timeout, abort): show it as interrupted, not as a live timer
-    //...except a background subagent of Tenth Legion's own reply (o.bg): it outlives the turn and keeps reporting into it
+    //...except a background subagent of AI Legion's own reply (o.bg): it outlives the turn and keeps reporting into it
     list = o.ended ? list.map((s) => (s.state === "run" && !(o.bg && s.bg) ? { ...s, state: "err", out: s.kind === "tool" || s.kind === "agent" ? "Interrupted" : s.out } : s)) : list;
     const ids = new Set(list.map((s) => s.id)), kids = {}, subNo = {};
     let subs = 0;
@@ -184,13 +184,13 @@ const Trace = (() => {
   const holds = (m, id) => !holder.has(id) || holder.get(id) === m.id;
   const rowIn = (m) => (id) => holds(m, id) && !isLive(S.jobs[id]) && !(m.job && m.job.id === id);
 
-  // The folded trace on a message: Tenth Legion's own turn, or (on a dispatch report) the reporting job's.
+  // The folded trace on a message: AI Legion's own turn, or (on a dispatch report) the reporting job's.
   // LAZY (the chat list): the steps are left out until their box comes within a screen of the reader (near) or a folded
   // report is opened. The chat's reasoning box has one fixed height, so nothing moves; off screen they were 62 % of the page's
   // elements, and every root style change restyled them all.
   const stepsOf = (m) => {
     const t = m.trace, j = m.job && norm(m.job, S.jobs[m.job.id]);
-    return steps(whole(m) || t.steps, { ended: !j || !isLive(j), bg: !j, root: j ? jobActor(j) : t.actor || "Tenth Legion", job: j && j.id, row: rowIn(m) });
+    return steps(whole(m) || t.steps, { ended: !j || !isLive(j), bg: !j, root: j ? jobActor(j) : t.actor || "AI Legion", job: j && j.id, row: rowIn(m) });
   };
   // What the left-out steps would show, so a changed trace still replaces its block (app.js paintChat).
   const sign = (m, t = m.trace) => { let h = t.lite || 0; for (const c of t.steps.map((s) => [s.id, s.state, (s.text || "").length, s.out, (s.jobs || []).map((id) => { const j = S.jobs[id] || {}; return [id, j.status, j.n, !!j.steps, rowIn(m)(id)]; })].join()).join("|")) h = (h * 31 + c.charCodeAt(0)) | 0; return h; };
@@ -253,10 +253,10 @@ const Trace = (() => {
     const t = m.trace, j = m.job && norm(m.job, S.jobs[m.job.id]);
     const edits = t && t.edits ? Diff.sum(...t.edits) : Diff.total(t && t.steps), plus = edits ? ` · ${edits}` : "";
     const head = j ? `${jobChip(j)}<span class="sum facts">${line(`${window.t("ui.trace.trace")} · ${STATUS[j.status] || j.status} · ${jobStats(j)}${plus}`)}</span>`
-      : `${chip((t && t.actor) || "Tenth Legion", "tenthlegion")}<span class="sum"><b class="thought">${window.t(mulled(t) ? "ui.trace.thoughtFor" : "ui.trace.workedFor", { d: thought(mindSecs(t)) })}</b>${t && t.n ? ` · ${window.t("ui.trace.calls", { n: t.n })}` : ""}${plus}${t && (t.lite ? t.none : t.steps && t.steps[0] && t.steps[0].none) ? ` · ${window.t("ui.trace.noThinking")}` : ""}</span>`;
+      : `${chip((t && t.actor) || "AI Legion", "tenthlegion")}<span class="sum"><b class="thought">${window.t(mulled(t) ? "ui.trace.thoughtFor" : "ui.trace.workedFor", { d: thought(mindSecs(t)) })}</b>${t && t.n ? ` · ${window.t("ui.trace.calls", { n: t.n })}` : ""}${plus}${t && (t.lite ? t.none : t.steps && t.steps[0] && t.steps[0].none) ? ` · ${window.t("ui.trace.noThinking")}` : ""}</span>`;
     if (!t || !(t.lite || (t.steps || []).length)) return j ? `<div class="trace-line">${head}</div>` : "";
     const list = `<ol class="steps${j ? "" : " tbox"}" data-box="${esc(m.id)}"${near && (lazy && !(j && open) || t.lite) ? ` data-lazy="${sign(m)}" style="--n:${t.lite || t.steps.length}"></ol>` : `>${stepsOf(m)}</ol>`}`;
-    // Tenth Legion's own reasoning is the same fixed box as the live card, never folded, headed by a plain line 
+    // AI Legion's own reasoning is the same fixed box as the live card, never folded, headed by a plain line 
     if (!j) return `<div class="trace mind" data-id="${m.id}" role="group" aria-label="${window.t("ui.trace.process")}"><div class="mind-sum">${head}</div>
       ${list}</div>`;
     return `<details class="trace" data-id="${m.id}"${open ? " open" : ""}><summary>${head}</summary>

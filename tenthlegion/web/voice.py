@@ -34,7 +34,7 @@ IDLE_S = 300
 SHORT_BYTES = int(3.5 * 32000)             # 16 kHz int16: a command of a second, its lead-in and the pause that ends it
 PASS_S = 30                                # one pass, the model load included
 ONCE_S = 150                               # a one-shot run of the parser (60 s clip + model load + proofreading call)
-ONCE_HINT = f"{owner.ref()} speaking to his personal assistant Tenth Legion (a voice turn: questions, tasks, names of his projects)."
+ONCE_HINT = f"{owner.ref()} speaking to his personal assistant AI Legion (a voice turn: questions, tasks, names of his projects)."
 
 
 class VoiceWorker:

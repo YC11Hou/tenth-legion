@@ -4,10 +4,10 @@
 One small JSON file (state/voicechat/focus.json): the task (his Timeline ◐ row), the files he works from, the
 question pointer ("Paper A Q1.7"), and the materials prepared for the current and next question (original text,
 meaning, steps, answer, variants, where in the notes), and the pointer's trail (when each question was reached, read by
-core/timeline_voice.py to open and pause his Timeline row). The fast voice (brain.persona) and every turn handed to Tenth Legion
+core/timeline_voice.py to open and pause his Timeline row). The fast voice (brain.persona) and every turn handed to AI Legion
 (brain.Brain.send) carry it, so "this question / read the next one" resolve without the user naming paper and number; the prepared
-material is Tenth Legion's reference only and is never read out by the voice layers (an English final
-answer was read in the middle of his derivation); only Tenth Legion's own 🔊 lines are said. Tenth Legion maintains it with this CLI:
+material is AI Legion's reference only and is never read out by the voice layers (an English final
+answer was read in the middle of his derivation); only AI Legion's own 🔊 lines are said. AI Legion maintains it with this CLI:
 
  python3 tenthlegion/voicechat/focus.py show
  python3 tenthlegion/voicechat/focus.py set --task "<task>" --files "a.pdf" "b.md" --question "<paper> Q1.7"
@@ -46,7 +46,7 @@ NEXT_WORDS = tuple(i18n.pattern("patterns.voice.focus.next_words").split("|"))
 REFS, OLD_REFS = "refs", "materials"
 CN_NUM = {c: i for i, c in enumerate('\u96f6\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341')}
 POINT = re.compile(i18n.pattern("patterns.voice.focus.point"))                # names Q1.3 without the word "question"
-# asked Tenth Legion and still moved the pointer four times
+# asked AI Legion and still moved the pointer four times
 NEXT_ASKED = re.compile(i18n.pattern("patterns.voice.focus.next_asked"))
 PART_OF = re.compile(i18n.pattern("patterns.voice.focus.part_of"))
 
@@ -102,7 +102,7 @@ READ_ASK = re.compile(i18n.pattern("patterns.voice.focus.read_ask"))    # "read 
 
 
 def part_for(text):
-    """Which prepared part his words ask for ('original', 'meaning', …), or None. A yes/no question back to Tenth Legion
+    """Which prepared part his words ask for ('original', 'meaning', …), or None. A yes/no question back to AI Legion
  is never a request unless it says read."""
     text = text or ""
     if ASKS_BACK.search(text) and not any(v in text for v in READ_VERBS):

@@ -13,7 +13,7 @@ Layers inside this module:
  views structured snapshots of a day / week for display
 
 Parsing and rendering stay in tl_line.py; writing stays in note_write.py. Python 3.9 compatible because the
-Tenth Legion service (Apple CLT python) imports it.
+AI Legion service (Apple CLT python) imports it.
 """
 from __future__ import annotations
 
@@ -519,7 +519,7 @@ def add_details(name, items):
 
 
 def join_hand(day, r, want, status, tail, prev=None, details=(), log=_quiet, wrote=None):
-    """Add the matter's stretches WANT into the hand row R of the same matter (e.g. one Tenth Legion merged by hand): union of his
+    """Add the matter's stretches WANT into the hand row R of the same matter (e.g. one AI Legion merged by hand): union of his
  segments and ours, re-clustered (recluster); an open segment we wrote is closed where our stretch now ends; the status
  and our status note are set only while the row shows one of ours (or the status we last wrote, or we just closed it);
  DETAILS not yet in its name go into its details bracket. His own words are never rewritten. Our stretches yield to the
@@ -959,7 +959,7 @@ def _clock(t, now):
 
 def parse_say(text: str, now: datetime):
     """Typed shorthand -> (action, args) for perform; None when it is not one of the plain forms
- (the caller then hands the sentence to Tenth Legion as `/timeline <text>`). Times are HH:MM or the word for "now"."""
+ (the caller then hands the sentence to AI Legion as `/timeline <text>`). Times are HH:MM or the word for "now"."""
     t = re.sub(r"\s+", " ", text.strip().replace('\uff1a', ":"))
     if NOT_SAY_RE.search(t):
         return None

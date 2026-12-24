@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: MIT
-"""Phone notifications for new Tenth Legion messages.
+"""Phone notifications for new AI Legion messages.
 
-One place decides how a new Tenth Legion chat message reaches each of his devices, per device like WeChat: only the device he is looking at Tenth Legion on is left out, the
+One place decides how a new AI Legion chat message reaches each of his devices, per device like WeChat: only the device he is looking at AI Legion on is left out, the
 others are notified (Mac App in front, iPhone app in the background → the iPhone gets it).
  1. APNs (link/apns.py) to every device with a push token, once link.apns is configured (the developer account): the
  app's own system push; it takes over by itself the moment the key and a token exist;
- 2. Web Push (link/webpush.py) to every subscribed browser / home-screen web app: Tenth Legion's own system notification
+ 2. Web Push (link/webpush.py) to every subscribed browser / home-screen web app: AI Legion's own system notification
  without a developer account; never while a native phone app is
  paired: its push is APNs only;
  3. the phone app itself (link/appnotice.py), while its free-signed build is kept alive in the background: the message
@@ -179,7 +179,7 @@ class IMessage:
 
 
 class Notifier:
-    """Batches new Tenth Legion messages and sends one notification per batch through APNs or the iMessage bridge."""
+    """Batches new AI Legion messages and sends one notification per batch through APNs or the iMessage bridge."""
 
     def __init__(self, cfg: dict, base, state_dir: Path, bridge=None, clock=time.monotonic, webpush=None):
         self.cfg = cfg or {}
@@ -223,11 +223,11 @@ class Notifier:
             return False
 
     def watching(self) -> set:
-        """Paired devices he is looking at Tenth Legion on (app in front and its socket alive)."""
+        """Paired devices he is looking at AI Legion on (app in front and its socket alive)."""
         return set(self.base.foreground & self.base.online)
 
     async def pages_front(self) -> list:
-        """Tenth Legion pages in front on any device (web/presence.py); unreachable → [] so a notification is never lost."""
+        """AI Legion pages in front on any device (web/presence.py); unreachable → [] so a notification is never lost."""
         ask = getattr(self.base, "pages_front", None)
         if not ask:
             return []
@@ -244,7 +244,7 @@ class Notifier:
             return set()
 
     async def front(self) -> dict:
-        """Where Tenth Legion is in front now: paired device ids, browser sessions, and whether that includes his phone. A page
+        """Where AI Legion is in front now: paired device ids, browser sessions, and whether that includes his phone. A page
  from before pages named their device (no dev / sess / who) is a phone when its form is, else it holds back only
  the subscriptions that cannot name theirs either."""
         pages = await self.pages_front()
@@ -261,7 +261,7 @@ class Notifier:
         return sub.get("form") == "phone" or any(k in str(sub.get("ua") or "") for k in ("iPhone", "iPad"))
 
     def sub_wanted(self, sub: dict, fr: dict) -> bool:
-        """A Web Push subscription is notified unless its own browser (session) shows Tenth Legion in front, or it is a phone's
+        """A Web Push subscription is notified unless its own browser (session) shows AI Legion in front, or it is a phone's
  and the phone does; one kept before subscriptions named their session waits while any page is in front."""
         if not sub.get("sess"):
             return not (fr["pages"] or fr["devs"])
@@ -294,7 +294,7 @@ class Notifier:
         return min(cap, max(0.02, at - self.clock()))
 
     async def flush(self) -> dict:
-        """One notification per device not looking at Tenth Legion: APNs to each such device with a token, Web Push to each such
+        """One notification per device not looking at AI Legion: APNs to each such device with a token, Web Push to each such
  browser (no native phone paired), and the iMessage bridge to his phone when nothing else reached it."""
         items, self.batch = self.batch, []
         if not items:
@@ -403,7 +403,7 @@ class Notifier:
 
     async def turn(self):
         """One look of the loop: a due batch goes out, or waits on disk while he is in a test or an interview; what waited
- goes out once that is over (after a restart too) and he is not reading Tenth Legion on his phone."""
+ goes out once that is over (after a restart too) and he is not reading AI Legion on his phone."""
         due = self.due()
         if not due and self.clock() < self.look_at:
             return

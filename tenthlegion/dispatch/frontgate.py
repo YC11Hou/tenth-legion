@@ -4,7 +4,7 @@
 
 Why: the user was starting focused work at the Mac while agents opened Chrome
 instances (a course project's own subagent) and drove the chat app's UI (mcps testing sends); every earlier
-fix was Tenth Legion pausing jobs by hand after the fact.
+fix was AI Legion pausing jobs by hand after the fact.
 
 1. When the gate is closed (status):
  1. the Timeline's running (◐) row today is one of his own tasks, not an auto-recorded agent matter
@@ -32,9 +32,9 @@ fix was Tenth Legion pausing jobs by hand after the fact.
  `--new` reason; an urgent job was still frozen when only open / hand-over words
  counted). Such a job passes the gate, is marked urgent (governor: never held or frozen for room), and a gate pause
  it already carries ends at once (hook, `prio`, `front allow`); every other job is still gated as before. Standing
- rounds never count (fixed briefs, pausable); a pause Tenth Legion set by hand (`pause --front`) is lifted only by
+ rounds never count (fixed briefs, pausable); a pause AI Legion set by hand (`pause --front`) is lifted only by
  `resume` / `front allow`.
-5. Tenth Legion itself is never gated (he once asked by voice for two PDFs to be sent to him over the chat app and
+5. AI Legion itself is never gated (he once asked by voice for two PDFs to be sent to him over the chat app and
  the chat session's own wechat_send_file was refused by this gate for his own ◐ row): a caller with no DISPATCH_JOB
  but CHAT_ENV (the chat / voice session's claude and its MCP servers, core/claude.py ClaudeStream) acts on his
  own turn, so `check` reads open for it. Only dispatched agents are held.
@@ -145,7 +145,7 @@ def _write(st):
     os.replace(tmp, p)
 
 
-def quiet(why="", hours=None, by="Tenth Legion", now=None) -> dict:
+def quiet(why="", hours=None, by="AI Legion", now=None) -> dict:
     """Close the gate on his words for HOURS (default QUIET_HOURS)."""
     now = time.time() if now is None else now
     st = read()
@@ -156,7 +156,7 @@ def quiet(why="", hours=None, by="Tenth Legion", now=None) -> dict:
     return st["quiet"]
 
 
-def release(why="", by="Tenth Legion", hours=None, now=None) -> dict:
+def release(why="", by="AI Legion", hours=None, now=None) -> dict:
     """Free the gate his words closed; with HOURS it is also open over his ◐ row until then (`front open`)."""
     st = read()
     st["quiet"], st["opened"] = None, {"at": now_iso(), "why": why or i18n.t("server.frontgate.open_default"), "by": by}
@@ -409,7 +409,7 @@ def said_open(clause) -> bool:
 def asked_since(job) -> str:
     """His own words, sent after he closed the gate, asking to open what JOB is for: a clause of a chat message of his
  that the job's task, follow-ups or `front allow --said` carries; "" when there is none. Read from the chat log, so
- an agent's or Tenth Legion's wording never stands in for it."""
+ an agent's or AI Legion's wording never stands in for it."""
     q = read().get("quiet") or {}
     try:
         since = q.get("since_ts") or datetime.strptime(q["since"], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=TZ).timestamp()
@@ -460,7 +460,7 @@ def lift(d, governor, job_id, why) -> dict:
 
 
 def check(env) -> dict:
-    """status for an outside caller (an outside foreground lock): Tenth Legion's own chat / voice session (CHAT_ENV, no DISPATCH_JOB)
+    """status for an outside caller (an outside foreground lock): AI Legion's own chat / voice session (CHAT_ENV, no DISPATCH_JOB)
  and a dispatched job the hook lets through (exempt) are not held here either; any error reads as open."""
     jid = env.get("DISPATCH_JOB")
     if not jid and env.get(CHAT_ENV) == "1":

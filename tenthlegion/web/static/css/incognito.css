@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* Incognito chat (js/incognito.js): a full-screen conversation over the app, above sheets, under toasts. Its own header
- says it is incognito; the message bubbles and composer reuse the chat's.msg /.composer styles so it reads as Tenth Legion. */
+ says it is incognito; the message bubbles and composer reuse the chat's.msg /.composer styles so it reads as AI Legion. */
 .inc-btn { display: grid; place-items: center; width: var(--sp-8); height: var(--sp-8); padding: 0; border: 0; border-radius: 50%; background: transparent;
   color: var(--text-2); cursor: pointer; }
 .inc-btn[hidden] { display: none; }

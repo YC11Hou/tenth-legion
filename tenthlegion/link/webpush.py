@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Web Push (RFC 8030 / 8291 / 8292) to the home-screen web app: Tenth Legion's own system notifications without a developer account.
+"""Web Push (RFC 8030 / 8291 / 8292) to the home-screen web app: AI Legion's own system notifications without a developer account.
 
 Until the
 developer account makes APNs possible for the native app, an iPhone home-screen web app (iOS 16.4+) or any browser that

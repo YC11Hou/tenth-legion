@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* ---- rich replies (static/js/rich.js): images, rendered pages, players and files inside a Tenth Legion message ---- */
+/* ---- rich replies (static/js/rich.js): images, rendered pages, players and files inside a AI Legion message ---- */
 .msg .rich { margin: var(--sp-2) 0; }
 .msg figure.rich { display: block; }
 .msg .rich figcaption { margin-top: var(--sp-1); font-size: var(--fs-s); color: var(--text-2); }

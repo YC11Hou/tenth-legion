@@ -90,7 +90,7 @@ def owner_claude() -> int:
         out = subprocess.run(["ps", "-o", "ppid=,comm=", "-p", str(pid)], capture_output=True, text=True).stdout.split(None, 1)
         if len(out) < 2:
             break
-        if os.path.basename(out[1].strip()) in ("claude", "codex"):     # a job on Codex runs under Tenth Legion's own codex app-server
+        if os.path.basename(out[1].strip()) in ("claude", "codex"):     # a job on Codex runs under AI Legion's own codex app-server
             return pid
         if out[0] in ("0", "1"):
             break

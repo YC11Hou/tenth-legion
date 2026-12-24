@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// TenthLegion.app: a native window around the local Tenth Legion web page (http://127.0.0.1:<port>).
+// TenthLegion.app: a native window around the local AI Legion web page (http://127.0.0.1:<port>).
 // On the Mac no passkey is needed: the app asks the local service for a session (tenthlegionctl web-session),
 // which only works for someone already logged in to this account, and sets it as a cookie.
 import Cocoa
@@ -66,7 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 820),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                           backing: .buffered, defer: false)
-        window.title = "Tenth Legion"
+        window.title = "AI Legion"
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.toolbar = NSToolbar(identifier: "TenthLegionMain")   // empty: only sets the 52 pt unified title bar the page header lines up with
@@ -92,7 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     func trimStore() async {
         var at = base
-        await trim.run(seen: window.isVisible && window.occlusionState.contains(.visible), active: NSApp.isActive,
+        await trim.run(seen: window.isVisible && window.occlusionState.contains(.visible), active: NSApp.isActive, page: StoreTrim.pageBytes(web),
                        idle: { (try? await self.web.evaluateJavaScript(StoreTrim.idle)) as? Bool == true },
                        drop: {
                            if let u = self.web.url, u.host == base.host { at = u }
@@ -161,7 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     func showDown(detail: String = L("native.app.connecting")) {
         let html = """
         <html><body style="background:#121110;color:#efe7da;font:15px -apple-system;display:grid;place-items:center;height:100vh;margin:0">
-        <div style="text-align:center"><div style="font:600 16px ui-monospace;letter-spacing:.5em;color:#e2654f;margin-bottom:18px">TENTH LEGION</div>
+        <div style="text-align:center"><div style="font:600 16px ui-monospace;letter-spacing:.5em;color:#e2654f;margin-bottom:18px">AI LEGION</div>
         <p>\(detail)</p><p style="color:#978b7d;font-size:13px">\(L("native.mac.retryNote"))</p>
         <button onclick="window.webkit.messageHandlers.tenthlegion.postMessage('start');this.textContent='\(L("native.mac.starting"))'"
           style="margin-top:14px;font:inherit;padding:9px 18px;border-radius:10px;border:1px solid rgba(226,101,79,.45);background:rgba(226,101,79,.14);color:#f0907d;cursor:pointer">\(L("native.mac.start"))</button></div></body></html>
@@ -206,7 +206,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) { download.delegate = downloads }
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) { download.delegate = downloads }
 
-    // Links to other sites open in the default browser, not inside Tenth Legion.
+    // Links to other sites open in the default browser, not inside AI Legion.
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         if let p = downloads.policy(for: action) { decisionHandler(p); return }

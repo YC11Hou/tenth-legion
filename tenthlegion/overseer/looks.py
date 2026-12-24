@@ -18,7 +18,7 @@ the ledger, the rules for such work and the earlier verdicts.
 4. He hears one line only when the whole direction was off, a stage slips, or looking itself keeps failing; at night or
  in an interview the line waits (aloud), the send-back does not.
 5. Cost: one call per registration (two when only the look itself finds our product in it), DAY_CAP a day, tokens of every call kept on its row (stats).
- A finished piece has FINAL_CAP of its own and goes first; those used up too, Tenth Legion itself looks (own_look). He is told by name what waits: on
+ A finished piece has FINAL_CAP of its own and goes first; those used up too, AI Legion itself looks (own_look). He is told by name what waits: on
  2026-12-17 the day's looks were gone at 13:00 and a finished film lay `pending` without a word.
 """
 from __future__ import annotations
@@ -42,7 +42,7 @@ MODEL = os.environ.get("TENTHLEGION_LOOKS_MODEL") or "opus"
 TIMEOUT_S = 420
 DAY_CAP = int(os.environ.get("TENTHLEGION_LOOKS_DAY") or 60)
 FINAL_CAP = int(os.environ.get("TENTHLEGION_LOOKS_FINAL_DAY") or 40)     # finished pieces only, beside DAY_CAP
-OWN_S, OWN_TRIES = 1800, 3          # Tenth Legion's own look without a verdict is asked for again after this, so often
+OWN_S, OWN_TRIES = 1800, 3          # AI Legion's own look without a verdict is asked for again after this, so often
 EVERY_S, STAT_S = 60, 10            # a round at least this often (due times) / how often the store is stat'ed
 RETRY_S = (0, 120, 600, 1800)       # wait before the next try of a look that failed
 TELL_TRIES, TELL_BACKS = 3, 4       # failures / send-backs of one stage he is told about
@@ -320,7 +320,7 @@ def take(d, row, now):
 
 
 def own_look(d, row, now, run=None) -> list:
-    """No look left today for a finished piece: Tenth Legion's main agent opens it and writes the verdict (cli.py judged)."""
+    """No look left today for a finished piece: AI Legion's main agent opens it and writes the verdict (cli.py judged)."""
     own = row.get("own") or {"n": 0, "next": 0}
     if own["n"] >= OWN_TRIES or now < own["next"]:
         return []
@@ -333,7 +333,7 @@ def own_look(d, row, now, run=None) -> list:
 
 
 def judged(d, cid, verdict, why) -> dict:
-    """The verdict Tenth Legion itself reached on registration CID; one sent back goes to the agent as always."""
+    """The verdict AI Legion itself reached on registration CID; one sent back goes to the agent as always."""
     cp = d.checkpoint
 
     def go(x):

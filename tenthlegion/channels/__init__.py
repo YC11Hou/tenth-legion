@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: MIT
-"""Chat transports for Tenth Legion. Each channel turns inbound messages into one common dict and
+"""Chat transports for AI Legion. Each channel turns inbound messages into one common dict and
 offers send / typing / download; everything in core/ is channel-agnostic.
 
 Inbound message dict:
  {"channel": name, "chat_id": str (where to reply), "session_key": str (which Claude session; Discord
- uses one key for all of Tenth Legion's channels so memory is shared), "message_id": str, "sender_id": str, "sender": str,
+ uses one key for all of AI Legion's channels so memory is shared), "message_id": str, "sender_id": str, "sender": str,
  "date": epoch seconds, "text": str, "quoted": str | None,
  "attachments": [{"kind": label, "ref": channel-specific handle, "name": filename}]}
 """

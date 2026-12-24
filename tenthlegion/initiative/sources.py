@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Where evidence lives beyond Tenth Legion's own records: mail and WeChat, read-only, text only, no model calls.
+"""Where evidence lives beyond AI Legion's own records: mail and WeChat, read-only, text only, no model calls.
 
 Two uses, one reader each:
  survey planner input: recent mail subjects (noise filtered) and the recent text of the WeChat chats that matter
@@ -14,7 +14,7 @@ Two uses, one reader each:
  sources.py mail ID [--chars 4000] one mail's plain text (attachments only listed, never parsed)
 
 Nothing here writes a file: the agent runs it under the sandbox, and the readers it reuses from skills/daily-check
-are called only on their read paths. Python 3.9 compatible (imported by the Tenth Legion service).
+are called only on their read paths. Python 3.9 compatible (imported by the AI Legion service).
 """
 from __future__ import annotations
 

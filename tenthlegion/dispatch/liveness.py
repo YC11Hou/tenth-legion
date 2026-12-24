@@ -13,20 +13,20 @@ Two layers, each where it can see the failure:
  or `stall` (no transcript event for STALL_SEC while no tool call, background task or supervisor verdict is
  outstanding). The worker then waits BACKOFF_SEC (the network may be coming back) and types reconnect_message into
  the same session: same context, nothing lost. After MAX_RETYPE pushes the job ends `failed` with gave_up_text.
-2. Outside the worker (the Tenth Legion service's dispatch watcher, every 15 s). A job whose worker vanished (killed,
+2. Outside the worker (the AI Legion service's dispatch watcher, every 15 s). A job whose worker vanished (killed,
  crash, service restart) or whose claude exited without ending its turn is tagged `liveness.lost`; the watcher
  continues its session as a new job (dispatch.recover_lost -> follow) and posts notice_text to the chat, at most
  MAX_RESUME times along one chain. Past that, or when the in-worker pushes ran out, the normal report goes out
- with report_line saying what was tried. A job Tenth Legion stopped itself (abort / restart) is never resumed.
+ with report_line saying what was tried. A job AI Legion stopped itself (abort / restart) is never resumed.
 3. On every abnormal end (a voice job once hit the 3 h cap, was marked failed and nobody was told), end_reason
  reads why it ended: a timeout (`lost = timeout`, or the legacy result text) is resumable like a lost process and
- shares the chain's MAX_RESUME; quota, a Tenth Legion worker error, pushes already used up or the agent's own failed turn
+ shares the chain's MAX_RESUME; quota, a AI Legion worker error, pushes already used up or the agent's own failed turn
  are not. Either way the chat gets one line at once: notice_text when it was resumed, end_line atop the report when not.
 4. No timeout is ever a dead end (standing lines that timed out were resumed
  "attempt 1/2", with nothing to keep them going once 2/2 was used). resume_cap: a standing round's timeout is resumed
  with no cap while its line wants a round (in hours, not paused; dispatch.recover_lost asks standing.wants); any
  other kind on a round falls back to the line, which starts a fresh round within seconds (standing.py). An ordinary
- job whose resumes ran out (exhausted) is handed to Tenth Legion's patrol at once (patrol.kick from the watcher), which
+ job whose resumes ran out (exhausted) is handed to AI Legion's patrol at once (patrol.kick from the watcher), which
  judges and pushes it on; the report says so instead of "waiting for your decision".
 5. The run cap is there to end a hung or runaway job, not a working one. 2026-12-09..15: it ended 45 of 200 jobs, 44 of
  them with a sign of work in the last 30 min, each losing its background work and starting over in a new job. So at the
@@ -37,7 +37,7 @@ Two layers, each where it can see the failure:
  worker sees Claude Code's own line and goes on with the option for a switch he spoke of, else in a new session of the
  account signed in now (dispatch.rehome); `lost = account` is only on records from before 2026-12-21.
 
-Python 3.9 compatible (imported by the Tenth Legion service).
+Python 3.9 compatible (imported by the AI Legion service).
 """
 from __future__ import annotations
 
@@ -202,7 +202,7 @@ def notice_text(job, nxt) -> str:
 
 def end_reason(job):
     """(kind, resumable) for a job that ended without finishing, read from its liveness tag and result; None for a job
- that finished, or that Tenth Legion stopped itself."""
+ that finished, or that AI Legion stopped itself."""
     lv, text = job.get("liveness") or {}, (job.get("result") or "").strip()
     if job.get("status") not in ("failed", "aborted"):
         return None
@@ -227,7 +227,7 @@ def end_reason(job):
 
 
 def used_up(text) -> bool:
-    """Does TEXT carry Tenth Legion's own words for a plan or balance used up (ai/faults.py USED_UP, in any language pack)?"""
+    """Does TEXT carry AI Legion's own words for a plan or balance used up (ai/faults.py USED_UP, in any language pack)?"""
     for key in ("ai.fault.codex_plan", "ai.fault.plan", "ai.fault.balance"):
         for code in i18n.LANGS:
             frag = max(re.split(r"\{\w+\}", i18n.t(key, code)), key=len).strip()

@@ -1,15 +1,15 @@
 # SPDX-License-Identifier: MIT
 """the wake phrase on the Mac, a full-duplex spoken conversation (trigger "ime", README.md 2.7).
 
-The wake word (openWakeWord, wake.py) opens a conversation and Tenth Legion answers at once (a short "I'm here" reply). From then on the
+The wake word (openWakeWord, wake.py) opens a conversation and AI Legion answers at once (a short "I'm here" reply). From then on the
 same shared microphone stream goes to an input method's online streaming recognizer (doubao.py, a pluggable streaming recognizer; the shipped stub falls back to Whisper) in the background: no window, no keyboard, nothing in the foreground. Silero VAD and the words so
 far decide when he has finished a turn (turn.py); the turn goes to the Voice channel like any spoken request, and
-Tenth Legion's lines are said with `say` while the recognizer keeps listening (full duplex: his words over Tenth Legion stop it).
-When nobody has spoken for idle_s (3 s: neither he nor Tenth Legion, and no first line still awaited) the conversation
+AI Legion's lines are said with `say` while the recognizer keeps listening (full duplex: his words over AI Legion stop it).
+When nobody has spoken for idle_s (3 s: neither he nor AI Legion, and no first line still awaited) the conversation
 closes; slow work goes on and its lines are still spoken, but answering needs the wake word again.
 
-Out of speakers Tenth Legion's own voice reaches the microphone and the recognizer writes it down too, so text that repeats
-what Tenth Legion just said is cut out (echo) before it can stop Tenth Legion or be sent. One thread owns all state
+Out of speakers AI Legion's own voice reaches the microphone and the recognizer writes it down too, so text that repeats
+what AI Legion just said is cut out (echo) before it can stop AI Legion or be sent. One thread owns all state
 (ImeChat.loop); the recognizer runs on its own asyncio thread and posts its words; tests drive it with fake parts.
 """
 import functools
@@ -37,7 +37,7 @@ def _words(key):
 
 TENTHLEGION = Path(__file__).resolve().parents[1]
 HERE = Path(__file__).resolve().parent
-ECHO_N = 3                 # a run of this many characters also in what Tenth Legion said recently is echo
+ECHO_N = 3                 # a run of this many characters also in what AI Legion said recently is echo
 ECHO_TAIL_S = 2.5          # a line's echo can still arrive this long after it ended (recognizer latency)
 REOPEN = ("reply", "route")  # a turn's answer: after it is said he may answer back without the wake word
 BACKCHANNEL = tuple(i18n.pattern("patterns.voice.imechat.backchannel").split("|"))
@@ -56,7 +56,7 @@ def core(text):
 
 
 def strip_echo(text, spoken):
-    """TEXT with every run of >= ECHO_N characters that also occurs in SPOKEN (Tenth Legion's recent lines) removed."""
+    """TEXT with every run of >= ECHO_N characters that also occurs in SPOKEN (AI Legion's recent lines) removed."""
     t, ref = core(text), core("".join(spoken))
     if t and t in ref:
         return ""                                   # a short echo (the "I'm here" reply) is shorter than ECHO_N but whole
@@ -250,7 +250,7 @@ class ImeChat(Listener):
         return rest if len(core(rest)) >= 2 else ""
 
     def exchange(self):
-        """A spoken exchange is under way: he or Tenth Legion is talking, words wait to be sent or answered. An always-open
+        """A spoken exchange is under way: he or AI Legion is talking, words wait to be sent or answered. An always-open
  conversation that is only listening to silence is not one (restarts may go ahead, voicechat/activity.py)."""
         return bool(self.speaking or self.pending or self.awaiting or self.waiting_first or self.changed
                     or self.turn.speaking or getattr(self, "held", None))
@@ -276,7 +276,7 @@ class ImeChat(Listener):
         self.spoken = [(now if e is None else e, s) for e, s in self.spoken]
 
     def mine(self, text):
-        """TEXT without Tenth Legion's own voice in it (only out of speakers can that reach the mic)."""
+        """TEXT without AI Legion's own voice in it (only out of speakers can that reach the mic)."""
         if self.output.kind == "headphones":
             return core(text)
         now = self.clock()
@@ -304,7 +304,7 @@ class ImeChat(Listener):
 
     def on_wake(self):
         if self.speaking and self.output.kind != "headphones":
-            return                                  # out of speakers that may be Tenth Legion's own voice saying its name
+            return                                  # out of speakers that may be AI Legion's own voice saying its name
         if self.speaking:
             self.interrupt()
         elif self.conv:
@@ -427,7 +427,7 @@ class ImeChat(Listener):
             return
         said = self.mine(self.fresh())
         if not said:
-            return                                  # only Tenth Legion's echo so far
+            return                                  # only AI Legion's echo so far
         self.turn.touch()
         self.changed = self.last = self.clock()
         if self.speaking and self.s["barge_in"]:

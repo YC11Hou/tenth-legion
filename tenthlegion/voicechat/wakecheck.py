@@ -5,8 +5,8 @@ openWakeWord's hey_jarvis model is trained on English; Mandarin chatter in the r
 (peaks of 0.94 and 0.88, both 2/2 frames, during ordinary conversation nearby), and some
 real calls hold the score for only two frames, so no threshold / patience separates them. So a wake from the model is
 only a candidate: its clip (wake.py `recent`, ~3 s) is transcribed in ~0.5 s and the conversation opens only when the
-text holds a call: a greeting ("hey / hi" or a Chinese equivalent) as a word, a Tenth Legion spelling, or a few English words and no Chinese.
-Every real call in voice.log was transcribed that way ("Hey, Tenth Legion." / "Hey, Jerry." / "Hey, Javis." / "Hi, Joice."),
+text holds a call: a greeting ("hey / hi" or a Chinese equivalent) as a word, a AI Legion spelling, or a few English words and no Chinese.
+Every real call in voice.log was transcribed that way ("Hey, AI Legion." / "Hey, Jerry." / "Hey, Javis." / "Hi, Joice."),
 Mandarin chatter never is. When the ASR cannot answer (error, timeout) or hears no words the wake is accepted, so a
 network fault never costs a real call.
 """
@@ -26,7 +26,7 @@ SHORT_EN = 4                 # an all-English transcript this short is a mishear
 
 
 def says_call(text):
-    """True when TEXT (an ASR transcript) holds the call, however the name was misheard: a hey / Tenth Legion word, or a few
+    """True when TEXT (an ASR transcript) holds the call, however the name was misheard: a hey / AI Legion word, or a few
  English words and no Chinese (Mandarin chatter, the false wakes, always comes back as Chinese)."""
     text = text or ""
     if CALL.search(text):

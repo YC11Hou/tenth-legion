@@ -10,7 +10,7 @@ One retrieval, no model calls, used by four callers:
  1. dispatch.work: the job's "full requirements list for this matter" goes into the agent's system prompt (block), kept on the job record;
  2. supervise: the checklist and the verdict check every applicable item; code backstop for the proof-less confirmation
  mail (violations);
- 3. core/chat.envelope: Tenth Legion's own reply / relay gets a short list for the matter in his message (chat_note);
+ 3. core/chat.envelope: AI Legion's own reply / relay gets a short list for the matter in his message (chat_note);
  4. lessons: every correction lands in a retrievable place: LESSONS units are indexed by kind; one that no kind or
  keyword reaches is flagged (unindexed) and the session adds it here with `add --kinds --keywords`.
 
@@ -271,7 +271,7 @@ def _best_part(text, want, n=260) -> str:
 
 def gather(text, project=None, exclude=(), now=None, jobs=True) -> dict:
     """Everything required of this matter: {kinds, rules, prefs, lessons, said}. JOBS=False skips the earlier
- dispatches (Tenth Legion's reply path: no file scan in front of every message)."""
+ dispatches (AI Legion's reply path: no file scan in front of every message)."""
     want_kinds = set(kinds(text))
     want = terms(text)
     low = (text or "").lower()
@@ -344,7 +344,7 @@ def warm():
 
 
 def chat_note(text) -> str:
-    """Short list for Tenth Legion's own reply / relay on this matter; "" when nothing specific applies."""
+    """Short list for AI Legion's own reply / relay on this matter; "" when nothing specific applies."""
     g = gather(text, jobs=False)
     if not g["kinds"] and not g["rules"]:
         return ""

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Cross-lane outward-send ledger: the same send never goes out twice from two Tenth Legion lanes.
+"""Cross-lane outward-send ledger: the same send never goes out twice from two AI Legion lanes.
 
 Once the main chat turn sent 4 PDFs to a contact on a chat app (wechat_send_file, read back), and
 seconds later the spare1 lane, answering his next message, sent the same 4 files again. Each lane saw only its own
-turn; the WeChat MCP has no dedup. Installed as hooks in every Tenth Legion chat lane (core.claude.chat_settings: main, voice, spare1..N) and every
+turn; the WeChat MCP has no dedup. Installed as hooks in every AI Legion chat lane (core.claude.chat_settings: main, voice, spare1..N) and every
 dispatched job (inbox.hook_settings), on the outward-send tools (SEND_MATCHER) and on Bash, where the send scripts
 are recognised (bash_sends: a project's mail send script with `--real`, the shared job-site client `send_*`):
  1. pre (PreToolUse): the send's recipient (contact id / contact / job-site conversation / mail address / mail draft) and

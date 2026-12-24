@@ -5,13 +5,13 @@
 One row per project in projects.local.json (git-ignored; template projects.example.json):
 name, path, purpose (one short line, no overlap with any other row), routes (keywords), aliases.
 Everything that needs to know "where does this go" reads it from here and nowhere else:
-dispatch routing (route / project), the project list in the Tenth Legion chat prompt (prompt_rows), the guard hook,
+dispatch routing (route / project), the project list in the AI Legion chat prompt (prompt_rows), the guard hook,
 and the web page's table (/api/projects -> rows). sync registers project folders under scan_roots that are
 not in the table yet (a new project is registered the next time anyone builds the prompt or dispatches);
 check lists rows that break the table's rules; create makes a brand-new project folder and registers it
 (step 1 of new work, before dispatching into it); rename renames a project everywhere it is named (folder, this
 table with the old name kept as an alias, MAP.md, other projects' documents), queued while anything runs in it.
-Python 3.9 compatible (imported by the Tenth Legion service).
+Python 3.9 compatible (imported by the AI Legion service).
 """
 from __future__ import annotations
 
@@ -361,7 +361,7 @@ def check() -> list:
 
 
 def prompt_rows(title="", items=None) -> str:
-    """The table as Tenth Legion reads it in its system prompt: one line per open project (those TITLE names first, so a cut
+    """The table as AI Legion reads it in its system prompt: one line per open project (those TITLE names first, so a cut
  keeps them), then one line naming the archived ones (read only, never dispatched). ITEMS: rows to list instead."""
     closed = []
     try:

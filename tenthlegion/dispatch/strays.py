@@ -11,7 +11,7 @@ interpreter or a test browser (PROGRAMS), and whose own program file or folder i
 inline code, or a windowless browser on a throwaway profile (a Lighthouse Chrome stood for two days), and that for a reason:
  1. its job ended QUIET_SEC ago, no live job goes on in the same session, and the job has no open long-running watch; or
  2. it worked for a gate / test run (TENTHLEGION_GATE_HELD, TENTHLEGION_TESTRUN_HELD) whose process is gone, and nobody owns it.
-Python 3.9 compatible (imported by the Tenth Legion service).
+Python 3.9 compatible (imported by the AI Legion service).
 """
 from __future__ import annotations
 

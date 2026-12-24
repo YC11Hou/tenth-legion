@@ -9,9 +9,13 @@ tester_email}. The.p8 keys stay outside the repo (state/apple/ by default). Comm
  with their capabilities (push on the app)
  app the App Store Connect app record for the main bundle id (must be created on the web once)
  builds recent builds of the app and their processing state
- testers [--apply] internal beta group "Tenth Legion beta" with tester_email in it; --apply creates / adds
+ preflight what still stands between the public app and App Review: names, listing, addresses, account (no network)
+ testers [--apply] internal beta group "AI Legion beta" with tester_email in it; --apply creates / adds
 """
 import json
+import os
+import re
+import subprocess
 import sys
 import time
 import urllib.error
@@ -26,6 +30,10 @@ from core import i18n  # noqa: E402
 
 API = "https://api.appstoreconnect.apple.com"
 GROUP = i18n.t("server.asc.beta_group")
+STORE = Path(os.environ.get("TENTHLEGION_STORE_DIR") or Path(__file__).resolve().parent / "store")
+ARCHIVE = TENTHLEGION / "state/ios-release/TenthLegion.xcarchive"
+# What strangers see or a reviewer gets; TestFlight's own requests are not among them.
+PAGES = re.compile(r"/v\d+/(appStoreVersion|appInfo|appScreenshot|appPreview|reviewSubmission|appStoreReview|appAvailabilit|appCustomProductPage|betaAppReviewSubmission)")
 
 
 def load_apple() -> dict:
@@ -41,9 +49,9 @@ def load_apple() -> dict:
 def plan(a: dict) -> list:
     """Every identifier the release needs (design 7, README 2): main app, notification extension, groups."""
     p = a.get("bundle_prefix") or "<bundle_prefix>"
-    return [{"id": f"{p}.tenthlegion", "name": "Tenth Legion", "platform": "IOS", "caps": ["PUSH_NOTIFICATIONS"]},
-            {"id": f"{p}.tenthlegion.notify", "name": "Tenth Legion Notify", "platform": "IOS", "caps": []},
-            {"id": f"{p}.tenthlegion.mac", "name": "Tenth Legion Mac", "platform": "MAC_OS", "caps": ["PUSH_NOTIFICATIONS"]}]
+    return [{"id": f"{p}.tenthlegion", "name": "AI Legion", "platform": "IOS", "caps": ["PUSH_NOTIFICATIONS"]},
+            {"id": f"{p}.tenthlegion.notify", "name": "AI Legion Notify", "platform": "IOS", "caps": []},
+            {"id": f"{p}.tenthlegion.mac", "name": "AI Legion Mac", "platform": "MAC_OS", "caps": ["PUSH_NOTIFICATIONS"]}]
 
 
 def missing(a: dict) -> list:
@@ -64,7 +72,43 @@ def token(a: dict, now=None) -> str:
     return f"{signing}.{crypto.b64u(crypto.sign(key, signing.encode()))}"
 
 
+def _tool(script: str, *args) -> list:
+    f = STORE / script
+    if not f.is_file():
+        return [f"no {script} at {STORE} (TENTHLEGION_STORE_DIR)"]
+    r = subprocess.run([sys.executable, str(f), *args], capture_output=True, text=True)
+    return [] if r.returncode == 0 else (r.stdout + r.stderr).strip().splitlines() or [f"{script} failed"]
+
+
+def refused(a: dict) -> list:
+    """Why nothing may go to the store page or to review from here: another app's tree, or a wrong name anywhere."""
+    out = []
+    try:
+        name = json.loads((STORE / "listing.json").read_text(encoding="utf-8"))["locales"]["en-US"]["name"]
+    except (OSError, ValueError, KeyError):
+        return [f"no listing at {STORE} (TENTHLEGION_STORE_DIR)"]
+    if not name.startswith(plan(a)[0]["name"]):
+        out.append(f"this tree builds {plan(a)[0]['name']!r}, the listing is {name!r}: work from the exported public tree")
+    return out + _tool("name_check.py", "--app", str(ARCHIVE), "--pictures")
+
+
+def preflight(a: dict) -> list:
+    """Everything still missing before the public app can be submitted."""
+    out = refused(a) + _tool("store_check.py", "--rendered")
+    try:
+        d = json.loads((STORE / "listing.json").read_text(encoding="utf-8"))
+        out += [f"listing.json {k}: {d.get(k) or 'empty'}" for k in ("support_url", "marketing_url", "privacy_policy_url")
+                if not str(d.get(k) or "").startswith("https://")]
+    except (OSError, ValueError):
+        pass
+    return out + [f"config apple.{k}: missing" for k in [*missing(a), *(["demo_pairing"] if not a.get("demo_pairing") else [])]]
+
+
 def call(a: dict, method: str, path: str, body=None):
+    if method != "GET" and PAGES.match(path):
+        bad = refused(a)
+        if bad:
+            raise SystemExit("asc: refused, wrong name or wrong app:\n  " + "\n  ".join(bad))
     req = urllib.request.Request(API + path, method=method, data=json.dumps(body).encode() if body is not None else None,
                                  headers={"Authorization": f"Bearer {token(a)}", "Content-Type": "application/json"})
     try:
@@ -123,6 +167,10 @@ def main(argv) -> int:
         miss = missing(a)
         print(json.dumps({"missing": miss, "plan": plan(a)}, ensure_ascii=False, indent=1))
         return 1 if miss else 0
+    if cmd == "preflight":
+        left = preflight(a)
+        print("\n".join(f"- {x}" for x in left) or "ready to submit")
+        return 1 if left else 0
     if missing(a):
         print("not configured: " + ", ".join(missing(a)))
         return 2

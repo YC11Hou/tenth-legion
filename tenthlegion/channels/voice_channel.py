@@ -249,7 +249,7 @@ class Voice(Channel):
         t.start()
 
     def web_progress(self, event):
-        """A spoken turn shows "Tenth Legion working" on the web page like a typed one; it takes the page's live turn only when no typed turn holds it, and gives it back at its end."""
+        """A spoken turn shows "AI Legion working" on the web page like a typed one; it takes the page's live turn only when no typed turn holds it, and gives it back at its end."""
         app = getattr(self.web, "app", None)
         if app is None:
             return
@@ -282,7 +282,7 @@ class Voice(Channel):
         self.narrator.reset()
         self.aloud.reset()
         stamp = localtz.now().strftime("%H:%M")            # his wall clock (core/localtz.py)
-        body = i18n.t("prompts.voice_channel.said_body", stamp=stamp, text=text)           # his words as said, for Tenth Legion to act on or assign
+        body = i18n.t("prompts.voice_channel.said_body", stamp=stamp, text=text)           # his words as said, for AI Legion to act on or assign
         body += i18n.t("prompts.voice_channel.said_context", context=context) if context else ""
         body += "\n\n" + CHECK_SCOPE
         body += "\n\n" + VOICE_OFF_SCOPE if re.search(i18n.pattern("patterns.voice_channel.voice_off"), text or "") else ""
@@ -332,7 +332,7 @@ class Voice(Channel):
     def ask(self, text, timeout=None, conversation=True):
         """Hey Siri: the first thing to say for TEXT, as soon as there is one; the Shortcut then calls next(id) while
  "mode" is "more" (holding line, progress, answer), dictates again on "listen" and stops on "bye", so one
- wake is one conversation until he dismisses Tenth Legion (convo.py). The phone call keeps its own Conversation."""
+ wake is one conversation until he dismisses AI Legion (convo.py). The phone call keeps its own Conversation."""
         if self.deliver is None:
             raise RuntimeError("voice channel is not running")
         if conversation:

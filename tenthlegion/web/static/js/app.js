@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Tenth Legion web page: one view layer over /api (Timeline, memory, chat). No build step, no framework.
+// AI Legion web page: one view layer over /api (Timeline, memory, chat). No build step, no framework.
 "use strict";
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -83,7 +83,7 @@ function toast(text, err = false, ms = 3200) {
   clearTimeout(toast.timer); toast.timer = setTimeout(() => (t.hidden = true), ms);
 }
 
-// The owner's name and how Tenth Legion addresses him (config `owner`, served as <meta> by server.py owner_meta); empty = neutral.
+// The owner's name and how AI Legion addresses him (config `owner`, served as <meta> by server.py owner_meta); empty = neutral.
 const OWNER = Object.fromEntries(["name", "address"].map((k) => [k, document.querySelector(`meta[name="jv-owner-${k}"]`)?.content || ""]));
 const hail = (who, tail) => (who ? t("ui.app.hail", { who, tail }) : tail);
 
@@ -691,7 +691,7 @@ function turnHtml() {
   const top = t.steps.filter((s) => !s.parent), run = [...top].reverse().find((s) => s.state === "run");
   const cur = t.pending ? window.t("ui.app.turnSent") : t.ending ? window.t("ui.app.turnEnding") : t.recheck && Object.keys(t.recheck).length && !run ? window.t("ui.app.turnRecheck") : !run ? window.t("ui.app.turnWorking")
     : run.kind === "think" ? window.t("ui.app.turnThinking") : run.kind === "text" ? window.t("ui.app.turnReplying") : ((v) => (v.arg ? `${v.label}(${v.arg})` : v.label))(Trace.cc(run));
-  return `<div id="turn" class="msg tenthlegion turn" data-t0="${t.started - t.skew}"><div class="turn-head"><span class="pulse"></span>${Trace.chip(t.actor || "Tenth Legion", "tenthlegion")}<span class="cur">${esc(cur).replace(/\//g, "/<wbr>")}</span>
+  return `<div id="turn" class="msg tenthlegion turn" data-t0="${t.started - t.skew}"><div class="turn-head"><span class="pulse"></span>${Trace.chip(t.actor || "AI Legion", "tenthlegion")}<span class="cur">${esc(cur).replace(/\//g, "/<wbr>")}</span>
     <span class="el">${t.n ? window.t("ui.app.turnCalls", { n: t.n }) : ""}<span class="mono" data-el>${dur(Live.secs(t.started - t.skew))}</span></span></div>
     ${Mind.html(t, { stick: S.stick })}${ans.map((a) => answerHtml(a, ans.length > 1)).join("")}</div>`;
 }
@@ -1036,7 +1036,7 @@ const isClock = (n) => { const el = n.nodeType === 1 ? n : n.parentElement; retu
 const drawn = (x) => !x.checkVisibility || x.checkVisibility({ contentVisibilityAuto: true });
 function tickClocks(root, now, put) {
   root.querySelectorAll("[data-jel]").forEach((x) => drawn(x) && put(x, Clock.spent(Live.secs(+x.dataset.jel, 60, now))));
-  // a running step's timer counts from its trace's start (Tenth Legion's turn or the job it belongs to)
+  // a running step's timer counts from its trace's start (AI Legion's turn or the job it belongs to)
   root.querySelectorAll("[data-run]").forEach((x) => {
     const box = x.closest("[data-t0]");
     if (!box || !drawn(x)) return;
@@ -1224,7 +1224,7 @@ function onChatItem(item, how) {
     if (lane) Mind.drop(t, lane);
     if (t && !item.notice && (t.pending || (t.ending && !(lane && t.steps.length)))) S.turn = null;   // a notice (server.py chat_outage) is no answer
     if (S.page !== "chat" && shown) { $("#chat-badge").hidden = false; toast(window.t("ui.app.replyToast", { text: item.text.slice(0, 120) }), false, 6000); }
-    if (!quiet) refreshWeek();   // a reply often means Tenth Legion just wrote the Timeline
+    if (!quiet) refreshWeek();   // a reply often means AI Legion just wrote the Timeline
   }
   if (S.page === "chat" && fresh && !S.stick && shown) S.unseen++;
   if (quiet) return;
@@ -1521,7 +1521,7 @@ function addFiles(files, pasteKeys = [], owner = draftOwner) {
   if (owner === draftOwner) renderTray();
 }
 
-// Images pasted or dropped on Today / Week are meant for Tenth Legion: switch to the chat and attach them there.
+// Images pasted or dropped on Today / Week are meant for AI Legion: switch to the chat and attach them there.
 function attachHere(files, pasteKeys) {
   if (!files.length) return;
   if (S.page !== "chat") go("chat");

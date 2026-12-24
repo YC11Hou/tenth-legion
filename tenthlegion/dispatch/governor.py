@@ -94,12 +94,12 @@ for a while instead of dispatching less, and when the computer gets bigger the l
  unless the machine is in real danger (pressure critical, available < RESERVE_MIN / 2, paging >= PAGING_FULL, or a
  lagging CPU:); one let through this
  way is not paused again for HOLD_MAX_SEC. Initiative work keeps waiting.
- 5. Priority tiers (the Timeline's main line first, standing projects middle, Tenth Legion's own changes
+ 5. Priority tiers (the Timeline's main line first, standing projects middle, AI Legion's own changes
  last): 0 = urgent (`dispatch.py run --urgent`, `dispatch.py prio JOB`, what the user hands over in chat himself,
  router new / follow and the chat session's own `run` / `follow` (a fix he asked for sat
  held 10 min behind a standing line), or its project is what the Timeline's running in-progress row routes to, read
  every FOCUS_TTL), 1 = high (registry row `priority: high`, e.g. a project watching a job site
- replies,), 2 = normal (default), 3 = low (`priority: low`; the Tenth Legion workspace itself by
+ replies,), 2 = normal (default), 3 = low (`priority: low`; the AI Legion workspace itself by
  default), 4 = Initiative. Tier 0 is first in line; since 12/19 it too starts only with room for one more (
  a Mac that does not slow down comes first, urgent work too) and is paused only after every lower tier; while a tier-0 job runs,
  normal and lower tiers start only when there is room (they do not cut in) and the overdue release waits for
@@ -109,9 +109,9 @@ for a while instead of dispatching less, and when the computer gets bigger the l
  `--urgent`, or a task handed over in chat whose head says urgent: said_urgent), or a relief job that brings the load down (closing browsers, stopping a test loop, ending stray
  processes: RELIEF_RE on the head of its task), or a hot matter (hot / mark_hot, a hard deadline
  within 48 h in the matter's tasks or follow-ups, or a follow-up in his own words within 2 h; a project's jobs of
- the last day are one matter, Tenth Legion's own workspace excepted). Other tier-0 work he handed over in chat stays first in line but
+ the last day are one matter, AI Legion's own workspace excepted). Other tier-0 work he handed over in chat stays first in line but
  is frozen, newest first and after every lower tier, when the Mac is really tight, and waits as a held start
- while tight (with every job handed over in chat marked unfreezable, only Tenth Legion's own job
+ while tight (with every job handed over in chat marked unfreezable, only AI Legion's own job
  was left to freeze under heavy load - and it was the very job closing browsers and test loops). A pinned job
  frozen earlier is resumed on the next tick. Also pinned: a job the user is waiting on at hand (`present`: his follow
  answers its open question in pending's asks, or says ready / I'm here / tapping now (PRESENT_RE);
@@ -135,7 +135,7 @@ for a while instead of dispatching less, and when the computer gets bigger the l
 Record on the job: `paused` = {since, why, kind: run | start, rss_mb, told} while paused; `paused_secs` total;
 `paused_log` (last PAUSE_LOG). State: state/dispatch/governor.json (last action, last snapshot).
 `dispatch.py governor [--dry]` prints the snapshot, capacity, each job's footprint and what a tick would do.
-DISPATCH_GOVERNOR=0 turns it off. Python 3.9 compatible (imported by the Tenth Legion service).
+DISPATCH_GOVERNOR=0 turns it off. Python 3.9 compatible (imported by the AI Legion service).
 """
 from __future__ import annotations
 
@@ -200,6 +200,8 @@ MIN_PAUSE_SEC = float(os.environ.get("DISPATCH_GOV_MIN_PAUSE") or 120)
 HOLD_MAX_SEC = float(os.environ.get("DISPATCH_GOV_HOLD_MAX") or 600)   # the user's held start never waits longer
 PARK_AFTER_SEC = float(os.environ.get("DISPATCH_GOV_PARK") or 600)   # frozen this long: end its session
 # --for pauses of December 2026 (20): 15% were over within 60 s, none more within 300 s, median 69 min. Past a minute it is long.
+ENDED_WAIT_SEC, JUST_IN_MB = 300, 1024
+BOUNCE_SEC = 60              # frozen again this soon after it was let go: it does not fit beside what runs, its session is ended
 MAKE_WAY_PARK_SEC = float(os.environ.get("DISPATCH_GOV_PARK_WAY") or 60)
 WRITE_MAX_SEC = float(os.environ.get("DISPATCH_GOV_WRITE_MAX") or 600)   # a write in progress delays a park at most this long
 FROZEN = ("run", "park")     # paused kinds whose time does not count toward the run cap or the stall clocks
@@ -213,7 +215,7 @@ JOB_CLAMP = (300 << 20, 8 * GB)
 # measured - (29 jobs, 47 of 173 starts), first 10 min: typical use median 280 MB, 77 % at most 600; peak
 # median 450, p75 782 (tests; the reserve, loadgate and the freeze carry those). The line used the running jobs' median until 12/23.
 START_NEED = JOB_DEFAULT
-OPEN_FRAC = 0.20             # of RAM: what agents can have beside his apps, Tenth Legion and macOS (12/16: 3.1-3.9 of 16 GB, 4 reads)
+OPEN_FRAC = 0.20             # of RAM: what agents can have beside his apps, AI Legion and macOS (12/16: 3.1-3.9 of 16 GB, 4 reads)
 OPEN_MAX = int(os.environ.get("DISPATCH_OPEN_MAX") or 0)    # agents open at once, 0 = OPEN_FRAC of RAM / START_NEED (16 GB: 5)
 WAIT_SETTLE_SEC, WAIT_CPU = 60, 5.0   # an ended turn this old whose tree uses less % CPU than this only waits
 BUSY_CPU = 30.0              # % CPU of a tree that is worth freezing when only the CPU is short
@@ -625,8 +627,8 @@ def footprint(pid, table, job_id=None) -> dict:
 
 
 GUARD_CMD = ("tenthlegion/tenthlegion_bot.py", "tenthlegion/voicechat/")   # the service; the voice listener (listener / realtime)
-# what the service starts that is not Tenth Legion itself: dispatch workers, and its batch runs (merge queue, night tests). Their
-# trees counted as Tenth Legion, so the queue's own governor cases could stop nothing and read as "red on main"
+# what the service starts that is not AI Legion itself: dispatch workers, and its batch runs (merge queue, night tests). Their
+# trees counted as AI Legion, so the queue's own governor cases could stop nothing and read as "red on main"
 NOT_TENTHLEGION = ("dispatch/dispatch.py", "core/mergeq.py", "core/nightly.py", "core/nightfix.py", "tests/run.py", "tests/gate.py")
 SERVICE_FILE = jvhome.state("service.json")
 
@@ -644,7 +646,7 @@ def cmd_head(cmd) -> str:
 
 
 def guarded(rows=None, svc=None) -> set:
-    """Tenth Legion itself, never frozen: the service, its own children except NOT_TENTHLEGION
+    """AI Legion itself, never frozen: the service, its own children except NOT_TENTHLEGION
  (main chat session, heartbeat, router), the voice listener, and everything under those (aec helper). ROWS =
  [(pid, ppid, command)] for tests; a stale claude_pid reused by one of them is how it could land in a job's tree."""
     if rows is None:
@@ -1091,7 +1093,7 @@ MATTER_SEC = 24 * 3600         # a project's jobs this recent are one matter (e.
 
 def same_matter(job, jobs, now) -> list:
     """The project's other jobs of the last MATTER_SEC: a project folder is one matter (a job may carry no deadline of its
- own, its siblings did). Not for Tenth Legion's own workspace, whose jobs are unrelated changes."""
+ own, its siblings did). Not for AI Legion's own workspace, whose jobs are unrelated changes."""
     if job.get("cwd") and Path(job["cwd"]).resolve() == TIMELINE.parents[1]:
         return []
     out = []
@@ -1308,14 +1310,87 @@ def throttle_runaways(table, jobs) -> list:
     return lines
 
 
+LOG_SCAN_SEC, LOG_SCAN_CPU = 60, 50.0
+LEFT_BROWSER_SEC = 600
+LEFT_BROWSER = re.compile(r"launch-server --browser .*/jv-ui-bs-")      # tests/4-ui/harness.py BrowserServer
+
+
+def _ps_rows() -> dict:
+    """{pid: (parent, seconds up, command)}; empty when ps gives nothing."""
+    try:
+        out = subprocess.run(["ps", "-axo", "pid=,ppid=,etime=,command="], capture_output=True, text=True, errors="replace", timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    return {int(f[0]): (int(f[1]), _secs(f[2]), f[3]) for f in (l.split(None, 3) for l in out.splitlines()) if len(f) == 4}
+
+
+def left_browsers(rows=None, kill=os.kill) -> list:
+    """Pids of test browsers whose test is gone (launchd's now, LEFT_BROWSER_SEC old), ended with what they started. They were
+ stopped when their keeper was killed, so a TERM alone never reached them (2026-12-22 to 24: two, 39 h)."""
+    rows = _ps_rows() if rows is None else rows
+    got = [p for p, (up, secs, cmd) in rows.items() if up == 1 and secs >= LEFT_BROWSER_SEC and LEFT_BROWSER.search(cmd)]
+    for p in got:
+        for q in [k for k, row in rows.items() if row[0] == p] + [p]:
+            try:
+                kill(q, signal.SIGKILL)
+            except OSError:
+                continue
+    return got
+
+
+def left_sims(rows=None, taken=None, clear=None) -> bool:
+    """Shut down a simulator booted LEFT_BROWSER_SEC ago that nobody holds or waits for: heavylock did it only for its next
+ holder, so one left by an ended job kept 0.9 GB. Never beside his own Simulator or Xcode window."""
+    rows = _ps_rows() if rows is None else rows
+    if not any(cmd.startswith("launchd_sim ") and secs >= LEFT_BROWSER_SEC for _, secs, cmd in rows.values()) \
+            or any(re.search(r"/(Simulator|Xcode)\.app/Contents/MacOS/(Simulator|Xcode)\b", cmd) for _, _, cmd in rows.values()):
+        return False
+    import heavylock
+    if heavylock.holder() or heavylock.tickets() if taken is None else taken:
+        return False
+    (clear or heavylock._clear_sims)(lambda line: log.info("governor: %s", line))
+    return True
+
+
+def log_scans(end=False, rows=None, kill=os.kill) -> list:
+    """[(pid, seconds)]: a `log show` one of AI Legion's own claudes left reading the system log, whoever started that claude: the
+ heartbeat's and the overseer's carry no job tag, and an Apple program shows no environment (12 h of
+ log at a full core for 6 min, seen by nobody). Lowered to background; END: ended, while the whole Mac is short of memory."""
+    if rows is None:
+        try:
+            out = subprocess.run(["ps", "-axo", "pid=,ppid=,etime=,%cpu=,command="], capture_output=True, text=True, errors="replace", timeout=10).stdout
+        except (OSError, subprocess.SubprocessError):
+            return []
+        rows = {int(f[0]): (int(f[1]), _secs(f[2]), float(f[3]), f[4]) for f in (l.split(None, 4) for l in out.splitlines()) if len(f) == 5}
+    got = []
+    for pid, (up, secs, cpu, cmd) in rows.items():
+        if secs < LOG_SCAN_SEC or cpu < LOG_SCAN_CPU or not re.match(r"(?:/usr/bin/)?log\s+show\b", cmd):
+            continue
+        for _ in range(12):
+            if up not in rows or re.match(r"\S*/claude\s", rows[up][3]):
+                break
+            up = rows[up][0]
+        if up not in rows:                           # nobody of ours: his own Terminal
+            continue
+        got.append((pid, secs))
+        if end:
+            try:
+                kill(pid, signal.SIGTERM)
+            except OSError:
+                pass
+        else:
+            background_tree([pid])
+    return got
+
+
 def tier(job) -> int:
-    """0 urgent / the Timeline's main line, 1 high (a private project), 2 normal, 3 low (Tenth Legion's own changes), 4 Initiative."""
+    """0 urgent / the Timeline's main line, 1 high (a private project), 2 normal, 3 low (AI Legion's own changes), 4 Initiative."""
     if urgent(job):
         return 0
     if initiative(job):
         return 4
     if not job.get("priority") and job.get("cwd") and Path(job["cwd"]).resolve() == TIMELINE.parents[1]:
-        return 3                                      # Tenth Legion's own workspace, from before priorities were recorded
+        return 3                                      # AI Legion's own workspace, from before priorities were recorded
     return TIERS.get(job.get("priority") or "normal", 2)
 
 
@@ -1449,10 +1524,109 @@ def _label(job) -> str:
     return i18n.t("server.gov.label", project=job['project'], seq=job.get('seq') or '?')
 
 
+def crunch() -> dict:
+    """The shortage of the whole Mac the batch guard has on record now: {at, n, last, over_s}, {} when there is none."""
+    try:
+        d = json.loads((SERVICE_FILE.parent / "batchguard.json").read_text())
+        return (d.get("crunch") or {}) if time.time() - d["at"] <= 30 else {}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+def at_mac(_c=[0.0, False]) -> bool:
+    """His screen is on and unlocked (looked at every 30 s)."""
+    if not enabled():
+        return False
+    if time.time() - _c[0] > 30:
+        from core import batchguard
+        try:
+            _c[:] = [time.time(), not batchguard.away()]
+        except (OSError, subprocess.SubprocessError):
+            _c[:] = [time.time(), True]
+    return _c[1]
+
+
+def just_ended(jobs, now=None) -> bool:
+    """One was ended for its memory less than ENDED_WAIT_SEC ago: while the shortage lasts nobody comes in at once, a start
+ alone takes 500 MB back (app-store-account 1 ended and started again four times in two minutes)."""
+    now = time.time() if now is None else now
+    for j in jobs:
+        p = j.get("paused") or {}
+        try:
+            if p.get("kind") == "park" and now - datetime.fromisoformat(p["parked_at"]).replace(tzinfo=TZ).timestamp() < ENDED_WAIT_SEC:
+                return True
+        except (KeyError, TypeError, ValueError):
+            continue
+    return False
+
+
+def over_share(jobs, table, total=None) -> bool:
+    """He is at the Mac and one more agent would take all of ours past OPEN_FRAC of its RAM, counted as they really are: five
+ places say nothing of an agent that grew to 1.3 GB. The first one always has its place."""
+    held = [j for j in jobs if is_open(j, table) and j.get("claude_pid") in table]
+    if not held or not at_mac():
+        return False
+    total = total or int(_sysctl("hw.memsize", "0") or 0) or 16 * GB
+    return sum(footprint(j["claude_pid"], table, j["id"])["rss"] for j in held) + START_NEED > OPEN_FRAC * total
+
+
+# services of ours that only grow, started again at once by launchd: {label: (command, MB)} (1578 MB after 4 days)
+SWELLS = {"com.example.social-mcp": (r"/social-mcp-darwin-arm64 ", 500)}
+
+
+def swollen(table, run=subprocess.run, _at={}) -> list:
+    out = []
+    for label, (cmd, most) in SWELLS.items():
+        got = run(["/usr/bin/pgrep", "-U", str(os.getuid()), "-f", cmd], capture_output=True, text=True, timeout=5).stdout.split()
+        mb = sum(mem_of(int(p), table) for p in got if int(p) in table) >> 20
+        if mb < most or time.time() - _at.get(label, 0) < 1800 or any(table[int(p)][2] >= 5 for p in got if int(p) in table):
+            continue                                 # at work: the next round looks again
+        _at[label] = time.time()
+        run(["/bin/launchctl", "kickstart", "-k", f"gui/{os.getuid()}/{label}"], capture_output=True, timeout=20)
+        out.append((label, mb))
+    return out
+
+
+def just_in(job, mb, now=None) -> bool:
+    """JOB went on less than ENDED_WAIT_SEC ago and holds under JUST_IN_MB: ending it gives back less than its next start takes
+ (his urgent one let in every 5 min and ended 6 to 9 s later, three times, no work done)."""
+    now = time.time() if now is None else now
+    try:
+        at = max(datetime.fromisoformat(x).replace(tzinfo=TZ).timestamp() for x in let_go(job))
+    except (TypeError, ValueError):
+        return False
+    return 0 <= now - at < ENDED_WAIT_SEC and mb < JUST_IN_MB
+
+
+def relieve(d, table=None, _seen={}) -> list:
+    """Give memory back while the whole Mac is short of it (crunch): frozen agents are ended at once whatever froze them, then
+ with every further burst one running, lower ones first, the largest first, until one is left. Sessions are kept and go
+ on by themselves (park). jobhunt 1, frozen to make way and by that never ended, kept its memory 42 min."""
+    c = crunch()
+    if not c or not enabled():
+        return []
+    tbl = process_table() if table is None else table
+    if not tbl:
+        return []
+    now, why = time.time(), i18n.t("server.gov.crunch", n=c["n"], mins=max(1, round((time.time() - c["at"]) / 60)))
+    lines = [(None, i18n.t("server.gov.swollen", label=label, mb=mb)) for label, mb in swollen(tbl)]
+    lines += [(None, i18n.t("server.gov.log_scan", pid=pid, secs=secs)) for pid, secs in log_scans(end=True)] if table is None else []
+    live = [j for j in _jobs(d) if j["status"] in ("queued", "running") and j.get("claude_pid") in tbl and not j.get("ask")]
+    due = [j for j in live if (j.get("paused") or {}).get("kind") == "run"]
+    up = [j for j in live if not paused(j) and not stopped_ext(j, tbl) and not relief(j)]
+    if len(up) > 1 and (_seen.get("at"), _seen.get("n")) != (c["at"], c["n"]):
+        _seen.update(at=c["at"], n=c["n"])
+        held = {j["id"]: footprint(j["claude_pid"], tbl, j["id"])["rss"] for j in up}
+        up = [j for j in up if not just_in(j, held[j["id"]] / 2 ** 20, now)]
+        if up:
+            due.append(pause(d, max(up, key=lambda j: (lower(j), not at_hand(j), held[j["id"]])), why, tbl))
+    return lines + park_all(d, [j for j in due if not finishing(j, tbl, now)], why, tbl)
+
+
 def open_cap(total=None) -> int:
     """How many agents may be open (running or frozen) at once on this Mac."""
     total = total or int(_sysctl("hw.memsize", "0") or 0) or 16 * GB
-    return OPEN_MAX or max(2, int(OPEN_FRAC * total / START_NEED))
+    return 1 if crunch() else OPEN_MAX or max(2, int(OPEN_FRAC * total / START_NEED))
 
 
 def is_open(job, table) -> bool:
@@ -1483,8 +1657,10 @@ def holds_place(job, table) -> bool:
 def full(job, jobs, table, total=None, more=0) -> bool:
     """Would opening JOB pass the cap, with MORE opened in this same tick? A frozen one is open already: going on adds
  nothing. One place past the cap is kept for a job he is waiting on at hand or one that brings the load down."""
-    if is_open(job, table) or rush(job) or his(job):
+    if is_open(job, table) or rush(job) or at_hand(job) and crunch() or his(job) and not crunch() and not over_share(jobs, table, total):
         return False
+    if over_share(jobs, table, total) or crunch() and just_ended(jobs):
+        return True
     n = more + sum(1 for j in jobs if j["id"] != job["id"] and holds_place(j, table))
     return n >= open_cap(total) + (at_hand(job) or relief(job))
 
@@ -1850,7 +2026,7 @@ def carried_on(jid, jobs, now=None) -> bool:
                 ended = datetime.fromisoformat(j.get("finished") or "").replace(tzinfo=TZ).timestamp()
             except ValueError:
                 ended = 0
-            may_resume = j["status"] == "failed" or bool((j.get("liveness") or {}).get("lost"))   # never a Tenth Legion abort
+            may_resume = j["status"] == "failed" or bool((j.get("liveness") or {}).get("lost"))   # never a AI Legion abort
             return may_resume and now - ended < CARRY_GRACE
         jid = nxt
     return True
@@ -1905,7 +2081,7 @@ def revoke_lock(name, why) -> dict:
 
 
 def emergency(d, why, table=None) -> list:
-    """The service is starving (core/starve.py): freeze every agent that may be frozen at once (pinned ones and Tenth Legion
+    """The service is starving (core/starve.py): freeze every agent that may be frozen at once (pinned ones and AI Legion
  itself excepted), and end the frozen holders' locked runs; [(origin, chat line)]."""
     tbl = process_table() if table is None else table
     lines, jobs = [], _jobs(d)
@@ -1980,16 +2156,29 @@ def pause(d, job, why, table) -> dict:
     fp = footprint(job.get("claude_pid"), table, job["id"])
     out = _mark(d, job["id"], paused={"since": now_iso(), "since_ts": time.time(), "why": why, "kind": "run",
                                       "rss_mb": round(fp["rss"] / (1 << 20)), "told": False,
-                                      **({"way": job["_way"]} if job.get("_way") else {})})
+                                      **({"way": job["_way"]} if job.get("_way") else {}), **({"bounced": True} if bounced(job) else {})})
     freeze(job.get("claude_pid"), fp["pids"], table)
     yield_lane(job["id"], table)
     return out
+
+
+def bounced(job, now=None) -> bool:
+    """JOB was frozen, let go and is to be frozen again within BOUNCE_SEC (app-store-account 1 went on seven
+ times for 17 s each, a gigabyte in and out of the compressor, no work done)."""
+    last = (job.get("paused_log") or [{}])[-1]
+    try:
+        let_go = datetime.fromisoformat(last["until"]).replace(tzinfo=TZ).timestamp()
+    except (KeyError, TypeError, ValueError):
+        return False
+    return last.get("kind") in ("run", "park") and 0 <= (time.time() if now is None else now) - let_go <= BOUNCE_SEC
 
 
 def park_after(job) -> float:
     """Seconds JOB may stay frozen before its session is ended: making way for another job is known to take long. Never for one
  frozen to let a start of his in (`way`): it goes on by itself in the same process."""
     p = job.get("paused") or {}
+    if p.get("bounced"):
+        return 0
     return float("inf") if p.get("way") else MAKE_WAY_PARK_SEC if p.get("for") else PARK_AFTER_SEC
 
 
@@ -2359,6 +2548,10 @@ def tick(d, measure=snapshot, table=None, now=None, dry=False) -> list:
     lines += end_left_frozen(tbl, jobs) if not dry and table is None else []    # an ended job's frozen leftovers
     if not dry and table is None:
         continue_left(tbl, jobs, now)
+        log_scans()
+        rows = _ps_rows()
+        left_browsers(rows)
+        left_sims(rows)
     old = [] if dry else [j for j in jobs if j["status"] in ("queued", "running") and not paused(j) and frontgate.legacy(j)]
     gate = frontgate.status() if old else {}
     for j in old if gate.get("closed") else []:      # launched before the gate hook: freeze it whole meanwhile

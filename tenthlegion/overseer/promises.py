@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: MIT
-"""What Tenth Legion told him he would get and when: kept on record, handed over when it lands, its lateness said in time.
+"""What AI Legion told him he would get and when: kept on record, handed over when it lands, its lateness said in time.
 
 A chat session only moves when he writes. At he was told a film would come at 15:10; it landed at 15:21
 and lay there until he asked at 15:47. Here the program holds the word, not the session:
 
-1. listen: every new Tenth Legion line of the chat log (plus heard: channels without one) that names a time and a handing
+1. listen: every new AI Legion line of the chat log (plus heard: channels without one) that names a time and a handing
  over goes to one small model call; code checks that the quote stands in the line and the clock in the quote. A line
  that moves the time of an open promise updates it. No answer from the model three times: by_rule.
 2. The place: files the job was told to make, found in its task and supplements; none there, the job is told once to
@@ -287,7 +287,7 @@ def job_line(job) -> str:
 
 
 def understand(d, t, ask, now):
-    """One line of Tenth Legion's: the promises in it, recorded or moved."""
+    """One line of AI Legion's: the promises in it, recorded or moved."""
     row = t["row"]
     ctx = words_of(d, row)
     try:
@@ -764,7 +764,7 @@ def whole(p, now) -> bool:
 
 
 def shown() -> dict:
-    """{file name in the chat: (message, time)} of everything Tenth Legion has sent."""
+    """{file name in the chat: (message, time)} of everything AI Legion has sent."""
     return {n: (r["id"], r["ts"]) for r in ledger._lines(ledger.state_dir() / "web" / "chat.jsonl") if r.get("rich") and r.get("role") == "tenthlegion" for n in names(r)}
 
 

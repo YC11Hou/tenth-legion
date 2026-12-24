@@ -1,5 +1,5 @@
 {
-  "patterns.outlet.own_step": "\\s*(?:（补充/更正[^\\n]*\\n\\s*)?（?Tenth ?Legion(?!\\s*(?:存活监控|网络积压))",
+  "patterns.outlet.own_step": "\\s*(?:（补充/更正[^\\n]*\\n\\s*)?（?(?:Tenth ?Legion|AI ?Legion|AI ?军团)(?!\\s*(?:存活监控|网络积压))",
   "patterns.outlet.quote_lead": "(?:按|照|依照|根据|依据)?(?:你|他)?(?:的)?(?:原话|说的|要求)?\\s*",
   "patterns.outlet.no_step": "[:：]\\s*(?:现在|目前|暂时|这次)?(?:没有|无)[。.]?\\s*$"
 }

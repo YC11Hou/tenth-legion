@@ -61,12 +61,12 @@
   :root[data-side="closed"][data-native="mac"] .side-brand { display: none; }
   /* Mirror of the agent rail (same --panel-w): the mark alone, no word, centred in the column, and each row's icon + label
  centred too; labels share one 3em box so the icons stay in one column. */
-  /* Head: the mark + "Tenth Legion" on the left, the fold button on the right (ChatGPT / Grok desktop, design spec 3.2); rows left-aligned. */
+  /* Head: the mark + "AI Legion" on the left, the fold button on the right (ChatGPT / Grok desktop, design spec 3.2); rows left-aligned. */
   :root:not([data-native="ios"]) .side-head { position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex: none; height: var(--headh);
     margin-bottom: var(--sp-2); padding-left: max(var(--sp-1), calc(var(--chrome-l) - var(--side-x))); }
   :root:not([data-native="ios"]) .side-brand { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
   :root:not([data-native="ios"]) .side-brand .seal { width: var(--sp-6); height: var(--sp-6); border-radius: var(--r-s); font-size: var(--fs-m); }
-  :root[data-side="open"]:not([data-native="ios"]) .side-brand::after { content: "Tenth Legion"; font: 600 var(--fs-l)/var(--lh-l) var(--sans); letter-spacing: -.01em; color: var(--text); }
+  :root[data-side="open"]:not([data-native="ios"]) .side-brand::after { content: "AI Legion"; font: 600 var(--fs-l)/var(--lh-l) var(--sans); letter-spacing: -.01em; color: var(--text); }
   :root[data-side="closed"]:not([data-native="ios"]) .side-head { justify-content: center; padding-left: 0; }
   :root:not([data-native="ios"]) .tabs button[data-page] > span { min-width: 0; text-align: left; }
   :root:not([data-native="ios"]) .tabs button[data-page] { flex: none; flex-direction: row; justify-content: flex-start; gap: var(--sp-2); height: var(--row-h); padding: 0 var(--row-x);

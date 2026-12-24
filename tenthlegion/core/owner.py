@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""The owner's own words: his name and how Tenth Legion addresses him, for every user-visible string (interface, passkey, sender label).
+"""The owner's own words: his name and how AI Legion addresses him, for every user-visible string (interface, passkey, sender label).
 
 One place, `owner` in tenthlegion/config.local.json (dev/plan/2026-12-14-tenthlegion-app-store-design.md 3.5): the code carries no
 personal value, so another user's Base shows his own name. An unset field falls back to neutral wording, never to
@@ -24,7 +24,7 @@ except ImportError:          # run as a script, or loaded as a top-level module
 CONFIG = jvhome.config()
 _cache: dict = {"mtime": None, "value": {}, "lang": ""}
 NEUTRAL = {"zh-CN": "\u7528\u6237"}      # what prompts call an owner with no name set; "the user" elsewhere
-# name: shown in the interface; address: how Tenth Legion addresses the user (e.g. "sir"); formal: the polite form a spoken
+# name: shown in the interface; address: how AI Legion addresses the user (e.g. "sir"); formal: the polite form a spoken
 # holding line uses; profile: who he is in a few words (voice persona); context: his situation, for screening prompts.
 FIELDS = {"name": 40, "address": 40, "formal": 40, "profile": 120, "context": 400}
 

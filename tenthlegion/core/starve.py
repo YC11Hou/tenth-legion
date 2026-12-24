@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
-"""Starvation watchdog: notices when the Tenth Legion service itself is starved of CPU / GIL and acts at once.
+"""Starvation watchdog: notices when the AI Legion service itself is starved of CPU / GIL and acts at once.
 
 Incident load 434 on 10 cores, web posts retried 10 times, Discord's gateway "stopped
-responding" three times, 8787 silent for 10-20 s, and nothing inside Tenth Legion noticed. This thread wakes every ~1 s
+responding" three times, 8787 silent for 10-20 s, and nothing inside AI Legion noticed. This thread wakes every ~1 s
 and samples three probes, each against its own line (cfg `starve`, env overrides TENTHLEGION_STARVE_<KEY>):
 
  lag scheduler / GIL oversleep of this thread's own 1 s sleep, and the web event loop's call_soon_threadsafe
@@ -24,7 +24,7 @@ and samples three probes, each against its own line (cfg `starve`, env overrides
 
  self not starvation but the opposite: the service's own CPU (os.times, this process only) every `self_every_s`
  over `self_window_s`; at >= `self_cpu` cores, at most once per `self_cooldown_s`, a ~`self_sample_s` sample
- names the hottest threads (Mach per-thread CPU + their innermost frame in Tenth Legion's own code) in one WARNING
+ names the hottest threads (Mach per-thread CPU + their innermost frame in AI Legion's own code) in one WARNING
  line, values `self_hot` and state/starve-stacks/cpu-<time>.txt; a record only: no episode, freeze or message
             
 
@@ -47,7 +47,7 @@ latest values live in state/starve.json.
 Where it is stuck (load 13, yet the web loop thread sat in a synchronous chat.jsonl rewrite,
 found only by hand with lldb): whenever a probe sees a breach (the loop callback in flight over `lag_s`, this thread
 oversleeping, 8787 failing) the Python stacks of every other thread are taken (sys._current_frames) while it is
-stuck; the alert names the event loop thread's innermost frame and its innermost frame in Tenth Legion's own code
+stuck; the alert names the event loop thread's innermost frame and its innermost frame in AI Legion's own code
 (file:line function) and the full dump is kept in state/starve-stacks/stack-<time>.txt.
 
 Test hook (real alert path on the live service without starving the Mac): TENTHLEGION_STARVE_INJECT, or the file
@@ -185,7 +185,7 @@ def frame_at(frame) -> str:
 
 
 def own_frame(frame, own=None) -> str:
-    """Innermost frame of FRAME's stack in Tenth Legion's own code (not vendor / stdlib), else its innermost frame."""
+    """Innermost frame of FRAME's stack in AI Legion's own code (not vendor / stdlib), else its innermost frame."""
     own = own or str(Path(__file__).resolve().parents[1]) + "/"
     f = frame
     while f is not None:
@@ -263,7 +263,7 @@ IDLE_FRAMES = {"wait", "select", "poll", "_worker", "get", "sleep", "acquire", "
 
 def stacks(loop_tid=None, skip=None, workers=()) -> dict:
     """{"where", "text"}: every thread's Python stack but SKIP's; WHERE = the loop thread's innermost frame and, when
- different, its innermost frame in Tenth Legion's own code (not vendor / stdlib)."""
+ different, its innermost frame in AI Legion's own code (not vendor / stdlib)."""
     frames = sys._current_frames()
     names = {t.ident: t.name for t in threading.enumerate()}
     own = str(Path(__file__).resolve().parents[1]) + "/"
@@ -365,7 +365,7 @@ class Starve(threading.Thread):
         self.stack = None                          # {"where", "text"} taken while the latest breach was happening
         self.threads = []                          # alert threads, kept for tests
         self.disk = disk.Watch(self.s, self.say, self.state_path.parent) if watch_disk else None
-        self.storm = batchguard.Keeper(STATE_DIR, self.port) if watch_disk and not state_path else None     # a test's own watchdog never acts on the live Mac
+        self.storm = batchguard.Keeper(STATE_DIR, self.port, relieve=relieve_memory) if watch_disk and not state_path else None     # a test's own watchdog never acts on the live Mac
         old = read_state(self.state_path)
         self.episodes = list(old.get("episodes") or [])[-KEEP:]
 
@@ -604,7 +604,7 @@ class Starve(threading.Thread):
 
     def capture(self, loop=None, pool=False):
         """Python stacks of every thread but this one, taken now (while it is stuck); WHERE = the event loop thread's
- innermost frame, plus its innermost frame in Tenth Legion's own code when that differs."""
+ innermost frame, plus its innermost frame in AI Legion's own code when that differs."""
         try:
             workers = [t.ident for t in getattr(getattr(loop, "_default_executor", None), "_threads", ())] if pool else []
             self.stack = dict(stacks(getattr(loop, "_thread_id", None), skip=threading.get_ident(), workers=workers),
@@ -852,6 +852,16 @@ def freeze_agents(why) -> list:
     return [(line.split(head, 1)[-1].split(opening, 1)[0], line) for _, line in lines]   # (agent label, its line)
 
 
+def relieve_memory():
+    """The Mac is asked for more memory than it has (batchguard `crunch`): the governor ends processes of ours, sessions kept."""
+    import dispatch
+    try:
+        for _, line in dispatch.governor.relieve(dispatch):
+            log.warning("starve: %s", line)
+    except Exception:
+        log.exception("starve: no memory given back")
+
+
 # -------------------------------------------------------------------- CLI
 
 def status(path: Path, cfg: dict):
@@ -900,7 +910,7 @@ def test_alert(path: Path, cfg: dict) -> int:
 
 def main(argv=None):
     import argparse
-    ap = argparse.ArgumentParser(description="Tenth Legion starvation watchdog")
+    ap = argparse.ArgumentParser(description="AI Legion starvation watchdog")
     ap.add_argument("cmd", nargs="?", default="status", choices=["status"])
     ap.add_argument("--test-alert", action="store_true", help="send the iMessage alert once and record a test episode")
     a = ap.parse_args(argv)

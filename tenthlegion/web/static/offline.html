@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<title>Tenth Legion</title>
-<!-- Shown when the page itself cannot load because Tenth Legion's Mac is out of reach (README 4.2.16): served by the service
+<title>AI Legion</title>
+<!-- Shown when the page itself cannot load because AI Legion's Mac is out of reach (README 4.2.16): served by the service
  worker (static/sw.js) to the web page / home-screen app, and bundled into the iPhone app (iosapp/build.sh), which
  loads it with the site's origin so both read the same device storage as the real page (js/reach.js, js/outbox.js). -->
 <style>
@@ -29,7 +29,7 @@
 </style>
 </head>
 <body>
-<div class="brand">TENTH LEGION</div>
+<div class="brand">AI LEGION</div>
 <div id="mac-off" class="mac-off" role="status" aria-live="polite"><b class="mo-head"></b><span class="mo-body"></span><small class="mo-sub"></small></div>
 <ol id="queued"></ol>
 <form id="dock"><textarea id="say" rows="1" ></textarea><button type="submit"></button></form>
@@ -37,7 +37,7 @@
 (() => {
   const RK = "tenthlegion.reach", OK = "tenthlegion.outbox";
   // Strings: the table the real page cached on this device (js/i18n.js), else this built-in copy (dev/tools/i18n_extract.py offline).
-  const TABLE = /* i18n:offline */ {"en": {"ui.offline.attachment": "[Attachment]", "ui.offline.devPhone": "your phone", "ui.offline.devThis": "this device", "ui.offline.headMac": "Tenth Legion's Mac is offline (since {since})", "ui.offline.headPhone": "No network on {dev} (since {since})", "ui.offline.placeholder": "Write now; it's sent once the Mac is back", "ui.offline.queue": "Queue", "ui.offline.queued": "Queued · {at}", "ui.offline.seen": " · last connected {at}", "ui.offline.sub": "Offline for {min} min · retrying every {sec} s · Tenth Legion opens once connected", "ui.offline.tailMac": ", and Tenth Legion will reply once the Mac is back.", "ui.offline.tailPhone": ", to send once you're back online; Tenth Legion will reply then.", "ui.offline.title": "Tenth Legion · Mac offline", "ui.offline.waitMany": "Your {n} messages are queued on {dev}", "ui.offline.waitNew": "Messages you write now queue on {dev}", "ui.offline.waitOne": "{n} message is queued on {dev}"}, "zh-CN": {"ui.offline.attachment": "[附件]", "ui.offline.devPhone": "手机", "ui.offline.devThis": "这台设备", "ui.offline.headMac": "Tenth Legion 的 Mac 离线（自 {since} 起）", "ui.offline.headPhone": "{dev}没有网络（自 {since} 起）", "ui.offline.placeholder": "先写下来，Mac 恢复后自动发出", "ui.offline.queue": "排队", "ui.offline.queued": "排队中 · {at}", "ui.offline.seen": "；上次连上 {at}", "ui.offline.sub": "已 {min} 分钟，每 {sec} 秒自动重连，连上后自动打开 Tenth Legion", "ui.offline.tailMac": "，Mac 一恢复就补答。", "ui.offline.tailPhone": "，联网后自动发出，Tenth Legion 再补答。", "ui.offline.title": "Tenth Legion · Mac 离线", "ui.offline.waitMany": "你的 {n} 条消息已在{dev}上排队", "ui.offline.waitNew": "现在写的消息会先在{dev}上排队", "ui.offline.waitOne": "你的 {n} 条消息已在{dev}上排队"}} /* end */;
+  const TABLE = /* i18n:offline */ {"en": {"ui.offline.attachment": "[Attachment]", "ui.offline.devPhone": "your phone", "ui.offline.devThis": "this device", "ui.offline.headMac": "AI Legion's Mac is offline (since {since})", "ui.offline.headPhone": "No network on {dev} (since {since})", "ui.offline.placeholder": "Write now; it's sent once the Mac is back", "ui.offline.queue": "Queue", "ui.offline.queued": "Queued · {at}", "ui.offline.seen": " · last connected {at}", "ui.offline.sub": "Offline for {min} min · retrying every {sec} s · AI Legion opens once connected", "ui.offline.tailMac": ", and AI Legion will reply once the Mac is back.", "ui.offline.tailPhone": ", to send once you're back online; AI Legion will reply then.", "ui.offline.title": "AI Legion · Mac offline", "ui.offline.waitMany": "Your {n} messages are queued on {dev}", "ui.offline.waitNew": "Messages you write now queue on {dev}", "ui.offline.waitOne": "{n} message is queued on {dev}"}, "zh-CN": {"ui.offline.attachment": "[附件]", "ui.offline.devPhone": "手机", "ui.offline.devThis": "这台设备", "ui.offline.headMac": "AI Legion 的 Mac 离线（自 {since} 起）", "ui.offline.headPhone": "{dev}没有网络（自 {since} 起）", "ui.offline.placeholder": "先写下来，Mac 恢复后自动发出", "ui.offline.queue": "排队", "ui.offline.queued": "排队中 · {at}", "ui.offline.seen": "；上次连上 {at}", "ui.offline.sub": "已 {min} 分钟，每 {sec} 秒自动重连，连上后自动打开 AI Legion", "ui.offline.tailMac": "，Mac 一恢复就补答。", "ui.offline.tailPhone": "，联网后自动发出，AI Legion 再补答。", "ui.offline.title": "AI Legion · Mac 离线", "ui.offline.waitMany": "你的 {n} 条消息已在{dev}上排队", "ui.offline.waitNew": "现在写的消息会先在{dev}上排队", "ui.offline.waitOne": "你的 {n} 条消息已在{dev}上排队"}} /* end */;
   const read = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
   const lang = TABLE[read("jv-lang")] ? read("jv-lang") : "en";
   let cached = {};

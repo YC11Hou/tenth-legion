@@ -5,7 +5,7 @@ Why: a vendor's support answered two open cases, but no message was handed back 
 
 1. Keys (keys): what in an incoming message can name a matter: a case / reference number (9-14 digits, or letters + a
  dash + digits), the sender's address, and the subject when it is a reply (Re: / its Chinese equivalent) or long enough to be specific.
-2. Match (match): the dispatched jobs of the last WINDOW_DAYS whose request / result / follow-ups carry a key. Tenth Legion's
+2. Match (match): the dispatched jobs of the last WINDOW_DAYS whose request / result / follow-ups carry a key. AI Legion's
  own jobs (cwd = this workspace: code changes about a matter quote its numbers too) and confined Initiative jobs never
  count. A key that appears in more than one project's jobs says nothing and is dropped; exactly one project left ->
  that project's matter; none or several -> no match, and the message is handled exactly as before. A project with
@@ -18,7 +18,7 @@ Why: a vendor's support answered two open cases, but no message was handed back 
 4. Superseded held steps (pending.supersede, pending rule 22): open / stuck held steps of that project from the matched
  jobs, blocked on something and about the same matter (a key, or the sender's organisation, in the step), are dropped:
  the other side has answered, so the route they wait on is moot. Other held steps are untouched.
-Python 3.9 compatible (imported by the Tenth Legion service through core/inboxwatch.py).
+Python 3.9 compatible (imported by the AI Legion service through core/inboxwatch.py).
 """
 from __future__ import annotations
 

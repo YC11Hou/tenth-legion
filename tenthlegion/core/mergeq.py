@@ -385,7 +385,7 @@ def restore(root, row) -> str:
         if not ok("revert", "--no-edit", e["revert"], cwd=root):
             git("revert", "--abort", cwd=root, check=False)
             return f"your earlier commits were taken back by {e['revert'][:9]} and no longer apply; merge {TRUNK}, git revert {e['revert'][:9]} on your branch, settle it and hand in again"
-        git("commit", "--amend", "--no-verify", "-q", "-m", git("log", "-1", "--format=%B", cwd=root) + f"\n\nTenth Legion-Queue: {row['id']}\nTenth Legion-Job: {row['job'] or '-'}", cwd=root)
+        git("commit", "--amend", "--no-verify", "-q", "-m", git("log", "-1", "--format=%B", cwd=root) + f"\n\nAI Legion-Queue: {row['id']}\nAI Legion-Job: {row['job'] or '-'}", cwd=root)
     return ""
 
 
@@ -396,7 +396,7 @@ def merge(root, row) -> str:
         return why
     if ok("merge-base", "--is-ancestor", row["sha"], "HEAD", cwd=root):
         return ""
-    msg = f"merge: {row['title']}\n\nTenth Legion-Queue: {row['id']}\nTenth Legion-Job: {row['job'] or '-'}"
+    msg = f"merge: {row['title']}\n\nAI Legion-Queue: {row['id']}\nAI Legion-Job: {row['job'] or '-'}"
     r = subprocess.run(["git", "-C", str(root), "merge", "--no-ff", "--no-verify", "-q", "-m", msg, row["sha"]], capture_output=True, text=True)
     if r.returncode == 0:
         return ""
@@ -690,7 +690,7 @@ def go_live(base, new, rec, rows, root, say):
     merges, gone = git("rev-list", "--first-parent", f"{base}..{new}", cwd=root).split(), []
     for sha in merges:
         git("revert", "--no-edit", *(["-m", "1"] if len(git("rev-list", "--parents", "-n1", sha, cwd=root).split()) > 2 else []), sha, cwd=root)
-        tag = re.search(r"^Tenth Legion-Queue: (\S+)", git("log", "-1", "--format=%B", sha, cwd=root), re.M)
+        tag = re.search(r"^AI Legion-Queue: (\S+)", git("log", "-1", "--format=%B", sha, cwd=root), re.M)
         gone += [{"row": r["id"], "sha": r["sha"], "revert": git("rev-parse", "HEAD", cwd=root)} for r in rows if tag and r["id"] == tag[1]]
     rec["rolled_back"] = publish(new, git("rev-parse", "HEAD", cwd=root), kept(rows)) == {}
     rec["rolled_back"] and undone([*undone(), *gone][-100:])

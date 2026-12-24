@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Tenth Legion for iPhone: an edge-to-edge WKWebView on the existing page plus a real UITabBar, so nothing is left blank at
+// AI Legion for iPhone: an edge-to-edge WKWebView on the existing page plus a real UITabBar, so nothing is left blank at
 // the bottom and the bar is the system's own Liquid Glass when built with the iOS 26 SDK. No page logic lives here.
 // Two ways to reach the Mac: link mode (paired: tenthlegion://app/ through the relay, LinkShell.swift) and Funnel mode
 // (the baked-in origin and session cookie), which stays as the fallback.
@@ -199,6 +199,8 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
         // location: DeviceSense.swift hands system fixes to the page's Device module).
         let mark = "window.tenthlegionShell='ios';window.tenthlegionShellCaps=['openFile','tabs','settings','haptic','location'];document.documentElement.dataset.native='ios';"
         config.userContentController.addUserScript(WKUserScript(source: mark, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        config.userContentController.addUserScript(WKUserScript(source: Self.solidMark, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        SystemGlass.open(to: config)
         if kbTraceTag != nil {
             config.userContentController.addUserScript(WKUserScript(source: "window.tenthlegionKbTrace=1;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
             kbTrace("launch")
@@ -254,8 +256,16 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
         center.addObserver(self, selector: #selector(linkGone), name: .linkBye, object: nil)
         center.addObserver(self, selector: #selector(pageMoved), name: PageCache.indexChanged, object: nil)
         center.addObserver(self, selector: #selector(gateChanged), name: PublicGate.changed, object: nil)
+        center.addObserver(self, selector: #selector(transparencyChanged), name: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil)
         center.addObserver(self, selector: #selector(cameBack), name: UIApplication.willEnterForegroundNotification, object: nil)
     }
+
+    /// WebKit has no media query for "reduce transparency" on iOS: the page is told (css/phone.css, `data-solid`).
+    private static var solidMark: String {
+        "document.documentElement.toggleAttribute('data-solid', \(UIAccessibility.isReduceTransparencyEnabled));"
+    }
+
+    @objc private func transparencyChanged() { web.evaluateJavaScript(Self.solidMark) }
 
     private var started = false
 

@@ -47,7 +47,7 @@ class Apns:
  conversation a tap opens (an opaque id)."""
         sealed = crypto.seal_json(host_key, device_kpub, {"title": title, "body": body})
         generic = i18n.t("server.push.generic") if generic is None else generic
-        out = {"aps": {"alert": {"title": "Tenth Legion", "body": generic}, "mutable-content": 1, "sound": "default",
+        out = {"aps": {"alert": {"title": "AI Legion", "body": generic}, "mutable-content": 1, "sound": "default",
                        "thread-id": conv or kind}, "k": kind, "e": sealed}
         if conv:
             out["c"] = conv

@@ -19,10 +19,10 @@ side's act, a document not issued yet) is routed here by pending.py (rule 18) in
  as in 2, with the reason in the chat line.
 2. Undated, or without that ground: kept as a start condition (STATE/later.json, one row per step) that the Initiative planner reads in its
  survey every plan, so the step becomes a gap once the condition is met; `later.py list / done ID`.
-3. Tenth Legion's own recheck, device acceptance or look after a night run is no outside wait: pending.py rule 26 sends it back at
+3. AI Legion's own recheck, device acceptance or look after a night run is no outside wait: pending.py rule 26 sends it back at
  once to the job it checks; what that job still reports as not verified is kept as in 2, never timed.
 
-Python 3.9 compatible (imported by the Tenth Legion service).
+Python 3.9 compatible (imported by the AI Legion service).
 """
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ FILE = "later.json"
 FIRE_HOUR = 10          # local wall clock of a timed dispatch made from an estimated date
 LEAD_DAYS = 7           # only a bound known: fire this many days before it
 PAST_DAYS = 180         # a year-less date this recent in the past has passed; older ones mean next year
-WORKSPACE = "tenthlegion-workspace"   # registry name of this repo: where Tenth Legion's own duties run
+WORKSPACE = "tenthlegion-workspace"   # registry name of this repo: where AI Legion's own duties run
 SAME_RUN = 10           # normalized characters shared with a pending timed dispatch = the same matter
 SOON_MIN = 2            # the event is today and FIRE_HOUR has passed: fire this many minutes from now
 RETURN = re.compile(i18n.pattern("patterns.later.return"))
@@ -193,8 +193,8 @@ def ground(state, x, job, today=None) -> dict:
 
 def route(state, x, job, pid="", today=None) -> tuple:
     """Rule 18 of pending.py: step X waits on the outside world. ("scheduled" | "same" | "later" | "own", record, chat line);
- Tenth Legion's own recheck or background run is no outside world: nothing is scheduled ("own"), what is left of it is kept.
- Tenth Legion's own duty (a Timeline row, a reminder) is dispatched into the workspace, never into the source project."""
+ AI Legion's own recheck or background run is no outside world: nothing is scheduled ("own"), what is left of it is kept.
+ AI Legion's own duty (a Timeline row, a reminder) is dispatched into the workspace, never into the source project."""
     proj = WORKSPACE if x.get("who") == "tenthlegion" else (job.get("project") or x.get("project") or "")
     if scheduled.self_check(f"{x.get('step') or ''} {x.get('blocked_on') or ''}"):     # 12/21 7df6: a nightly self-recheck made a timed job
         row = remember(state, x, job, pid)

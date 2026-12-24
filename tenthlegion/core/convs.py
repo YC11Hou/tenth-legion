@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Conversations (Recent chats): the index of Tenth Legion chats on the web page, iPhone app and TenthLegion.app, and their message logs.
+"""Conversations (Recent chats): the index of AI Legion chats on the web page, iPhone app and TenthLegion.app, and their message logs.
 
 Design:
 dev/plan/2026-12-09-tenthlegion-multi-chat-design.md. Each conversation has its own Claude session (core/convhub.py) and its
@@ -28,7 +28,8 @@ from .home import desk
 from .config import STATE_DIR, log
 
 HOME = "home"
-HOME_TITLE = "Tenth Legion"
+RETITLE = "retitle-all"         # reason of a naming by the `retitle` command
+HOME_TITLE = "AI Legion"
 ID = re.compile(r"^(home|c_[0-9a-f]{8})$")
 TITLE_MAX = 40
 SEARCH_MAX = 60
@@ -37,9 +38,13 @@ TITLE_MODEL = "opus"            #: the latest Opus, never a small model; config 
 RETITLE_GROWTH = 2.5            # named again once it holds this many times the messages it had when last named...
 RETITLE_MIN_NEW = 6             #... and at least this many more
 RESUME_GAP_H = 2                # a message after this long a pause opens a new stretch (often a new matter)...
-RESUME_MIN_NEW = 4              #... named again once it holds this many new messages
+RESUME_MIN_NEW = 4              #... named again once it holds this many new messages...
+RESUME_GROWTH = 1.3             #... and has grown this much: a few new words never change what a long one is about
 RETRY_MIN = 10                  # a failed naming is tried again on a reply this long after it
 DIGEST_MAX = 6000               # characters of the whole conversation one naming call reads
+TITLE_RULE = 2                  # the naming rules a title was made by (`title_rule` of its row); raise it when they change
+PAST_MAX = 5                    # earlier titles of the conversation a naming call is shown
+OTHERS_MAX = 20                 # titles of other conversations it is shown, so two on a like theme stay apart
 
 
 def now_stamp():
@@ -123,7 +128,7 @@ def title_due(item, now=None):
         return "first"
     if n >= max(named * RETITLE_GROWTH, named + RETITLE_MIN_NEW):
         return "grown"
-    if int(item.get("resumed_n") or 0) > named and n - named >= RESUME_MIN_NEW:
+    if int(item.get("resumed_n") or 0) > named and n >= max(named * RESUME_GROWTH, named + RESUME_MIN_NEW):
         return "resumed"
     return ""
 
@@ -221,7 +226,7 @@ class Store:
 
     def touch(self, cid, ts=None, added=1, talk=True, his=False):
         """A message landed in CID: it moves to the top of Recent (an archived one comes back, as ChatGPT does). TALK: it is
- his or Tenth Legion's words, not a status notice (counted in `talk`, what naming follows); HIS: his message, which opens
+ his or AI Legion's words, not a status notice (counted in `talk`, what naming follows); HIS: his message, which opens
  a new stretch (`resumed_n`) after RESUME_GAP_H without talk."""
         def go(item, _):
             stamp = ts or now_stamp()
@@ -283,7 +288,7 @@ class Store:
         return gone
 
     def messages(self, cid):
-        """His and Tenth Legion's messages of CID from its log, oldest first: [(role, text)]."""
+        """His and AI Legion's messages of CID from its log, oldest first: [(role, text)]."""
         out = []
         try:
             lines = self.log_path(cid).read_text(encoding="utf-8").splitlines()
@@ -307,22 +312,52 @@ class Store:
         except OSError:
             pass
 
+    def past_titles(self, cid):
+        """The different titles naming calls gave CID, oldest first; those before a `retitle` run belong to older rules."""
+        out = []
+        try:
+            lines = (self.dir / "conv-titles.jsonl").read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return out
+        for line in lines:
+            if cid not in line:
+                continue
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if r.get("conv") != cid or not r.get("after"):
+                continue
+            if r.get("reason") == RETITLE:
+                out = []
+            if r["after"] not in out:
+                out.append(r["after"])
+        return out
+
+    def other_titles(self, cid):
+        """Titles of the other conversations in the sidebar, latest active first (OTHERS_MAX at most)."""
+        return [shown_title(c) for c in self.listing() if c["id"] not in (HOME, cid)
+                and not placeholder(c.get("title"))][:OTHERS_MAX]
+
     def name(self, cid, claude_bin, model=TITLE_MODEL, reason="", caller=None):
-        """Name CID from its whole conversation (model call, blocking: run it off the event loop). The new title lands
- only while the title is still automatic; a failed call keeps a named title, else his first words, and is retried.
- Returns (before, after, ok)."""
+        """Name CID from its whole conversation (model call, blocking: run it off the event loop), told its title now,
+ its earlier ones and the other conversations' (a RETITLE run starts afresh, without its own old titles). The new
+ title lands only while the title is still automatic; a failed call keeps a named title, else his first words,
+ and is retried. Returns (before, after, ok)."""
         row = self.get(cid)
         if not row:
             return None, None, False
         msgs = self.messages(cid)
         before, n = row.get("title") or "", len(msgs)
-        title, usage = (caller or name_from)(digest(msgs), claude_bin, current="" if placeholder(before) else before,
-                                             model=model)
+        current = "" if placeholder(before) or reason == RETITLE else before
+        past = [t for t in self.past_titles(cid) if t != current][-PAST_MAX:] if current else []
+        title, usage = (caller or name_from)(digest(msgs), claude_bin, current=current, model=model, past=past,
+                                             others=self.other_titles(cid))
         self.record_title({"conv": cid, "reason": reason, "n": n, "before": before, "after": title, "model": model,
                            **(usage or {})})
         if title:
             try:
-                after = self.rename(cid, title, auto=True, mark={"title_n": n, "talk": max(n, int(row.get("talk") or 0)),
+                after = self.rename(cid, title, auto=True, mark={"title_n": n, "title_rule": TITLE_RULE, "talk": max(n, int(row.get("talk") or 0)),
                                                                      "title_at": now_stamp()})["title"]
             except (KeyError, ValueError):
                 return before, before, False
@@ -475,11 +510,11 @@ class Store:
 
 def digest(msgs, limit=DIGEST_MAX):
     """The whole conversation as lines a naming call reads within LIMIT characters: his words carry the matter, so they
- are kept first; when too long, Tenth Legion's replies are cut shorter, then his middle ones dropped, then his middle words
- sampled evenly, the opening and the latest stretch always kept."""
+ are kept first; when too long, AI Legion's replies are cut shorter, then his middle ones dropped, then his own words
+ sampled evenly over the whole length, so each topic weighs what it took and the latest one no more."""
     def line(role, text, cut):
         words = plain(re.sub(r"!\[[^\]]*\]\([^)]*\)|https?://\S+", " ", text))
-        return (i18n.t("prompts.convs.him") if role == "user" else "Tenth Legion") + "\uff1a" + clean_title(words, cut)
+        return (i18n.t("prompts.convs.him") if role == "user" else "AI Legion") + "\uff1a" + clean_title(words, cut)
     total = lambda rs: sum(len(x) + 1 for _, x in rs)
     rows = [(r, line(r, t, 200 if r == "user" else 160)) for r, t in msgs]
     if total(rows) > limit:
@@ -487,15 +522,18 @@ def digest(msgs, limit=DIGEST_MAX):
     if total(rows) > limit:
         rows = [x for i, x in enumerate(rows) if x[0] == "user" or i < 2 or i >= len(rows) - 4]
     if total(rows) > limit:
-        head, tail, keep_tail = rows[:3], rows[3:], []
-        while tail and total(keep_tail) + len(tail[-1][1]) + 1 <= limit * 0.4:
-            keep_tail.insert(0, tail.pop())
-        room, mid = limit - total(head) - total(keep_tail) - 40, [x for x in tail if x[0] == "user"]
-        step = max(1, -(-total(mid) // max(room, 1)))
-        picked = mid[::step]
-        while picked and total(picked) > room:
-            picked = picked[::2]
-        rows = head + picked + [("", i18n.t("prompts.convs.elided", v1=len(tail) - len(picked)))] + keep_tail
+        end = max(3, len(rows) - 4)
+        head, mid, tail = rows[:3], [x for x in rows[3:end] if x[0] == "user"], rows[end:]
+        room = limit - total(head) - total(tail) - 80
+        k = min(len(mid), int(len(mid) * room / max(total(mid), 1)) + 1)
+        picked = mid
+        while k > 0:
+            picked = [mid[i * len(mid) // k] for i in range(k)]
+            if total(picked) <= room:
+                break
+            k -= 1
+        rows = head + (picked if k > 0 else []) + tail
+        rows.insert(0, ("", i18n.t("prompts.convs.sampled", v1=len(msgs), v2=len(rows))))
     return "\n".join(x for _, x in rows)
 
 
@@ -511,12 +549,22 @@ def pick_title(result):
     return ""
 
 
-def name_from(text, claude_bin, current="", model=TITLE_MODEL):
+def title_prompt(text, current="", past=(), others=()):
+    """What a naming call reads: the rules, the other conversations' titles, this one's title now and before, its digest."""
+    sep = "\n- "
+    return (i18n.t("prompts.convs.title")
+            + (i18n.t("prompts.convs.others", v1=sep + sep.join(others)) if others else "")
+            + (i18n.t("prompts.convs.current", v1=current) if current else "")
+            + (i18n.t("prompts.convs.past", v1=" \u2192 ".join(past)) if current and past else "")
+            + i18n.t("prompts.convs.body") + text)
+
+
+def name_from(text, claude_bin, current="", model=TITLE_MODEL, past=(), others=()):
     """One claude -p call (no tools, no CLAUDE.md, no session kept) naming a conversation from its digest TEXT;
  (title, usage) with title '' on failure."""
     from .claude import claude_env
     env = {**claude_env(), "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
-    prompt = i18n.t("prompts.convs.title") + (i18n.t("prompts.convs.current", v1=current) if current else "") + text
+    prompt = title_prompt(text, current, past, others)
     cmd = [ai.bin("judge", claude_bin), "-p", prompt, "--effort", "medium", "--model", model, "--tools", "", "--strict-mcp-config",
            "--no-session-persistence", "--disable-slash-commands", "--output-format", "json"]
     usage = {}
@@ -563,18 +611,33 @@ def usage_by_day(web_dir=None):
     return days
 
 
+def drifted(s, c):
+    """Whether automatic row C needs a `retitle`: its title was changed by a later naming, or joins matters with a dot;
+ one named once for its single matter is left alone."""
+    return "\u00b7" in (c.get("title") or "") or len(s.past_titles(c["id"])) > 1
+
+
+def rule_due(s, c):
+    """Whether row C is named afresh once because the rules changed: listed, automatic, drifted, named by older rules."""
+    return (c["id"] != HOME and not c.get("archived_at") and bool(int(c.get("n") or 0)) and c.get("title_auto", True)
+            and int(c.get("title_rule") or 0) < TITLE_RULE and drifted(s, c))
+
+
 def main(argv=None):
-    """python3 -m core.convs retitle [--dry] [--web DIR] | usage [--web DIR]: name every automatic conversation again
- from its whole log (his own titles skipped, empty ones pruned), printing before / after; naming calls per day."""
+    """python3 -m core.convs retitle [ID...] [--all] [--dry] [--web DIR] | usage [--web DIR]: name the automatic
+ conversations that drifted (or ID..., or --all) again from their whole log (his own titles skipped, empty ones
+ pruned), printing before / after; naming calls per day."""
     import argparse
     ap = argparse.ArgumentParser(prog="convs")
     ap.add_argument("cmd", choices=("retitle", "usage"))
+    ap.add_argument("ids", nargs="*")
+    ap.add_argument("--all", action="store_true")
     ap.add_argument("--web")
     ap.add_argument("--dry", action="store_true")
     ap.add_argument("--model", default=TITLE_MODEL)
     ap.add_argument("--claude", default="claude")
     ap.add_argument("--lang", help="interface language of the titles (default: the configured one)")
-    a = ap.parse_args(argv)
+    a = ap.parse_intermixed_args(argv)
     if a.lang:
         i18n.lang = lambda: a.lang
     if a.cmd == "usage":
@@ -592,10 +655,13 @@ def main(argv=None):
         if not c.get("title_auto", True):
             print(f"{c['id']}\t{c['title']}\t(his own title, kept)")
             continue
+        if c["id"] not in a.ids if a.ids else not (a.all or drifted(s, c)):
+            print(f"{c['id']}\t{c['title']}\t(kept: named for its one matter)")
+            continue
         if a.dry:
             print(f"{c['id']}\t{c['title']}\t{len(s.messages(c['id']))} messages, digest {len(digest(s.messages(c['id'])))} chars")
             continue
-        before, after, ok = s.name(c["id"], a.claude, model=a.model, reason="retitle-all")
+        before, after, ok = s.name(c["id"], a.claude, model=a.model, reason=RETITLE)
         print(f"{c['id']}\t{before}\t{after}\t{'ok' if ok else 'FAILED'}")
     return 0
 

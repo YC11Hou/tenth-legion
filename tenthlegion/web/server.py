@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Tenth Legion web page: an HTTP adapter over the same services the CLI and Discord use.
+"""AI Legion web page: an HTTP adapter over the same services the CLI and Discord use.
 
  /api/timeline/* -> skills/timeline/tl_service.py (views, button actions, typed shorthand)
  /api/prefs -> skills/preferences/pref_service.py
@@ -7,7 +7,7 @@
  /api/heartbeat -> core/hb_report.py: the newest heartbeat round as report cards, read-only (Heartbeat tab)
  /api/initiative -> initiative/dashboard.py: free-time work now and before, its quota decisions, its latest two days of reports (Initiative view)
  /api/chat/commands -> web/commands.py: the slash commands Discord registers (built-ins + skills), for the palette
- /api/chat -> the shared Tenth Legion conversation (this page is a chat channel like Discord, see channels/web_page.py);
+ /api/chat -> the shared AI Legion conversation (this page is a chat channel like Discord, see channels/web_page.py);
  /api/chat/upload saves attachments into state/media/<date>/, /api/media/<date>/<file> serves them,
  /api/chat/voice/live streams a held-to-talk recording to Doubao and its words back (voice.dictate)
  /api/voice/* -> voicechat/siri.py: /say answers the the wake phrase Shortcut, /shortcut downloads it to install on the phone;
@@ -22,7 +22,7 @@
  /api/route -> reroute a message the intent router (core/router.py) dispatched: same as `/reroute <id> <target>`
  /api/auth/* -> passkey login (auth.py); everything else under /api needs the session cookie
 
-Runs inside the Tenth Legion process on 127.0.0.1 (aiohttp, its own thread and event loop); Tailscale Funnel
+Runs inside the AI Legion process on 127.0.0.1 (aiohttp, its own thread and event loop); Tailscale Funnel
 publishes it over HTTPS. Blocking work (osascript, file locks) runs in the default thread pool.
 """
 from __future__ import annotations
@@ -90,7 +90,7 @@ from voicechat import siri  # noqa: E402 (Hey Siri: the Shortcut's token)
 import webindex       # noqa: E402 (index.html ready to send)
 import call as phone_call  # noqa: E402 (the phone call: /api/voice/call)
 import ai             # noqa: E402 (ai.service: who processes his messages)
-import ai_api         # noqa: E402 (which AI runs Tenth Legion: /api/ai)
+import ai_api         # noqa: E402 (which AI runs AI Legion: /api/ai)
 import report_api     # noqa: E402 ("Report this reply": /api/report)
 import onboard_api    # noqa: E402 (first-run setup: /setup, /api/onboard)
 import overseer_api   # noqa: E402 (the ledger panel: /api/overseer)
@@ -412,7 +412,7 @@ class Room:
 
     def __init__(self, app, conv, chat):
         self.app, self.conv, self.chat = app, conv, chat
-        self.turn = None                # the running Tenth Legion turn: an exectrace.new trace; see progress
+        self.turn = None                # the running AI Legion turn: an exectrace.new trace; see progress
         self.turn_lock = threading.Lock()
         self.done_trace = None          # trace of the turn that just ended, attached to the reply that follows
         self.lanes = set()              # lanes with a turn in the live card ("main", "spare1"...), see progress
@@ -445,7 +445,7 @@ class Room:
         return secretgate.inbound(text, self.conv), files
 
     def post_chat(self, text, atts=(), cid="", origin=None, *, prepared=None):
-        """Show the message at once; deliver it to Tenth Legion now if a turn is running (it is folded into that turn) or it
+        """Show the message at once; deliver it to AI Legion now if a turn is running (it is folded into that turn) or it
  is a command, else after a short delay so a quick burst of messages becomes one prompt. CID: the page outbox's id,
  stored on the item so its pending bubble is matched and a resend is known after a restart. ORIGIN: the device it
  was typed on and where his phone was then (WebApp.origin_of), read by core/chat.py envelope. Loop thread only."""
@@ -483,12 +483,12 @@ class Room:
             self.app.on_message({**msg, "chat_id": self.chat_id, "conv": self.conv})
 
     def post_said(self, text):
-        """What the user said to Tenth Legion by voice (channels.voice_channel), shown as the user's own message marked as voice."""
+        """What the user said to AI Legion by voice (channels.voice_channel), shown as the user's own message marked as voice."""
         item = self.chat.add("user", secretgate.inbound(text, self.conv, remember=False), voice=True)
         self.publish({"type": "chat", "item": item})
 
     def post_reply(self, text, rich=None, source=None, voice=False, nopush=False):
-        """A Tenth Legion message; the reply that ends a turn carries that turn's trace (any thread). RICH lists its media
+        """A AI Legion message; the reply that ends a turn carries that turn's trace (any thread). RICH lists its media
  (core.rich, rendered by static/js/rich.js); TEXT then holds `![caption](rich:N)` placeholders. VOICE: said in
  a voice turn, marked 'voice'; it never takes a typed turn's trace. NOPUSH: no device notification."""
         trace = turn = None
@@ -510,7 +510,7 @@ class Room:
         self.publish({"type": "chat", "item": item})
 
     def post_report(self, text, job, rich=None, source=None, voice=False):
-        """A finished dispatch job's report (dispatch watcher thread): carries that job's own trace, not Tenth Legion's. RICH:
+        """A finished dispatch job's report (dispatch watcher thread): carries that job's own trace, not AI Legion's. RICH:
  the report files it attaches (core.rich media, TEXT then holds their placeholders), as post_reply."""
         head, trace = self.jobs.final(job["id"])
         item = self.chat.add("tenthlegion", text, trace=trace if trace and trace["steps"] else None, job=head, voice=voice,
@@ -738,7 +738,7 @@ class WebApp:
         self.local = f"http://localhost:{self.port}"   # where a first visit on this Mac lands (passkeys need a name, not an IP)
         host = w.get("host") or (urlsplit(w["origin"]).hostname if w.get("origin") else tailscale_host())
         self.origin = w.get("origin") or (f"https://{host}" if host else self.local)
-        self.auth = Auth(state_dir, rp_id=host or "localhost", origin=self.origin, user_name=owner.name("Tenth Legion user"),
+        self.auth = Auth(state_dir, rp_id=host or "localhost", origin=self.origin, user_name=owner.name("AI Legion user"),
                          local=self.local)
         preview.init(state_dir)         # the signed PDF links' key, kept across restarts
         self.tunnel = tunnel.QuickTunnel(self.port, state_dir) if w.get("upload_tunnel") else None
@@ -840,13 +840,16 @@ class WebApp:
 
     def title_sweep(self):
         """Once at start, off the loop: rows never written in are dropped, a conversation with messages still called
- New chat (its naming never ran, or failed before a restart) is named now."""
+ A "New chat" (its naming never ran, or failed before a restart) is named now, and one that drifted under older naming
+ rules is named afresh, once per change of the rules, one call after another."""
         try:
             self.convs.prune_empty()
             for c in self.convs.all():
                 if c["id"] != convs.HOME and int(c.get("n") or 0) and c.get("title_auto", True) \
                         and convs.placeholder(c.get("title")):
                     self.name_conv(c["id"], "sweep")
+                elif convs.rule_due(self.convs, c):
+                    self.name_conv(c["id"], convs.RETITLE)
         except Exception:
             log.exception("conversation title sweep failed")
         self.publish({"type": "convs"})
@@ -1113,7 +1116,7 @@ class WebApp:
         return web.json_response({"ok": True, "lines": lines, "week": view})
 
     def hand_tail_note(self, action, day, args, lines):
-        """A closing note typed on the page always reaches Tenth Legion after the write, as a "Timeline details" message
+        """A closing note typed on the page always reaches AI Legion after the write, as a "Timeline details" message
  (same sender as core/timeline_watch, which skips tool writes): he judges it, acts on requests, else NO_REPLY."""
         note = (args.get("note") or "").strip()
         if action not in ("done", "pause") or not note:
@@ -1128,7 +1131,7 @@ class WebApp:
                       "quoted": None, "attachments": []})
 
     async def timeline_say(self, request):
-        """Typed shorthand: plain forms run directly; anything else goes to Tenth Legion as an ordinary chat message."""
+        """Typed shorthand: plain forms run directly; anything else goes to AI Legion as an ordinary chat message."""
         body = await request.json()
         text = (body.get("text") or "").strip()
         if not text:
@@ -1436,7 +1439,7 @@ class WebApp:
         log.info("chat post cid=%s try=%s via=%s", cid, body.get("try"), request.headers.get("X-Forwarded-For", "local"))
         try:
             room = await self.request_room(body.get("conv"))
-        except KeyError:                # deleted meanwhile (another device): the words still reach Tenth Legion, in the main chat
+        except KeyError:                # deleted meanwhile (another device): the words still reach AI Legion, in the main chat
             room = self.home
         known = self.repeat_of(cid, text, atts)
         if known:
@@ -1629,7 +1632,7 @@ class WebApp:
         return web.json_response({"ok": True})
 
     async def device_where(self, request):
-        """GET /api/device: this page's endpoint and where his phone last was (the same block Tenth Legion sees)."""
+        """GET /api/device: this page's endpoint and where his phone last was (the same block AI Legion sees)."""
         ep = await self.blocking(self.endpoint_of, request, {"shell": request.query.get("shell", ""), "form": request.query.get("form", "")})
         return web.json_response({"endpoint": endpoints.device_meta(ep),
                                   "where": endpoints.location_meta(await self.blocking(self.endpoints.whereabouts))})
@@ -1836,7 +1839,7 @@ class WebApp:
         return web.json_response(await self.blocking(self.voice_channel.next, str(body.get("id") or "")))
 
     async def voice_shortcut(self, request):
-        """The signed the wake phrase Shortcut for installing from the phone's own Tenth Legion page (README voicechat 4 item 2.2).
+        """The signed the wake phrase Shortcut for installing from the phone's own AI Legion page (README voicechat 4 item 2.2).
  Session only: the file carries the Siri token, and that token opens nothing but /api/voice/say (guard)."""
         p = self.state_root / "voicechat" / f"{siri.NAME}.shortcut"
         if not p.is_file():
@@ -1846,7 +1849,7 @@ class WebApp:
                                             "Content-Disposition": f'attachment; filename="{siri.NAME}.shortcut"'})
 
     async def voice_call(self, request):
-        """The phone call (web/call.py, static/js/call.js): PCM in, Tenth Legion's voice out, over one WebSocket."""
+        """The phone call (web/call.py, static/js/call.js): PCM in, AI Legion's voice out, over one WebSocket."""
         if not self.voice_channel:
             return web.json_response({"error": i18n.t("server.web.voice_off")}, status=503)
         ws = web.WebSocketResponse(heartbeat=20, max_msg_size=1 << 20)

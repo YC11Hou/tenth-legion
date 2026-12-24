@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: MIT
-"""Timeline details watch: text the user writes into a Timeline row's details reaches Tenth Legion, who judges whether it is a request.
+"""Timeline details watch: text the user writes into a Timeline row's details reaches AI Legion, who judges whether it is a request.
 
 Every POLL_S seconds the week note's modification stamp is checked (cheap). On a change the week is read; if the body is
 not what a tool last wrote through note_write (fingerprint), every row's details are diffed against the last snapshot and
-the newly written text goes to the chat as one message from the sender SENDER. The system prompt tells Tenth Legion to act on
+the newly written text goes to the chat as one message from the sender SENDER. The system prompt tells AI Legion to act on
 requests and reply NO_REPLY to plain notes. The first snapshot of a week note is only recorded, never acted on.
 """
 import difflib

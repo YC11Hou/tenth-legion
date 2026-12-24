@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """When a spoken request starts and ends, from the level of each 80 ms frame (pure Python, no audio library).
 
-NoiseFloor follows the room's level while Tenth Legion is idle: the 20th percentile of the last ~4 s of frame RMS, so
+NoiseFloor follows the room's level while AI Legion is idle: the 20th percentile of the last ~4 s of frame RMS, so
 speech in that window does not raise it. Endpointer, started at the wake word, calls a frame speech when its RMS is
 above max(MIN_LEVEL, RATIO x floor) and silence below 0.7 of that (hysteresis). Speech must last START_FRAMES frames
 to count (a click does not); the request ends after END_SILENCE_S of silence, is dropped if no speech comes within

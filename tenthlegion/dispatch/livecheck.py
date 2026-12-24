@@ -10,20 +10,20 @@ record and the matter's real state were two copies, and a timer fired from the r
 reader of the live sources every nag reads just before it goes out (blocked tell / remind, pending asks, the patrol
 digest, remindcheck's evidence):
 
-1. His own words (his_words): his chat / voice messages after a moment, each with the Tenth Legion line just before and after
- it in the same conversation. A short "done, authorization succeeded" names its matter only through the Tenth Legion line it answers
+1. His own words (his_words): his chat / voice messages after a moment, each with the AI Legion line just before and after
+ it in the same conversation. A short "done, authorization succeeded" names its matter only through the AI Legion line it answers
  (before / before_at).
 2. The user's "done" (his_done): a sentence saying the user did their step (paid / scanned / logged in / authorised / consent given / done ...),
- not about Tenth Legion's own work, not negated, not a question.
+ not about AI Legion's own work, not negated, not a question.
 3. The agents' own progress (agent_lines): the main agent's narration in a job's stream-json log
  (<dispatch state>/<job>.log), read incrementally, also while the job is still running; passed is a sentence
  saying a login / authorization went through (authorized / login succeeded / status scanned-not-authorized -> authorized...).
 4. Bigram overlap (overlap) ties a free step text to a sentence when no stronger anchor exists.
 5. One sentence settles one question (answers; 2026-12-17 one done word about another matter closed four open
  questions: the line before it was another conversation's finished-video report, which shared "fixed" / "problem" / "went live" with
- their steps): the one his own words name, or, when they name nothing, the only question the Tenth Legion line right before
+ their steps): the one his own words name, or, when they name nothing, the only question the AI Legion line right before
  it put to him (puts_one). When in doubt it stays open.
-Python 3.9 compatible (imported by the Tenth Legion service and hb_doctor through blocked.py).
+Python 3.9 compatible (imported by the AI Legion service and hb_doctor through blocked.py).
 """
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ ASKS = re.compile(i18n.pattern("patterns.livecheck.asks"))                # a li
 ASKS_MORE = re.compile(i18n.pattern("patterns.livecheck.asks_more"))      # a question of its own beside it
 LIST_ITEM = re.compile(r"^(?:[-*\u2022]|\d+[.)\u3001\uff0e])\s*\S")
 RUN = re.compile(r"[\u4e00-\u9fff]+|[A-Za-z0-9][A-Za-z0-9.]*")
-CONTEXT_S = 1800                      # a Tenth Legion line this recent can be the question his short answer is about
+CONTEXT_S = 1800                      # a AI Legion line this recent can be the question his short answer is about
 STOP2 = set(i18n.pattern("patterns.livecheck.stop").split("|"))
 
 
@@ -112,7 +112,7 @@ def _rows(chat=None) -> list:
 
 
 def his_words(since, chat=None) -> list:
-    """His own messages after SINCE, each with the Tenth Legion lines just before and after it in
+    """His own messages after SINCE, each with the AI Legion lines just before and after it in
  its own conversation: [{at, src, own, before, before_at, after, text}], oldest first."""
     msgs = _rows(chat)
     out = []
@@ -216,7 +216,7 @@ def clause(text, s) -> str:
 
 
 def puts_one(ctx, named, others=()) -> bool:
-    """The Tenth Legion line CTX puts exactly one question to him, the one NAMED(line) recognizes: no other open matter
+    """The AI Legion line CTX puts exactly one question to him, the one NAMED(line) recognizes: no other open matter
  (OTHERS, each a predicate over the text), no second question, not one row among several."""
     lines = [x.strip() for x in str(ctx or "").splitlines() if x.strip()]
     hits = [i for i, x in enumerate(lines) if named(x)]

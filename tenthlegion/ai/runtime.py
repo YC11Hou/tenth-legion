@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Tenth Legion invocation contract. Only the process boundary knows about provider CLIs."""
+"""AI Legion invocation contract. Only the process boundary knows about provider CLIs."""
 from __future__ import annotations
 
 import json

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Irreversible outward actions: the one gate between the user's leaning and a send that cannot be taken back.
 
-Once a passing remark of the user's (a leaning, not an instruction) made Tenth Legion dispatch a project
+Once a passing remark of the user's (a leaning, not an instruction) made AI Legion dispatch a project
 that same turn to cancel an appointment; the agent sent the cancellation and clicked decline on the other side's
 portal. The user later wanted to reassess; it could not be undone. Since then such actions
 are done only when he explicitly says so; a leaning
@@ -15,17 +15,17 @@ only changes internal arrangements (ledger, reminders, Timeline) and he is asked
 3. refusal(task, said, waived): why `dispatch.py run` / `follow` refuses, or "" to let it go out.
 4. lines(said, waived): what the prompt carries so the agent can check for itself (his words, or the waiver).
 5. RULE: the agent-side rule in every dispatched job's system note.
-6. gated(text): what Tenth Legion may never start on its own, only on his
+6. gated(text): what AI Legion may never start on its own, only on his
  explicit words: every action above, plus a real outward send (a message, a resume, a greeting, a questionnaire, a
  mail to HR / a company) and resuming a line the user paused. A held step "after sending is enabled, resume the
  outreach line and run one real send" (wording of another project's checklist, not the user's) went back into its
  project's session by itself while another project was asking the user whether to resume the line; the project
  lifted the pause and sent messages. pending.py / patrol.py / supervise.py call gated before anything goes back
  to an agent or into a checklist; GATE_RULE is the sentence their prompts carry.
-7. Answer to Tenth Legion's own question (Tenth Legion asked whether to send a reschedule mail to an HR address and the
+7. Answer to AI Legion's own question (AI Legion asked whether to send a reschedule mail to an HR address and the
  user answered with a plain "fine"; the gate used to refuse that, since his message alone named no action).
  asked_before(said) reads, from the chat log itself (never
- Tenth Legion's wording of the task), the Tenth Legion line just before his message; question(asked) is the outward question in
+ AI Legion's wording of the task), the AI Legion line just before his message; question(asked) is the outward question in
  it; consent(said, asked) is the user's plain yes to it (ok / fine / yes / mm / go ahead ..., no negation, no leaning). Such a yes
  authorizes only what was asked: covers(task, q) needs the task's actions within the question's and its objects
  (mail addresses, names) named in the question. A bare "send" standing as its own word is an instruction by itself,
@@ -42,7 +42,7 @@ only changes internal arrangements (ledger, reminders, Timeline) and he is asked
  promo_never(text) is a Tenth Legion / Bilibili / X outward step that is not the video itself (a comment, a direct
  message, a post on another platform): it is never sent and never put to him; pending.ask drops it with one line.
 11. The video itself is allowed (same words): promo_video(text) names the platforms of a step about posting or editing
- the Bilibili / X video; pending.ask hands it to Tenth Legion to decide and send through the release gate, never with
+ the Bilibili / X video; pending.ask hands it to AI Legion to decide and send through the release gate, never with
  --no-outward and never to him.
 Python 3.9 compatible (imported by dispatch.py).
 """
@@ -97,7 +97,7 @@ LEANING = re.compile(i18n.pattern("patterns.outward.leaning"))
 QUOTED = re.compile(r"\u300c[^\u300d]*\u300d|\u300e[^\u300f]*\u300f|\u201c[^\u201d]*\u201d|\"[^\"\n]*\"|`[^`\n]*`")
 CLAUSE = re.compile(r"[^\u3002\uff01!\uff1f?\uff1b;\uff0c,\n]+[\uff1f?]?")
 BARE = re.compile(r"(?:^|\s)(" + i18n.pattern("patterns.outward.bare") + r")(?=\s|$)")
-# Rule 7: his yes to Tenth Legion's own outward question, and what that question asked.
+# Rule 7: his yes to AI Legion's own outward question, and what that question asked.
 AFFIRM = re.compile(i18n.pattern("patterns.outward.affirm"))
 NO = re.compile(i18n.pattern("patterns.outward.no"))
 ASK = re.compile(i18n.pattern("patterns.outward.ask"))
@@ -107,7 +107,7 @@ MAILADDR = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 NAME4 = re.compile(r"(?=([\u4e00-\u9fff]{4}))")
 GENERIC = set(i18n.pattern("patterns.outward.generic"))
 CONDITION = re.compile(r"(" + i18n.pattern("patterns.outward.cond") + r")\s*(.+)$")
-ASKED_MIN = 30              # a Tenth Legion line older than this before his message is not what he answered
+ASKED_MIN = 30              # a AI Legion line older than this before his message is not what he answered
 SENTENCE = re.compile(r"[^\u3002\uff01!\uff1f?\uff1b;\n]+")
 
 
@@ -187,7 +187,7 @@ def _answered_rx() -> str:
 
 def authorized(prompt) -> bool:
     """Whether a job's request carries the user's own explicit instruction this turn (the "the user's words this turn" line, or the user's
- yes to the Tenth Legion question on the line after it, rule 7)."""
+ yes to the AI Legion question on the line after it, rule 7)."""
     said = " ".join(re.findall(owner.rx() + r" (?:" + i18n.pattern("patterns.outward.said_label") + r")[:\uff1a] ?(.*)", str(prompt or "")))
     asked = " ".join(re.findall(_answered_rx(), str(prompt or "")))
     return bool(explicit(said, i18n.t("prompts.outward.asked_q", asked=asked) if asked else ""))
@@ -207,7 +207,7 @@ def actions(task) -> list:
 
 
 def explicit(said, asked="") -> list:
-    """The clauses of the user's own words SAID that tell the agent to do it now; with ASKED (the Tenth Legion line he
+    """The clauses of the user's own words SAID that tell the agent to do it now; with ASKED (the AI Legion line he
  answered, rule 7) also his plain yes to the outward question in it."""
     out = []
     for c in CLAUSE.findall(str(said or "")):
@@ -220,7 +220,7 @@ def explicit(said, asked="") -> list:
 
 
 def question(asked) -> str:
-    """Rule 7: the outward question in Tenth Legion's line ASKED, "" when it asked none."""
+    """Rule 7: the outward question in AI Legion's line ASKED, "" when it asked none."""
     for q in QUESTION_S.findall(str(asked or "")):
         if ASK.search(q) and ASK_VERB.search(QUOTED.sub("", q)):
             return " ".join(q.replace("**", "").split()).strip("*-\uff1a ")
@@ -255,8 +255,8 @@ def covers(task, q) -> bool:
 
 
 def asked_before(said, chat=None) -> str:
-    """Rule 7: the Tenth Legion line just before his chat / voice message SAID in the chat log (within ASKED_MIN), "" if his
- message is not there. Read from the log itself, so Tenth Legion's own wording can never stand in for it."""
+    """Rule 7: the AI Legion line just before his chat / voice message SAID in the chat log (within ASKED_MIN), "" if his
+ message is not there. Read from the log itself, so AI Legion's own wording can never stand in for it."""
     want = re.sub(r"\s+", "", str(said or ""))
     if not want:
         return ""
@@ -277,7 +277,7 @@ def asked_before(said, chat=None) -> str:
 
 def refusal(task, said=None, waived="", asked="") -> str:
     """Why this dispatch must not go out, or "" when it may (no outward action, waived, his explicit words, or his
- yes to Tenth Legion's outward question ASKED that covers this very task, rule 7)."""
+ yes to AI Legion's outward question ASKED that covers this very task, rule 7)."""
     acts = actions(task)
     if not acts or (waived or "").strip() or explicit(said):
         return ""
@@ -298,7 +298,7 @@ def refusal(task, said=None, waived="", asked="") -> str:
 
 
 def lines(said=None, waived="", asked="") -> list:
-    """Prompt lines that let the agent check itself: his words this turn (with the Tenth Legion question they answer,
+    """Prompt lines that let the agent check itself: his words this turn (with the AI Legion question they answer,
  rule 7), or the dispatch's waiver."""
     out = []
     if str(said or "").strip():

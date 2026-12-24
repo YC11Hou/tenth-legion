@@ -43,7 +43,7 @@ RUNS = {"run", "call", "check_call", "check_output", "Popen", "system", "popen",
         "create_subprocess_shell"}
 MAX_SCRIPT = 400_000
 DEPTH = 3
-ADVICE = ("Blocked by Tenth Legion settingsguard: {what} opens System Settings on the user's screen. Permissions here are granted "
+ADVICE = ("Blocked by AI Legion settingsguard: {what} opens System Settings on the user's screen. Permissions here are granted "
           "from the command line only (with SIP off and `sudo -n`): `./tenthlegionctl fda --grant` for Full Disk "
           "Access of the service; for any other, back up TCC.db into the project's git-ignored state folder, then "
           "`sudo sqlite3 <TCC.db> \"insert or replace into access ...\"` or `tccutil reset <service> <client>`, "

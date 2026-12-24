@@ -4,7 +4,7 @@ the web page instead of the request sitting in a terminal nobody is watching.
 
 Jobs run with --dangerously-skip-permissions, so a dialog only appears for what that mode does not skip: Claude Code's
 built-in safety checks (a compound Bash command it cannot resolve: heredoc, `cd $VAR;...`, `sed -i`, `rm -rf`; writes
-to protected paths). Tenth Legion answers those itself:
+to protected paths). AI Legion answers those itself:
 
 0. Auto (approve on behalf): policy sorts a request into routine (allowed at once) or risky (RISKY: destroys what other agents or
  the history hold, or touches the system / credentials). The PermissionRequest hook answers routine ones with an
@@ -79,7 +79,7 @@ def _detail(tool, inp) -> str:
 
 
 def policy(tool, inp) -> tuple:
-    """(auto, why): whether Tenth Legion approves this request itself, and for a risky one the reason the user is asked."""
+    """(auto, why): whether AI Legion approves this request itself, and for a risky one the reason the user is asked."""
     tool = str(tool or "")
     if tool in ASK_TOOLS:
         return False, i18n.t("server.approval.asks")
@@ -144,12 +144,12 @@ def from_hooks(lines, since) -> dict | None:
 
 
 def auto_screen(ask) -> bool:
-    """Worker side: a dialog seen only on screen (no hook fired) that Tenth Legion presses Enter on itself."""
+    """Worker side: a dialog seen only on screen (no hook fired) that AI Legion presses Enter on itself."""
     return bool(ask) and ask.get("via") == "screen" and policy("", {"command": ask.get("detail") or ""})[0]
 
 
 def auto_key(ask) -> bool:
-    """Worker side: a held dialog Tenth Legion presses Enter on itself (routine screen-only dialog, or the safeguard notice)."""
+    """Worker side: a held dialog AI Legion presses Enter on itself (routine screen-only dialog, or the safeguard notice)."""
     return bool(ask) and (bool(ask.get("press")) or auto_screen(ask))
 
 

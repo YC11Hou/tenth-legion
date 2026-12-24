@@ -53,7 +53,7 @@ usage() {
   cat <<USAGE
 usage: tenthlegionctl voice <command>
   siri [token|rotate|shortcut]
-           iPhone entry ("Hey Siri, Tenth Legion"): shortcut = build the signed TenthLegion.shortcut (state/voicechat/) to add on the
+           iPhone entry ("Hey Siri, AI Legion"): shortcut = build the signed TenthLegion.shortcut (state/voicechat/) to add on the
            iPhone; rotate = new token (the old Shortcut stops working)
   deps     create voicechat/.venv (openWakeWord, onnxruntime, sounddevice) and fetch the hey_jarvis model
   check    test every part without listening: push-to-talk key (or wake model), microphone, service socket, TTS voice

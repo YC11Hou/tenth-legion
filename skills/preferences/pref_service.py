@@ -21,7 +21,7 @@ linked to the new one), so the history can be read back but only active rules re
  pref_service.py context --scope X [--scope Y]... # active rules for a decision, compact, with ids to cite
  pref_service.py render # rewrite PREFERENCES.md from the store
  pref_service.py import-md # one-time migration from the hand-written PREFERENCES.md
-Python 3.9 compatible (the Tenth Legion service imports it).
+Python 3.9 compatible (the AI Legion service imports it).
 """
 from __future__ import annotations
 

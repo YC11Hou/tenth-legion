@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Feature switches: heavy parts of Tenth Legion the user turns on and off with one tap (the wake phrase,
+"""Feature switches: heavy parts of AI Legion the user turns on and off with one tap (the wake phrase,
 ). Off ends everything that serves only that part; nothing is deleted.
 
 One row in FEATURES gives a feature its switch in Settings (all four forms), GET /api/features, POST /api/features/<key>
@@ -128,7 +128,7 @@ class Switches:
 
 
 def named(text):
-    """The feature a short typed order turns on or off, or None: such a message is Tenth Legion's own
+    """The feature a short typed order turns on or off, or None: such a message is AI Legion's own
  duty, never dispatched; the chat session runs the ctl (AGENTS.md)."""
     t = " ".join((text or "").split())
     if not t or len(t) > 60 or not re.search(i18n.pattern("patterns.features.verb"), t, re.I):

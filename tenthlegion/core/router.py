@@ -1,18 +1,18 @@
 # SPDX-License-Identifier: MIT
-"""Intent router: every chat message is sorted before it reaches the Tenth Legion chat session.
+"""Intent router: every chat message is sorted before it reaches the AI Legion chat session.
 
  duty -> the chat session (Timeline, reminders, message digests, preferences, quick answers)
  project -> the runtime dispatches it itself (dispatch.submit, or dispatch.follow into the job already on that
  topic); the chat session only hears that it happened, so it never takes project work on
 
 A message can be split: the duty part goes to the chat session, each project part to its project. tenthlegion-workspace
-is a project like any other: changes to Tenth Legion's own code go to its agent too. The project list comes from the one
+is a project like any other: changes to AI Legion's own code go to its agent too. The project list comes from the one
 routing table (dispatch/registry.py); live jobs come from dispatch. Deciding is one small model call (classify);
 messages that are plainly duty (slash commands, Timeline shorthand, Timeline details) skip it. When the classifier
 fails, the keyword table still dispatches a message that names a project; only the rest falls back to the chat
 session, whose tools cannot edit project folders anyway (core.claude.chat_settings).
 
-INITIATIVE (the Initiative module's home project) only holds what Tenth Legion does unasked in free time: a part sent
+INITIATIVE (the Initiative module's home project) only holds what AI Legion does unasked in free time: a part sent
 there goes to the dedicated project on the same topic unless his own words ask for initiative work; with no such project
 the message stays with the chat session, which is told to create one (gate_initiative).
 
@@ -23,10 +23,10 @@ them (new_part), and send carries out the same two steps as `dispatch.py new` + 
 dispatch.submit into it. A name the classifier cannot give validly keeps the part with the chat session, told to do
 those two steps itself.
 
-A split message reaches each project as its own part only, with a line saying which project (or Tenth Legion) has the rest
-(prompt). When the user's words hold work back for Tenth Legion itself ("align with me first", "don't dispatch jobhunt", "what does jobhunt have to do with it", "wrong dispatch"),
+A split message reaches each project as its own part only, with a line saying which project (or AI Legion) has the rest
+(prompt). When the user's words hold work back for AI Legion itself ("align with me first", "don't dispatch jobhunt", "what does jobhunt have to do with it", "wrong dispatch"),
 the held parts are not dispatched: the chat session gets them with a note to align with him first (held_back, Router.decide).
-Questions the user puts to Tenth Legion itself (facts, results, deadlines, "is it", "how long", "tell me") and choices that are the user's to
+Questions the user puts to AI Legion itself (facts, results, deadlines, "is it", "how long", "tell me") and choices that are the user's to
 make are never only passed on: the
 question sentences of every project part go to the chat session to be answered on the spot, a part that is nothing but
 questions is not dispatched at all, and the project work in a mixed part is still dispatched (questions, Router.decide).
@@ -80,10 +80,10 @@ def _p(name):
 CHAT_ONLY = re.compile(_p("chat_only"), re.I)
 INITIATIVE_WORDS = ("initiative",) + tuple(i18n.pattern("patterns.router.initiative_words").split("|"))
 NEW_TARGET = "NEW"                    # the classifier's project for work no project owns
-# His words keeping work with Tenth Legion itself: the whole message (no project named), or the projects named in HOLD_ONE.
+# His words keeping work with AI Legion itself: the whole message (no project named), or the projects named in HOLD_ONE.
 HOLD_ALL = (_p("hold_align"), _p("hold_talk_first"), _p("hold_your_view"), _p("hold_your_reading"), _p("hold_no_dispatch"),
             _p("hold_tenthlegion_first"), _p("hold_tenthlegion_handle"), _p("hold_talk_to_me"))
-MISROUTE = _p("misroute")   # about the routing itself: always Tenth Legion's, even when a project is named
+MISROUTE = _p("misroute")   # about the routing itself: always AI Legion's, even when a project is named
 NEG = "(" + i18n.pattern("patterns.router.neg") + ")"
 HOLD_ONE = (NEG + _p("hold_one_send"), _p("hold_one_part") + NEG + _p("hold_one_do"), _p("hold_one_unrelated"),
             _p("hold_one_not_its"))
@@ -95,12 +95,12 @@ HOLD_TOPIC = (_p("hold_align"), _p("hold_talk_first"), _p("hold_no_dispatch"),
               NEG + _p("topic_let_it"),
               _p("topic_wait_me"))
 HOLD_ALL += HOLD_TOPIC
-# Talking it through with Tenth Legion itself: his view asked, a table / plan / explanation wanted from Tenth Legion (not from a project).
+# Talking it through with AI Legion itself: his view asked, a table / plan / explanation wanted from AI Legion (not from a project).
 TALK = (_p("talk_discuss"), _p("talk_view"), _p("talk_table"), _p("talk_table_where"), _p("talk_table_fix"),
         _p("talk_explain"))
-# Handing it on in the same breath ("have jobhunt list a table"): not a talk with Tenth Legion, the classifier decides.
+# Handing it on in the same breath ("have jobhunt list a table"): not a talk with AI Legion, the classifier decides.
 DELEGATE = _p("delegate")
-# His criticism of Tenth Legion itself: Tenth Legion owns it; never passed on to whatever job shares a word with it.
+# His criticism of AI Legion itself: AI Legion owns it; never passed on to whatever job shares a word with it.
 CRITIC = (_p("critic_irresponsible"), _p("critic_your_fault"), _p("critic_talk_direct"), _p("critic_beyond_dispatch"),
           _p("critic_separate"), _p("critic_misdispatch"))
 # His go-ahead that ends a topic hold: "go do it / dispatch it / ok / do it like this"; a negated one ("don't go do it directly") is none.
@@ -110,13 +110,13 @@ TOPIC_HOLD_TTL_S = 90 * 60      # a topic hold he never lifted lapses this long 
 TOPIC_RECENT_S = 10 * 60        # jobs touched this shortly before "discuss it first" are the topic being held
 HOLDS_FILE = STATE_DIR / "router" / "holds.json"
 FILE_LOCK = threading.Lock()   # shared by every Router (one per conversation, core/convhub.py)
-# Questions he asks Tenth Legion itself. A sentence counts when, after its rhetorical tail tag is dropped, it still
+# Questions he asks AI Legion itself. A sentence counts when, after its rhetorical tail tag is dropped, it still
 # ends in a question mark / question particle, holds a question word or an A-not-A pair, or asks for the answer outright.
 ASK_TAG = _p("ask_tag")
 # A suggestion or a complaint said as a question ("...wouldn't that just work", "why is this so quiet"): not one to answer.
 ASK_RHETORIC = _p("ask_rhetoric")
 # A question placed after one of these is a job or a spec ("figure out when we leave tomorrow", "look at which project
-# fits"), or a doubt ("not sure whether it will clash"), not his question to Tenth Legion, unless it still ends in a question
+# fits"), or a doubt ("not sure whether it will clash"), not his question to AI Legion, unless it still ends in a question
 # mark or asks for the answer outright (ASK_MARKS[:2]).
 ASK_TASK = _p("ask_task")
 # An action inside a question sentence ("...why do you keep pausing, hurry and just do it"): the part is still dispatched, the question copied.
@@ -270,9 +270,9 @@ def explicit_initiative(text):
 
 
 def held_back(text, projects):
-    """What his words keep with Tenth Legion itself: (hold_all, {project names}). PROJECTS are registry rows; a project
+    """What his words keep with AI Legion itself: (hold_all, {project names}). PROJECTS are registry rows; a project
  counts by its name or an alias. A project-specific hold narrows a general one unless the message is about a
- wrong routing (MISROUTE), which is always Tenth Legion's."""
+ wrong routing (MISROUTE), which is always AI Legion's."""
     t = " ".join((text or "").lower().split())
     named = set()
     for p in projects:
@@ -288,13 +288,13 @@ def _flat(text):
 
 
 def talks_to_tenthlegion(text):
-    """His words talk it through with Tenth Legion itself (TALK) without handing it on to a project in the same breath."""
+    """His words talk it through with AI Legion itself (TALK) without handing it on to a project in the same breath."""
     t = _flat(text)
     return any(re.search(p, t) for p in TALK) and not re.search(DELEGATE, t)
 
 
 def criticises_tenthlegion(text):
-    """His words criticise Tenth Legion's own behaviour (CRITIC)."""
+    """His words criticise AI Legion's own behaviour (CRITIC)."""
     t = _flat(text)
     return any(re.search(p, t) for p in CRITIC)
 
@@ -315,7 +315,7 @@ def goes_ahead(text):
 
 
 def asks_tenthlegion(sentence):
-    """True when SENTENCE is a question for Tenth Legion to answer (ASK_MARKS), not a rhetorical tag or suggestion."""
+    """True when SENTENCE is a question for AI Legion to answer (ASK_MARKS), not a rhetorical tag or suggestion."""
     t = re.sub(ASK_TAG, "", " ".join((sentence or "").split()))
     t = t.rstrip("\u3001\uff0c,~ ")
     if not re.search(r"[\u4e00-\u9fffA-Za-z0-9]", t) or re.search(ASK_RHETORIC, t):
@@ -351,7 +351,7 @@ def brief_gaps(part):
 
 def plainly_duty(text, msg):
     """Messages that never need the classifier: commands, Timeline-details notes, Timeline shorthand, and anything
- said by voice (the user a spoken turn is one conversation with Tenth Legion, never cut up and sent to
+ said by voice (the user a spoken turn is one conversation with AI Legion, never cut up and sent to
  projects piecemeal; the chat session still dispatches what it decides is project work)."""
     if text.startswith("/") or msg.get("sender_id") == "timeline" or msg.get("forced_duty") or msg.get("channel") == "voice":
         return True
@@ -561,17 +561,17 @@ class Router:
 
     @staticmethod
     def hold_hint(hold_all, named):
-        """The chat session's note for work his words kept with Tenth Legion itself (rule 8 of the classifier)."""
+        """The chat session's note for work his words kept with AI Legion itself (rule 8 of the classifier)."""
         what = "any project" if hold_all else ", ".join(sorted(named))
         return (i18n.t("prompts.router.hold_hint", what=what))
 
     @staticmethod
     def ask_hint(asks, dispatched):
-        """The chat session's note for the questions he asked Tenth Legion itself."""
+        """The chat session's note for the questions he asked AI Legion itself."""
         quoted = " ".join(i18n.t("prompts.router.ask_quote", join=' '.join(q.split())) for q in asks)
         rest = ("The rest of that message was project work and was dispatched as usual; only these questions are "
                 "yours, " if dispatched else "Nothing of it was dispatched; ")
-        return (f"[Runtime router: {owner.ref()} asked Tenth Legion directly and wants the conclusion from you now: {quoted}. "
+        return (f"[Runtime router: {owner.ref()} asked AI Legion directly and wants the conclusion from you now: {quoted}. "
                 f"{rest}answer every one in this reply: look it up first, read-only (the project's files and records, "
                 f"dispatch.py status / tail <job> for a live job, mail, notes), then state the conclusion plainly. Never "
                 f"reply only that it was passed to an agent. When a question leaves a choice that is his to make (what "
@@ -672,7 +672,7 @@ class Router:
                        if s and 0 <= now - s <= TOPIC_RECENT_S]
             if touched:
                 recent.append((max(touched), j))
-        # The topic is the job touched last before his words, plus any Tenth Legion paused by hand meanwhile to wait for him.
+        # The topic is the job touched last before his words, plus any AI Legion paused by hand meanwhile to wait for him.
         picked = sorted(recent, key=lambda x: x[0])[-1:] + [x for x in recent if self.tenthlegion_paused(x[1])]
         for _, j in picked:
             if j["id"] not in jobs:
@@ -690,12 +690,12 @@ class Router:
 
     @staticmethod
     def tenthlegion_paused(job):
-        """A pause Tenth Legion made by hand to wait for him (manual, no --for, not the front gate): only he lifts it."""
+        """A pause AI Legion made by hand to wait for him (manual, no --for, not the front gate): only he lifts it."""
         p = job.get("paused") or {}
         return bool(p.get("manual")) and not p.get("for") and not p.get("gate")
 
     def held_paused(self, hold):
-        """Live jobs of a topic hold that Tenth Legion paused by hand for the discussion."""
+        """Live jobs of a topic hold that AI Legion paused by hand for the discussion."""
         try:
             live = self.live()
         except Exception:
@@ -768,7 +768,7 @@ class Router:
 
     def decide(self, msg, text):
         """{"duty": str, "work": [{project, follow, task, context, why}], "by": rule|hold|model|keyword|fallback,
- "hint": str}. A message his words keep with Tenth Legion as a whole skips the classifier (by "hold")."""
+ "hint": str}. A message his words keep with AI Legion as a whole skips the classifier (by "hold")."""
         if not self.cfg.get("router") or plainly_duty(text, msg):
             return {"duty": text, "work": [], "by": "rule"}
         try:
@@ -781,19 +781,19 @@ class Router:
             hold_all, named = False, set()
         topic, go = self.hold_get(msg), goes_ahead(text)
         if criticises_tenthlegion(text):
-            log.info("router: criticism of Tenth Legion itself, kept for Tenth Legion")
+            log.info("router: criticism of AI Legion itself, kept for AI Legion")
             if topic:
                 self.hold_touch(msg, topic)
             return {"duty": text, "work": [], "by": "talk", "hint": self.CRITIC_HINT, "asks": questions(text)[0]}
         if hold_all:
-            log.info("router: held for Tenth Legion by his words")
+            log.info("router: held for AI Legion by his words")
             if not re.search(MISROUTE, _flat(text)) and any(re.search(p, _flat(text)) for p in HOLD_TOPIC):
                 self.hold_open(msg, text, projects)
             asks = questions(text)[0]
             hint = "\n".join([self.hold_hint(True, named)] + ([self.ask_hint(asks, False)] if asks else []))
             return {"duty": text, "work": [], "by": "hold", "hint": hint, "asks": asks}
         if talks_to_tenthlegion(text) and not go:
-            log.info("router: a talk with Tenth Legion itself (view / table / plan), nothing dispatched")
+            log.info("router: a talk with AI Legion itself (view / table / plan), nothing dispatched")
             if topic:
                 self.hold_touch(msg, topic)
             return {"duty": text, "work": [], "by": "talk", "hint": self.TALK_HINT, "asks": questions(text)[0]}
@@ -835,7 +835,7 @@ class Router:
         if topic and go:
             for w in work:
                 if w.get("follow") and self.in_hold(w, topic):
-                    w["lift"] = True          # send lifts Tenth Legion's discussion pause once his words are in
+                    w["lift"] = True          # send lifts AI Legion's discussion pause once his words are in
             lifted = {w["follow"] for w in work if w.get("lift")}
             hint = "\n".join(x for x in (hint, self.go_hint(topic, [j for j in self.held_paused(topic)
                                                                       if j["id"] not in lifted])) if x)
@@ -858,13 +858,13 @@ class Router:
         if asks:
             work = [w for w in work if w not in pure]
             duty = "\n".join(x for x in [duty] + [q for q in asks if " ".join(q.split()) not in " ".join(duty.split())] if x)
-            log.info("router: %d question(s) kept for Tenth Legion, %d part(s) not dispatched", len(asks), len(pure))
+            log.info("router: %d question(s) kept for AI Legion, %d part(s) not dispatched", len(asks), len(pure))
         if named:
             held = [w for w in work if w["project"] in named]
             work = [w for w in work if w["project"] not in named]
             duty = "\n".join(x for x in [duty] + [w["task"] for w in held if w["task"] not in duty] if x)
             hint = "\n".join(x for x in (hint, self.hold_hint(False, named)) if x)
-            log.info("router: %s held for Tenth Legion by his words", ", ".join(sorted(named)))
+            log.info("router: %s held for AI Legion by his words", ", ".join(sorted(named)))
         thin = [(w, brief_gaps(w)) for w in work if brief_gaps(w)]
         if thin:
             work = [w for w in work if not brief_gaps(w)]
@@ -873,7 +873,7 @@ class Router:
             log.info("router: %s not dispatched, no %s", ", ".join(w["project"] for w, _ in thin),
                      "/".join(sorted({g for _, gs in thin for g in gs})))
         if not work:
-            duty = text          # nothing to dispatch: the whole message is Tenth Legion's
+            duty = text          # nothing to dispatch: the whole message is AI Legion's
         if asks:
             hint = "\n".join(x for x in (hint, self.ask_hint(asks, bool(work))) if x)
         return {"duty": duty, "work": work, "by": "model", "hint": hint, "asks": asks}
@@ -882,7 +882,7 @@ class Router:
         """Classifier down: nothing is dispatched, since nobody wrote the background / constraints / goal an agent needs (a keyword
  dispatch went out with none on). The message goes to the chat session; when it names a
  registered project (name, alias or route keyword; the Initiative home passes the same gate, projects his
- words HELD are skipped) the note says which, for Tenth Legion to understand and dispatch itself."""
+ words HELD are skipped) the note says which, for AI Legion to understand and dispatch itself."""
         try:
             hits = [p for p in dispatch.route(text) if p.get("registered", True) and p["name"] not in held]
         except Exception:
@@ -996,7 +996,7 @@ class Router:
 
     @staticmethod
     def others(part, decision, text):
-        """Who has the rest of a split message: the other projects (and Tenth Legion), by name only, never their words."""
+        """Who has the rest of a split message: the other projects (and AI Legion), by name only, never their words."""
         rows = list(dict.fromkeys(i18n.t("prompts.router.other_project", project=w['project']) for w in decision["work"] if w["project"] != part["project"]))
         duty = (decision.get("duty") or "").strip()
         if duty and " ".join(duty.split()) != " ".join(text.split()):
@@ -1083,7 +1083,7 @@ class Router:
 
 
 def candidates(rec, limit=4):
-    """Other targets to offer as one-tap reroute buttons: keyword matches first, then Tenth Legion itself."""
+    """Other targets to offer as one-tap reroute buttons: keyword matches first, then AI Legion itself."""
     taken = {h.get("project") for h in rec.get("hops") or []}
     out = []
     try:

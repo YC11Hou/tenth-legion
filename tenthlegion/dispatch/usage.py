@@ -4,7 +4,7 @@
 which RSS leaves out) grouped by owner, so the governor's verdict can be read against what is not an agent.
 
 On the governor ran 1 agent and held 4 on a 16 GB Mac; the live agents' trees were ~1.5 GB of
-the ~15 GB in use. The rest (CrossOver client, automation Chrome, Spotify, Tenth Legion's own chat lanes) is invisible to a
+the ~15 GB in use. The rest (CrossOver client, automation Chrome, Spotify, AI Legion's own chat lanes) is invisible to a
 per-job view, and freezing agents cannot win it back. Groups, first match wins:
  agent the process tree of a live dispatched job (worker, claude, MCPs, tests, browsers it started)
  frozen the same for a job the governor froze (SIGSTOP keeps its memory)
@@ -15,7 +15,7 @@ per-job view, and freezing agents cannot win it back. Groups, first match wins:
  apps the user's own apps (/Applications, ~/Applications), grouped by app
  system macOS itself
  other the rest
-`python3 usage.py [--json]` prints the table. Python 3.9 compatible (imported by the Tenth Legion service).
+`python3 usage.py [--json]` prints the table. Python 3.9 compatible (imported by the AI Legion service).
 """
 from __future__ import annotations
 

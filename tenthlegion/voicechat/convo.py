@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """One spoken conversation, the same on every ear: once started it keeps listening after
-each answer and only ends when the user dismisses Tenth Legion ("you may go", "dismissed", "end"...). Used by the Siri
+each answer and only ends when the user dismisses AI Legion ("you may go", "dismissed", "end"...). Used by the Siri
 Shortcut loop (channels/voice_channel.py), the phone call (web/call.py) and the Mac listener (listener.py).
 Pure stdlib, Python 3.9.
 """
@@ -25,7 +25,7 @@ def core(text):
 
 
 def dismissed(text):
-    """He is sending Tenth Legion away: a short utterance with a dismiss phrase in it (not a long sentence mentioning one)."""
+    """He is sending AI Legion away: a short utterance with a dismiss phrase in it (not a long sentence mentioning one)."""
     c = core(text)
     if not c or len(c) > 12 or any(q in c for q in QUESTION):
         return False

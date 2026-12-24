@@ -6,7 +6,7 @@ got) must rest on the original source read in this same turn: the conversation i
 iMessage) or the responsible agent's latest log. The main lane said "one step left, just tap approve and lane 1 will send the link
 sent" from the agent's own narration while the WhatsApp chat already held an error code and a resend request.
 
-Tenth Legion's own system is no outward matter (a reply on the App's false offline
+AI Legion's own system is no outward matter (a reply on the App's false offline
 banner and a message stuck on the phone, read from tenthlegion.log, was held for "needs to read WeChat" and a warning notice reached
 his chat): a status sentence about the App / Mac / logs / dispatched agents with no outside party in it is a `self`
 claim, satisfied by any read of this turn, local logs and files included; an outward claim still needs its original
@@ -36,7 +36,7 @@ HYPO = re.compile(CLAUSE + r"*(" + i18n.pattern("patterns.sourcecheck.hypo") + r
 # Hedges that state no fact ("not known yet"): removed so the rest of the sentence is judged alone.
 HEDGE = re.compile(i18n.pattern("patterns.sourcecheck.hedge"))
 # A capitalised name is a counterpart (Evelyn, Reyven), our own tools are not.
-TOOLS = (r"(?!(?:Claude|Tenth Legion|Python|Opus|Bash|Chrome|Safari|Git|Mac|Notes|Timeline|Discord|App|Outlook|Gmail|Google|"
+TOOLS = (r"(?!(?:Claude|AI Legion|Python|Opus|Bash|Chrome|Safari|Git|Mac|Notes|Timeline|Discord|App|Outlook|Gmail|Google|"
          r"Apple|WiFi|Wi|Graph|Canvas|VPN|Doubao|Whisper|Fable|Sonnet|Haiku|Base|Relay|Worker|Cloudflare|Xcode|"
          r"TestFlight|Simulator|Agent|Swift|Web|Link)\b)")
 # The other side as subject; "with / ask / to customer service" is us acting on it, he / she is as often the user or a family member.
@@ -46,7 +46,7 @@ CLAIM = [
     re.compile(COUNTER + CLAUSE + r"{0,10}?" + SAID),
     re.compile(i18n.pattern("patterns.sourcecheck.claim")),
 ]
-# Tenth Legion's own system as the subject; OUTSIDE = a party or matter outside it, which keeps a sentence outward.
+# AI Legion's own system as the subject; OUTSIDE = a party or matter outside it, which keeps a sentence outward.
 SELF = re.compile(i18n.pattern("patterns.sourcecheck.self"), re.I)
 NAMES = "|".join(re.escape(n) for n in localtz.setting("sourcecheck.contacts", []) or [] if n)   # people by name (config)
 OUTSIDE = re.compile(COUNTER + r"|" + i18n.pattern("patterns.sourcecheck.outside") + (r"|" + NAMES if NAMES else ""), re.I)
@@ -70,7 +70,7 @@ SHELL_READS = {
     "agent": re.compile(r"dispatch\.py\s+(tail|status)\s+J\d{8}-\d{6}-[0-9a-f]{4}|state/dispatch/J\d{8}-\d{6}-[0-9a-f]{4}\.(log|json)"
                        r"|state/evidence/|" + re.escape(str(localtz.setting("evidence_home", "state/evidence")).replace("~/", "", 1).rstrip("/")) + "/"),
 }
-# Local reads (logs, state, diagnostics) count for Tenth Legion's own status only; context/ (memory, notes) is no source.
+# Local reads (logs, state, diagnostics) count for AI Legion's own status only; context/ (memory, notes) is no source.
 LOCAL = re.compile(r"\.(log|jsonl?|txt|plist|db|sqlite|csv|out|err|tty|ips|crash)\b|tenthlegion/state/|/logs?/|Library/Logs|"
                    r"DiagnosticReports|crashlog\.py|tests/run\.py|\bgit\s+(log|show|diff|status)\b|\bps\s|\blsof\b|"
                    r"\blaunchctl\s+(list|print)\b|\bdevicectl\b|\blog\s+show\b|tenthlegionctl\s+(status|logs?|backlog|link|tz)\b|"
@@ -93,7 +93,7 @@ def claims(reply):
 
 
 def split(found):
-    """(outward, self): a claim naming Tenth Legion's own system and no outside party is about Tenth Legion itself."""
+    """(outward, self): a claim naming AI Legion's own system and no outside party is about AI Legion itself."""
     own = [c for c in found if SELF.search(c) and not OUTSIDE.search(c)]
     return [c for c in found if c not in own], own
 
@@ -136,7 +136,7 @@ def told(claim, known) -> bool:
 def missing(reply, tools, known=""):
     """None when REPLY states no status or this turn read its source; else {"claims", "need", "read"}. Outward claims:
  a reply that names a conversation channel needs a read of one of the channels it names (the agent's narration of
- a chat is not the chat), otherwise any outward source; a local read never counts. Claims about Tenth Legion itself: any
+ a chat is not the chat), otherwise any outward source; a local read never counts. Claims about AI Legion itself: any
  read of this turn, local logs and files included."""
     outward, own = split([c for c in claims(reply) if not (known and told(c, known))])
     got = reads(tools)
@@ -157,7 +157,7 @@ WHERE = ("WhatsApp: mcp__whatsapp__whatsapp_get_messages; WeChat: mcp__wechat__w
 def nudge(miss, last=False):
     quoted = "\n".join(f"- {c}" for c in miss["claims"][:5])
     if miss["need"] == ["local"]:
-        return ("[Runtime source check: your reply was NOT sent. It states how Tenth Legion's own system stands (App, Mac, "
+        return ("[Runtime source check: your reply was NOT sent. It states how AI Legion's own system stands (App, Mac, "
                 "logs, dispatched agents) but this turn read nothing. Read the log / state / agent record it rests on "
                 "(tenthlegion/state/logs/tenthlegion.log, python3 tenthlegion/dispatch/dispatch.py status / tail <job id>), then answer "
                 f"again from what you read; do not mention this check to {owner.ref()}.\n"

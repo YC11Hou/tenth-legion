@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Tenth Legion's live card, the way ChatGPT / Grok draw a turn: one fixed, foldable Thinking box, and the answer text below it.
+// AI Legion's live card, the way ChatGPT / Grok draw a turn: one fixed, foldable Thinking box, and the answer text below it.
 // A turn can hold several chains of thought at once: lanes answering in parallel (main session, spare1, spare2), the
 // subagents a lane started, the project agents it dispatched. Each chain is one tab in a bar on top of the box; the
 // reader's tab is kept while others write (a live tab breathes). Each lane has its own answer slot: text once shown
@@ -56,7 +56,7 @@ const Mind = (() => {
   function chains(t) {
     if (!t) return [];
     const { byId, of } = laner(t), slots = new Set(answers(t).map((a) => a.st.id)), ls = lanes(t);
-    const t0 = t.started - t.skew, root = t.actor || "Tenth Legion";
+    const t0 = t.started - t.skew, root = t.actor || "AI Legion";
     const out = ls.map((l) => {
       const list = t.steps.filter((s) => of(s) === l && !slots.has(s.id));
       return { key: "lane:" + l, label: ls.length > 1 ? laneName(l) : root, list, root, t0, lane: l,

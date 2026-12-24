@@ -32,9 +32,9 @@ export function apnsOrigin(env, tokenEnv) {
 
 export function notice(kind, since, env = {}) {
   // Wording from the Worker's vars (wrangler.toml HOST_OFFLINE_TEXT / HOST_BACK_TEXT), English by default.
-  const body = kind === "host_offline" ? (env.HOST_OFFLINE_TEXT || "Tenth Legion's Mac is offline")
-    : (env.HOST_BACK_TEXT || "Tenth Legion's Mac is back online");
-  return { aps: { alert: { title: "Tenth Legion", body }, "mutable-content": 1 }, k: kind, since };
+  const body = kind === "host_offline" ? (env.HOST_OFFLINE_TEXT || "AI Legion's Mac is offline")
+    : (env.HOST_BACK_TEXT || "AI Legion's Mac is back online");
+  return { aps: { alert: { title: "AI Legion", body }, "mutable-content": 1 }, k: kind, since };
 }
 
 // Returns the HTTP status (0 on a network error) and APNs' reason, if any.

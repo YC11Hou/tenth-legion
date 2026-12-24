@@ -38,7 +38,7 @@ footer .grow { flex: 1; }
 footer button { font: inherit; font-weight: 500; padding: var(--sp-2) var(--sp-4); border-radius: var(--r-l); border: var(--line-1) solid var(--line); background: var(--bg); color: var(--fg); cursor: pointer; }
 footer button.primary { background: var(--fg); color: var(--bg); border-color: var(--fg); }
 footer button[hidden] { display: none; }
-/* which AI runs Tenth Legion (aiconnect.js) */
+/* which AI runs AI Legion (aiconnect.js) */
 .ai-now { display: grid; gap: var(--sp-1); margin: 0 0 var(--sp-3); font-size: var(--fs-m); }
 .ai-now div { display: flex; gap: var(--sp-3); }
 .ai-now dt { color: var(--mute); min-width: 96px; }

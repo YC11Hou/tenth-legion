@@ -214,7 +214,7 @@ def alive(pid):
 
 
 def probe_service():
-    """The Tenth Legion service record (core/deploy.py service.json): its pid runs and its code reloader beats."""
+    """The AI Legion service record (core/deploy.py service.json): its pid runs and its code reloader beats."""
     st = jread(STATE.parent / "service.json")
     if not st:
         return False, "no service.json (service not started with core/deploy.py yet)"

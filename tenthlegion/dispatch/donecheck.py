@@ -16,7 +16,7 @@ verify(text, about) is the shared gate. A text that claims completion passes onl
  all items for "all / everything done", verified with such a proof; items a page lists as still open join the matter;
 3. an errand claim (a matter, or a request that is an errand) rests on at least one passing proof, not a sentence.
 Callers: supervise.self_done (acceptance), blocked.settle_with (closing a record), pending.settle / apply_verdicts
-(closing a held step), core/chat.check_done (Tenth Legion's reply). A failure sends the job back / keeps the record open /
+(closing a held step), core/chat.check_done (AI Legion's reply). A failure sends the job back / keeps the record open /
 holds the reply.
 CLI: donecheck.py shot IMG [IMG2] judge one screenshot (two reads >=3 s apart: also whether the page had settled)
  donecheck.py text FILE|- run verify on a relay
@@ -322,7 +322,7 @@ def missing_line(res) -> str:
 
 
 def nudge(res) -> str:
-    """What Tenth Legion's own reply is told when it says done without a verified proof."""
+    """What AI Legion's own reply is told when it says done without a verified proof."""
     probs = "\n".join(f"- {p}" for p in res["problems"][:6])
     return (i18n.t("prompts.donecheck.nudge", probs=probs, resolve=Path(matters.__file__).resolve()))
 

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
-"""Drills of the notices other tools send Tenth Legion: `dispatch.py run... --drill`.
+"""Drills of the notices other tools send AI Legion: `dispatch.py run... --drill`.
 
-A tool that tells Tenth Legion something by dispatching a job (publish-mcp's daily login check: a lost Bilibili / X login
+A tool that tells AI Legion something by dispatching a job (publish-mcp's daily login check: a lost Bilibili / X login
 becomes a re-login job) can rehearse that path for real: the same command, the same gates (handed_brief), only the
 last step differs. Nothing starts, nothing reaches the chat or the user; the notice is kept as one receipt line in
 `<state>/drills.jsonl`, marked as a drill, so a drill proves the notice arrived. `dispatch.py drills [--last N]` reads them.

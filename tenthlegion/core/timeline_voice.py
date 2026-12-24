@@ -43,7 +43,7 @@ ACTIVITY_DIR = STATE_DIR / "voicechat" / "activity"
 POLL_S = 30
 BREAK = timedelta(minutes=10)         #: his messages this far apart (or more) are separate stretches
 END_GRACE = timedelta(minutes=3)      # a closed conversation pauses the row only after this long without a word
-ANCHOR_S = 120                        # a pointer move this soon after a message (brain / Tenth Legion acting on it) anchors it
+ANCHOR_S = 120                        # a pointer move this soon after a message (brain / AI Legion acting on it) anchors it
 FRESH_S = 30                          # an activity file not rewritten this long belongs to a process that is gone
 CHAT_TAIL = 400_000                   # bytes of chat.jsonl read each round (the newest ~15 min; older ones are kept in state)
 MSG_KEEP = 200                        # characters of each message kept in state (enough to judge relevance)
@@ -52,7 +52,7 @@ RELEVANT = re.compile(r"(?i:\bQ\s*\d)|" + i18n.pattern("patterns.timeline_voice.
 
 
 def relevant(text):
-    """Whether a spoken line is about the work itself (a question, reading / solving it), not chatter about Tenth Legion."""
+    """Whether a spoken line is about the work itself (a question, reading / solving it), not chatter about AI Legion."""
     from voicechat import focus
     return bool(RELEVANT.search(text or "")) or focus.part_for(text) is not None
 
@@ -186,7 +186,7 @@ def apply(doc, header, name, want, written):
     day = tl_service.find_day(doc, header)
     bound = next((r for r in day.rows if same_row(r, name)), None)
     if bound is not None and bound.status == "done":
-        raise tl_service.ActionError(f"row done: {name}")     # closed ● (by him / Tenth Legion): never reopened by us
+        raise tl_service.ActionError(f"row done: {name}")     # closed ● (by him / AI Legion): never reopened by us
     done = [dict(w) for w in written]
     for k, w in enumerate(want):
         if k < len(done):

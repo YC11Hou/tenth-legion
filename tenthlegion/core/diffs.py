@@ -2,7 +2,7 @@
 """File-change diffs for the execution trace, Claude-Code style: + lines (green) and - lines (red) with line numbers.
 
 One place builds them: core.stream.StreamMapper calls diff when an Edit / MultiEdit / Write / NotebookEdit call
-returns, so Tenth Legion's own turns and every dispatched agent's job trace (web/jobs.py maps job logs with the same mapper)
+returns, so AI Legion's own turns and every dispatched agent's job trace (web/jobs.py maps job logs with the same mapper)
 carry the same diff; web/exectrace.py stores it on the step, static/js/diff.js draws it collapsed, tap to expand.
 
 Shape: {"add": n, "del": n, "new": bool, "cut": lines left out, "hunks": [{"o": old start, "n": new start,

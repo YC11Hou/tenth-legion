@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// A phone call with Tenth Legion (web/call.py): the phone is only a microphone and a speaker. The mic streams as 8 kHz mu-law
-// (8 KB/s: the phone-to-Mac leg can be as slow as 9 KB/s) over one WebSocket; the Mac cuts utterances, runs Whisper, talks to Tenth Legion and sends its voice back as AAC.
+// A phone call with AI Legion (web/call.py): the phone is only a microphone and a speaker. The mic streams as 8 kHz mu-law
+// (8 KB/s: the phone-to-Mac leg can be as slow as 9 KB/s) over one WebSocket; the Mac cuts utterances, runs Whisper, talks to AI Legion and sends its voice back as AAC.
 // Barge-in is decided here, on the phone's own level meter, so playback stops the instant he speaks (no round trip).
 // Opened by the Call button beside the mic, or by /#call (the the wake phrase Shortcut opens that). Uses app.js globals: $, toast.
 "use strict";
@@ -83,7 +83,7 @@ const Call = (() => {
     ws.onclose = () => { if (open) { state(t("ui.call.reconnecting"), "err"); setTimeout(() => open && connect(), 1500); } };
   }
 
-  // Tenth Legion's voice comes as one binary message: "JVA1", 4-byte JSON length, JSON, AAC bytes (web/call.py frame_audio).
+  // AI Legion's voice comes as one binary message: "JVA1", 4-byte JSON length, JSON, AAC bytes (web/call.py frame_audio).
   function unframe(buf) {
     const v = new DataView(buf), n = v.getUint32(4), meta = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, n)));
     return { ...meta, bytes: buf.slice(8 + n) };
@@ -163,7 +163,7 @@ const Call = (() => {
     const a = out.shift();
     if (!a) {
       if (playing !== null) { playing = null; send({ type: "playing", on: false }); if (open && !pending) state(t("ui.call.listening"), "listen"); }
-      if (bye && !pending) hangup();          // he dismissed Tenth Legion: hang up once the goodbye is said
+      if (bye && !pending) hangup();          // he dismissed AI Legion: hang up once the goodbye is said
       return;
     }
     const s = ctx.createBufferSource();

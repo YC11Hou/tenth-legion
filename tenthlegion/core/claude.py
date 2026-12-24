@@ -79,7 +79,7 @@ def project_roots(workspace):
 
 
 def denied_paths(workspace):
-    """Where the chat session's file tools may not write: every project folder, and this workspace except Tenth Legion's
+    """Where the chat session's file tools may not write: every project folder, and this workspace except AI Legion's
  own data (guard.TENTHLEGION_DATA; its code is the tenthlegion-workspace agent's work)."""
     from guard import TENTHLEGION_DATA     # the only workspace paths the chat session's file tools write
     ws = Path(os.path.realpath(workspace))
@@ -99,7 +99,7 @@ def denied_paths(workspace):
 
 
 def chat_settings(workspace):
-    """--settings JSON for the chat stream: permission rules that deny its file tools everywhere except Tenth Legion's own
+    """--settings JSON for the chat stream: permission rules that deny its file tools everywhere except AI Legion's own
  data (structural: the tools simply fail there), plus the dispatch guard as a PreToolUse hook (the last check, which
  also covers Bash) and the cross-lane send ledger (dispatch/sendguard.py). Deny rules hold under bypassPermissions."""
     hook = {"type": "command", "command": f"{shlex.quote(sys.executable)} {shlex.quote(str(GUARD))}", "timeout": 20}
@@ -153,6 +153,16 @@ class ClaudeRunner:
             cmd += ["--strict-mcp-config"]
         return cmd
 
+    def whole(self, cwd, system_prompt, session_id) -> tuple:
+        """(SYSTEM_PROMPT with the project's key-file table whole, the environment that tells its hook so): the chat and the
+ heartbeat meet a subject in talk, not in a file. Another AI reads the table its own way (ai/request.py in_parts)."""
+        try:
+            from . import keyrows
+        except ImportError:                                  # the public version has no such table
+            return system_prompt, {}
+        native = ai.bin("chat", self.cfg.get("claude_bin", "claude")) != str(ai.ENTRY / "chat")
+        return keyrows.carry(cwd or self.cfg["workspace"], system_prompt, session_id) if native else (system_prompt, {})
+
     def run(self, prompt, cwd, system_prompt=None, session_id=None, resume=False,
             timeout_min=60, strict_mcp=False, on_tick=None, brief=False):
         import wechatguard
@@ -162,11 +172,12 @@ class ClaudeRunner:
         sendguard.merge(hooks, sys.executable)
         import submodel
         submodel.merge(hooks, sys.executable)
+        system_prompt, carried = self.whole(cwd, system_prompt, session_id)
         # niced with all it starts, as agents are: a heartbeat step's WeChat scan took a whole core at normal priority (2026-12-16)
         cmd = [*NICED, *self.base_cmd(system_prompt, session_id, resume, strict_mcp, cwd), prompt, "--effort", "medium", "--output-format", "json",
                "--settings", json.dumps({"hooks": hooks})]
         log.info("claude start cwd=%s resume=%s session=%s prompt=%r", cwd, resume, session_id, prompt[:80])
-        proc = subprocess.Popen(cmd, cwd=cwd, env={**claude_env(), **submodel.env(), **(tokens.brief_env() if brief else {})}, stdin=subprocess.DEVNULL,
+        proc = subprocess.Popen(cmd, cwd=cwd, env={**claude_env(), **carried, **submodel.env(), **(tokens.brief_env() if brief else {})}, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         deadline = time.time() + timeout_min * 60
         out_holder = {}
@@ -242,6 +253,7 @@ class ClaudeStream:
         if session_id and resume:
             import accountswitch
             switch = bool(accountswitch.flags(cwd or runner.cfg["workspace"], session_id, "chat"))
+        system_prompt, carried = runner.whole(cwd, system_prompt, session_id)
         cmd = ai.Call(model=runner.cfg["model"], system=system_prompt or "", tools=None,
                       session="" if resume else session_id, resume=session_id if resume else "", switch=switch,
                       streaming=True, lines=True, partial=True, persist=persist,
@@ -250,7 +262,7 @@ class ClaudeStream:
         self.native = program != str(ai.ENTRY / "chat")     # Claude Code itself; another AI raises a turn in ai/shim.py
         from . import ctxbudget
         import submodel
-        env = {**claude_env(), **ctxbudget.env(chat=True), **submodel.mod_env(),
+        env = {**claude_env(), **carried, **ctxbudget.env(chat=True), **submodel.mod_env(),
                "CLAUDE_CODE_SUBAGENT_MODEL": self.subagent_model,
                "DISPATCH_FROM_CHAT": "1"}   # dispatch.py asked_now: what it dispatches here is the user's own
         log.info("claude stream start cwd=%s resume=%s session=%s", cwd, resume, session_id)

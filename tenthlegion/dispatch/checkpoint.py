@@ -17,7 +17,7 @@ look itself is overseer/looks.py.
 4. late: a stage whose time is up, counted only while the job really ran, is for looks.py to ask about.
 
  checkpoint.py add STAGE IMAGE|FILM... [--note T] | wait | due STAGE "YYYY-MM-DD HH:MM" --why T | show [JOB]
- checkpoint.py on JOB | off JOB --why T Tenth Legion only: put a live job under the contract, or take it out
+ checkpoint.py on JOB | off JOB --why T AI Legion only: put a live job under the contract, or take it out
 All state is STORE/index.json under one lock, changed only by edit. Python 3.9 compatible.
 """
 from __future__ import annotations
@@ -186,7 +186,7 @@ def joined(job, text) -> str:
 
 
 def switch(job, on, why="", now=None) -> bool:
-    """Tenth Legion's own correction of 1. True when something changed."""
+    """AI Legion's own correction of 1. True when something changed."""
     now = now or time.time()
 
     def go(d):
@@ -454,7 +454,7 @@ def main(argv=None) -> int:
             print(show(a.job))
         else:
             if me:
-                raise Refused("only Tenth Legion puts a job under the contract or takes it out")
+                raise Refused("only AI Legion puts a job under the contract or takes it out")
             import dispatch
             job = dispatch.read_job(a.job)
             if switch(job, a.cmd == "on", a.why) and a.cmd == "on" and job["status"] in dispatch.LIVE:

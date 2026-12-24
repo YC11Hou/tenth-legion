@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Draft check: drafts Tenth Legion wrote follow the matter, and go once they are sent, replaced or settled.
+"""Draft check: drafts AI Legion wrote follow the matter, and go once they are sent, replaced or settled.
 
 (the reminder check's rule applied to
 mail). Three stale drafts sat in Gmail's Drafts: an older version Outlook had since replaced, an empty reply
@@ -16,13 +16,13 @@ headers):
  a notice mail and the window it left saved an empty reply into Gmail's Drafts. Rule 8 below denies
  composing in Apple Mail by AppleScript at the source; mail is written only through the mail MCP (Graph).
 
-1. Ledger (Outlook, only Tenth Legion's own): a PostToolUse hook on the mail MCP's create / reply / update tools, in every
- dispatched agent and chat lane, records the draft id and the time Tenth Legion last wrote it (`touched_at`). Drafts made
+1. Ledger (Outlook, only AI Legion's own): a PostToolUse hook on the mail MCP's create / reply / update tools, in every
+ dispatched agent and chat lane, records the draft id and the time AI Legion last wrote it (`touched_at`). Drafts made
  before the ledger are adopted once by `adopt` (their id stands in a Claude Code transcript's mail tool call).
 2. Outlook rules, read through the mail MCP itself: a ledger draft is deleted when
- a message of its thread (same conversation, or same subject and a shared recipient) was sent after Tenth Legion last
+ a message of its thread (same conversation, or same subject and a shared recipient) was sent after AI Legion last
  wrote it, when a newer draft of the same mail exists, or when the fixed checks of remindcheck (lock entry, abandon
- abandoned, matters verified) end its matter. A draft changed after Tenth Legion's last write (he edited or scheduled it)
+ abandoned, matters verified) end its matter. A draft changed after AI Legion's last write (he edited or scheduled it)
  is his and never touched again; nothing outside the ledger is touched.
 3. Gmail rules (Apple Mail's Gmail Drafts, read from the Envelope Index, never Exchange / institutional mailboxes): a draft from
  the Outlook address (the linked view of an Outlook draft, 1a) is never touched here; a reply with no text of its own

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Credential-trial wording gate: no account-login dispatch asks an agent to try credentials.
 
-Once Tenth Legion told an account-login job to list candidate passcodes built a few ways and try them one by
+Once AI Legion told an account-login job to list candidate passcodes built a few ways and try them one by
 one at a login page. The model's cyber safeguard flagged it, fell the session back to an older model, and the
 flagged text kept firing on every later turn: the chat session, spare1 and that job stayed on the fallback all night.
 The user asked for the sentence that caused it to be found and handled. So the wording is stopped at the source: a run /

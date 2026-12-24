@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Safe redeploy of the Tenth Legion service (ai.tenthlegion.bot): changed code goes live by itself, is read back, and rolls back.
+"""Safe redeploy of the AI Legion service (ai.tenthlegion.bot): changed code goes live by itself, is read back, and rolls back.
 
 Once a dispatched agent fixed Timeline code and reported "the new logic needs a service restart, I did
 not restart it"; a one-off script (state/deferred_restart.sh) restarted it much later. The rule since: restart it

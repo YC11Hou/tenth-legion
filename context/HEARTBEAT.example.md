@@ -17,7 +17,7 @@ If `python3 tenthlegion/core/localtz.py now` shows an hour inside `heartbeat.qui
 1. Reminders due today or tomorrow.
 2. Today's plan from the time log, when the user keeps one (`python3 skills/timeline/tl_ops.py check`).
 
-## Step 4: What Tenth Legion did by itself
+## Step 4: What AI Legion did by itself
 
 Run `python3 tenthlegion/initiative/initiative.py report` and put its output, if any, unchanged at the end of the report.
 

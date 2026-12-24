@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Push filter: which of Tenth Legion's own lines reach his chat, decided in one place.
+"""Push filter: which of AI Legion's own lines reach his chat, decided in one place.
 
 the user ("why send me so many error messages"): within 16 minutes the chat got queued / started
 notices, three identical "Codex quota used up, waiting for you" failures, a public-gate refusal and an overseer
@@ -8,8 +8,8 @@ autopush send goes through gate first:
 
 1. PROCESS lines (queued, started, paused, resumed, pushed on by the patrol, a step taken back, the public gate, over
  the expected time) never reach the chat; they are kept in state/quiet/held.jsonl and tenthlegion.log.
-2. FAILURE lines (Tenth Legion could not do a step, the patrol could not push a job, a push failed, a usage limit, a
- background task that failed) never reach the chat either: Tenth Legion takes them up itself; a step that truly needs him
+2. FAILURE lines (AI Legion could not do a step, the patrol could not push a job, a push failed, a usage limit, a
+ background task that failed) never reach the chat either: AI Legion takes them up itself; a step that truly needs him
  reaches him through its own template (a blocked channel, a step for him), never as a failure (2026-12-21 replay: six
  lines said "waiting for you" and "not yours to handle" at once). conclude stays for callers that need one sentence.
 3. RESULT lines (a background task finished, a held step done, a reminder deleted) go out without paths, ids,
@@ -49,7 +49,7 @@ PROCESS = ("server.gov.held_start", "server.gov.room", "server.gov.paused", "ser
            "server.blocked.redeleted", "server.draft.gmail_again", "server.backlog.stalled",
            # 2026-12-21 sweep: what the governor, pending, later, checkpoints and the job panel say about their own work
            "server.gov.overdue_line", "server.gov.heavy_line", "server.gov.unhold_line", "server.gov.requeued",
-           "server.gov.revoke_line", "server.gov.emergency_line", "server.gov.front_line", "server.gov.gate_told",
+           "server.gov.revoke_line", "server.gov.emergency_line", "server.gov.swollen", "server.gov.log_scan", "server.gov.front_line", "server.gov.gate_told",
            "server.governor.throttled", "server.governor.ended_frozen", "server.pending.same_question",
            "server.pending.decide", "server.pending.release", "server.pending.entrusted", "server.pending.authorized",
            "server.pending.decide_again", "server.pending.decide_held", "server.pending.own_code",
@@ -208,7 +208,7 @@ _moved: dict = {}               # (title, stage) -> when its later time was last
 _unasked: dict = {}             # channel of a block whose own words say he is not needed -> when it was held
 REVIEW_ID = re.compile(r"(?<![0-9A-Za-z])C\d{3,4}(?![0-9A-Za-z])|\b[QPRS]\d{8}-\d{1,6}(?:-[0-9a-f]{0,4})?(?![0-9a-f])"
                        r"|\bJ\d{8}-(?:\d{6}-[0-9a-f]{4}\b)?|(?<![0-9A-Za-z])P\d{1,3}(?![0-9A-Za-z])|\bK-[a-z]+-\d+\b")     # labels (review, receipt, job, rule): go alone
-RULE_ID = re.compile(r"(?<![0-9A-Za-z])(?:P\d{1,3}|K-[a-z]+-\d+|R\d{1,3})(?![0-9A-Za-z])")     # a rule's number: Tenth Legion's
+RULE_ID = re.compile(r"(?<![0-9A-Za-z])(?:P\d{1,3}|K-[a-z]+-\d+|R\d{1,3})(?![0-9A-Za-z])")     # a rule's number: AI Legion's
 LONG_ID = re.compile(r"(?<![\d.,:/\-])\d{7,}(?![\d.,:/\-])")     # a bare catalogue / photo id (40360320)
 MEDIA = re.compile(r"^\s*!?\[[^\]]*\]\((?:(?:rich:|file:|https?:|/)[^()\s]*|<(?:file:|https?:|/)[^<>\n]+>)\)\s*$")       # a line that is a picture or a file
 SENTENCE = re.compile(r"[^\u3002\uff1b\uff1f\uff01;\n]*(?:[\u3002\uff1b\uff1f\uff01;\n]|$)")
@@ -250,7 +250,7 @@ def smooth(text: str, inner: bool = False) -> str:
         kept = []
         for n, part in enumerate(clauses(sent)):
             bare = REVIEW_ID.sub("", re.sub(r"[\uff08(][^\uff08\uff09()]*[\uff09)]", "", part))
-            if inner and _heard("patterns.quiet.for_tenthlegion").search(part):    # Tenth Legion's own to-do 
+            if inner and _heard("patterns.quiet.for_tenthlegion").search(part):    # AI Legion's own to-do 
                 kept, cut_short = [], True
                 break
             hit = TECH.search(bare) or LONG_ID.search(bare)
@@ -306,7 +306,7 @@ def told(key: str, fields: dict, text: str, source: str, now: float):
         keep(text, source, "process", key, why="its own words say he is not needed")
         return None
     if key.startswith("server.pending.") and re.search(i18n.heard("patterns.quiet.his_command"), text):
-        keep(text, source, "process", key, why="asks him to run a command: Tenth Legion decides")
+        keep(text, source, "process", key, why="asks him to run a command: AI Legion decides")
         return None
     if key in ("server.looks.moved", "server.promise.late", "server.promise.late_nobody"):
         piece = (key[:13], fields.get("title", fields.get("what", "")).strip(), fields.get("stage", "").strip())
@@ -323,7 +323,7 @@ def gate(text: str, source: str = "", now: float | None = None):
     if kind == "push":
         return text
     if kind == "result" and key == "server.longrun.line" and fields.get("get", "").strip() in FAILED_MARKS:
-        keep(text, source, "failure", key, why="a background task that failed is taken up by Tenth Legion")
+        keep(text, source, "failure", key, why="a background task that failed is taken up by AI Legion")
         return None
     now = time.time() if now is None else now
     if kind == "told":                      # a later time or a question for him goes out, without ids (12/21 replay)
@@ -336,7 +336,7 @@ def gate(text: str, source: str = "", now: float | None = None):
     if kind == "result" and key == "server.pending.duty_done":     # one whole sentence to him (a cut-off stub)
         body = text.split("\uff1a", 1)[-1]
         if all(_heard("patterns.quiet.for_tenthlegion").search(x) for x in [y for y in SENTENCE.findall(body) if y.strip()] or [body]):
-            keep(text, source, "process", key, why="only Tenth Legion's own work in it")      # 
+            keep(text, source, "process", key, why="only AI Legion's own work in it")      # 
             return None
         text = _heard("patterns.quiet.him").sub(lambda m: "you" if m.group(0).isascii() else "\u4f60", whole(text))
     if kind == "result":                    # a result goes out, without the paths and ids the panel keeps
@@ -348,7 +348,7 @@ def gate(text: str, source: str = "", now: float | None = None):
         keep(text, source, kind, key)
         return None
     first_time(cause(key, fields, text), now)        # its cause stays on record for `list`
-    keep(text, source, kind, key, why="Tenth Legion handles it; only a step of his own is told")
+    keep(text, source, kind, key, why="AI Legion handles it; only a step of his own is told")
     return None
 
 
@@ -393,7 +393,7 @@ def report(job: dict, text: str, now: float | None = None):
     if why[0] == "account":
         keep(text, "dispatch", "process", "account", why="goes on by itself on the account signed in now")
         return None
-    if why[0] == "quota":                   # the plan warnings tell him; a stopped job is Tenth Legion's
+    if why[0] == "quota":                   # the plan warnings tell him; a stopped job is AI Legion's
         first_time(hashlib.sha1(f"quota:{owner(job)}".encode()).hexdigest()[:16], now)
         keep(text, "dispatch", "failure", "quota", why="usage limit: continued once it is back or on another AI")
         return None
@@ -403,7 +403,7 @@ def report(job: dict, text: str, now: float | None = None):
 
 def idle(out: str, text: str) -> str:
     """Why a finished report's digest OUT is not for him, or "": no conclusion in it at all,
- or a step not done yet whose next move the report gives to Tenth Legion alone."""
+ or a step not done yet whose next move the report gives to AI Legion alone."""
     body = [l for l in out.splitlines()[1:] if l.strip() and not l.lstrip().startswith(("![", "["))]
     words = re.sub(r"[\uff08(][^\uff08\uff09()]*[\uff09)]|\W", "", "".join(body))
     if body and len(words) <= 4:        # a heading alone still says what it is
@@ -411,13 +411,13 @@ def idle(out: str, text: str) -> str:
     his = _heard("patterns.quiet.his_step")
     if (_heard("patterns.quiet.unfinished").search(" ".join(body)) and not his.search(re.sub(r"\u300c[^\u300d]*\u300d?", "", out))
             and any(_heard("patterns.quiet.for_tenthlegion").search(l) for l in text.splitlines() if l.lstrip().startswith(("#", "*")))):
-        return "not done yet and Tenth Legion's own to take on"
+        return "not done yet and AI Legion's own to take on"
     return ""
 
 
 def his_steps(lines: list, say=None) -> list:
     """The LINES of a report that ask something of him, each through SAY (smooth: without ids); one the report gives to
- Tenth Legion is not his."""
+ AI Legion is not his."""
     say = say or (lambda l: smooth(l, inner=True))
     return [say(re.sub(r"^\s*(?:[-*]|\d+[.)])\s*|\*+", "", l)) for l in lines
             if _heard("patterns.quiet.his_step").search(re.sub(r"\u300c[^\u300d]*\u300d?", "", l)) and not MEDIA.match(l)
@@ -426,7 +426,7 @@ def his_steps(lines: list, say=None) -> list:
 
 def digest(text: str) -> str:
     """A finished job's report as it reaches him (/ 18:47: whole reports with receipts, commits, test
- names, script names and Tenth Legion's own to-dos): its heading, its opening conclusion without detail, any line that
+ names, script names and AI Legion's own to-dos): its heading, its opening conclusion without detail, any line that
  asks him himself, and its pictures and files; the Agent panel and the job record keep the whole report."""
     lines = (text or "").splitlines()
     head = next((i for i, l in enumerate(lines) if l.strip()), None)
@@ -447,7 +447,7 @@ def digest(text: str) -> str:
             l = re.sub(r"^\s*(?:[-*]|\d+[.)])\s+", "", l.strip())
             if l and not MEDIA.match(l):
                 words += ("" if not words or re.search(r"[\u3002\uff1b\uff1a:\uff01\uff1f.!?]$", words) else "\uff1b") + l
-        words = re.sub(r"\*+|__|`", "", words.split("\U0001f50e")[0]).strip()      # the supervisor's note is Tenth Legion's
+        words = re.sub(r"\*+|__|`", "", words.split("\U0001f50e")[0]).strip()      # the supervisor's note is AI Legion's
         if (not words or para[0].lstrip().startswith(("#", "|", "-", "\U0001f50e")) or re.match(r"^\d+[.)]\s", para[0].strip())
                 or _heard("patterns.quiet.preamble").match(words)):
             continue

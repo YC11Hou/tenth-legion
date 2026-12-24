@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PAGES = ("job", "chat", "tour")     # the agent's terminal, the chat with its panel, then every screen on one sheet
 SLICES = 4                          # the tall sheet is read in this many pieces, else its screens are stamps
-NAMES = ("Tenth Legion",)
+NAMES = ("AI Legion",)
 
 
 def showcase():

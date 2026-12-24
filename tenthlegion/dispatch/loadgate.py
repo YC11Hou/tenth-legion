@@ -205,7 +205,7 @@ def width_room(snap, per) -> int:
 def judge(hits, snap, command="") -> str | None:
     """Denial reason for HITS on the Mac SNAP, or None when it can take them."""
     gov = _governor()
-    head = "Blocked by Tenth Legion load gate: this Mac now has " + describe(snap) + ". "
+    head = "Blocked by AI Legion load gate: this Mac now has " + describe(snap) + ". "
     cmd = command.strip() if len(command.strip()) <= 200 else "CMD"
     lock = (f"wait until the Mac has room: run it via `python3 {HERE / 'heavylock.py'} run -- sh -c {shlex.quote(cmd)}` "
             "with run_in_background: true (it queues until the governor's measures leave room, up to 10 min, one heavy "
@@ -264,7 +264,7 @@ def subagent_verdict(tool_input) -> str | None:
         why = gov.over(snap) or gov.mem_tight(snap, AGENT_NEED)
         if not why:
             return None
-        return ("Blocked by Tenth Legion load gate: this Mac now has " + describe(snap) + f" ({why}), so it cannot take "
+        return ("Blocked by AI Legion load gate: this Mac now has " + describe(snap) + f" ({why}), so it cannot take "
                 "another subagent (~0.6 GB and its own tool calls). Do this part yourself now or launch it once the "
                 f"load is down (`python3 {HERE / 'loadgate.py'} check` shows the Mac now).")
     except Exception as e:                       # noqa: BLE001

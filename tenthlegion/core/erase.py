@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""`tenthlegionctl erase-all`: delete all of this install's Tenth Legion data from this Mac and its relay. Cannot be undone.
+"""`tenthlegionctl erase-all`: delete all of this install's AI Legion data from this Mac and its relay. Cannot be undone.
 
  erase.py [--dry-run] [--confirm DELETE] [--without-relay] erase.py --check {"ok", "why"} for TenthLegion.app
 
@@ -68,7 +68,7 @@ def refusal(root=None) -> str:
 
 
 def entries(root: Path) -> tuple:
-    """(what Tenth Legion put there, what it did not)."""
+    """(what AI Legion put there, what it did not)."""
     mine, other = [], []
     for p in sorted(root.iterdir()):
         known = p.name in KNOWN or p.name.startswith(tuple(b + "." for b in BACKUPS)) or re.fullmatch(r"ai\.tenthlegion\.[\w.-]+\.plist", p.name)

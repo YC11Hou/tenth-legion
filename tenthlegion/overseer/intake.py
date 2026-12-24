@@ -2,7 +2,7 @@
 """Put every message of his and every job he caused into the matter it belongs to.
 
 run looks at his chat messages and the dispatched chains newer than the marks in meta.json. Once he has been quiet
-for QUIET_S and Tenth Legion has answered, one small model call sorts them all: a new matter (his words cut to the part on
+for QUIET_S and AI Legion has answered, one small model call sorts them all: a new matter (his words cut to the part on
 it, his concrete requirements), a supplement to an open one, or nothing to keep. Without an answer from the model
 (three failures or the day's allowance used) each new chain becomes its own matter from its acceptance checklist and
 the messages are listed as `loose`, so nothing disappears silently.
@@ -38,7 +38,7 @@ SCHEMA = {"type": "object", "properties": {"matters": {"type": "array", "items":
 
 
 def messages(since) -> list:
-    """Chat rows (his and Tenth Legion's) later than SINCE, oldest first, from the mirror log; the conversation logs fill in
+    """Chat rows (his and AI Legion's) later than SINCE, oldest first, from the mirror log; the conversation logs fill in
  when the mirror no longer reaches back that far."""
     web = ledger.state_dir() / "web"
     rows = ledger._lines(web / "chat.jsonl")
@@ -228,7 +228,7 @@ def request(opened, rows, mine, new) -> str:
     at = [i for i, r in enumerate(rows) if r["id"] in keep]
     near = {i + k for i in at for k in range(6)}        # each message with what was said right after it
     talk = "\n".join(f"[{r['id'] if r['id'] in keep else 'reply ' + r['id']}] {r['ts'][5:16]} "
-                     + (("HIM: " + r["text"][:1500]) if r["role"] == "user" else "Tenth Legion: " + r["text"][:500]) for i, r in enumerate(rows) if i in near or len(rows) <= 80)
+                     + (("HIM: " + r["text"][:1500]) if r["role"] == "user" else "AI Legion: " + r["text"][:500]) for i, r in enumerate(rows) if i in near or len(rows) <= 80)
     jobs = "\n".join(f"{j['id']} [{j['project']}] {j['created'][5:16]}{'' if j.get('origin') else ' (timed)'}{reason(j)} {' '.join((j.get('prompt') or '').split())[:400]}"
                      for j in new) or "(none)"
     return i18n.t("prompts.overseer.intake_request", items=items, talk=talk, jobs=jobs)

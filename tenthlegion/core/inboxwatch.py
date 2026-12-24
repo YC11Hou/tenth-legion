@@ -58,7 +58,7 @@ The hourly heartbeat alone is too slow for a message with a deadline.
 11. Already agreed (core/talks.py): when his own WeChat words settle that very time, the judge is told, the push says so
  and is a notice, unless the mail asks for something besides attending, confirming or replying.
 
-Python 3.9 compatible (imported by the Tenth Legion service).
+Python 3.9 compatible (imported by the AI Legion service).
 """
 from __future__ import annotations
 
@@ -604,8 +604,8 @@ def judge(item, cfg):
     if trip:                    #: never put a trip interview / test to the user as a choice
         request += ("\n" + trip + i18n.t("prompts.inboxwatch.trip_rule"))
     if item.get("security"):
-        request += ("\nChecked by the system: no Tenth Legion job running or ended in the last 2 h and no chat in that window "
-                    "touched this account, so it was not Tenth Legion's own operation.")
+        request += ("\nChecked by the system: no AI Legion job running or ended in the last 2 h and no chat in that window "
+                    "touched this account, so it was not AI Legion's own operation.")
     cmd =[ai.bin("judge", cfg["claude_bin"]), "-p", request, "--effort", "medium", "--model", (cfg.get("inbox_watch") or {}).get("model", MODEL),
            "--tools", "", "--strict-mcp-config", "--system-prompt", owner.fill(SYSTEM), "--no-session-persistence",
            "--disable-slash-commands", "--output-format", "json", "--json-schema", json.dumps(SCHEMA)]

@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: MIT
-"""A phone call with Tenth Legion (the user the phone is only a microphone and a speaker, everything else
-runs on the Mac, and it must be a real conversation: the user can cut in while Tenth Legion talks, Tenth Legion backchannels while the user speaks).
+"""A phone call with AI Legion (the user the phone is only a microphone and a speaker, everything else
+runs on the Mac, and it must be a real conversation: the user can cut in while AI Legion talks, AI Legion backchannels while the user speaks).
 
 The page (static/js/call.js) streams 16 kHz mono int16 PCM over a WebSocket (/api/voice/call) and plays what comes
 back. Here, per call: the room's noise floor and an Endpointer (voicechat/endpoint.py) cut each utterance out of the
 stream, Whisper (web/voice.py, the same worker hold-to-talk uses) turns it into text, the text goes into the shared
 conversation through the Voice channel exactly like a Siri turn (Voice.ask / Voice.next: quick line, progress,
-answer), and every line Tenth Legion says is synthesised with macOS `say` and sent back as AAC. Listening never stops:
-an utterance that starts while Tenth Legion is speaking is a barge-in, the page has already stopped the audio on its own
+answer), and every line AI Legion says is synthesised with macOS `say` and sent back as AAC. Listening never stops:
+an utterance that starts while AI Legion is speaking is a barge-in, the page has already stopped the audio on its own
 detector (no network round trip) and the server drops what is still queued. Python 3.9 compatible.
 """
 import audioop
@@ -41,7 +41,7 @@ MIN_VOICED_S = 0.3              # loud time an utterance needs before it is tran
 END_SILENCE_S = 1.1             # a natural pause (a filler like "um...") is shorter; the iOS dictation stopped at ~0.5 s
 BACKCHANNEL = (i18n.t("server.call.backchannel"),)          # never a bare "ok": a string of them sounds like brushing the user off
 ACKS = (i18n.t("server.call.backchannel"), i18n.t("server.call.ack_ok"))
-GREET = i18n.t("server.call.greet")                 # said as soon as the call opens, so "Hey Siri, Tenth Legion" is answered at once
+GREET = i18n.t("server.call.greet")                 # said as soon as the call opens, so "Hey Siri, AI Legion" is answered at once
 BC_AFTER_S, BC_GAP_S, BC_PAUSE = 8.0, 7.0, (5, 10)     # one "mm" in a 0.4-0.8 s pause of a turn already 8 s long
 
 
@@ -128,7 +128,7 @@ class Call:
         self.ep, self.clip, self.started_at, self.last_bc, self.quiet, self.announced = None, [], 0.0, -1e9, 0, False
         self.n, self.loud = 0, 0         # frames seen (the stream's own clock), loud frames in this utterance
         self.spec = None                 # a Whisper pass started early on the clip so far: {"len", "done", "text"}
-        self.playing = False            # the page says whether it is playing Tenth Legion's voice right now
+        self.playing = False            # the page says whether it is playing AI Legion's voice right now
         self.out = queue.Queue()        # (turn, text) lines to say, in order
         self.epoch = 0                  # bumped by a barge-in: lines queued before it are dropped
         self.closed = False
@@ -227,7 +227,7 @@ class Call:
         return self.n * FRAME_S
 
     def began(self):
-        """Speech has really started: if Tenth Legion is talking, it is a barge-in (the page already went quiet)."""
+        """Speech has really started: if AI Legion is talking, it is a barge-in (the page already went quiet)."""
         self.send({"type": "listening"})
         if self.playing or not self.out.empty():
             self.barge()
@@ -239,7 +239,7 @@ class Call:
         self.send({"type": "stop"})
 
     def backchannel(self):
-        """A short "mm" in a pause of a long turn: the user hears Tenth Legion is following (the phone's echo cancelling keeps it
+        """A short "mm" in a pause of a long turn: the user hears AI Legion is following (the phone's echo cancelling keeps it
  out of the microphone)."""
         now = self.now()
         lo, hi = BC_PAUSE

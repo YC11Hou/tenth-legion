@@ -47,7 +47,7 @@ const Outbox = (() => {
   const failing = (e) => stall && Date.now() - since(e) > cfg.errAfter;
   const stateOf = (e) => (e.dead || failing(e) ? "err" : "send");
 
-  // Item-shaped like a chat message (app.js msgHtml draws it), placed after the history and before Tenth Legion's live card.
+  // Item-shaped like a chat message (app.js msgHtml draws it), placed after the history and before AI Legion's live card.
   // Only the conversation on screen (Convs.id, convs.js) shows its queued bubbles; a message without one is the main chat's.
   const here = () => (typeof Convs !== "undefined" ? Convs.id : "home");
   function items() {

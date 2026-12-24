@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Rich replies: images, rendered pages and files in a Tenth Legion reply, turned into channel-neutral media parts.
+"""Rich replies: images, rendered pages and files in a AI Legion reply, turned into channel-neutral media parts.
 
 The model writes plain markdown: `![caption](source)` shows an image / page / file (source = http(s) URL or local
 path), a ```artifact <title> fence holds a self-contained HTML page, and a ```card fence is an entity card (poster /
@@ -52,7 +52,7 @@ MEDIA_SRC_RE = re.compile(rf"(<(?:img|source)\b[^>]*?\bsrc=[\"'])({REMOTE})([\"'
 CSS_URL_RE = re.compile(rf"url\(\s*[\"']?({REMOTE})[\"']?\s*\)", re.I)
 STYLE_BLOCK_RE = re.compile(r"<style\b[^>]*>.*?</style>|\bstyle=\"[^\"]*\"", re.I | re.S)
 PAGE_BUDGET = 8 * 1024 * 1024       # bytes localize may pull into one page
-# Whatever could not be pulled in stays unloaded: the page must only ever talk to Tenth Legion.
+# Whatever could not be pulled in stays unloaded: the page must only ever talk to AI Legion.
 PAGE_CSP = ("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'unsafe-inline' 'unsafe-eval' data: blob:\">")
 
 CARD_LINKS = 6

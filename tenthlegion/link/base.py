@@ -3,7 +3,7 @@
 request forwarding to the local web page, revocation, and push for new replies.
 
 Runs as its own launchd agent (ai.tenthlegion.link, `tenthlegionctl link start`) on the service interpreter, so a fault here
-never takes the Tenth Legion service down and the service needs no change. Control: unix socket state/link/link.sock.
+never takes the AI Legion service down and the service needs no change. Control: unix socket state/link/link.sock.
 """
 import asyncio
 import json
@@ -44,7 +44,7 @@ RELOAD_EVERY_S, RELOAD_SETTLE_S = 15, 20   # own code checked this often; a chan
 
 
 class CodeWatch:
-    """The connector's own code reloader. `tenthlegionctl redeploy` and the merge queue restart only the Tenth Legion service, never
+    """The connector's own code reloader. `tenthlegionctl redeploy` and the merge queue restart only the AI Legion service, never
  this launchd agent, so a merged change to tenthlegion/link/ stayed off until a hand restart (2026-12-21: notify.py per-device
  rules live on main the connector still on 12/17 code). Its loaded tenthlegion/link/*.py that changed, sit committed,
  rest RELOAD_SETTLE_S and import cleanly, with no request or upload in flight, end the process; launchd's KeepAlive starts
@@ -695,7 +695,7 @@ class Base:
         return out
 
     async def pages_front(self) -> list:
-        """Tenth Legion pages in front on any device right now (GET /api/presence on the local page, web/presence.py)."""
+        """AI Legion pages in front on any device right now (GET /api/presence on the local page, web/presence.py)."""
         token = self.store.read().get("events_session")
         if not token or not self.http:
             return []
@@ -704,7 +704,7 @@ class Base:
             return (await r.json()).get("front") or [] if r.status == 200 else []
 
     async def watch_replies(self):
-        """Follow the page's own event stream; new Tenth Legion messages → the notifier (one notification per batch)."""
+        """Follow the page's own event stream; new AI Legion messages → the notifier (one notification per batch)."""
         token = self.store.read().get("events_session")
         while True:
             try:
@@ -755,7 +755,7 @@ class Base:
         if cmd == "revoke":
             return await self.revoke(str(req.get("dev")))
         if cmd == "push":
-            return {"ok": True, "results": await self.push(str(req.get("kind") or "reply"), "Tenth Legion",
+            return {"ok": True, "results": await self.push(str(req.get("kind") or "reply"), "AI Legion",
                                                              str(req.get("body") or i18n.t("server.link.push_test")), only=req.get("only"))}
         if cmd == "notify":
             self.notifier.add({"id": f"ctl-{time.time()}", "conv": "home", "text": str(req.get("body") or i18n.t("server.link.notify_test"))})
@@ -788,7 +788,7 @@ class Base:
 
 
 def reply_item(line: bytes):
-    """The new Tenth Legion chat message (id, conv, text) in one SSE line, else None."""
+    """The new AI Legion chat message (id, conv, text) in one SSE line, else None."""
     if not line.startswith(b"data: "):
         return None
     try:
@@ -805,7 +805,7 @@ def reply_item(line: bytes):
 
 
 def reply_event(line: bytes):
-    """The text of a new Tenth Legion reply in one SSE line, else None."""
+    """The text of a new AI Legion reply in one SSE line, else None."""
     item = reply_item(line)
     if not item:
         return None

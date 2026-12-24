@@ -221,7 +221,7 @@ class Heartbeat(threading.Thread):
         else:
             sys_prompt = step.get("system_prompt") or None
             prompt = step["prompt"] + "\n\n" + self.prompts.now_line() + (
-                "\nThis run was started automatically by the Tenth Legion heartbeat, with nobody watching. Do not "
+                "\nThis run was started automatically by the AI Legion heartbeat, with nobody watching. Do not "
                 "ask questions; decide by the rules in the skill, finish, and end with the skill's standard "
                 f"report. Your final reply is sent verbatim to {owner.ref()} in the chat.\n" + i18n.reply_rule())
         if step.get("pref_scope"):
@@ -270,7 +270,7 @@ class Heartbeat(threading.Thread):
 
     def reminder_check(self):
         """Backstop of the reminder check: every round, also in quiet hours, a full sweep
- of the reminders Tenth Legion built (states refreshed, older ones adopted) and of its mail drafts (draftcheck.py);
+ of the reminders AI Legion built (states refreshed, older ones adopted) and of its mail drafts (draftcheck.py);
  one chat line per deletion."""
         try:
             import remindcheck

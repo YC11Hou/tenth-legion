@@ -223,7 +223,7 @@ enum LocalNotice {
                 return done(false, "denied")
             }
             let content = UNMutableNotificationContent()
-            content.title = p["title"] as? String ?? "Tenth Legion"
+            content.title = p["title"] as? String ?? "AI Legion"
             content.body = body
             content.sound = .default
             content.threadIdentifier = p["conv"] as? String ?? "home"
@@ -246,7 +246,7 @@ enum LocalNotice {
         }
     }
 
-    /// He opened Tenth Legion: the badge and what is still in Notification Center are read.
+    /// He opened AI Legion: the badge and what is still in Notification Center are read.
     static func clear() {
         UserDefaults.standard.set(0, forKey: countKey)
         let center = UNUserNotificationCenter.current()

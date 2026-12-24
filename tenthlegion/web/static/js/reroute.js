@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Router notices (core/router.py): a chat message saying which project's agent a message was dispatched to, with
-// one-tap reroute buttons (another project or Tenth Legion itself) and a picker of every project; a tap posts
+// one-tap reroute buttons (another project or AI Legion itself) and a picker of every project; a tap posts
 // /api/route {id, target}, the reply is a fresh notice. Uses app.js globals at call time: esc, api, toast.
 "use strict";
 

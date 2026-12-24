@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Corrections backstop: when the user corrects Tenth Legion, the lesson must land in context/LESSONS.md in the same turn.
+"""Corrections backstop: when the user corrects AI Legion, the lesson must land in context/LESSONS.md in the same turn.
 
 The prompt (core/prompts.py) asks for it on every correction; this module is the runtime check behind that:
 a message that reads like a correction gets a note before it reaches the session, and if the turn ends without
@@ -27,7 +27,7 @@ ARCHIVE_FILE = "context/LESSONS.archive.md"   # originals of merged entries (not
 MAX_ACTIVE = 12                               # single "### L<n>" entries standing before a merge is due
 ENTRY = re.compile(r"^### L(\d+)\b", re.M)
 
-# Phrases the user uses when Tenth Legion got something wrong (
+# Phrases the user uses when AI Legion got something wrong (
 # skeptical or teasing remarks); a false hit only costs the session one NO_REPLY.
 CORRECTION = re.compile(
     i18n.pattern("patterns.lessons.correction"))

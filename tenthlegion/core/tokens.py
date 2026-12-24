@@ -21,7 +21,7 @@ far more than usual is noticed before he has to ask).
 3. Sources: chat (main session, spares, voice, conversations), job (a dispatch he asked for), follow (a job going on in
  its old session), overseer, initiative, standing, supervise, heartbeat, subagent, other (claude -p from anywhere else).
 4. pace: the week's used % against the part of the week gone. More than AHEAD points ahead, from FLOOR % on, holds
- what Tenth Legion starts by itself on its own code (overseer/keeper.py); a matter that holds his words always runs.
+ what AI Legion starts by itself on its own code (overseer/keeper.py); a matter that holds his words always runs.
 5. A switch that is off puts the old behaviour back; watch turns a part off when jobs are sent back clearly more
  often than before it went live, counting only jobs that ran on Claude: the parts are Claude Code's window, hooks and
  tools (Codex and DeepSeek jobs, 3.10 send-backs each, turned all four off while Claude's fell 1.25 -> 0.93).
@@ -29,7 +29,7 @@ far more than usual is noticed before he has to ask).
 6. Plan quota warnings live in
  core/quotawarn.py and run in the same tick, after the scan whose counts they name.
 7. How fast the week goes never lowers how many jobs run: the cap on
- jobs on Tenth Legion's own code of 12/21 left one open and up to eight waiting 8-16 h; it is gone. burn is only shown.
+ jobs on AI Legion's own code of 12/21 left one open and up to eight waiting 8-16 h; it is gone. burn is only shown.
 """
 from __future__ import annotations
 
@@ -167,7 +167,7 @@ def _first_kind(path) -> str:
 
 
 def _kind_of(head) -> str:
-    if "[Runtime: you are Tenth Legion" in head or "Conversation info (untrusted metadata)" in head:
+    if "[Runtime: you are AI Legion" in head or "Conversation info (untrusted metadata)" in head:
         return "chat"
     if "PREFERENCES" in head or "HEARTBEAT" in head or "<command-name>/job-radar" in head:
         return "heartbeat"
@@ -264,7 +264,7 @@ def _calls(path, off) -> tuple:
 
 
 def _threads() -> dict:
-    """Codex thread id -> the session id Tenth Legion gave it (ai/store.py save_session), which dispatch records name."""
+    """Codex thread id -> the session id AI Legion gave it (ai/store.py save_session), which dispatch records name."""
     out = {}
     for p in home.state("ai", "sessions").glob("*.json"):
         with contextlib.suppress(OSError, ValueError, AttributeError):

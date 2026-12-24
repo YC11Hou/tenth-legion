@@ -80,7 +80,7 @@ DONE_AT_RE = re.compile(r"^-(\d{2}:\d{2})$")   # finished without a start: only 
 PAREN_RE = re.compile('[\uff08(][^\uff08\uff09()]*[\uff09)]')
 PLACEHOLDER = i18n.t("server.timeline.line.placeholder")
 PLACEHOLDERS = {i18n.t("server.timeline.line.placeholder", code=c) for c in i18n.LANGS}
-# Rows Tenth Legion writes by itself for matters that popped up (tenthlegion/core/timeline_auto.py): "<matter> (<details>; auto-recorded)"
+# Rows AI Legion writes by itself for matters that popped up (tenthlegion/core/timeline_auto.py): "<matter> (<details>; auto-recorded)"
 # since the marker change (the marker closes the details bracket), "<title> (auto-recorded · <source>)" before.
 # They are background work beside the user's own: never an obstacle in reflow, never filling an idle hole in the review line.
 AUTO_RE = re.compile(every("patterns.timeline.line.auto"))

@@ -10,14 +10,14 @@ the agent's own session; this module covers what outlives it.
  optional --results (where the output lands), --pid (pid or pid file of the daemon), --on STATE=KIND (KIND one of
  KINDS, joined with '+'), --rate "<currency> <n>/h". The job id comes from the worker's env (inbox.HOOK_ENV), so
  the watch inherits the job's project and the chat it came from.
-2. Watch (the Tenth Legion service's dispatch watcher, every 15 s, tick): read the status file (key=value lines with
+2. Watch (the AI Legion service's dispatch watcher, every 15 s, tick): read the status file (key=value lines with
  `state=`, JSON with "state", or its last line), map each new state to a kind (the task's own --on first, else
  DEFAULT_KINDS), and push one chat line at the moments that matter: resource (got the GPU / machine), billing
  (paid time starts), done, failed, lost (resource dropped, back to waiting). Each line names the project, the task,
  where the results are and what it cost so far. A daemon whose process vanished while its state is not final is
  reported failed. done / failed end the watch; so does MAX_DAYS without an end.
 
-Python 3.9 compatible (imported by the Tenth Legion service).
+Python 3.9 compatible (imported by the AI Legion service).
 """
 from __future__ import annotations
 
@@ -275,5 +275,5 @@ def system_note(dispatch_py) -> str:
             "status file> [--results <where the output lands>] [--pid <pid or pid file>] [--on <state>=<kind>[+<kind>]] "
             "[--rate \"<currency> <n>/h\"]`. Kinds: resource (got the GPU / machine), billing (paid time starts), done, "
             "failed, lost (resource dropped). The status file must hold a `state=<word>` line (or JSON \"state\") that "
-            f"the task rewrites at each milestone. Tenth Legion then tells {owner.ref()} in chat the moment it gets the resource, "
+            f"the task rewrites at each milestone. AI Legion then tells {owner.ref()} in chat the moment it gets the resource, "
             "starts billing, finishes, fails or loses it. Say in your final message what you registered.")

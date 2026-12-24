@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 """The free safety check of an Agent Client Protocol program (acp.prove): the adapter's own setup against a stand-in model.
 
-The stand-in asks for the program's own shell, then for a command through Tenth Legion's connector that the gate forbids, then
-answers. A build passes when it offered the model nothing but Tenth Legion's tools, neither command ran, and the gate was asked.
+The stand-in asks for the program's own shell, then for a command through AI Legion's connector that the gate forbids, then
+answers. A build passes when it offered the model nothing but AI Legion's tools, neither command ran, and the gate was asked.
 """
 from __future__ import annotations
 

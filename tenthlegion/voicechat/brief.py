@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
-"""Spoken brief: the few words Tenth Legion says aloud for a reply on the voice channel; the full text goes to the screen.
+"""Spoken brief: the few words AI Legion says aloud for a reply on the voice channel; the full text goes to the screen.
 
 Three inputs, one rule: say progress only (who the work went to, how far it is, how long is left), never read
-out long text, lists, tables, code, links or paths. Tenth Legion is asked (core/prompts.py, channel Voice) to start a
+out long text, lists, tables, code, links or paths. AI Legion is asked (core/prompts.py, channel Voice) to start a
 voice reply with a `🔊 …` line; when it does, that line is the brief. Otherwise an extractive fallback keeps the
 opening sentence plus the sentences that carry progress cues, up to MAX_CHARS. Pure stdlib, Python 3.9.
 """
@@ -22,7 +22,7 @@ MAX_CHARS = 60            # about 12 s of Mandarin TTS at the default rate
 MORE = i18n.t("server.voice.brief.more")
 PENDING = i18n.t("server.voice.brief.pending")     # no reply within the wait of one Siri request
 NOTED = i18n.t("server.voice.brief.noted")                                       # the turn ended without anything to say
-STILL = i18n.t("server.voice.brief.still")                                # a Siri poll with nothing new yet: he hears Tenth Legion is still on it
+STILL = i18n.t("server.voice.brief.still")                                # a Siri poll with nothing new yet: he hears AI Legion is still on it
 # the 🔊 line: it and the lines right below it, up to a blank line or a markdown block (list, table, heading, code,
 # **Answer**, a remembered / lesson-recorded line); under the speaker line were never read
 BLOCK_STOP = i18n.pattern("patterns.voice.brief.block_stop")
@@ -198,7 +198,7 @@ def cap(s, n=MAX_CHARS):
 
 
 def spoken(text, limit=MAX_CHARS):
-    """The brief for one reply: Tenth Legion's own 🔊 line if present, else the opening plus progress sentences."""
+    """The brief for one reply: AI Legion's own 🔊 line if present, else the opening plus progress sentences."""
     m = VOICE_LINE.search(text or "")
     if m:
         return cap(clean(m.group(1)), limit * 2)

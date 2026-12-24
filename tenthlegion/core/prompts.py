@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""The system prompt: workspace bootstrap files + skills index + Tenth Legion-runtime rules, rebuilt on every session."""
+"""The system prompt: workspace bootstrap files + skills index + AI Legion-runtime rules, rebuilt on every session."""
 
 import contextlib
 import re
@@ -186,11 +186,11 @@ class PromptBuilder:
             + ("Messages are routed before they reach you: the runtime's intent router (tenthlegion/core/router.py) dispatches "
                f"project work itself, tells {owner.ref()} where it went, and tells you only in a bracketed [Runtime router …] "
                "note; never redo or re-dispatch that part. He reroutes with the notice's buttons or `/reroute <id> "
-               "<project|tenthlegion>`. What reaches you should be Tenth Legion duties; if a project request still slips through, "
+               "<project|tenthlegion>`. What reaches you should be AI Legion duties; if a project request still slips through, "
                "dispatch it as below.\n" if routed else
                f"Every message reaches you whole, typed or spoken (its `input` field), with no router before you ({owner.ref()} "
                "): you understand the intent yourself and dispatch the project parts yourself as below, "
-               "the same way for typed and spoken messages; Tenth Legion duties you handle yourself.\n") +
+               "the same way for typed and spoken messages; AI Legion duties you handle yourself.\n") +
             i18n.t("prompts.prompts.dispatch_duties", lang_word=lang_word(), root=root) + dispatch.URGENT_RULE + i18n.t("prompts.prompts.dispatch_urgent") + table + "\n\n")
 
     @staticmethod
@@ -208,7 +208,7 @@ class PromptBuilder:
 
     @staticmethod
     def _fans_out() -> bool:
-        """Whether the chat's AI has parallel helpers Tenth Legion lets through (Claude Code's Agent tool, Codex's spawn_agent)."""
+        """Whether the chat's AI has parallel helpers AI Legion lets through (Claude Code's Agent tool, Codex's spawn_agent)."""
         try:
             import ai
             return ai.has("chat", "subagents")
@@ -258,7 +258,7 @@ class PromptBuilder:
         notes = {"Discord": "Discord renders standard markdown (bold, italic, code, fences, headings, lists) "
                             "but not tables; messages over 2000 chars are split.",
                  "Telegram": "Telegram renders a small markdown subset (bold, italic, code, links).",
-                 "Web": f"The Tenth Legion web page renders standard markdown including tables. {owner.ref()} often sends several "
+                 "Web": f"The AI Legion web page renders standard markdown including tables. {owner.ref()} often sends several "
                         "messages in a row there, so keep each reply to a few short lines; a task panel pinned under "
                         "the chat already lists every dispatched job with its status, so do not restate job lists.",
                  "Voice": i18n.t("prompts.prompts.voice_note", lang_word=lang_word())}
@@ -270,7 +270,7 @@ class PromptBuilder:
             md_note += (" Several channels share this one conversation; the metadata's `channel` says where a "
                         "message came from and your reply goes back there.")
         head = (
-            "You are Tenth Legion, a personal assistant operating inside the Tenth Legion runtime (a standalone "
+            "You are AI Legion, a personal assistant operating inside the AI Legion runtime (a standalone "
             f"{channel} bot that runs you through Claude Code). You are talking to {owner.ref()} over {channel}.\n"
             "## Messaging\n"
             f"- Your final reply text is sent verbatim to the {channel} chat. Do not narrate routine tool calls.\n"

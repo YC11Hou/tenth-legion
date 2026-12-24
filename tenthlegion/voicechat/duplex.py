@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
-"""Full duplex: when the microphone may count speech while Tenth Legion itself is talking (pure Python, no audio library).
+"""Full duplex: when the microphone may count speech while AI Legion itself is talking (pure Python, no audio library).
 
-Whether Tenth Legion's voice can reach the microphone decides everything. Into headphones it cannot, so his speech over
-Tenth Legion counts at the normal threshold. Out of speakers it does: BargeIn then learns the echo's level during the first
+Whether AI Legion's voice can reach the microphone decides everything. Into headphones it cannot, so his speech over
+AI Legion counts at the normal threshold. Out of speakers it does: BargeIn then learns the echo's level during the first
 GRACE_S of each utterance (the 90th percentile of frame RMS) and counts a frame as his voice only when it is RATIO
 times louder than that, for START_FRAMES frames in a row. Which output is in use is read from system_profiler
 (OutputWatcher, every POLL_S), since AirPods come and go while the listener runs.
@@ -57,7 +57,7 @@ class OutputWatcher:
 
 
 class BargeIn:
-    """Fed one frame's RMS while Tenth Legion speaks; True once his voice is heard over it."""
+    """Fed one frame's RMS while AI Legion speaks; True once his voice is heard over it."""
     GRACE_S, RATIO, START_FRAMES, FRAME_S = 0.4, 2.5, 4, 0.08
 
     def __init__(self, base_on, kind):

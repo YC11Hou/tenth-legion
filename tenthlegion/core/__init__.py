@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Tenth Legion runtime, channel-agnostic. Modules import only towards the left of this chain:
+"""AI Legion runtime, channel-agnostic. Modules import only towards the left of this chain:
 
  config -> stream -> claude -> prompts / sessions / router -> heartbeat -> chat -> ops -> main
  (timeline_watch uses only config; main wires it to a chat worker; timeline_auto uses config + claude, reads dispatch, main starts it; rich uses only config and serves prompts + chat;

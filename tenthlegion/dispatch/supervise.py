@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Supervision of dispatch jobs: Tenth Legion checks, on the user's behalf, that a dispatched agent really finished
+"""Supervision of dispatch jobs: AI Legion checks, on the user's behalf, that a dispatched agent really finished
 what he asked, and keeps it working until it has.
 
 A job used to be recorded done the moment its agent ended a turn, whatever that turn said. Once a project
@@ -39,9 +39,9 @@ Now every job goes through three steps:
  follow up after a reply" was listed as a leftover and held. VERDICT_SYSTEM now lists as leftovers only steps that wait on another
  agent / job (or on him, or a send it could not do); a wait on HR, a company, a landlord or support is the project's
  own standing line / patrol's (pending.external_wait backstops it in code).
-9. what the user handed to Tenth Legion is Tenth Legion's: "once the three criteria are met Tenth Legion sends it via WeChat to
- a family member" was listed as an agent leftover and held. VERDICT_SYSTEM now marks a step the user's own words hand to Tenth Legion "tenthlegion";
- pending.authorized backstops it in code, and Tenth Legion does it at once.
+9. what the user handed to AI Legion is AI Legion's: "once the three criteria are met AI Legion sends it via WeChat to
+ a family member" was listed as an agent leftover and held. VERDICT_SYSTEM now marks a step the user's own words hand to AI Legion "tenthlegion";
+ pending.authorized backstops it in code, and AI Legion does it at once.
 10. probability / risk judgements: a report may rest on one table, or weight the
     cases of one question as separate dimensions. The checklist and verdict
  prompts carry probability.RULE; self_prob sends back a job whose request asks for such a judgement and whose
@@ -133,9 +133,9 @@ VERDICT_SCHEMA = {
 WAITING_SCHEMA = {"type": "object", "properties": {"waiting": {"type": "boolean"}, "why": {"type": "string"}}, "required": ["waiting", "why"]}
 WAITING_SYSTEM = i18n.t("prompts.supervise.waiting_system")
 
-CRITERIA_SYSTEM = owner.fill("""You help Tenth Legion, <NAME>'s assistant, supervise a coding agent it dispatched into one of his
-projects. Read his request (his own words, then the background / problem / goal Tenth Legion wrote, and possibly the earlier
-tasks this one continues) and write the acceptance checklist Tenth Legion will check the agent's work against.
+CRITERIA_SYSTEM = owner.fill("""You help AI Legion, <NAME>'s assistant, supervise a coding agent it dispatched into one of his
+projects. Read his request (his own words, then the background / problem / goal AI Legion wrote, and possibly the earlier
+tasks this one continues) and write the acceptance checklist AI Legion will check the agent's work against.
 
 Rules:
 1. 2 to 6 items, in Chinese, each one short sentence that can be checked from evidence (files changed, commits, test
@@ -308,7 +308,7 @@ def system_note(job) -> str:
     crit = (job.get("supervise") or {}).get("criteria") or []
     rows = "\n".join(f"{i}. {c}" for i, c in enumerate(crit, 1))
     return (i18n.t("prompts.supervise.system_note", v1=job.get('key') or '-')
-            + (f"\nAcceptance checklist Tenth Legion wrote from {owner.ref()}'s request:\n{rows}" if rows else ""))
+            + (f"\nAcceptance checklist AI Legion wrote from {owner.ref()}'s request:\n{rows}" if rows else ""))
 
 
 # ---------------------------------------------------------------- 2. wait
@@ -564,7 +564,7 @@ def handed_in(job) -> bool:
 
 
 def self_deploy(job, out, final_text) -> dict:
-    """A job on the Tenth Legion service's own code whose report leaves going live for later is sent back to hand
+    """A job on the AI Legion service's own code whose report leaves going live for later is sent back to hand
  its branch to the merge queue itself; one handed in, or a report carrying a redeploy readback, passes."""
     text = final_text or ""
     if HANDED_IN.search(text) or handed_in(job):  # in the merge queue: it restarts the service once for the whole batch

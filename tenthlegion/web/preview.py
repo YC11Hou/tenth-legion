@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """File cards in the chat (static/js/rich.js): what a file is, and a signed link that opens it in the system viewer.
 
-A PDF Tenth Legion sends is shown by the system's own PDF viewer (zoom, links, text selection), never by a viewer of ours.
+A PDF AI Legion sends is shown by the system's own PDF viewer (zoom, links, text selection), never by a viewer of ours.
 On the computer that is the browser's / WKWebView's viewer inside the page; on the phone the page is a home-screen
 web app, and a new window there is a separate Safari without the login cookie (401). So info carries a signed
 link (sign / signed_ok): that one file opens without the cookie for LINK_TTL_S, nothing else does.

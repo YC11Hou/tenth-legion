@@ -64,7 +64,7 @@ def discord_upload(token, path, payload, files):
 
 class FastReconnectBackoff:
     """Stand-in for discord.py's ExponentialBackoff in Client.connect: that one doubles up to ~17 min and only resets
- after 34 quiet minutes, so a short network blip left Tenth Legion deaf for 10 min. Here the wait is
+ after 34 quiet minutes, so a short network blip left AI Legion deaf for 10 min. Here the wait is
  1, 2, 4, 8, then at most CAP seconds with jitter, and a fresh outage starts again from 1 s."""
     CAP, FRESH_AFTER = 15.0, 120.0
 
@@ -87,6 +87,7 @@ BACKFILL_MAX_AGE, BACKFILL_LIMIT = timedelta(hours=6), 20
 
 class Discord(Channel):
     name = "discord"
+    retries = True         # _serve waits for the network; the start-up probe alone kept the service down on 12/24
 
     def __init__(self, cfg, skills=()):
         import discord
@@ -213,7 +214,7 @@ class Discord(Channel):
 
     async def _backfill(self, deliver):
         """A RESUME replays missed events itself; after a fresh IDENTIFY (session invalidated, process restarted)
- messages sent while Tenth Legion was deaf are gone, so fetch them from channel history once."""
+ messages sent while AI Legion was deaf are gone, so fetch them from channel history once."""
         import discord
         cutoff = discord.utils.utcnow() - BACKFILL_MAX_AGE
         for cid in dict.fromkeys((self._chat_id, self._hb_id)):
@@ -232,7 +233,7 @@ class Discord(Channel):
                 log.exception("discord: backfill of channel %s failed", cid)
 
     async def _echo(self, interaction, line):
-        # The 3 s ack window is missed when the gateway reconnects; the command must still reach Tenth Legion.
+        # The 3 s ack window is missed when the gateway reconnects; the command must still reach AI Legion.
         try:
             await interaction.response.send_message(line)
         except Exception as e:

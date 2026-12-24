@@ -4,7 +4,7 @@
 
 five tests/run.py from four agents ran at once (their machine slots let up to 8 benchmarks
 through while the governor saw "room"), 33-native booted a simulator again each time one run was stopped, load 434 on
-10 cores, and the Tenth Legion service starved (chat posts retried 10 times, Discord dropped twice, 8787 silent 10-20 s).
+10 cores, and the AI Legion service starved (chat posts retried 10 times, Discord dropped twice, 8787 silent 10-20 s).
 
 1. One lock file for the Mac, plus a side lane (SIDE) only a run estimated under SIDE_MAX_SEC may take, only while
  the user is away, the governor's judge says room and the service is not starving (side_ok) (queue ordered by estimated finish: queued at + the run's estimated seconds, EST from

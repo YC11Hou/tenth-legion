@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""A small MCP client for Tenth Legion's own tool loop: stdio (JSON-RPC lines) and streamable HTTP (mcp-session-id, SSE data lines).
+"""A small MCP client for AI Legion's own tool loop: stdio (JSON-RPC lines) and streamable HTTP (mcp-session-id, SSE data lines).
 
 Hub.open(specs) starts the scoped connectors in parallel (START_S each), lists their tools, and keeps them until close.
 A connector that does not start is left out and named in Hub.broken; every tool is offered as mcp__<server>__<tool>, the

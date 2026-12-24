@@ -44,7 +44,7 @@
     {
       "ago": 5,
       "role": "tenthlegion",
-      "text": "**Welcome to the demo.** This is a sample Tenth Legion running on our Mac, with invented data and prepared answers. No AI service reads what you type, and nothing is kept.\n\nThings to try:\n\n1. Tap a running agent to watch it work, or allow the step that waits for you.\n2. Send **start a task** to see an agent go to work.\n3. Send **go offline** to see the app while the Mac is away for 45 seconds.\n4. Ask **what can you do** or **what happens to my data**."
+      "text": "**Welcome to the demo.** This is a sample AI Legion running on our Mac, with invented data and prepared answers. No AI service reads what you type, and nothing is kept.\n\nThings to try:\n\n1. Tap a running agent to watch it work, or allow the step that waits for you.\n2. Send **start a task** to see an agent go to work.\n3. Send **go offline** to see the app while the Mac is away for 45 seconds.\n4. Ask **what can you do** or **what happens to my data**."
     }
   ],
   "jobs": {
@@ -381,7 +381,7 @@
     },
     {
       "match": "\\b(help|what can you|who are you|what are you|how do)",
-      "reply": "I am Tenth Legion, a personal assistant that runs on your own Mac. From this app you can:\n\n1. **Talk to me** about anything on your plate.\n2. **Hand over work.** I give it to agents on the Mac, check what they deliver, and send it back if something is missing.\n3. **Watch and decide.** Every agent shows its steps, and asks you before a risky one.\n4. **See your day** on the Timeline page.\n\nThis demo gives prepared answers, so try **start a task** or **what's on today**."
+      "reply": "I am AI Legion, a personal assistant that runs on your own Mac. From this app you can:\n\n1. **Talk to me** about anything on your plate.\n2. **Hand over work.** I give it to agents on the Mac, check what they deliver, and send it back if something is missing.\n3. **Watch and decide.** Every agent shows its steps, and asks you before a risky one.\n4. **See your day** on the Timeline page.\n\nThis demo gives prepared answers, so try **start a task** or **what's on today**."
     },
     {
       "match": "^\\W*(hi|hey|hello|good (morning|afternoon|evening))\\b",

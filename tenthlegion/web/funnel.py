@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Publish the Tenth Legion web page with Tailscale Funnel: https://<this Mac's Tailscale name>/ -> 127.0.0.1:<port>.
+"""Publish the AI Legion web page with Tailscale Funnel: https://<this Mac's Tailscale name>/ -> 127.0.0.1:<port>.
 
  funnel.py on [PORT] write the serve config (HTTPS 443 -> local port, Funnel allowed), keep other entries
  funnel.py off remove only our entry

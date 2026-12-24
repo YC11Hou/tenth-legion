@@ -56,7 +56,7 @@ from core import home as jvhome  # noqa: E402 (the data root)
 from core import i18n  # noqa: E402 prompts and recognizers in the interface language
 
 HERE = Path(__file__).resolve().parent
-TENTHLEGION_CLAUDE = HERE.parents[1] / "tenthlegion" / "bin" / "claude"   # same binary (and macOS grants) as the Tenth Legion service
+TENTHLEGION_CLAUDE = HERE.parents[1] / "tenthlegion" / "bin" / "claude"   # same binary (and macOS grants) as the AI Legion service
 VENV_PY = HERE / ".venv" / "bin" / "python"
 FILE_CACHE = jvhome.skill("daily-check", "state", "media_files.sqlite")
 MODEL_EDGE = 1568        # the model's native long edge; anything larger only burns tokens

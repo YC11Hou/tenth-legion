@@ -431,7 +431,7 @@ def _put(name, account, secret) -> bool:
     body = json.dumps({"username": account, "password": secret}, ensure_ascii=False)
     try:
         r = subprocess.run([vault.VAULT_CLI, "put", name, "--purpose", "tenthlegion: secret typed in a chat (secret gate)",
-                            "--note", "from a Tenth Legion chat message"], input=body, capture_output=True, text=True, timeout=60)
+                            "--note", "from a AI Legion chat message"], input=body, capture_output=True, text=True, timeout=60)
     except Exception as e:
         log.error("secretgate: vault put %s failed: %s; kept in memory only", name, type(e).__name__)
         return False

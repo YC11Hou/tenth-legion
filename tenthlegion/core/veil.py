@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Veil: configured place and network words in Tenth Legion's own records are masked with same-shape codes, so the
+"""Veil: configured place and network words in AI Legion's own records are masked with same-shape codes, so the
 records never state them plainly.
 
 1. Codebook: each sensitive phrase has a code of the same shape (same number of characters, wide where the phrase is
@@ -935,7 +935,7 @@ def _init():
         if not any(l.split()[:1] == [VAULT_SITE] for l in listed.splitlines()):
             k = base64.b64encode(secrets.token_bytes(32)).decode()
             r = subprocess.run([VAULT_CLI, "put", VAULT_SITE, "--origin", "https://localhost", "--purpose",
-                                "tenthlegion: veil records data key", "--note", "Tenth Legion veil.py data key; never printed"],
+                                "tenthlegion: veil records data key", "--note", "AI Legion veil.py data key; never printed"],
                                input=json.dumps({"username": "tenthlegion-veil", "password": k}), text=True, capture_output=True)
             if r.returncode:
                 sys.exit(f"vault put failed: {r.stderr.strip()}")

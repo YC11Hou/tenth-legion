@@ -2,7 +2,7 @@
 """Timeline auto-record, part two: matters he only talks through in the chat, never dispatched.
 
 the user ("we did this all morning, and there is no row at all"): 09:56-11:21 he worked through
-one matter with Tenth Legion in one conversation, no dispatch, and the auto-record (timeline_auto, which reads dispatch
+one matter with AI Legion in one conversation, no dispatch, and the auto-record (timeline_auto, which reads dispatch
 jobs) wrote nothing. This module gives such matters their row, under the same rule:
 
  source his own messages of the day in every web conversation log (state/web/conv/*.jsonl), read incrementally;
@@ -50,7 +50,7 @@ def _stamp(iso):
 
 
 def scan(directory, now):
-    """His messages of NOW's day in every conversation log: [{room, key, at, text, reply}] in time order (reply = Tenth Legion's
+    """His messages of NOW's day in every conversation log: [{room, key, at, text, reply}] in time order (reply = AI Legion's
  last reply before it). Each log is read from where the last round stopped."""
     day = now.strftime("%Y-%m-%d")
     out = []

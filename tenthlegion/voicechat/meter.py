@@ -4,7 +4,7 @@
 listener -> service: one datagram per mic frame on a unix socket beside link.sock, {"s": phase, "l": level 0..1, "t": epoch}.
 Fire and forget: nobody listening (service down, no window open) costs one failed sendto, and the listener's own
 state is only read, never changed. Phases: idle (waiting for the wake phrase), listening, hearing (his voice right now),
-thinking (a turn sent, its answer not yet heard), speaking (Tenth Legion is saying a line).
+thinking (a turn sent, its answer not yet heard), speaking (AI Legion is saying a line).
 Python 3.9, stdlib only (both halves import it).
 """
 import json

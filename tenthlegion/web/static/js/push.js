@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Web Push for the browser and the home-screen web app (iOS 16.4+): Tenth Legion's new messages pop on the lock screen like
+// Web Push for the browser and the home-screen web app (iOS 16.4+): AI Legion's new messages pop on the lock screen like
 // WeChat. Subscribes once permission is granted and posts the subscription on every load (the
 // server dedupes by endpoint); asks with a small bar while permission is undecided; a tapped notification opens its
 // conversation (sw.js posts {type: "open"} or opens /?c=<id>). Native shells have their own notifications: nothing here.

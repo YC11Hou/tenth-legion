@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /* ---- phone form (js/phone.js sets <html data-form="phone">: phone browser and the iPhone app) ----
  Laid out as the ChatGPT / Grok iOS apps are: a plain 52 pt header (menu, title, two icons), the chat as home, a side
- drawer for every other page and the running agents, and a solid bottom band holding the agent strip and the composer,
- so nothing scrolls visibly under the controls. Colours, type and components are the shared
+ drawer for every other page and the running agents, and a bottom band holding the agent strip and the composer: glass over a
+ veil of the page colour (12/24, end of this file), so no line of chat reads through the controls. Colours, type and components are the shared
  design system (app.css, mind.css); only layout, navigation and gestures differ here. README 4.2.18. */
 :root[data-form="phone"], :root[data-form="phone"][data-native="ios"] {
   --tabh: 0px; --tabs-b: max(var(--sp-2), env(safe-area-inset-bottom, 0px)); --gutter: var(--sp-5); --dockh: var(--sp-12); --barw: calc(100% - var(--sp-5));
@@ -80,7 +80,7 @@
 :root[data-form="phone"] .msg.m-flash { animation: m-flash var(--t-pulse) var(--ease); }
 @keyframes m-flash { 0%, 30% { background: var(--accent-wash); box-shadow: 0 0 0 8px var(--accent-wash); } }
 
-/* ---- bottom band: agent strip + composer on one solid surface, flush with the bottom edge ---- */
+/* ---- bottom band: agent strip + composer on one surface, flush with the bottom edge (solid here; its glass is at the end) ---- */
 :root[data-form="phone"] .dock { left: 0; right: 0; width: auto; bottom: 0; transform: translateX(var(--m-shift)); margin: 0;
   padding: var(--sp-2) var(--sp-2) var(--tabs-b); background: var(--bg); }
 :root[data-form="phone"] .dock::before { left: 0; right: 0; width: auto; transform: none; top: calc(-1 * (var(--sp-5) + var(--jump))); bottom: auto; height: var(--sp-5);
@@ -333,3 +333,32 @@
 /* the status strip shows whole items only: one that does not fit goes to a hidden second line, never cut to "…" mid-sentence */
 :root[data-form="phone"] .jd-head b { display: flex; flex-wrap: wrap; align-items: center; height: var(--sp-5); line-height: var(--lh-m); overflow: hidden; text-overflow: clip; }
 :root[data-form="phone"] .jd-head b .jd-part { white-space: pre; }
+
+/* ---- glass of the bottom controls, README 4.2.18 ----
+ The chat runs on behind the strip, the composer and the arrow, and its colours and light come through them. Where a line would
+ show in the gaps between them it is melted by a soft edge (a blur, as the system's own bars have), so no half word is left.
+ In the iPhone app on iOS 26+ the three are the system's own Liquid Glass (SystemGlass.swift opens it to the page); a browser,
+ an older iOS and the App Store build get the frosted one. "Reduce transparency" (data-solid, told by the app) and an engine
+ without blur keep the solid band above. */
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  :root[data-form="phone"]:not([data-solid]) .dock { background: none; }
+  :root[data-form="phone"]:not([data-solid]) .dock > .edge { display: none; }   /* no hard edge left to cut a line at */
+  :root[data-form="phone"]:not([data-solid]) body #dock::before { display: block; top: calc(-1 * var(--sp-4)); bottom: 0; height: auto; opacity: 1;
+    background: linear-gradient(color-mix(in srgb, var(--bg) 30%, transparent) calc(100% - var(--tabs-b) - var(--sp-5)), color-mix(in srgb, var(--bg) 88%, transparent) calc(100% - var(--tabs-b))); -webkit-backdrop-filter: var(--gl-melt); backdrop-filter: var(--gl-melt);
+    -webkit-mask-image: linear-gradient(transparent, var(--white) var(--sp-5)); mask-image: linear-gradient(transparent, var(--white) var(--sp-5)); }
+  :root[data-form="phone"]:not([data-solid]) .dock[data-jump]::after { content: ""; position: absolute; z-index: -1; pointer-events: none; left: 50%; bottom: 100%; width: calc(2 * var(--sp-12)); height: var(--jump);
+    transform: translateX(-50%); background: color-mix(in srgb, var(--bg) 8%, transparent); -webkit-backdrop-filter: var(--gl-melt); backdrop-filter: var(--gl-melt);
+    -webkit-mask-image: radial-gradient(closest-side, var(--white) 62%, transparent); mask-image: radial-gradient(closest-side, var(--white) 62%, transparent); }   /* the words about the arrow melt too */
+  :root[data-form="phone"]:not([data-solid]):has(#jobs-dock.open) .dock::after { display: none; }
+  :root[data-form="phone"]:not([data-solid]) body #dock :is(.composer, .jobs-dock), :root[data-form="phone"]:not([data-solid]) body .to-bottom { background: var(--gl-tint); border-color: transparent; box-shadow: var(--gl-shadow);
+    -webkit-backdrop-filter: var(--gl-fx); backdrop-filter: var(--gl-fx); }
+  :root[data-form="phone"]:not([data-solid]) body #dock .composer textarea::placeholder { color: var(--text); opacity: .72; }
+  :root[data-form="phone"]:not([data-solid]) body #dock .jd-row :not(.pulse) { color: var(--text); }
+}
+@supports (-apple-visual-effect: -apple-system-glass-material) {
+  :root[data-form="phone"]:not([data-solid]) body #dock :is(.composer, .jobs-dock), :root[data-form="phone"]:not([data-solid]) body .to-bottom { background: none; box-shadow: none;
+    -webkit-backdrop-filter: none; backdrop-filter: none; -apple-visual-effect: -apple-system-glass-material; }
+}
+/* keyboard up, glass or solid: under the composer stand the system's own see-through bar and keys, plain ground is behind them, not half a line */
+:root[data-form="phone"][data-kb] body #dock::after { content: ""; display: block; position: absolute; z-index: -1; pointer-events: none; left: 0; right: 0; width: auto; transform: none; bottom: auto;
+  top: calc(100% - var(--tabs-b) - var(--sp-5)); height: 100vh; background: linear-gradient(transparent, var(--bg) var(--sp-5)); -webkit-backdrop-filter: none; backdrop-filter: none; -webkit-mask-image: none; mask-image: none; }

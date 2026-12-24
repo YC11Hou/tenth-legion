@@ -39,7 +39,7 @@ def owner_cfg() -> dict:
 
 
 def folder(d: dict) -> Path:
-    raw = os.environ.get("TENTHLEGION_DEMO_HOME") or d.get("home") or "~/Library/Application Support/Tenth Legion Demo"
+    raw = os.environ.get("TENTHLEGION_DEMO_HOME") or d.get("home") or "~/Library/Application Support/AI Legion Demo"
     return Path(os.path.abspath(os.path.expanduser(raw)))
 
 
@@ -49,7 +49,7 @@ def prepare(home: Path, d: dict, relay: str):
         sys.exit(f"{home} holds something else; choose another folder (config demo.home)")
     own = jvhome.root()
     if own and (home == own or home in own.parents or own in home.parents):
-        sys.exit(f"{home} overlaps this Mac's own Tenth Legion data")
+        sys.exit(f"{home} overlaps this Mac's own AI Legion data")
     (home / "state" / "logs").mkdir(parents=True, exist_ok=True)
     os.chmod(home, 0o700)
     (home / MARK).write_text(json.dumps({"demo": True}) + "\n", encoding="utf-8")

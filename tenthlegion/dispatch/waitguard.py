@@ -76,10 +76,10 @@ RULE = (
     "tenthlegion-workspace `python3 tests/gate.py`: the cases your change touches, 60 s at most, no queue), "
     "never the whole suite unless the selector names it. Pass all those numbers to ONE `tests/run.py` call: it runs "
     "them in parallel, as many at once as this Mac's live headroom allows; never one by one (a for loop over "
-    "numbers, several run.py calls in a row) and never `-j 1`. A Tenth Legion hook denies calls that break this. "
+    "numbers, several run.py calls in a row) and never `-j 1`. A AI Legion hook denies calls that break this. "
     "Load: before starting heavy compute (transcription, rendering, training, batch inference, video encoding) "
     f"or parallel work (xargs -P, parallel, make -j, several subagents) inside the job, check this Mac's headroom with "
-    f"`python3 {HERE / 'loadgate.py'} check -- CMD` and plan the parallelism under the width it gives; a Tenth Legion hook "
+    f"`python3 {HERE / 'loadgate.py'} check -- CMD` and plan the parallelism under the width it gives; a AI Legion hook "
     "denies starts the Mac cannot take.")
 
 SEP = r"(?:^|[;&|\n(`]|\$\(|\bdo\b|\bthen\b|\belse\b)\s*"
@@ -296,12 +296,12 @@ def verdict(tool_input) -> str | None:
     command = str(tool_input.get("command") or "")
     text = code(command)
     if follows(command):
-        return ("Blocked by Tenth Legion waitguard: `tail -f` never exits, and an alarm / timeout around it kills only "
+        return ("Blocked by AI Legion waitguard: `tail -f` never exits, and an alarm / timeout around it kills only "
                 "the wrapper, so the tail is left running as an orphan. To wait for "
                 "a command, start it with run_in_background: true and read its output when the completion notice "
                 "arrives; to look at a log, use `tail -n 50 FILE` (or grep it) and check again later.")
     if FULL_SUITE.search(text):
-        return ("Blocked by Tenth Legion waitguard: do not run the whole benchmark suite. Run the cases your change "
+        return ("Blocked by AI Legion waitguard: do not run the whole benchmark suite. Run the cases your change "
                 "touches with `python3 tests/gate.py` (60 s at most, run_in_background: true to keep working), commit, then hand the branch in with `python3 "
                 "tenthlegion/core/mergeq.py submit --title ...` and end: the merge queue tests it together with the others. "
                 "The full suite runs nightly in the service (tests/affected.py and tests/run.py are its tools).")
@@ -309,12 +309,12 @@ def verdict(tool_input) -> str | None:
     if serial:
         return (i18n.t("prompts.waitguard.serial", serial=serial))
     if TRUNC_READ.search(command):
-        return ("Blocked by Tenth Legion waitguard: `open(P, 'w').write(... open(P).read() ...)` empties P before reading "
+        return ("Blocked by AI Legion waitguard: `open(P, 'w').write(... open(P).read() ...)` empties P before reading "
                 "it, so any error leaves the file at 0 bytes. Read first into a "
                 "variable, write to P + '.tmp', then os.replace(P + '.tmp', P).")
     entry = BENCH_ENTRY.search(text)
     if entry and not heavy_unlocked(command):        # a simulator benchmark gets the heavy-lock rule (6) below
-        return (f"Blocked by Tenth Legion test lane: this runs benchmark {entry.group(1)}'s own entry outside tests/run.py, "
+        return (f"Blocked by AI Legion test lane: this runs benchmark {entry.group(1)}'s own entry outside tests/run.py, "
                 "beside the Mac's one test run. "
                 f"Run the cases your change touches with `python3 tests/gate.py` (60 s at most, no queue); the whole of "
                 f"benchmark {entry.group(1)} runs at night (`tests/run.py --skip-fresh {entry.group(1)}`).")
@@ -352,7 +352,7 @@ def verdict(tool_input) -> str | None:
             why = f"it sleeps {int(sleeps(text))} s"
     if not why:
         return None
-    return (f"Blocked by Tenth Legion waitguard: this Bash call would hold the agent in the foreground — {why}. Rerun "
+    return (f"Blocked by AI Legion waitguard: this Bash call would hold the agent in the foreground — {why}. Rerun "
             f"the same command with run_in_background: true (timeout not needed), then keep working on the other parts "
             f"of the task; you are notified when it exits, so do not poll it. Foreground calls stay under {LIMIT_S} s "
             f"(e.g. a check of at most 2 rounds 10 s apart).")

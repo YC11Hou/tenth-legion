@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Patrol: every few minutes Tenth Legion looks over all dispatched work by itself, finds where each piece is stuck
+"""Patrol: every few minutes AI Legion looks over all dispatched work by itself, finds where each piece is stuck
 and pushes it on, without the user having to ask.
 
 Once, while the user was resting, a private project's online applications stopped on a login check and on "the final
@@ -10,7 +10,7 @@ supervise / liveness / pending each watch one moment of one job; this module is 
 
 1. Survey (free): every live job waiting on a permission dialog; every job that ended in the last WINDOW_H hours
  without finishing (need_user, given up after the supervisor's rounds, failed, lost past the resume limit), was
- reported and not continued; every open or stuck pending step. Jobs Tenth Legion stopped on purpose are left alone.
+ reported and not continued; every open or stuck pending step. Jobs AI Legion stopped on purpose are left alone.
 2. Judge (one small model call, only for what is new, changed, older than RECHECK_H, or older than the newest ended
  job, since that job may have cleared it): for each item, with the jobs that ended recently and the live ones as
  context, decide push (an agent can get past it now), user, user_and_push (he must do one
@@ -39,9 +39,9 @@ supervise / liveness / pending each watch one moment of one job; this module is 
  recovery) instead of a push (rule 7 would loop the agent on it) or the digest.
 10. Only his word starts a send or a paused line: a held step
  that is a real outward send or resumes a line he paused, or one waiting for his answer to a question on the same
- matter, is not surveyed (pending.hold_back keeps it until Tenth Legion has decided it, pending rule 24); an ended job whose
+ matter, is not surveyed (pending.hold_back keeps it until AI Legion has decided it, pending rule 24); an ended job whose
  push would make the agent send or resume such a line, without his explicit words in its request
- (outward.authorized), is still pushed but told that the outward part is not sent (Tenth Legion decides it by,
+ (outward.authorized), is still pushed but told that the outward part is not sent (AI Legion decides it by,
  a dead job's push had become "decide whether to let it actually send outward" in his reminders), never put to him; every push
  text carries the same rule.
 11. A wait on someone outside is not patrolled: a held step waiting on a
@@ -63,7 +63,7 @@ supervise / liveness / pending each watch one moment of one job; this module is 
  09:13). his_alone keeps it out of the survey (its step is one reminder of pending.py), and "user_and_push" on a job
  that ended on his step only tells him.
 State: state/dispatch/patrol/state.json. `dispatch.py patrol [--dry]` runs one round by hand.
-Python 3.9 compatible (imported by the Tenth Legion service).
+Python 3.9 compatible (imported by the AI Legion service).
 """
 from __future__ import annotations
 
@@ -352,7 +352,7 @@ def tick(d, judge=None, force=False, dry=False, now=None) -> list:
         if act in ("push", "user_and_push") and c["kind"] == "job" and not outward.authorized(c.get("prompt")):
             what = i18n.t("server.patrol.join").join(outward.gated(i18n.t("server.patrol.join3", stopped=c['stopped'], blocked=c['blocked'], message=rec.get('message') or '')))
             hold = i18n.t("prompts.patrol.outward_hold", what=what) if what else ""
-            if hold and hold not in (rec.get("message") or ""):     # rule 10: Tenth Legion decides, pushed without the send
+            if hold and hold not in (rec.get("message") or ""):     # rule 10: AI Legion decides, pushed without the send
                 rec["outward_held"] = what
                 rec["message"] = f"{_one(rec.get('message'), 400)} {hold}"
         if act in ("push", "user_and_push"):
@@ -427,7 +427,7 @@ def remind_job_step(d, c, todo_text) -> str:
 
 def ask_held(d, c, rec) -> str:
     """A held step judged his alone: asked in the chat instead of held; the question goes out in this round's
- digest (pending.take_asks). One Tenth Legion takes over instead leaves the hold as Tenth Legion's: its line is returned."""
+ digest (pending.take_asks). One AI Legion takes over instead leaves the hold as AI Legion's: its line is returned."""
     it = d.pending.load(d.STATE, c["item"])
     try:
         job = d.read_job(c["job"])

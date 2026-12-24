@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* ---- Tenth Legion's live card: the Thinking box (static/js/mind.js) ----
+/* ---- AI Legion's live card: the Thinking box (static/js/mind.js) ----
  One fixed box as ChatGPT / Grok draw it: a header line (thinking... / thought for N s >) that folds it, a tab bar when the turn
  holds several chains of thought (lanes, subagents, dispatched agents; a live tab breathes), and the selected chain's
  steps in the scrolling box (.steps.tbox, app.css). Answer slots under it keep text once shown (.answer.held). */
@@ -39,7 +39,7 @@
 @keyframes mind-open { from { opacity: 0; transform: translateY(-4px) scaleY(.96); } }
 details.trace.mind { border-bottom: 0; padding-bottom: 0; }
 details.trace.mind > summary .thought { font-weight: 500; color: var(--text-2); }
-details.trace.mind > summary .actor[title="Tenth Legion"] { display: none; }   /* the plain Tenth Legion turn needs no name; lanes and agents keep theirs */
+details.trace.mind > summary .actor[title="AI Legion"] { display: none; }   /* the plain AI Legion turn needs no name; lanes and agents keep theirs */
 .turn > .answer.run > :last-child::after { width: .62em; height: .62em; margin-left: var(--sp-1); vertical-align: .02em; border-radius: 50%; background: var(--text);
   animation: stream-dot var(--t-pulse) ease-in-out infinite; }
 @keyframes stream-dot { 50% { transform: scale(.7); opacity: .45; } }
@@ -71,7 +71,7 @@ details.trace.mind > summary .actor[title="Tenth Legion"] { display: none; }   /
 :root[data-form="phone"] .chat-loading { top: calc(var(--sp-14) + env(safe-area-inset-top, 0px)); bottom: calc(var(--m-dock) + var(--kb-lift, 0px)); left: 0; }
 
 /* ---- Conversation look, shared by all four forms ----
- ChatGPT / Grok iOS layout in Tenth Legion's own clay: his messages in a brand-tinted bubble with the time under it, replies
+ ChatGPT / Grok iOS layout in AI Legion's own clay: his messages in a brand-tinted bubble with the time under it, replies
  bare at reading size with a quiet action row, the reasoning one fixed box under a grey "thought for N s" line, and a
  larger composer card. Prefixed with `:root body` / `#dock` so it outranks the per-form rules in shell.css / phone.css. */
 :root {
@@ -89,7 +89,7 @@ details.trace.mind > summary .actor[title="Tenth Legion"] { display: none; }   /
 :root body .chat > .msg.user > .atts { justify-content: flex-end; margin: 0; }
 :root body .chat > .msg.user > .ts { margin: 0 var(--sp-2) 0 0; font: 500 var(--fs-s)/var(--lh-s) var(--sans); font-variant-numeric: tabular-nums; color: var(--text-3); opacity: 1; }
 
-/* Tenth Legion's reply: no box, reading size, headings set apart; copy + time as a quiet row of icon buttons */
+/* AI Legion's reply: no box, reading size, headings set apart; copy + time as a quiet row of icon buttons */
 :root body .chat > .msg.tenthlegion { font-size: var(--fs-l); line-height: var(--lh-body); }
 :root body .chat > .msg.tenthlegion > p, :root body .chat > .msg.tenthlegion > .answer > p { margin: 0 0 var(--sp-3); }
 :root body .chat > .msg.tenthlegion > .md-h, :root body .chat > .msg.tenthlegion > .answer > .md-h { margin: var(--sp-6) 0 var(--sp-2); font-size: var(--fs-l); line-height: 1.5; }
@@ -105,10 +105,10 @@ details.trace.mind > summary .actor[title="Tenth Legion"] { display: none; }   /
 :root body .chat > .msg.tenthlegion > .ts .act-copy { width: var(--sp-8); height: var(--sp-8); margin: 0 var(--sp-1) 0 calc(var(--sp-2) * -1); border-radius: var(--r-s); color: var(--text-2); }
 :root body .chat > .msg.tenthlegion > .ts .act-copy svg { width: var(--icon-s); height: var(--icon-s); stroke-width: var(--line-s); }
 
-/* actor names in the conversation: plain grey words; the plain Tenth Legion turn needs none (the mark below stands for it) */
+/* actor names in the conversation: plain grey words; the plain AI Legion turn needs none (the mark below stands for it) */
 :root body .chat :is(details.trace > summary, .mind-sum, .turn-head, .steps .hd) .actor { padding: 0; border-radius: 0; background: none; color: var(--text-3);
   font: 500 var(--fs-s)/var(--lh-m) var(--sans); letter-spacing: 0; }
-:root body .chat .turn-head .actor[title="Tenth Legion"] { display: none; }
+:root body .chat .turn-head .actor[title="AI Legion"] { display: none; }
 
 /* live turn head: a breathing dot, then the current step in quiet grey */
 :root body .chat .turn-head { align-items: center; gap: var(--sp-2); min-height: var(--sp-6); }
@@ -126,7 +126,7 @@ details.trace.mind > summary .actor[title="Tenth Legion"] { display: none; }   /
 :root body .chat .turn .mind-hd { min-height: 0; }
 :root body .chat .trace.mind > .mind-sum { margin: 0; font: 500 var(--fs-m)/1.6 var(--sans); }
 :root body .chat .trace.mind > .mind-sum .thought { font-weight: 500; color: var(--text-2); }
-:root body .chat .trace.mind > .mind-sum .actor[title="Tenth Legion"] { display: none; }
+:root body .chat .trace.mind > .mind-sum .actor[title="AI Legion"] { display: none; }
 :root body .chat .turn .mind-hd { gap: var(--sp-2); font: 500 var(--fs-m)/1.6 var(--sans); color: var(--text-3); cursor: default; }
 :root body .chat .turn .mind-hd .mind-lb { color: var(--text-2); }
 

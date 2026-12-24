@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: MIT
 """Execution traces: progress events folded into a step list, every step attributed to its actor.
 
-An actor is who took the step: "Tenth Legion" (the chat agent), "Tenth Legion > subtask 2 . opus" (an Agent-tool subagent,
+An actor is who took the step: "AI Legion" (the chat agent), "AI Legion > subtask 2 . opus" (an Agent-tool subagent,
 numbered per trace in start order) or "daily-review · agent 7" (a dispatched project agent; its own subagents
-read "daily-review · agent 7 > subtask 1 · opus"). Used for Tenth Legion's live turn (server.py) and for dispatched
+read "daily-review · agent 7 > subtask 1 · opus"). Used for AI Legion's live turn (server.py) and for dispatched
 jobs (jobs.py). A file-editing step also carries its diff (core/diffs.py), a command its first output lines (pre),
 a TodoWrite call its checklist (todos). Python 3.9 compatible.
 """
@@ -18,7 +18,7 @@ from core.diffs import shrink  # noqa: E402 (stored size of file-change diffs)
 from core import i18n  # noqa: E402
 
 TRACE_KEEP, LIVE_KEEP, TEXT_KEEP, TEXT_LIVE = 150, 400, 600, 4000
-TENTHLEGION = "Tenth Legion"
+TENTHLEGION = "AI Legion"
 
 
 def new(actor=TENTHLEGION, started=None) -> dict:

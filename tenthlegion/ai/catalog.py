@@ -1,21 +1,21 @@
 # SPDX-License-Identifier: MIT
-"""Every AI Tenth Legion can use and what each way of running it can do. Adding a compatible provider = one row here.
+"""Every AI AI Legion can use and what each way of running it can do. Adding a compatible provider = one row here.
 
 runtime "claude-code" the Claude Code program (also drives a provider with an Anthropic-compatible address)
  "codex" the Codex CLI
  "acp" the official program of another subscription, over the Agent Client Protocol (acp.py)
- "builtin" Tenth Legion's own tool loop over an OpenAI-compatible address (no program to install)
+ "builtin" AI Legion's own tool loop over an OpenAI-compatible address (no program to install)
  "compatible" claude-code when it is installed and the provider has such an address, else builtin
 group "plan" a subscription already paid for, "cloud" Claude through a cloud account, "key" the maker's key billed by use,
  "host" one key for many makers' models, "local", "custom"; the list keeps that order
 Addresses and model names come from each provider's own documentation, checked 2026-12-16; users can override both, except
-a plan's address: its terms tie it to that address and to the Claude Code program, never to Tenth Legion's own loop.
+a plan's address: its terms tie it to that address and to the Claude Code program, never to AI Legion's own loop.
 """
 from __future__ import annotations
 
 SMALL_ALIASES = ("haiku",)          # what callers ask for when a small fast model is enough
 CAPABILITIES = {
-    "tools": "commands, reading and editing files", "gates": "Tenth Legion's safety checks before every action",
+    "tools": "commands, reading and editing files", "gates": "AI Legion's safety checks before every action",
     "resume": "continue an earlier conversation", "stream": "words appear while they are written",
     "steer": "a message sent mid-task is read at the next step", "mcp": "connectors (mail, browser, ...)",
     "subagents": "parallel helpers", "terminal": "the live terminal view of a project agent",
@@ -25,7 +25,7 @@ CAPABILITIES = {
 _FULL = frozenset(CAPABILITIES)
 RUNTIMES = {
     "claude-code": _FULL,
-    # Codex exposes webrun, but Tenth Legion's PreToolUse gate rejects it even for a read-only open.
+    # Codex exposes webrun, but AI Legion's PreToolUse gate rejects it even for a read-only open.
     # Parallel helpers: Codex's own (multi_agent v1), each child's calls behind the same gate, the turn waiting for them.
     "codex": frozenset({"tools", "gates", "resume", "stream", "steer", "mcp", "images", "background", "subagents"}),
     "builtin": frozenset({"tools", "gates", "resume", "stream", "steer", "mcp"}),

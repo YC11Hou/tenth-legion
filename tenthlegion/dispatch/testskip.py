@@ -12,7 +12,7 @@ supervisor judges by the same line. Docs only point here.
 3. A job has it when its own or an earlier job of its chain is in the row, when its prompt / follow-ups carry the line
  handed wrote, or when it is an overseer step of the row's matter. Everything else is tested as usual.
 4. `dispatch.py run / follow --skip-tests "<his words>"` registers and hands it on; --said words that give it without
- a choice are refused until Tenth Legion says which matter they are about (--skip-tests or --tests-as-usual).
+ a choice are refused until AI Legion says which matter they are about (--skip-tests or --tests-as-usual).
 
  testskip.py list | show JOB | add --words W --what T [--matter M0007] [--job J]... | drop ID
 Python 3.9 compatible (imported by dispatch.py).
@@ -44,7 +44,7 @@ LEAD = 400          # the overseer names its matter in a prompt's first lines; a
 
 
 class Refused(ValueError):
-    """Words that authorize nothing; the text tells Tenth Legion why."""
+    """Words that authorize nothing; the text tells AI Legion why."""
 
 
 def state_dir() -> Path:

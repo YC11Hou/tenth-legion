@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: MIT
 """Adapter: OpenAI Codex CLI (`codex app-server`), signed in with a ChatGPT plan or an API key.
 
-1. Codex keeps its own login; Tenth Legion never reads ~/.codex/auth.json. A key goes in through the environment as a provider of
+1. Codex keeps its own login; AI Legion never reads ~/.codex/auth.json. A key goes in through the environment as a provider of
  its own: app-server ignores CODEX_API_KEY, and signing in with it would replace the user's ChatGPT login.
 2. The user's own Codex connectors, plugins, apps, notifier, model and instructions stay out: only tools the gate sees exist.
 3. The gate is a Codex PreToolUse hook (gate.py). Full access is given only after prove has watched this very Codex
  build refuse a command through that hook, against a local stand-in model (free, no account). Otherwise the run is
  read-only. During a run each command, edit or connector call must have its gate record, or the run is killed.
-4. app-server ignores --dangerously-bypass-hook-trust; a thread opened with bypass_hook_trust runs Tenth Legion's own hooks.
+4. app-server ignores --dangerously-bypass-hook-trust; a thread opened with bypass_hook_trust runs AI Legion's own hooks.
 """
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ RENEW_AT, CARRY_CHARS = int(os.environ.get("TENTHLEGION_CODEX_RENEW_AT") or 2000
 
 def carry(log: str, budget: int = CARRY_CHARS) -> str:
     """The newest exchanges of a conversation log, oldest first, within BUDGET: his words whole, the reply right after each
- shortened; Tenth Legion's own notices (job pushes, reminders) are left out, they are not the conversation."""
+ shortened; AI Legion's own notices (job pushes, reminders) are left out, they are not the conversation."""
     try:
         with open(log, "rb") as f:
             f.seek(0, os.SEEK_END)
@@ -75,7 +75,7 @@ def carry(log: str, budget: int = CARRY_CHARS) -> str:
         mine = row.get("role") != "tenthlegion"
         if mine or prev:
             text = " ".join(str(row["text"]).split())
-            rows.append(f"{'User' if mine else 'Tenth Legion'} {str(row.get('ts') or '')[5:16].replace('T', ' ')}: "
+            rows.append(f"{'User' if mine else 'AI Legion'} {str(row.get('ts') or '')[5:16].replace('T', ' ')}: "
                         + (text[:2000] if mine else text[:600]))
         prev = mine
     out, used = [], 0
@@ -236,7 +236,7 @@ def prove(program: str, again=False) -> bool:
         return False
     try:
         store.write_private(PROOFS, {"stamp": key, "ok": ok, "at": time.time()})
-    except OSError:             # inside a sandbox that keeps Tenth Legion's state read-only
+    except OSError:             # inside a sandbox that keeps AI Legion's state read-only
         pass
     return ok
 
@@ -421,7 +421,7 @@ def strongest(rows: list) -> str:
 
 
 def open_thread(app: AppServer, params: dict, thread: str, keep: bool, own=(), startup=None, helpers=False) -> str:
-    """Starts or resumes a conversation with Tenth Legion's hooks on and the user's own Codex connectors off; its id.
+    """Starts or resumes a conversation with AI Legion's hooks on and the user's own Codex connectors off; its id.
  Raises when Codex opened it with other rights than asked."""
     startup = startup or Startup(None)
     theirs = ((startup.call(app.ask, "config/read", {"cwd": params["cwd"]}).get("config") or {}).get("mcp_servers") or {})
@@ -438,7 +438,7 @@ def open_thread(app: AppServer, params: dict, thread: str, keep: bool, own=(), s
     got = startup.call(app.resume, "thread/resume", {**params, "threadId": thread, "excludeTurns": True}, 120) if thread else \
         startup.call(app.ask, "thread/start", {**params, "ephemeral": not keep}, 120)
     if (got.get("sandbox") or {}).get("type") != OPEN[params["sandbox"]] or got.get("approvalPolicy") != "never":
-        raise RpcError("Codex did not open the conversation with the rights Tenth Legion asked for")
+        raise RpcError("Codex did not open the conversation with the rights AI Legion asked for")
     if thread and got["thread"]["id"] != thread:
         raise RpcError("Codex resumed a different thread")
     return got["thread"]["id"]
@@ -585,7 +585,7 @@ class Codex:
             if self.route.key:
                 env[KEY_ENV] = self.route.key
             if not proven:
-                prompt = ("[Tenth Legion: the safety checks could not be verified with this version of Codex, so this run can only "
+                prompt = ("[AI Legion: the safety checks could not be verified with this version of Codex, so this run can only "
                           "read. Say so if the task needs more.]\n\n" + prompt)
             if not reuse:
                 self.app = AppServer(self.route.bin, self.flags(state, sandbox, proven), self.cwd, env)
@@ -1084,7 +1084,7 @@ def read_account(app, role, startup=None):
     return (startup or Startup(role)).call(app.ask, "account/read", timeout=18)
 
 
-# Codex filters the environment of stdio servers. Preserve only Tenth Legion's existing
+# Codex filters the environment of stdio servers. Preserve only AI Legion's existing
 # fenced transport. Values stay out of argv and never reach remote HTTP servers.
 FENCE_ENV = ("TENTHLEGION_EGRESS_PROXY", "HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy",
              "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy", "NODE_USE_ENV_PROXY")

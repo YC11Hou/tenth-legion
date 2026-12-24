@@ -59,7 +59,7 @@ def _store(site, account, secret):
                 if f"chat-{site}" + (f"-{n}" if n > 1 else "") not in taken)
     body = json.dumps({"username": account, "password": secret}, ensure_ascii=False)
     r = _cli(["put", name, "--purpose", "tenthlegion: secret typed in a chat, vaulted before any record",
-              "--note", "from a Tenth Legion chat message"], stdin=body)
+              "--note", "from a AI Legion chat message"], stdin=body)
     return name if r.returncode == 0 else None
 
 

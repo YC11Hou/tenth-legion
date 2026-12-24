@@ -2,7 +2,7 @@
 """Standing dispatch: a project's work lines kept running all day as dispatched agents, shown on the panel.
 
 Once the user asked for a private project to be running around the clock and visible. That project is an "open it and it
-runs" tool (its CLAUDE.md routes every step), so the keeping-alive belongs to Tenth Legion, not inside the project: Tenth Legion
+runs" tool (its CLAUDE.md routes every step), so the keeping-alive belongs to AI Legion, not inside the project: AI Legion
 dispatches each line's agent, sees when it ends, starts the next round, and the Agent panel shows whether each line
 runs and when its heartbeat last ticked. A project may have two parallel lines, so a project's
 standing config is a list of lines, each kept alive on its own.
@@ -16,7 +16,7 @@ standing config is a list of lines, each kept alive on its own.
 2. Heartbeat (tick, every STANDING_EVERY_S = 5 s on the service's own standing-keeper thread, core/ops.py, under a
  file lock so a hand-run `standing tick` or hb_doctor's repair never doubles a round): stamps `beat`; a line is alive while
  a live job is its own: the job it started or adopted, a continuation of it (decision.of, e.g. liveness resume), or
- a live job whose prompt begins with "<name>:" (so a line Tenth Legion dispatched by hand is adopted, not doubled). A line
+ a live job whose prompt begins with "<name>:" (so a line AI Legion dispatched by hand is adopted, not doubled). A line
  with none gets a new round once its gap has passed. A frozen / held job (governor.py) is live, so the governor
  still decides when it may use the Mac.
 3. Never left down in its hours: a round that ended (done, failed,
@@ -48,7 +48,7 @@ standing config is a list of lines, each kept alive on its own.
  separate task into one, pending.capture does not hold a round's own leftovers (the line's next round takes them),
  and patrol.py neither continues an ended round (the line restarts it) nor lets a live round block a push.
 
-State: STATE/standing.json {"<project>/<line>": {...}}. Python 3.9 compatible (imported by the Tenth Legion service).
+State: STATE/standing.json {"<project>/<line>": {...}}. Python 3.9 compatible (imported by the AI Legion service).
 """
 from __future__ import annotations
 

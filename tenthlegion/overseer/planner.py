@@ -1,17 +1,17 @@
 # SPDX-License-Identifier: MIT
-"""Planning again: after a dispatch is handed back, or whenever nobody is on a matter that is not finished, Tenth Legion
+"""Planning again: after a dispatch is handed back, or whenever nobody is on a matter that is not finished, AI Legion
 decides the next step and gives it to someone.
 
 1. due: requirements not met, nobody on the matter, the last plan carried out. One model call (the brain) reads his
  words, every requirement with its proof, the last report and all earlier plans with what they moved, and picks one:
- resume (send back to the same agent), dispatch (a new agent, another way), own (Tenth Legion itself), wait (until a time,
+ resume (send back to the same agent), dispatch (a new agent, another way), own (AI Legion itself), wait (until a time,
  at most a day), him (only he can decide or do it).
 2. The plan is written into the matter (`plans`, newest last, KEEP at most; `next` = its one line) before it is carried
  out, so what comes back is planned from there: plan -> dispatch -> verify (keeper.settle) -> plan again.
 3. No spinning, checked by code: a plan that moved no requirement counts as idle. PLAIN_MAX resumes as they were, then
  only a way of working not used yet is accepted; MAX_IDLE idle plans in a row -> he is told once what was tried, and
- Tenth Legion reassesses after a cooldown without handing him the work.
-4. A step that sends to the outside or resumes a paused line is never started and never put to him: it becomes Tenth Legion's own step, told that the outward part is not sent (it records
+ AI Legion reassesses after a cooldown without handing him the work.
+4. A step that sends to the outside or resumes a paused line is never started and never put to him: it becomes AI Legion's own step, told that the outward part is not sent (it records
  why and hands on only the inside work); `him` stands only for
  his own part (selfdo.his_part: a payment, a face check, a signature, a login only he approves, a fact only he knows,
  his own avatar), any other `him` becomes `own`.
@@ -99,7 +99,7 @@ def record(it, action, method, text, reqs, why="", nxt=None, **kw):
 
 
 def lost(p, now, running=True) -> bool:
-    """Tenth Legion's own step P was begun and will not come back: its process is gone (the service restarted under it), this
+    """AI Legion's own step P was begun and will not come back: its process is gone (the service restarted under it), this
  process runs none (RUNNING), or it has taken OWN_LOST_S."""
     if not p.get("began") or p.get("ran"):
         return False
@@ -164,9 +164,9 @@ def due(d, it, jobs, judged, now) -> bool:
 
 
 def talk(now) -> str:
-    """The end of the conversation, status lines left out: what Tenth Legion already told or asked him, and started."""
+    """The end of the conversation, status lines left out: what AI Legion already told or asked him, and started."""
     rows = [r for r in intake.messages(ledger.now_iso(now - TALK_S)) if not r["text"].startswith(intake.NOISE)]
-    return "\n".join(f"- {r['ts'][11:16]} {'he' if r['role'] == 'user' else 'Tenth Legion'}: {ledger._clip(r['text'], 700)}" for r in rows[-TALK_N:])
+    return "\n".join(f"- {r['ts'][11:16]} {'he' if r['role'] == 'user' else 'AI Legion'}: {ledger._clip(r['text'], 700)}" for r in rows[-TALK_N:])
 
 
 def request(d, it, jobs, facts, now=None) -> str:
@@ -234,7 +234,7 @@ def plan(d, it, jobs, ask, facts, now) -> dict:
                until=ledger.now_iso(now + 3600))
         return {}
     p["reqs"] = [n for n in p.get("reqs") or [] if str(n) in states(it)]
-    if p["action"] in ("resume", "dispatch") and outward(d, p["text"]):      # rule 4: Tenth Legion decides, nothing goes out
+    if p["action"] in ("resume", "dispatch") and outward(d, p["text"]):      # rule 4: AI Legion decides, nothing goes out
         what = i18n.t("prompts.overseer.join").join(d.outward.gated(p["text"]))
         p.update(action="own", text=f"{p['text']}\n{i18n.t('prompts.overseer.outward_hold', what=what)}",
                  why=ledger._clip(f" · {p['why']}", 120))

@@ -16,12 +16,12 @@ final class BaseMenu: NSObject, NSMenuDelegate {
     var slow: Timer?
     var fast: Timer?
     lazy var pair = PairWindow(owner: self)
-    var eraseOff: String? = L("native.base.eraseOwn")      // why "Delete All Tenth Legion Data" is unavailable; nil = available
+    var eraseOff: String? = L("native.base.eraseOwn")      // why "Delete All AI Legion Data" is unavailable; nil = available
 
     init(openMain: @escaping () -> Void) {
         self.openMain = openMain
         super.init()
-        let img = NSImage(systemSymbolName: "circle.hexagongrid", accessibilityDescription: "Tenth Legion Base")
+        let img = NSImage(systemSymbolName: "circle.hexagongrid", accessibilityDescription: "AI Legion Base")
         img?.isTemplate = true
         item.button?.image = img
         item.button?.imagePosition = .imageLeading

@@ -19,18 +19,18 @@ import submodel  # no subagent on a small model
 import strays  # programs left running by ended jobs and dead test runs
 import dispatch  # project dispatch: finished jobs are reported back to the chat they came from
 import blocked  # dispatch/blocked.py: a channel only the user can unblock, told once, kept as a reminder
-import remindcheck  # dispatch/remindcheck.py: reminders Tenth Legion built, deleted once the matter no longer needs them
+import remindcheck  # dispatch/remindcheck.py: reminders AI Legion built, deleted once the matter no longer needs them
 from overseer import looks  # pictures of visual work, opened and judged at its checkpoints
 from overseer import promises  # what he was told he would get and when: handed over as it lands, lateness said in time
 from overseer import keeper as overseer  # what he handed over, kept until it is really done
-import draftcheck  # dispatch/draftcheck.py: drafts Tenth Legion wrote (Outlook) and their Gmail copies, deleted once stale
+import draftcheck  # dispatch/draftcheck.py: drafts AI Legion wrote (Outlook) and their Gmail copies, deleted once stale
 
 from . import home as jvhome
 from . import backlog
 from . import backlog_audit
 from . import deploy
 from . import i18n, localtz, memsync, timeline_conf, tokens
-from . import outlet, quiet  #: whatever Tenth Legion sends by itself goes out through outlet.gate / report
+from . import outlet, quiet  #: whatever AI Legion sends by itself goes out through outlet.gate / report
 from .claude import ClaudeRunner, claude_env
 from .config import TENTHLEGION, RESTART_FILE, STATE_DIR, WORKSPACE, log, read_json, write_json
 from .heartbeat import HEARTBEAT_LOCK, broadcast
@@ -84,7 +84,7 @@ def dispatch_watcher(channels, stop_after=None):
                     log.exception("blocked-channel scan of %s failed", job["id"])
                 if not nxt:
                     if dispatch.liveness.exhausted(job):
-                        dispatch.patrol.kick(dispatch.STATE)    # resumes used up: Tenth Legion's patrol takes it up now
+                        dispatch.patrol.kick(dispatch.STATE)    # resumes used up: AI Legion's patrol takes it up now
                     remindcheck.poke()     # a job ended: the reminder keeper reads it at once
                     overseer.poke()
                     text = ((text or "") + techview_ingest(job)).strip() or None
@@ -402,7 +402,7 @@ def release_lines(channels, by_name, later, now=None):
 
 
 def turn_on(by_name, chan) -> bool:
-    """Tenth Legion is answering in that conversation right now, and may be attaching the same piece itself."""
+    """AI Legion is answering in that conversation right now, and may be attaching the same piece itself."""
     ch = by_name.get(chan["channel"])
     room = ch.room(chan["chat_id"]) if hasattr(ch, "room") else None
     return bool(room and room.turn is not None)
@@ -489,7 +489,7 @@ def blocked_tick(channels, by_name, now=None, remind=None, unremind=None):
 def reminder_keeper(channels, stop_after=None, **kw):
     """Reminder check on its own thread (dispatch/remindcheck.py; a judge call can take a minute): every
  remindcheck.EVERY_S seconds, at once when poked (a job ended, a blocked record or a matter item closed), the
- reminders Tenth Legion built are read against what changed; the draft check (dispatch/draftcheck.py) rides along at its
+ reminders AI Legion built are read against what changed; the draft check (dispatch/draftcheck.py) rides along at its
  own pace. One chat line per deletion, to every chat but voice."""
     while True:
         poked = remindcheck.POKE.is_set()
@@ -688,7 +688,7 @@ def grant_via_claude(cfg):
 
 
 def grant_permissions(cfg, channels):
-    """Trigger every macOS privacy prompt Tenth Legion needs, so they can be approved in one sitting.
+    """Trigger every macOS privacy prompt AI Legion needs, so they can be approved in one sitting.
 
  Must run under launchd (tenthlegionctl grant) so the responsible process is the same python
  binary the service uses; run from a terminal the grants would go to the terminal app.

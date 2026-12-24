@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Which way a phone notification may take, and which asks about it are never the user's (push routing).
 
-On an important-items reminder "please enable Tenth Legion system push on the phone (entry: open ... in the phone browser ->
-Share -> Add to Home Screen ...)" was built for the user, although the user uses the paired native Tenth Legion App on that iPhone.
+On an important-items reminder "please enable AI Legion system push on the phone (entry: open ... in the phone browser ->
+Share -> Add to Home Screen ...)" was built for the user, although the user uses the paired native AI Legion App on that iPhone.
 Web Push exists only for a page / home-screen web app; the native app's system push is APNs, which waits on the
 Apple developer account's APNs key (app-store-account), never a step of his.
 
@@ -12,9 +12,9 @@ Apple developer account's APNs key (app-store-account), never a step of his.
 2. Notifier (notify.py): while a native phone app is paired, no Web Push goes to him; before the APNs key exists the
  fallback is the iMessage bridge to his own number. Web Push stays for anyone who only uses the web page.
 3. homescreen_ask(text): a sentence asking him to open Safari / add the page to the home screen / allow web
- notifications to get Tenth Legion push. While a native phone app is paired (wrong_ask), blocked.py never opens or keeps a
+ notifications to get AI Legion push. While a native phone app is paired (wrong_ask), blocked.py never opens or keeps a
  record for it, selfdo.py refuses it as a reminder (`plan` exit 4) and as a handoff in a reply.
-Python 3.9 compatible (imported by the Tenth Legion service and dispatch tools).
+Python 3.9 compatible (imported by the AI Legion service and dispatch tools).
 """
 from __future__ import annotations
 

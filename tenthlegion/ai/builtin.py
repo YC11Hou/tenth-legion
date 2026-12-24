@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Adapter: Tenth Legion's own tool loop over an OpenAI-compatible chat/completions address.
+"""Adapter: AI Legion's own tool loop over an OpenAI-compatible chat/completions address.
 
 Four tools (Bash, Read, Write, Edit) under Claude Code's names, plus the task's connectors as mcp__<server>__<tool> (mcp.py),
 each call through gate.Gate first. History is one

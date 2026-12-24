@@ -34,7 +34,7 @@ import joblog  # noqa: E402 (what a job's log says it did)
 TZ = localtz.STORE
 REPORT_EXT = {".pdf", ".md"}
 DOC_NAMES = {"claude.md", "readme.md", "agents.md", "memory.md", "skill.md", "lessons.md", "changelog.md", "todo.md",
-             # Tenth Legion context files regenerated while a job runs (PREFERENCES.md taken for a report)
+             # AI Legion context files regenerated while a job runs (PREFERENCES.md taken for a report)
              "preferences.md", "recent.md", "mainlines.md", "map.md", "user.md", "soul.md", "identity.md", "tools.md", "heartbeat.md",
              "tech.md"}     # context/TECH.md (techview index) attached to an M0155 verification
 JOBS = jvhome.own_state("dispatch")

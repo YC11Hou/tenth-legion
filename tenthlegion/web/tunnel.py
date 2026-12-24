@@ -68,7 +68,7 @@ class QuickTunnel:
         return self.url if self.ready and self.proc and self.proc.poll() is None else ""
 
     def reap_stale(self):
-        """A previous Tenth Legion process may have left its cloudflared behind: stop that one pid, only if it is cloudflared."""
+        """A previous AI Legion process may have left its cloudflared behind: stop that one pid, only if it is cloudflared."""
         try:
             pid = int(self.pidfile.read_text())
             cmd = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True, timeout=5).stdout

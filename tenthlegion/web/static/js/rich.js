@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Rich replies (tenthlegion/core/rich.py): a Tenth Legion message's `![caption](rich:N)` placeholders become the stored media
+// Rich replies (tenthlegion/core/rich.py): a AI Legion message's `![caption](rich:N)` placeholders become the stored media
 // in m.rich[N] — images (tap to enlarge), rendered pages in a sandboxed frame, audio / video players, file cards and
 // entity cards (poster beside title / facts / link chips, like Grok's and ChatGPT's knowledge panels).
 // A file card opens the file inside the page (viewer below), except a PDF: that opens in the system's own PDF viewer
@@ -38,7 +38,7 @@ const Rich = (() => {
   // "PDF / 50 pages / 8.7 MB": what the card and the viewer header say under the name.
   const meta = (inf, ext) => [inf?.label || label(ext), inf?.pages ? t("ui.rich.pages", { n: inf.pages }) : "", inf ? bytes(inf.size) : ""].filter(Boolean).join(" · ");
 
-  // The file name a save gets: the caption (what Tenth Legion called it) with the stored file's extension.
+  // The file name a save gets: the caption (what AI Legion called it) with the stored file's extension.
   function saveName(it) {
     const ext = extOf(it.name || it.url), cap = String(it.caption || "").trim().replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_");
     if (!cap) return it.name || "file";
@@ -85,7 +85,7 @@ const Rich = (() => {
   const webUrl = (u) => (/^https?:\/\/[^\s"'<>`]+$/i.test(String(u || "")) ? String(u) : "");
   const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } };
 
-  // An entity card: the poster is Tenth Legion's own stored copy (no hotlink); links open outside, without a referrer.
+  // An entity card: the poster is AI Legion's own stored copy (no hotlink); links open outside, without a referrer.
   function card(it) {
     const c = it.card || {}, links = (c.links || []).filter((x) => webUrl(x.url));
     const img = it.url ? `<img class="rc-poster rich-zoom" ${Pics.attrs(it.url)} alt="${esc(c.title || "")}">` : "";
