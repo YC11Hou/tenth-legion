@@ -354,8 +354,11 @@ def read_job(job_id) -> dict:
             _READ_CACHE.move_to_end(key)
             return marshal.loads(hit[1])
     job = _read_plain(p, job_id)
+    data, seen = marshal.dumps(job), _JOBS_CACHE.get(key)
+    if seen and seen[0] == sig[1:] and seen[1] == data:
+        data = seen[1]          # an unsealed record is the same bytes in both caches: keep one copy
     with _READ_LOCK:
-        _READ_CACHE[key] = (sig, marshal.dumps(job))   # sig taken before the read: a newer file is read again next time
+        _READ_CACHE[key] = (sig, data)   # sig taken before the read: a newer file is read again next time
         _READ_CACHE.move_to_end(key)
         while len(_READ_CACHE) > READ_CACHE_N:
             _READ_CACHE.popitem(last=False)
@@ -469,7 +472,8 @@ def _cached(p, st=None):
         if hit is None or hit[0] != sig:
             rec = json.loads(Path(p).read_text(encoding="utf-8"))
             rec.pop("_sealed", None)     # listings show the coded record; read_job gives the plain one
-            hit = (sig, marshal.dumps(rec))
+            data, read = marshal.dumps(rec), (_READ_CACHE or {}).get(key)
+            hit = (sig, read[1] if read and read[0][1:] == sig and read[1] == data else data)     # one copy for both caches
             _JOBS_CACHE[key] = hit
         return marshal.loads(hit[1])
     except (OSError, ValueError):

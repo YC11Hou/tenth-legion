@@ -98,7 +98,7 @@ const Initiative = (() => {
     const files = t.files && t.files.length ? `<p class="ini-files">${t.files.map((f) => `<code>${esc(f)}</code>`).join(" ")}</p>` : "";
     return `<li class="ini-task ${t.status}"><div class="ini-task-head"><span class="ini-pill ${t.status}">${esc(t.label)}</span>
       <b>${cjk(esc(t.title))}</b></div>
-      <div class="ini-meta">${esc(t.topic || "")}/ · ${when(t.started)}${t.minutes !== null && t.minutes !== undefined ? ` · ${dur(t.minutes)}` : ""}${t.mode ? ` · ${{ night: window.t("ui.initiative.modeNight"), idle: window.t("ui.initiative.modeIdle"), active: window.t("ui.initiative.modeActive") }[t.mode] || esc(t.mode)}` : ""}
+      <div class="ini-meta">${esc(t.topic || "")}/ · <span class="num">${when(t.started)}</span>${t.minutes !== null && t.minutes !== undefined ? ` · ${dur(t.minutes)}` : ""}${t.mode ? ` · ${{ night: window.t("ui.initiative.modeNight"), idle: window.t("ui.initiative.modeIdle"), active: window.t("ui.initiative.modeActive") }[t.mode] || esc(t.mode)}` : ""}
       ${t.job ? `<button type="button" class="ini-link" data-open-job="${esc(t.job)}">${window.t("ui.initiative.viewRun")}</button>` : ""}</div>
       ${t.result ? `<details class="ini-result"><summary><span class="clip">${cjk(esc(t.result.slice(0, 200)))}</span><span class="fold">${window.t("ui.initiative.collapse")}</span></summary><p>${cjk(esc(t.result))}</p>${files}</details>` : files}</li>`;
   }
@@ -156,7 +156,7 @@ const Initiative = (() => {
     const title = live ? t("ui.initiative.doingN", { n: live }) : !view.enabled ? t("ui.initiative.off") : n.tripped ? t("ui.initiative.tripped") : n.allowed ? t("ui.initiative.allowed") : t("ui.initiative.paused");
     const tile = (v, label, hot) => `<div class="card hb-kpi${hot ? " hot" : ""}${!v ? " zero" : ""}"><b>${v}</b><span>${label}</span></div>`;
     box.innerHTML = `<header class="hb-head"><div><div class="hb-eyebrow">${t("ui.initiative.eyebrow")}</div><h2>${title}</h2>
-        <p>${t("ui.initiative.checks", { last: when(n.at), next: hm(n.next_check) })} <code>${esc(view.home.split("/").slice(-2).join("/"))}</code></p></div>
+        <p>${t("ui.initiative.checks", { last: `<span class="num">${when(n.at)}</span>`, next: hm(n.next_check) })} <code>${esc(view.home.split("/").slice(-2).join("/"))}</code></p></div>
         <button class="btn ghost small icon" id="ini-refresh" aria-label="${t("ui.initiative.refresh")}" title="${t("ui.initiative.refresh")}">${REFRESH}</button></header>
       <aside class="ini-now ${n.allowed || live ? "go" : "wait"}"><span class="ini-mode ${MODE_CLS[n.mode] || ""}">${esc(n.mode_label)}</span><p>${cjk(esc(n.reason || t("ui.initiative.noReason")))}</p></aside>
       <div class="hb-kpis">${tile(st.today_done, t("ui.initiative.kpiToday"))}${tile(st.week_done, t("ui.initiative.kpiWeek"))}${tile(st.pending, t("ui.initiative.kpiPending"))}${tile(pct(q.own_week), t("ui.initiative.kpiUse"), false)}</div>
@@ -169,7 +169,7 @@ const Initiative = (() => {
       ${section(t("ui.initiative.secQueue"), view.backlog.length ? `<ol class="card ini-tasks">${view.backlog.map(taskRow).join("")}</ol>` : "", t("ui.initiative.gapCount", { n: view.backlog.length }))}
       ${section(t("ui.initiative.secFronts"), fronts(view.fronts), t("ui.initiative.openFronts", { n: view.open_fronts }))}
       ${section(t("ui.initiative.secDecisions"), view.decisions.length ? `<article class="card ini-card">${decisions(view.decisions)}</article>` : "", t("ui.initiative.last40"))}
-      ${view.trips.length ? section(t("ui.initiative.secTrips"), `<ol class="card ini-tasks">${view.trips.map((x) => `<li class="ini-task"><b>${t("ui.initiative.tripLine", { at: when(x.at), n: x.stopped })}</b><div class="ini-meta">${cjk(esc(x.why))}</div></li>`).join("")}</ol>`) : ""}`;
+      ${view.trips.length ? section(t("ui.initiative.secTrips"), `<ol class="card ini-tasks">${view.trips.map((x) => `<li class="ini-task"><b>${t("ui.initiative.tripLine", { at: `<span class="num">${when(x.at)}</span>`, n: x.stopped })}</b><div class="ini-meta">${cjk(esc(x.why))}</div></li>`).join("")}</ol>`) : ""}`;
   }
 
   async function load(manual) {

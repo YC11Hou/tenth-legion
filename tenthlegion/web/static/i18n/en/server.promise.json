@@ -28,6 +28,11 @@
   "server.promise.stuck": "❓ {what} was due {was} and has been moved {n} times without arriving; I will not move it again on my own. Reason: {why}. {on}Wait longer, try another way, or drop it?",
   "server.promise.stuck_now": "❓ {what} was due {was} and nobody can be sent to finish it. Reason: {why}. {on}Try another way, or drop it?",
   "server.promise.again": "⏱️ Work on {what} is going again; expect it here around {at}, sent by itself once done.",
+  "server.promise.no_time": "⏱️ {what} is not ready and I cannot give a time for it now. Reason: this computer stays busy; the {project} agent keeps being queued or paused and has worked {min} min since {since}. It goes on when its turn comes, and the piece is sent here by itself once done.",
+  "server.promise.still": "⏱️ {what} is not ready; expect it here around {at}, sent by itself once done. Reason: {why}.",
+  "server.promise.unsure": "⏱️ {what} is not ready and there is no telling when it will be. Reason: {why}. It is sent here by itself as soon as it is done.",
+  "server.promise.why_steady": "the {project} agent has been at it without a stop since {since}: {why}",
+  "server.promise.why_spent": "the {project} agent was taken up again {n} times and ended each time without the piece, {min} min of work in all since {since}",
   "server.promise.why_other": "{why}; {files} belongs to another piece and is not sent in its place",
   "server.promise.why_bound": "the {project} agent is on it ({id}) and has not delivered yet",
   "server.promise.more": "📦 Newer pieces of {what} came in after; here they are, these are the ones to go by."

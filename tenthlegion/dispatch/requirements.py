@@ -117,7 +117,8 @@ def rules() -> list:
     for r in (_read_json(BASE, {}).get("rules") or []) + (_read_json(STORE, {}).get("rules") or []):
         if r.get("status", "active") == "active" and r.get("rule"):
             out.append({"id": r["id"], "kinds": list(r.get("kinds") or []), "keywords": list(r.get("keywords") or []),
-                        "rule": r["rule"], "source": owner.fill(r.get("source", ""))})
+                        "rule": r["rule"], "source": owner.fill(r.get("source", "")), "scope": r.get("scope") or {},
+                        "learned": bool(r.get("history"))})
     return out
 
 
@@ -276,8 +277,11 @@ def gather(text, project=None, exclude=(), now=None, jobs=True) -> dict:
     want = terms(text)
     low = (text or "").lower()
     earlier = (earlier_kinds(text, project, exclude, now) - want_kinds) if jobs else set()
-    picked = [dict(r, earlier=not set(r["kinds"]) & want_kinds) for r in rules()
-              if set(r["kinds"]) & (want_kinds | earlier) or any(k and k.lower() in low for k in r["keywords"])]
+    near = set()
+    picked = [dict(r, earlier=not set(r["kinds"]) & want_kinds and r["id"] not in near) for r in rules()
+              if r["id"] in near or (set(r["kinds"]) & (want_kinds | earlier)
+                                     or not r["learned"] and any(k and k.lower() in low for k in r["keywords"]))
+              and (r["scope"].get("kind") != "person" or r["scope"].get("who", "").lower() in low)]
     picked.sort(key=lambda r: r["earlier"])
     ps, ls = prefs(), lesson_units()
     idf = _idf_of(tuple(terms(p["text"]) for p in ps) + tuple(terms(u["text"]) for u in ls))
@@ -410,12 +414,6 @@ def unindexed(before=None, path=None) -> list:
             continue
         out.append(u["id"])
     return out
-
-
-INDEX_NUDGE = ("[Runtime requirements backstop: the lesson(s) {ids} you just recorded match no matter kind, so a later "
-               "matter like this one would not bring them up. Add each to the requirements library now: `python3 "
-               "tenthlegion/dispatch/requirements.py add --rule \"<the rule>\" --kinds <" + ",".join(KINDS) + "> "
-               "--keywords <matter words> --source \"<L / G id> <his words' time>\"`, then reply NO_REPLY.]")
 
 
 # ---------------------------------------------------------------- library store

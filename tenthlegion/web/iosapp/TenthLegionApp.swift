@@ -161,6 +161,7 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
     private var updateView: UpdateView?     // App Store build: the Mac is too old for the bundled page
     private let schemes = LinkSchemeHandler()
     private var web: WKWebView!
+    private var chrome: UIView?     // GlassChrome, iOS 26+
     private var keyboardUp = false
     private var keyboardCovered: CGFloat = 0    // height of the web view the last keyboard notification said is covered
     private var keyboardSeq = 0
@@ -196,11 +197,12 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
         config.userContentController.add(self, name: "tenthlegion")
         config.setURLSchemeHandler(schemes, forURLScheme: "tenthlegion")
         // tenthlegionShellCaps: what this build answers (openFile: QuickLook; tabs: hide the bar for the page's drawer; settings: the link sheet; haptic;
-        // location: DeviceSense.swift hands system fixes to the page's Device module).
-        let mark = "window.tenthlegionShell='ios';window.tenthlegionShellCaps=['openFile','tabs','settings','haptic','location'];document.documentElement.dataset.native='ios';"
+        // location: DeviceSense.swift hands system fixes to the page's Device module; glassdock: GlassChrome.swift draws the controls).
+        var caps = ["openFile", "tabs", "settings", "haptic", "location"]
+        if #available(iOS 26.0, *) { caps.append("glassdock") }
+        let mark = "window.tenthlegionShell='ios';window.tenthlegionShellCaps=['\(caps.joined(separator: "','"))'];document.documentElement.dataset.native='ios';"
         config.userContentController.addUserScript(WKUserScript(source: mark, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         config.userContentController.addUserScript(WKUserScript(source: Self.solidMark, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        SystemGlass.open(to: config)
         if kbTraceTag != nil {
             config.userContentController.addUserScript(WKUserScript(source: "window.tenthlegionKbTrace=1;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
             kbTrace("launch")
@@ -213,12 +215,17 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
         web.backgroundColor = tenthlegionPaper
         web.scrollView.backgroundColor = tenthlegionPaper
         web.scrollView.contentInsetAdjustmentBehavior = .never
-        // The page draws its own header and dims under its own sheets; the system's soft top edge stayed lit over them (12/18).
+        // Lit only while the native controls stand on it (GlassChrome standOnEdges): it stayed lit over the page's sheets (12/18).
         if #available(iOS 26.0, *) { web.scrollView.topEdgeEffect.isHidden = true }
         LocationSense.shared.web = web
         LocationSense.shared.promptAllowed = simOrigin == nil || ProcessInfo.processInfo.arguments.contains("-TenthLegionSimLocationPrompt")
         if #available(iOS 16.4, *) { web.isInspectable = !Front.on }
         view.addSubview(web)
+        if #available(iOS 26.0, *) {
+            let controls = GlassChrome(over: web)
+            view.addSubview(controls)
+            chrome = controls
+        }
 
         bar.items = tabs.enumerated().map { UITabBarItem(title: L($1.title), image: UIImage(systemName: $1.symbol), tag: $0) }
         bar.selectedItem = bar.items?.first
@@ -422,7 +429,7 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
             cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             cover.onRetry = { PublicGate.shared.check() }
             cover.onDevice = { [weak self] in self?.showSettings() }
-            view.insertSubview(cover, belowSubview: banner)
+            view.insertSubview(cover, belowSubview: banner)     // over the controls too
             updateView = cover
         } else if need != .update, let cover = updateView {
             cover.removeFromSuperview()
@@ -535,6 +542,7 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
         let local = web.convert(end, from: nil)
         keyboardCovered = local.minY >= web.bounds.maxY ? 0 : web.bounds.maxY - max(local.minY, web.bounds.minY)
         traceKeyboard(note, covered: keyboardCovered)
+        if #available(iOS 26.0, *) { (chrome as? GlassChrome)?.keyboardMoved(keyboardCovered, note) }
         keyboardSeq += 1
         let seq = keyboardSeq
         reportKeyboard()
@@ -599,12 +607,17 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
         if let visible = body["app"] as? Bool { bar.isHidden = !visible || !tabsWanted || keyboardUp; lastHeight = -1; publishBarHeight() }
         if body["settings"] as? Bool == true { showSettings() }
         if body["location"] as? String == "now" { LocationSense.shared.now() }
+        if #available(iOS 26.0, *), let dock = body["dock"] as? [String: Any] { (chrome as? GlassChrome)?.apply(dock) }
         if let line = body["kbtrace"] as? String { kbTrace("page " + line) }
         if let kind = body["haptic"] as? String {
             let style: UIImpactFeedbackGenerator.FeedbackStyle = kind == "medium" ? .medium : kind == "rigid" ? .rigid : .light
             UIImpactFeedbackGenerator(style: style).impactOccurred()
         }
     }
+
+    // The next page asks for the controls again once it is up; one that never does (offline, sign-in, an older page) has its own.
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { clearChrome() }
+    private func clearChrome() { if #available(iOS 26.0, *) { (chrome as? GlassChrome)?.hideAll() } }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         if mode == .link { Coldstart.shared.pageFinished(webView) }
@@ -627,6 +640,7 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
     // iOS killed the page's process (memory, a long stay in the background): the view goes blank and stays blank
     // unless the shell loads it again.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        clearChrome()
         switch mode {
         case .link: if LinkHub.shared.state == .online { web.load(URLRequest(url: linkHome)) } else { showOffline() }
         case .funnel: connect()

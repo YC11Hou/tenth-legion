@@ -12,7 +12,6 @@ settings:
     DEVELOPMENT_TEAM: ${TENTHLEGION_TEAM}
     CODE_SIGN_STYLE: Automatic
     SWIFT_VERSION: "5.0"
-    OTHER_SWIFT_FLAGS: "$(inherited) ${TENTHLEGION_SWIFT_FLAGS}"     # JV_PUBLIC in the App Store build (SystemGlass.swift)
     TARGETED_DEVICE_FAMILY: "1"
     CURRENT_PROJECT_VERSION: "${TENTHLEGION_IOS_BUILD}"
     MARKETING_VERSION: "1.0"
@@ -22,7 +21,7 @@ targets:
     platform: iOS
     sources:
       - TenthLegionApp.swift
-      - SystemGlass.swift
+      - GlassChrome.swift
       - LinkShell.swift
       - PairingView.swift
       - LinkAppShared.swift

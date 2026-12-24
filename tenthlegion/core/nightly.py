@@ -293,7 +293,7 @@ class Nightly(threading.Thread):
             logf = logf.with_suffix(f".retry-{time.time_ns()}.log")
         with open(logf, "x") as out:
             p = subprocess.Popen([nightfix.PY, str(TESTS / "run.py"), *keys], cwd=str(WORKSPACE),
-                                 stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+                                 env={**os.environ, "TENTHLEGION_NIGHT_RUN": "1" if name == "night" else ""}, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
         log.info("nightly tests %s started: pid %s, %s, log %s", name, p.pid, " ".join(keys), logf)
         return {"pass": name, "date": today, "pid": p.pid, "keys": keys, "started": now.isoformat(timespec="seconds"),
                 "log": str(logf.relative_to(WORKSPACE)), "head": head}

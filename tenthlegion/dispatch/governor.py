@@ -216,6 +216,11 @@ JOB_CLAMP = (300 << 20, 8 * GB)
 # median 450, p75 782 (tests; the reserve, loadgate and the freeze carry those). The line used the running jobs' median until 12/23.
 START_NEED = JOB_DEFAULT
 OPEN_FRAC = 0.20             # of RAM: what agents can have beside his apps, AI Legion and macOS (12/16: 3.1-3.9 of 16 GB, 4 reads)
+# What the whole Mac asks for against its RAM: his apps, macOS and all of ours, without file cache (`asked_of`). 18 of
+# 16 GB with six agents, 2 GB of it theirs, while `available` said 4 GB and room for more; nothing had counted it before. Every 5 s under 18 GB 2,200 pages a second
+# came back out of the compressor, over it 4,500. His apps, macOS and AI Legion alone ask for 16.3: 1.08 leaves two or three agents.
+DEMAND_FULL = float(os.environ.get("DISPATCH_DEMAND_FULL") or 1.08)
+OPEN_MIN = 2                 # places left however much his apps ask for (12/24-25: 2 open 19 first bursts an hour, 5 open 39)
 OPEN_MAX = int(os.environ.get("DISPATCH_OPEN_MAX") or 0)    # agents open at once, 0 = OPEN_FRAC of RAM / START_NEED (16 GB: 5)
 WAIT_SETTLE_SEC, WAIT_CPU = 60, 5.0   # an ended turn this old whose tree uses less % CPU than this only waits
 BUSY_CPU = 30.0              # % CPU of a tree that is worth freezing when only the CPU is short
@@ -291,7 +296,7 @@ def snapshot() -> dict:
         prev = json.loads((SERVICE_FILE.parent / "dispatch" / "governor.json").read_text()).get("snap") or {}
     except (OSError, ValueError, AttributeError):
         prev = {}
-    return {"total": total, "avail": available(out), "level": level, "swap_used": swap_used, "swap_total": swap_total,
+    return {"total": total, "avail": available(out), "asked": asked_of(out), "level": level, "swap_used": swap_used, "swap_total": swap_total,
             "load1": load1, "ncpu": ncpu, "idle": idle, "at": now, "fsevents": fsevents_cpu(), "guard": guarding(now), **foreground(now),
             "swap_pages": swap_pages(out), "paging": paging(now, swap_pages(out), (t0, swap_pages(vm0)), prev),
             "decomp_pages": decompressed(out), "decomp": paging(now, decompressed(out), (t0, decompressed(vm0)), prev, "decomp_pages")}
@@ -308,6 +313,14 @@ def available(out):
 
 
 FRONT_SEC = 0.25
+
+
+def asked_of(text) -> int:
+    """Bytes all processes and the kernel ask for, in vm_stat's TEXT: in memory (without file cache) and, uncompressed, in the
+ compressor. 0 when it cannot be read."""
+    got = [re.search(rf"^{name}:\s+(\d+)", text, re.M) for name in ("Anonymous pages", "Pages wired down", "Pages stored in compressor")]
+    page = re.search(r"page size of (\d+)", text)
+    return sum(int(m[1]) for m in got) * int(page[1] if page else 16384) if all(got) else 0
 
 
 def foreground(now):
@@ -881,13 +894,15 @@ class Pace:
             s["paging"] = (pages - self.pages[1]) / (now - self.pages[0]) if self.pages else 0.0
             s["decomp_was"] = self.snap.get("decomp") if self.pages else None
             s["decomp"] = (out - self.pages[2]) / (now - self.pages[0]) if self.pages else 0.0
+            s["asked"] = asked_of(vm)
             s["level"], self.pages = int(_sysctl("kern.memorystatus_vm_pressure_level", "1") or 1), (now, pages, out)
             s["fsevents"] = fsevents_cpu()
         s.update(foreground(now))
         self.snap = s
         return s
 
-    def room(self) -> tuple:
+    def room(self, live=0) -> tuple:
+        """LIVE: units at work now. With the whole Mac past DEMAND_FULL of its RAM they go one after another (a merge round took ours from 5.4 to 8.9 GB, the Mac to 20.3 of 16, and it stuck for 33 and 20 s)."""
         now = time.time()
         if now - self.at < self.EVERY:
             return (0, self.got[1])
@@ -900,7 +915,12 @@ class Pace:
         spare = (min(cores, LOAD_HIGH * n - max(s["load1"], s.get("queue") or 0)) - coming) / UNIT_CORES
         if not why and spare < 1:
             why = f"{len(self.starts)} just started, {coming:.1f} cores pending" if coming else "insufficient free cores"
-        self.at, self.got = now, (0 if why else int(spare), why)
+        n = int(spare)
+        if not why and s.get("asked"):
+            left = DEMAND_FULL * s["total"] - s["asked"] - len(self.starts) * JOB_CLAMP[0]
+            n = min(n, max(0 if live else 1, int(left // JOB_CLAMP[0])))
+            why = "" if n else f"the whole Mac asks for {s['asked'] / GB:.1f} of {s['total'] / GB:.0f} GB"
+        self.at, self.got = now, (0 if why else n, why)
         return self.got
 
 
@@ -1587,6 +1607,34 @@ def swollen(table, run=subprocess.run, _at={}) -> list:
     return out
 
 
+def over_total(jobs, table, snap, more=0, extra=0, but="") -> bool:
+    """One more agent would take the whole Mac past DEMAND_FULL of its RAM, with OPEN_MIN (and EXTRA) at work already."""
+    if not (snap or {}).get("asked"):
+        return False
+    n = more + sum(1 for j in jobs if j["id"] != but and holds_place(j, table))
+    return n >= OPEN_MIN + extra and snap["asked"] + (starting(jobs, but) + more + 1) * START_NEED > DEMAND_FULL * snap["total"]
+
+
+def give_way(jobs, table, snap, now=None) -> list:
+    """At most one agent to end now, its session kept (it goes on by itself, park): the whole Mac asks for more than DEMAND_FULL of
+ its RAM and more than OPEN_MIN are at work, or one of his waits for the place a lower one holds. Before it sticks, where
+ relieve acts after. A frozen one first, then lower ones, the largest first; never one he is at, one just let in, one coming
+ up, or one that only waits for its own background work, which would be lost."""
+    now = time.time() if now is None else now
+    if not (snap or {}).get("asked") or crunch():
+        return []
+    held = [j for j in jobs if holds_place(j, table) and j.get("claude_pid") in table]
+    line = heavy_line(table)
+    size = {j["id"]: footprint(j["claude_pid"], table, j["id"])["rss"] for j in held}
+    can = [j for j in held if not relief(j) and not at_hand(j) and not coming(j, now) and not manual(j) and not j.get("ask")
+           and not stopped_ext(j, table) and not heavy_blocks(j, line) and not just_in(j, size[j["id"]] / 2 ** 20, now)]
+    if not (len(held) > OPEN_MIN and snap["asked"] > DEMAND_FULL * snap["total"]):
+        his_turn = any(his(j) and waiting(j) and not manual(j) and over_total(jobs, table, snap, but=j["id"])
+                       and his_fit(j, snap, starting(jobs, now=now), jobs, table, now) != "tight" for j in jobs)
+        can = [j for j in can if lower(j)] if his_turn else []
+    return sorted(can, key=lambda j: (paused(j), lower(j), size[j["id"]]), reverse=True)[:1]
+
+
 def just_in(job, mb, now=None) -> bool:
     """JOB went on less than ENDED_WAIT_SEC ago and holds under JUST_IN_MB: ending it gives back less than its next start takes
  (his urgent one let in every 5 min and ended 6 to 9 s later, three times, no work done)."""
@@ -1654,15 +1702,23 @@ def holds_place(job, table) -> bool:
     return is_open(job, table) and not only_waits(job, table)
 
 
-def full(job, jobs, table, total=None, more=0) -> bool:
+def full(job, jobs, table, total=None, more=0, snap=None) -> bool:
     """Would opening JOB pass the cap, with MORE opened in this same tick? A frozen one is open already: going on adds
  nothing. One place past the cap is kept for a job he is waiting on at hand or one that brings the load down."""
-    if is_open(job, table) or rush(job) or at_hand(job) and crunch() or his(job) and not crunch() and not over_share(jobs, table, total):
+    if is_open(job, table) or rush(job) or at_hand(job) and crunch():
+        return False
+    if over_total(jobs, table, snap, more, extra=int(at_hand(job) or relief(job)), but=job["id"]):
+        return True
+    if his(job) and not crunch() and not over_share(jobs, table, total):
         return False
     if over_share(jobs, table, total) or crunch() and just_ended(jobs):
         return True
     n = more + sum(1 for j in jobs if j["id"] != job["id"] and holds_place(j, table))
     return n >= open_cap(total) + (at_hand(job) or relief(job))
+
+
+def over_why(snap, n) -> str:
+    return i18n.t("server.gov.over_total", asked=f"{snap['asked'] / GB:.1f}", total=f"{snap['total'] / GB:.0f}", n=n)
 
 
 def fits(d, job_id, measure=snapshot, table=None):
@@ -1684,9 +1740,11 @@ def fits(d, job_id, measure=snapshot, table=None):
     keys = in_line(jobs, asking=job_id)
     ahead = sum(1 for j in jobs if j["id"] != job_id and waiting(j) and keys[j["id"]]["key"] < keys[job_id]["key"])
     told = (lambda key: wait_told(jobs, key)) if urgent(me) else (lambda key: "")   # noqa: E731
-    if full(dict(me, paused={"kind": "start"}), jobs, tbl):
-        return False, i18n.t("server.gov.open_full", cap=open_cap(), n=ahead + 1) + told("server.gov.open_full")
     snap = measure()
+    if full(dict(me, paused={"kind": "start"}), jobs, tbl, snap=snap):
+        if over_total(jobs, tbl, snap, but=job_id):
+            return False, over_why(snap, ahead + 1) + told("server.gov.over_total")
+        return False, i18n.t("server.gov.open_full", cap=open_cap(), n=ahead + 1) + told("server.gov.open_full")
     verdict, why = judge(snap, START_NEED)
     n = starting(jobs, job_id)
     fits_in = his_fit(me, snap, n, jobs, tbl) if his(me) else judge(with_starts(snap, n + 1), 0)[0]
@@ -1701,7 +1759,7 @@ def fits(d, job_id, measure=snapshot, table=None):
     return False, i18n.t("server.gov.fits_line", n=ahead + 1, why=why) + told("server.gov.fits_line")
 
 
-WAIT_KEYS = ("server.gov.fits_urgent_tight", "server.gov.fits_line", "server.gov.open_full")
+WAIT_KEYS = ("server.gov.fits_urgent_tight", "server.gov.fits_line", "server.gov.open_full", "server.gov.over_total")
 
 
 def waited(jobs, key, now=None) -> list:
@@ -2156,7 +2214,7 @@ def pause(d, job, why, table) -> dict:
     fp = footprint(job.get("claude_pid"), table, job["id"])
     out = _mark(d, job["id"], paused={"since": now_iso(), "since_ts": time.time(), "why": why, "kind": "run",
                                       "rss_mb": round(fp["rss"] / (1 << 20)), "told": False,
-                                      **({"way": job["_way"]} if job.get("_way") else {}), **({"bounced": True} if bounced(job) else {})})
+                                      **({"way": job["_way"]} if job.get("_way") else {}), **({"bounced": True} if job.get("_end") or bounced(job) else {})})
     freeze(job.get("claude_pid"), fp["pids"], table)
     yield_lane(job["id"], table)
     return out
@@ -2379,6 +2437,10 @@ def plan(snap, jobs, table, now, last_action):
  clear / refreeze. Pure except for reading TABLE, so tests feed it any machine. Every pause that is due is parked in
  the same tick, whatever froze it and whatever the verdict, except one let go right now."""
     out, verdict, why = decide(snap, jobs, table, now, last_action)
+    if not any(a in LET_GO or a in ("pause", "park") for a, _, _ in out):
+        for j in give_way(jobs, table, snap, now):
+            out.append(("park" if paused(j) else "pause", dict(j, _end=True), i18n.t(
+                "server.gov.way_total", asked=f"{snap['asked'] / GB:.1f}", total=f"{snap['total'] / GB:.0f}")))
     going = {j["id"] for a, j, _ in out if a in LET_GO or a == "park"}
     return out + [("park", j, why) for j in jobs if park_due(j, table, now) and j["id"] not in going], verdict, why
 
@@ -2430,7 +2492,7 @@ def decide(snap, jobs, table, now, last_action):
     # came back
     out += [("undemote", j, why) for j in active
             if j.get("demoted") and (verdict == "room" or j["id"] in keep and j["id"] not in burning)]
-    shut = lambda j: full(j, jobs, table, snap["total"])
+    shut = lambda j: full(j, jobs, table, snap["total"], snap=snap)   # noqa: E731
     keys = in_line(jobs) if frozen else {}
     first = sorted((j for j in frozen if not shut(j)), key=lambda j: (not (his(j) or at_hand(j)), not pinned(j), pin_rank(j) if pinned(j) else 0, keys[j["id"]]["key"]))   # at the cap only those open go on
     turn = lambda j, why: i18n.t("server.line.turn", why=why, line=lineup.why(keys[j["id"]], now))   # noqa: E731
@@ -2656,7 +2718,8 @@ def status_text(d, measure=snapshot, table=None) -> str:
             + ("" if enabled() else i18n.t("server.governor.status_off")),
             i18n.t("server.governor.status_open", n=sum(1 for j in live if holds_place(j, tbl)), cap=open_cap(snap["total"]),
                    line=sum(1 for j in live if not is_open(j, tbl)))
-            + (i18n.t("server.governor.status_waits", n=idle) if (idle := sum(1 for j in live if only_waits(j, tbl))) else "")]
+            + (i18n.t("server.governor.status_waits", n=idle) if (idle := sum(1 for j in live if only_waits(j, tbl))) else "")
+            + (i18n.t("server.governor.status_asked", asked=snap["asked"] / GB, line=DEMAND_FULL * snap["total"] / GB, n=OPEN_MIN) if snap.get("asked") else "")]
     for j in live:
         fp = footprint(j.get("claude_pid"), tbl)
         p = j.get("paused") or {}

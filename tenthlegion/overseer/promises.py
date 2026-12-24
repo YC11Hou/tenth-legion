@@ -28,6 +28,7 @@ from __future__ import annotations
 import fcntl
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -64,7 +65,10 @@ TEXT = (".md", ".txt", ".srt", ".vtt")      # a transcript, notes, subtitles: wh
 FIT = 0.3                                   # share of the promise's words a job's task must have to be the work behind it
 LISTS = ("index.md", "readme.md", "status.md", "claude.md")      # names every piece, is none of them
 NEAR = 0.15                                 # the same share for what the report of a promise's own work attaches
-RUN_S = 300                                 # at work this long without a stop: running again, not between two freezes
+RUN_S = 300                                 # at work this long in all since he was asked, freezes between: really going again
+QUIET_S = 3 * 3600                          # put to him and nothing said for this long: how it stands is said, frozen or queued as it is
+LONG_S = 27000                              # 7.5 h: at work this long without a stop, or nobody on it this long: how it stands is said too
+SHARE = 0.25                                # at work for less than this share of the time: no time can be worked out from it
 PICS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".heic")
 READ_MAX = 16000                            # characters of a file's own words compared with the promise
 NAME = re.compile(r"[^\s`'\"()<>\[\]|\u3000-\u303f\uff0c\uff1b\uff1a\uff08\uff09\u300c\u300d]+?\.(?:" + EXTS + r")(?![A-Za-z0-9])", re.I)
@@ -397,7 +401,7 @@ def record(d, row, p, now):
         if old:
             if abs(old["at"] - p["at"]) >= 60:
                 old["moves"] = old["moves"] + [{"from": old["at"], "to": p["at"], "why": "said", "msg": row["id"], "at": row["ts"]}]
-                old.update(at=p["at"], looked=0, slips=0, stuck=None, again=None, idle=False, runs=0, retry=0, taken="", took=0)
+                old.update(at=p["at"], looked=0, slips=0, stuck=None, again=None, idle=False, runs=0, ran=0, woke=0, retry=0, taken="", took=0)
             old.update(msg=row["id"], said=ledger.ts_of(row["ts"]), job=p["job"] or old["job"], files=p["files"] or old["files"])
             old["msgs"] = [*(old.get("msgs") or []), row["id"]][-20:]
             return dict(old)
@@ -988,7 +992,7 @@ def look_ahead(d, r, job, ask, now):
     """Before the time: can it still be kept? The answer is kept on the row; said by late."""
     f = facts(d, r, job)
     at, why = rule(r, f, now)
-    keeps = False
+    keeps, known = False, f["ends"] > now
     held = r.get("held") and i18n.t("server.promise.why_look")
     if f["state"] == "live":
         try:
@@ -1001,11 +1005,11 @@ def look_ahead(d, r, job, ask, now):
             t = ts_at(ans["ready_at"])
             keeps = t <= r["at"] + 60
             if now + 60 <= t <= now + 24 * 3600:
-                at = max(t, now + STEP_MIN * 60 * (1 + r["slips"]))
+                at, known = max(t, now + STEP_MIN * 60 * (1 + r["slips"])), True
             why = ledger._clip(ans["why"], 80) or why
         except Exception as e:                      # noqa: BLE001 (by rule then: never silent)
             print(f"promises: {r['id']} read by rule, {type(e).__name__}", file=sys.stderr)
-    put(r["id"], ahead={"for": r["at"], "keeps": keeps, "at": at, "why": held or why, "state": f["state"]})
+    put(r["id"], ahead={"for": r["at"], "keeps": keeps, "at": at, "why": held or why, "state": f["state"], "known": known})
 
 
 def matter_of(r):
@@ -1061,7 +1065,7 @@ def stuck(d, r, job, why, tell, now):
     """Moved twice already, or nobody can be sent: one plain question to him, then only watched for the piece."""
     on = i18n.t("server.promise.stuck_on", id=job["id"], project=job["project"]) if job and job["id"] not in why else ""
     tell(r["chan"], i18n.t("server.promise.stuck" if r["slips"] else "server.promise.stuck_now", what=r["what"], was=clock(r["first"]), n=r["slips"], why=why, on=on))
-    put(r["id"], stuck=ledger.now_iso(now), stuck_why=why)
+    put(r["id"], stuck=ledger.now_iso(now), stuck_why=why, ran=0, woke=0, runs=0)
 
 
 def take_up(d, r, job):
@@ -1072,33 +1076,71 @@ def take_up(d, r, job):
         print(f"promises: {r['id']} not taken up: {why}", file=sys.stderr)
 
 
+def worked(job, since, now) -> tuple:
+    """(seconds, first start) JOB was at work after SINCE, by its own record of freezes; (0, 0) when it kept none."""
+    t, ran, woke = max(since, ledger.ts_of(job.get("created") or "")), 0, 0
+    log = [(ledger.ts_of(x["since"]), ledger.ts_of(x.get("until") or "") or now) for x in [*(job.get("paused_log") or []), job.get("paused") or {}] if x.get("since")]
+    for a, z in sorted(log) + [(now, now)] if log else ():
+        if a > t:
+            ran, woke = ran + a - t, woke or t
+        t = max(t, z)
+    return ran, woke
+
+
+def once_more(r, tell, now, key, at=0, **kw):
+    """The one line he still hears after the question; AT is the new time when one can be given."""
+    tell(r["chan"], i18n.t(key, what=r["what"], at=clock(at or now), **kw))
+    put(r["id"], again=ledger.now_iso(now), **({"at": at, "moves": [*r["moves"], {"from": r["at"], "to": at, "why": "again", "msg": "", "at": ledger.now_iso(now)}][-30:]} if at else {}))
+
+
 def onward(d, r, job, ask, tell, now):
     """Put to him already: work that ended is taken up again, SLIPS_MAX times at
- most; once it runs again after a stop he is told one new time, never a second."""
-    if not job or job["status"] not in d.LIVE:
-        if not r.get("idle") or r.get("runs"):
-            put(r["id"], idle=True, runs=0)
-        since = max(ledger.ts_of((job or {}).get("finished") or r["stuck"]) + 90, r.get("retry") or 0)
-        if (job or {}).get("status") != "aborted" and (r.get("took") or 0) < SLIPS_MAX and now > since:
-            put(r["id"], retry=now + 1800)
-            take_up(d, r, job)
+ most. He hears once more, never twice, whatever becomes of the work: stopped and gone on, once it has worked RUN_S in
+ all or QUIET_S after the question; never stopped, after LONG_S of work (12/22 worked 10:55-17:21); taken up in vain, when the last one ended; nobody on it, after LONG_S."""
+    live = job and job["status"] in d.LIVE
+    running = live and not job.get("paused") and job["status"] != "queued"
+    asked, local = ledger.ts_of(r["stuck"]), datetime.fromtimestamp(now, localtz.zone())
+    if live and "ran" not in r:                     # put to him before this was counted
+        ran, woke = worked(job, asked, now)
+        r = put(r["id"], ran=ran, woke=woke or r.get("runs") or (now if running else 0), runs=now if running else 0, idle=bool(r.get("idle") or ran or job.get("paused"))) or r
+    if running and not r.get("runs"):
+        r = put(r["id"], runs=now, woke=r.get("woke") or now) or r
+    elif not running and (not r.get("idle") or r.get("runs")):
+        r = put(r["id"], idle=True, runs=0, ran=(r.get("ran") or 0) + (now - r["runs"] if r.get("runs") else 0)) or r
+    ran = (r.get("ran") or 0) + (now - r["runs"] if running else 0)
+    quiet = r.get("again") or local.hour >= NIGHT[0] or local.hour < NIGHT[1]
+    if not live:
+        over = ledger.ts_of((job or {}).get("finished") or r["stuck"]) + 90
+        if (job or {}).get("status") == "aborted":
+            return
+        if (r.get("took") or 0) < SLIPS_MAX:
+            if now > max(over, r.get("retry") or 0):
+                put(r["id"], retry=now + 1800)
+                take_up(d, r, job)
+        elif not quiet and now > (over if job else asked + LONG_S) and not settling(r, job, now) and facts(d, r, job)["state"] != "net":
+            why = i18n.t("server.promise.why_spent", project=job["project"], n=r["took"], since=clock(asked), min=math.ceil(ran / 60)) if job else i18n.t("server.promise.why_nobody")
+            once_more(r, tell, now, "server.promise.unsure", why=why)
+            from . import keeper
+            keeper.poke()
         return
-    if job.get("paused") or job["status"] == "queued":
-        if not r.get("idle") or r.get("runs"):
-            put(r["id"], idle=True, runs=0)
+    if quiet or (ran < RUN_S and now - asked < QUIET_S if r.get("idle") else ran < LONG_S):
         return
-    if r.get("again") or not r.get("idle"):
+    f = facts(d, r, job)
+    if f["state"] == "net":                         # nothing reaches him now: said once the network is back
         return
-    if not r.get("runs"):
-        return put(r["id"], runs=now)
-    local = datetime.fromtimestamp(now, localtz.zone())
-    if now - r["runs"] < RUN_S or local.hour >= NIGHT[0] or local.hour < NIGHT[1]:
-        return
+    share = ran / max(now - (r.get("woke") or r["runs"]), 1) if ran >= RUN_S else 0
+    if share < SHARE:
+        return once_more(r, tell, now, "server.promise.no_time", project=job["project"], since=clock(asked), min=int(ran // 60))
+    if not running:                                 # steady until just now: its time is given once it goes on
+        return once_more(r, tell, now, "server.promise.unsure", why=f["why"]) if now - asked >= LONG_S else None
     look_ahead(d, r, job, ask, now)
     r = next((x for x in load()["rows"] if x["id"] == r["id"]), r)
-    at = round_up(max(r["ahead"]["at"], now + STEP_MIN * 60))
-    tell(r["chan"], i18n.t("server.promise.again", what=r["what"], at=clock(at)))
-    put(r["id"], at=at, again=ledger.now_iso(now), moves=[*r["moves"], {"from": r["at"], "to": at, "why": "again", "msg": "", "at": ledger.now_iso(now)}][-30:])
+    a = r["ahead"]
+    at = round_up(now + max((a["at"] - now) / share, STEP_MIN * 60))
+    if r.get("idle"):
+        return once_more(r, tell, now, "server.promise.again", at)
+    why = i18n.t("server.promise.why_steady", project=job["project"], since=clock(asked), why=a["why"])
+    once_more(r, tell, now, "server.promise.still" if a["known"] else "server.promise.unsure", at if a["known"] else 0, why=why)
 
 
 def late(d, r, job, tell, now):

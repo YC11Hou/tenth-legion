@@ -220,6 +220,7 @@
   "server.governor.status_paused": "paused ({get}, since {since}, {why})",
   "server.governor.status_row": "  {_label} {id}  {v3:.0f} MB  CPU {cpu:.0f}%  priority {lvl}  {state}",
   "server.governor.status_waits": "; {n} more only wait for a result and take no place",
+  "server.governor.status_asked": "; the whole Mac asks for {asked:.1f} GB, past {line:.1f} GB only {n} places are left",
   "server.governor.status_only_waits": "only waiting for a background result (a merge, an approval): takes no place until it is woken",
   "server.governor.status_running": "running",
   "server.governor.status_verdict": "Verdict: {verdict} ({why}); about {v3:.0f} MB per agent; with the current room about {capacity} can run at once ({len} running, {sum} paused)",

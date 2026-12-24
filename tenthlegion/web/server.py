@@ -841,7 +841,7 @@ class WebApp:
     def title_sweep(self):
         """Once at start, off the loop: rows never written in are dropped, a conversation with messages still called
  A "New chat" (its naming never ran, or failed before a restart) is named now, and one that drifted under older naming
- rules is named afresh, once per change of the rules, one call after another."""
+ rules (once per change of the rules) or was asked for by `retitle ID... --ask` is named afresh, one after another."""
         try:
             self.convs.prune_empty()
             for c in self.convs.all():
@@ -850,6 +850,12 @@ class WebApp:
                     self.name_conv(c["id"], "sweep")
                 elif convs.rule_due(self.convs, c):
                     self.name_conv(c["id"], convs.RETITLE)
+            while convs.asked(self.convs):
+                cid, *rest = convs.asked(self.convs)
+                convs.ask(self.convs, rest)
+                c = self.convs.get(cid)
+                if c and c.get("title_auto", True) and not c.get("archived_at"):
+                    self.name_conv(cid, convs.RETITLE)
         except Exception:
             log.exception("conversation title sweep failed")
         self.publish({"type": "convs"})

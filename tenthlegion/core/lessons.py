@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: MIT
-"""Corrections backstop: when the user corrects AI Legion, the lesson must land in context/LESSONS.md in the same turn.
+"""context/LESSONS.md, the past cases of the user's corrections: the note that asks for one, and its merge step.
 
-The prompt (core/prompts.py) asks for it on every correction; this module is the runtime check behind that:
-a message that reads like a correction gets a note before it reaches the session, and if the turn ends without
-LESSONS.md having changed, the session is asked once more (it answers NO_REPLY when it was not a correction).
+A message that reads like a correction gets NOTE before it reaches the session, so the case is written down in the same
+turn.
 
 Code first, text last: a lesson that a module or flow can enforce is fixed there (a check,
 a rule in the module that owns the behaviour, dispatched to tenthlegion-workspace or the owning project); the entry only
@@ -28,23 +27,13 @@ MAX_ACTIVE = 12                               # single "### L<n>" entries standi
 ENTRY = re.compile(r"^### L(\d+)\b", re.M)
 
 # Phrases the user uses when AI Legion got something wrong (
-# skeptical or teasing remarks); a false hit only costs the session one NO_REPLY.
+# "Is that really so? Is it like that?" "I deliberately did not say"); a false hit only costs the session one ignored note.
 CORRECTION = re.compile(
     i18n.pattern("patterns.lessons.correction"))
 
 
 def is_correction(text):
     return bool(text) and bool(CORRECTION.search(text))
-
-
-def stamp(workspace):
-    """(mtime, size) of LESSONS.md, None when absent: compared before and after a turn."""
-    p = jvhome.user(LESSONS_FILE, workspace)
-    try:
-        st = p.stat()
-        return st.st_mtime_ns, st.st_size
-    except OSError:
-        return None
 
 
 CODE_FIRST = (i18n.t("prompts.lessons.code_first"))
@@ -57,8 +46,6 @@ LIBRARY = ("Make the rule retrievable for the next matter of its kind: when its 
 
 NOTE = (i18n.t("prompts.lessons.note_head") + CODE_FIRST + " " + LIBRARY + " If it is not a "
         "correction, ignore this note.]")
-
-NUDGE = (i18n.t("prompts.lessons.nudge"))
 
 
 def single_entries(workspace) -> list:

@@ -78,3 +78,4 @@ button.ai-head { cursor: pointer; }
 .ai-act .ai-alt, .ai-forget .ai-alt { margin: 0; }
 .ai-del { color: var(--bad); }
 .ai-forget p { width: 100%; font-size: var(--fs-m); }
+#ob-step, .num, .q .state { font-feature-settings: "case"; }   /* the stroke of "3 / 9" and "09:00-12:00" on the middle of its digits, as css/design.css does for the app */

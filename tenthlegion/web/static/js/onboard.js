@@ -22,10 +22,12 @@
     for (const k of kids) e.append(k);
     return e;
   };
+  // a run of numbers with strokes (09:00-12:00, 3/9) goes into class "num", so words beside it keep their own hyphens
+  const nums = (text) => String(text).split(/(\d[\d:.]*(?:[-\u2013/]\d[\d:.]*)+)/).map((x, i) => (i % 2 ? el("span", { class: "num" }, x) : x));
 
   function field(q) {
     const id = "q-" + q.key.replace(/\W/g, "-");
-    const box = el("div", { class: "q" }, el("label", { for: id }, q.ask), el("div", { class: "why" }, q.why));
+    const box = el("div", { class: "q" }, el("label", { for: id }, q.ask), el("div", { class: "why" }, ...nums(q.why ?? "")));
     if (q.kind === "ai") { const list = el("div"); AiConnect.mount(list); box.append(list); return box; }
     if (q.kind === "check") {   // a status with its fix, nothing to save
       box.append(el("div", { class: "row" }, el("span", { class: "state " + q.status }, (st.ui["status." + q.status] || q.status)),
@@ -45,7 +47,7 @@
     const hint = [], named = (v) => word(q, v);
     if (q.detected !== undefined && q.detected !== "" && q.detected !== null) hint.push(`${st.ui.detected}: ${named(q.detected)}`);
     hint.push(`${st.ui.default}: ${named(q.default)}`);
-    box.append(input, el("div", { class: "row" }, el("span", { class: "grow" }, hint.join(" · ")), mark,
+    box.append(input, el("div", { class: "row" }, el("span", { class: "grow" }, ...nums(hint.join(" · "))), mark,
       el("button", { class: "skip", type: "button", onclick: async () => { const r = await api({ key: q.key, skip: true }); input.value = shown(r.value) === "-" ? "" : shown(r.value); mark.textContent = st.ui.saved; } }, st.ui.skip)));
     return box;
   }

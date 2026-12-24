@@ -1,5 +1,8 @@
 {
   "native.app.connecting": "正在连接 AI 军团…",
+  "native.attach.camera": "拍照",
+  "native.attach.files": "选择文件",
+  "native.attach.photos": "照片图库",
   "native.banner.hostOffline": "AI 军团的 Mac 离线，消息已加密暂存",
   "native.banner.hostOfflineSince": "AI 军团的 Mac 离线（自 {since} 起），消息已加密暂存",
   "native.banner.noNetwork": "手机没有网络，消息已排队",

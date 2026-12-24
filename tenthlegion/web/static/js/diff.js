@@ -47,11 +47,17 @@ const Diff = (() => {
     }).join("");
   }
 
+  // The one "+N −M" of a file's bar and of a turn's summary: a side with nothing in it is left out.
+  function stat(add, del) {
+    const side = (cls, sign, n) => (n ? `<span class="d-n ${cls}">${sign}${n}</span>` : ""), both = [side("d-add", "+", add), side("d-del", "−", del)].filter(Boolean);
+    return both.length ? `<span class="d-stat">${both.join(" ")}</span>` : "";
+  }
+
   function html(d, key) {
     if (!d) return "";
     const more = d.cut ? `<div class="diff-more">${t("ui.diff.moreLines", { n: d.cut })}</div>` : "";
     return `<details class="diff" data-k="${esc(key)}"${shut.has(key) ? "" : " open"}><summary>
-      <span class="d-add${d.add ? "" : " zero"}">+${d.add}</span><span class="d-del${d.del ? "" : " zero"}">−${d.del}</span><span class="d-lb">${d.new ? t("ui.diff.newFile") : t("ui.diff.changed")}</span></summary>
+      ${stat(d.add, d.del)}<span class="d-lb">${d.new ? t("ui.diff.newFile") : t("ui.diff.changed")}</span></summary>
       <div class="diff-body"><div class="diff-rows">${rows(d)}</div></div>${more}</details>`;
   }
 
@@ -63,7 +69,7 @@ const Diff = (() => {
     return sum(files, ed.reduce((a, s) => a + s.diff.add, 0), ed.reduce((a, s) => a + s.diff.del, 0));
   }
   function sum(files, add, del) {
-    return `<span class="d-sum">${t(files === 1 ? "ui.diff.filesChangedOne" : "ui.diff.filesChanged", { n: files })} <span class="d-add">+${add}</span> <span class="d-del">−${del}</span></span>`;
+    return `<span class="d-sum">${t(files === 1 ? "ui.diff.filesChangedOne" : "ui.diff.filesChanged", { n: files })} ${stat(add, del)}</span>`;
   }
 
   // A ```diff block in a reply (unified diff text): headers grey, @@ lines blue, +/− rows as in the trace.
@@ -81,5 +87,5 @@ const Diff = (() => {
     if (d.matches && d.matches("details.diff")) d.open ? shut.delete(d.dataset.k) : shut.add(d.dataset.k);
   }, true);
 
-  return { html, total, sum, fence };
+  return { html, total, sum, stat, fence };
 })();

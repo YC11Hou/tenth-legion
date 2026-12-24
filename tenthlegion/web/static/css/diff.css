@@ -1,21 +1,23 @@
 /* SPDX-License-Identifier: MIT */
 /* ---- file-change diffs (static/js/diff.js): open +/− lines under an edit step, folded by its +N −M bar; ```diff in replies ---- */
-.d-add { color: var(--diff-add); font-weight: 600; font-variant-numeric: tabular-nums; }
-.d-del { color: var(--diff-del); font-weight: 600; font-variant-numeric: tabular-nums; }
-.d-add.zero, .d-del.zero { color: var(--text-3); font-weight: 400; }
+.d-stat { white-space: nowrap; }
+.d-n { font-weight: 600; font-variant-numeric: proportional-nums; }   /* a tabular 1 has more room on its left than a 0: "+1 −20" would have two gaps */
+.d-add { color: var(--diff-add); }
+.d-del { color: var(--diff-del); }
 .d-sum { white-space: nowrap; }
 details.diff { margin: var(--sp-2) 0 var(--sp-1); border: var(--line-1) solid var(--hair-2); border-radius: var(--r-s); background: var(--surface-2); overflow: hidden; }
 details.diff > summary { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--sp-8); padding: 0 var(--sp-2); font-size: var(--fs-s); color: var(--text-2); cursor: pointer;
   list-style: none; -webkit-user-select: none; user-select: none; }
 details.diff > summary::-webkit-details-marker { display: none; }
 details.diff > summary::after { margin: 0 var(--sp-1) 0 auto; }
+details.diff .d-n + .d-n { margin-left: var(--sp-1); }   /* with the word space, the bar's own gap */
 details.diff .d-lb { color: var(--text-2); }
 .diff-body { max-height: min(60vh, 440px); overflow: auto; border-top: var(--line-1) solid var(--hair); background: var(--surface); -webkit-overflow-scrolling: touch; }
 .diff-rows { display: table; min-width: 100%; font: var(--fs-s)/1.5 var(--mono); }
 .dl { display: table-row; }
 .dl > span { display: table-cell; padding: 0 var(--sp-2); white-space: pre; }
 .dl .no { width: 1%; min-width: 5.5ch; padding-left: var(--sp-2); text-align: right; color: var(--text-3); box-shadow: inset -1px 0 0 var(--hair); -webkit-user-select: none; user-select: none; }
-.dl .sg { width: 1%; padding: 0 var(--sp-1); text-align: center; -webkit-user-select: none; user-select: none; }
+.dl .sg { width: 1%; padding: 0 var(--sp-1); text-align: center; font-family: var(--sans); -webkit-user-select: none; user-select: none; }
 .dl .cd { padding-right: var(--sp-3); color: var(--text); }
 .dl.add > span { background: var(--diff-add-bg); }
 .dl.del > span { background: var(--diff-del-bg); }

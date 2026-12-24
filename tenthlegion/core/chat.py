@@ -106,26 +106,6 @@ def hold_handoff(b, reply, resubmit):
     return True
 
 
-def check_lessons(b, workspace, resubmit):
-    """A correction's turn ended without touching LESSONS.md: ask the same session once to record the lesson. When it
- did change, a new lesson no matter kind reaches is sent back once to be added to the requirements library."""
-    w = b.lesson_watch
-    if not w or b.busy():
-        return
-    b.lesson_watch = None
-    if lessons.stamp(workspace) != w["stamp"]:
-        try:
-            ids = requirements.unindexed(w.get("digests"))
-        except Exception:
-            ids = []
-        if ids and w.get("digests") is not None:
-            log.info("requirements backstop: lesson(s) %s reach no matter kind, nudging the session", ids)
-            resubmit(dict(w, digests=None), requirements.INDEX_NUDGE.format(ids=i18n.t("prompts.chat.list_sep").join(ids)))
-        return
-    log.info("lessons backstop: correction turn ended without a LESSONS.md change, nudging the session")
-    resubmit(w, lessons.NUDGE)
-
-
 def new_turn(b, said, busy):
     """A message from the user reaches lane B: reply checks are armed again; a new turn (B idle) starts its own record of
  sources read and its own window for other lanes' replies (core.sourcecheck / core.lanesync)."""
@@ -178,7 +158,8 @@ def check_sources(b, reply, res, resubmit):
     if res.get("tools") is None:    # reply taken from the transcript: no tool record, nothing to judge
         return False, reply
     known = " ".join((getattr(getattr(b, "stream", None), "mainlines", None) or {}).values())     # read by code for this session
-    miss = sourcecheck.missing(reply, getattr(b, "read_tools", None) or [], known) if reply and res["ok"] else None
+    own = reply if reply and res["ok"] else ""
+    miss = sourcecheck.missing(own, getattr(b, "read_tools", None) or [], known) if own else None
     if not miss:
         return False, reply
     n = int(getattr(b, "source_held", 0) or 0)
@@ -330,7 +311,6 @@ class Brain:
         self.said = ""
         self.selfdo_held = self.silent_held = self.source_held = self.lane_held = False
         self.read_tools, self.turn_since = [], None     # this turn's tool calls and start, see check_sources / check_lanes
-        self.lesson_watch = None
         self.active = time.time()   # last message in or turn end: compaction waits for a quiet gap after it
         self.msgs = []              # his messages in the running turn, kept in core.backlog if the API is unreachable
 
@@ -528,8 +508,6 @@ class Brain:
                 if missed_note(sent):               # images that did not go out: the main session hears it too
                     w.route_notes.append(missed_note(sent))
                 w.route_notes.append(i18n.t("prompts.chat.lane_answered", lane=self.lane, input='spoken' if ch.name == 'voice' else 'typed', said=self.said[:300], reply=reply[:600]))
-        if res["ok"]:
-            check_lessons(self, w.cfg["workspace"], lambda _w, text: self.resubmit(text))
 
 
 class ChatWorker(threading.Thread):
@@ -555,7 +533,6 @@ class ChatWorker(threading.Thread):
         self.idle_ticks = 0
         self.router = Router(cfg)
         self.route_notes = []       # routings the chat session has not heard about yet, see route
-        self.lesson_watch = None    # a correction's turn: LESSONS.md must change before it ends, see check_lessons
         self.selfdo_held = False    # this turn's reply was held once for handing the user work, see hold_handoff
         self.silent_held = False    # this turn's NO_REPLY ending was held once over earlier answer text, see hold_silent
         self.said, self.source_held, self.lane_held = "", False, False     # see new_turn
@@ -801,7 +778,6 @@ class ChatWorker(threading.Thread):
             settle_turn(self.turn_msgs, "session reset by " + cmd)
             self.turn_msgs = []
             self.drop_stream()
-            self.lesson_watch = None
             self.sessions.reset(msg.get("session_key", chat_id))
             for b in self.brains():         # every lane is the same AI Legion: all start over
                 b.stop("session reset by " + cmd)
@@ -826,7 +802,6 @@ class ChatWorker(threading.Thread):
                     settle_turn(self.turn_msgs, "stopped by /stop")
                     self.turn_msgs = []
                     self.drop_stream()
-                    self.lesson_watch = None
                     self.stopped_note = True
                 ch.send(chat_id, i18n.t("server.chat.stopped"))
             else:
@@ -864,9 +839,7 @@ class ChatWorker(threading.Thread):
                 return
         prompt = self.envelope(msg, text, attachments)
         overseer_keeper.poke()      # his message is placed in the ledger once this exchange has settled
-        watch = {"stamp": lessons.stamp(self.cfg["workspace"]), "chat_id": chat_id, "key": msg.get("session_key", chat_id),
-                 "digests": requirements.lesson_digests() if correction else None}
-        if correction:
+        if correction:              # asked to write the case down now
             prompt += "\n\n" + lessons.NOTE
         meta = {"mid": msg.get("message_id"), "at": msg.get("date")}
         if ch.name != "voice" and backlog.waiting(self.owner()):     # older ones wait for the network: keep his order
@@ -878,11 +851,7 @@ class ChatWorker(threading.Thread):
         with self.lock:
             if ch.name == "voice" or self.deep():   # AI Legion never queues a message: another lane takes it now
                 b = self.lane_for(ch)
-                if correction:
-                    b.lesson_watch = b.lesson_watch or watch
                 return b.send(ch, chat_id, prompt, text, msg.get("session_key", chat_id), meta)
-            if correction:
-                self.lesson_watch = self.lesson_watch or watch
             new_turn(self, said, self.busy())
             live = lanesync.live_block(self.live_lanes("main"))
             if live:
@@ -1075,17 +1044,12 @@ class ChatWorker(threading.Thread):
                         self.route_notes.append(missed_note(sent))
             except Exception:
                 log.exception("reply send failed")
-        if res["ok"]:
-            self.check_lessons()
 
     def hold_handoff(self, reply):
         return hold_handoff(self, reply, lambda text: self.submit(self.chat_id, text, self.session_key))
 
     def hold_silent(self, texts):
         return hold_silent(self, texts, lambda text: self.submit(self.chat_id, text, self.session_key))
-
-    def check_lessons(self):
-        check_lessons(self, self.cfg["workspace"], lambda w, text: self.submit(w["chat_id"], text, w["key"]))
 
     def restart(self, chat_id, session_key, compact):
         """Exit the process for launchd (KeepAlive) to relaunch; the session in sessions.json is resumed afterwards.

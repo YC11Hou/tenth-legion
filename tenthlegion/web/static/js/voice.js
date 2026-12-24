@@ -532,6 +532,13 @@ const Voice = (() => {
     });
   }
 
+  // The same hold on the iPhone app's native box (glassdock.js): AT = down / move / up / cancel, AWAY = slid up far enough to drop it.
+  function native(at, away) {
+    if (at === "down") { if (st === "idle") { warm(); wanted = true; begin(); } }
+    else if (at === "move") setDrop(away);
+    else finish(at === "cancel" || away);
+  }
+
   function wire() {
     wirePad($("#say"));
     wireButton($("#btn-voice"));
@@ -550,5 +557,5 @@ const Voice = (() => {
     });
   }
 
-  return { wire, sync, active: () => st !== "idle", hint: () => "", held: () => held.length, nudge, saying: () => (rec && rec.owner === draftOwner && !rec.sent ? heard() : ""), thenSend, taken };
+  return { wire, sync, native, active: () => st !== "idle", hint: () => "", held: () => held.length, nudge, saying: () => (rec && rec.owner === draftOwner && !rec.sent ? heard() : ""), thenSend, taken };
 })();

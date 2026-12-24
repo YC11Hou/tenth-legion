@@ -19,6 +19,7 @@
   "server.tokens.source.supervise": "监督",
   "server.tokens.source.told": "完成结论",
   "server.tokens.source.releases": "行业发布",
+  "server.tokens.source.learn": "自学习",
   "server.tokens.source.heartbeat": "心跳",
   "server.tokens.source.subagent": "子 agent",
   "server.tokens.source.other": "其他小调用"

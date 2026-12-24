@@ -201,6 +201,7 @@ const Phone = (() => {
     root.classList.toggle("m-anim", !!animate);
     root.style.setProperty("--m-open", open.toFixed(4));
     if (open > 0) root.dataset.drawer = drag ? "drag" : "open";
+    if (typeof GlassDock !== "undefined") GlassDock.slide(open, animate);   // the app's native controls go with the page
   }
 
   function show() {
@@ -402,5 +403,13 @@ const Phone = (() => {
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", wire); else wire();
 
-  return { show, close, buzz, isPhone, nativeKb: setNativeKb, home: () => (isPhone() ? "chat" : "today"), get open() { return open > 0; } };
+  /** The same sideways drag begun on the app's native controls (glassdock.js): X = how far, VX = px per ms. */
+  function pull({ at, x, vx }) {
+    if (at === "down") { if (open || covered()) return; paint(); drawer.inert = false; }
+    else if (at === "move") set(x / Math.max(1, drawer.offsetWidth), false);
+    else if (Math.abs(vx) > 0.35 ? vx > 0 : open > 0.45) show();
+    else close();
+  }
+
+  return { pull, show, close, buzz, isPhone, nativeKb: setNativeKb, home: () => (isPhone() ? "chat" : "today"), get open() { return open > 0; } };
 })();

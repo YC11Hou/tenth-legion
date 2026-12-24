@@ -274,3 +274,6 @@
 [data-rest] > .edge::before { opacity: 1; }   /* at once: a window behind another runs no transition, the cover would stay clear */
 :root:not([data-form="phone"]) .dock[data-rest]::before { top: 0; background: var(--bg); }
 :root[data-form="phone"] .dock[data-rest]::before { opacity: 0; }
+/* numbers with a sign or a stroke (+3, 12/24, 09:00–10:00, < 1): the face's own "case" forms stand on the middle of the digits; the plain
+ ones are cut for small letters and hang 1 px low. Only where numbers stand, so a hyphen inside a word keeps its place; new ones take class="num" */
+:root body :is(.num, .mono:not(.rt-path, .ja-tx *), .d-n, .dl .sg, .jb-n, .jd-el, .jd-eta, .dur, .ov-n, .ov-body time, .md-el, .lb-n, .ts, .cv-time, .clock, .rg-h, .row .t, .mrow b, .wh b, .week-head h2, .daydots span, details.ev summary, .bar-ax, .nb, .hhmm, .ini-log time, .ini-rep-head time) { font-feature-settings: "case"; }

@@ -108,6 +108,8 @@
   "server.gov.fits_alone": "没有其他 agent 在跑",
   "server.gov.fits_line": "余量只够现在这几件（{why}），排在第 {n} 位",
   "server.gov.open_full": "同时在办已到上限 {cap} 个，排在第 {n} 位，空出位子自动开始",
+  "server.gov.over_total": "整机一共要用 {asked} GB，内存只有 {total} GB，排在第 {n} 位，腾出来自动开始",
+  "server.gov.way_total": "整机一共要用 {asked} GB，内存只有 {total} GB，先让出内存，之后自动接着做",
   "server.gov.fits_no_cut": "优先任务在跑，先不插队（{why}）",
   "server.gov.fits_pinned": "永不挂起（{why}），直接开跑",
   "server.gov.his_place": "给他当场交代的 {label} 让位",

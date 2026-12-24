@@ -62,7 +62,6 @@ export DEVELOPER_DIR="$XCODE"     # per-process, so the machine-wide Command Lin
 command -v xcodegen >/dev/null || brew install xcodegen
 export TENTHLEGION_APS_ENV="${TENTHLEGION_APS_ENV:-development}"
 export TENTHLEGION_IOS_BUILD="${TENTHLEGION_IOS_BUILD:-1}"
-export TENTHLEGION_SWIFT_FLAGS=""; [ "$PUBLIC" != 1 ] || TENTHLEGION_SWIFT_FLAGS="-DJV_PUBLIC"
 export TENTHLEGION_PUBLIC="$PUBLIC" TENTHLEGION_DEMO_PAIRING="${TENTHLEGION_DEMO_PAIRING:-}"
 
 # Funnel origin for the fallback: config web.origin, else https://<this Mac's tailnet name>; empty if neither is known.

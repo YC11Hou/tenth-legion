@@ -267,6 +267,14 @@ def machine_cap(idle=None):
     return max(1, MACHINE_MAX // 2) if idle is not None and idle < runlock.AWAY_MIN else MACHINE_MAX
 
 
+NIGHT_ENV = "TENTHLEGION_NIGHT_RUN"         # set by the 03:00-06:00 pass (tenthlegion/core/nightly.py): full width while he sleeps
+
+
+def past_total(snap) -> bool:
+    """By day: the whole Mac asks for more memory than the governor's line."""
+    return not os.environ.get(NIGHT_ENV) and (snap.get("asked") or 0) > governor.DEMAND_FULL * snap.get("total", 0)
+
+
 def admit(key, others, snap=None, waited=COOL_SEC):
     """True if one more benchmark (KEY) may start beside OTHERS ((started, need) of the running ones): never past the
  governor's load line (a lone one after WAITED COOL_SEC), under MACHINE_FLOOR whatever the memory, else only while the governor judges there is room for KEY's memory, counting the memory the
@@ -275,6 +283,8 @@ def admit(key, others, snap=None, waited=COOL_SEC):
         return False
     snap = dict(snap or snapshot())
     if governor.over(dict(snap, level=1, paging=0.0)) and (others or waited < COOL_SEC):      # CPU only: memory is judged below
+        return False
+    if others and past_total(snap):
         return False
     if len(others) < min(MACHINE_FLOOR, machine_cap()):
         return True
@@ -615,7 +625,7 @@ def pace_tokens(stop, pace=None, every=1.0):
     pace, held = pace or governor.Pace(), {}
     dirs = [Path(os.environ[k]) for k in (common.TOKENS_ENV, PAGE_TOKENS_ENV) if os.environ.get(k)]
     while not stop.wait(every):
-        why = pace.room()[1]
+        why = pace.room(0 if os.environ.get(NIGHT_ENV) else 1)[1]
         for d in dirs:
             mine, all_ = held.setdefault(d, []), sorted(d.glob("slot-*"))
             if not why:

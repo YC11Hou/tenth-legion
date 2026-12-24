@@ -510,8 +510,8 @@ class Store:
 
 def digest(msgs, limit=DIGEST_MAX):
     """The whole conversation as lines a naming call reads within LIMIT characters: his words carry the matter, so they
- are kept first; when too long, AI Legion's replies are cut shorter, then his middle ones dropped, then his own words
- sampled evenly over the whole length, so each topic weighs what it took and the latest one no more."""
+ are kept first; when too long, AI Legion's replies are cut shorter, then all but the opening one dropped (the last ones
+ are often job notices), then his own words sampled evenly, so each topic weighs what it took and the latest no more."""
     def line(role, text, cut):
         words = plain(re.sub(r"!\[[^\]]*\]\([^)]*\)|https?://\S+", " ", text))
         return (i18n.t("prompts.convs.him") if role == "user" else "AI Legion") + "\uff1a" + clean_title(words, cut)
@@ -520,7 +520,7 @@ def digest(msgs, limit=DIGEST_MAX):
     if total(rows) > limit:
         rows = [(r, line(r, t, 160 if r == "user" else 60)) for r, t in msgs]
     if total(rows) > limit:
-        rows = [x for i, x in enumerate(rows) if x[0] == "user" or i < 2 or i >= len(rows) - 4]
+        rows = [x for i, x in enumerate(rows) if x[0] == "user" or i < 2]
     if total(rows) > limit:
         end = max(3, len(rows) - 4)
         head, mid, tail = rows[:3], [x for x in rows[3:end] if x[0] == "user"], rows[end:]
@@ -617,6 +617,27 @@ def drifted(s, c):
     return "\u00b7" in (c.get("title") or "") or len(s.past_titles(c["id"])) > 1
 
 
+def asked_file(s):
+    return s.dir / "retitle.json"
+
+
+def asked(s):
+    """Ids a `retitle ID... --ask` left for the service to name afresh at its next start; [] when none or unreadable."""
+    try:
+        ids = json.loads(asked_file(s).read_text(encoding="utf-8"))
+        return [i for i in ids if isinstance(i, str) and ID.match(i) and i != HOME] if isinstance(ids, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def ask(s, ids):
+    """Leave IDS for the service (none left: the file goes)."""
+    if ids:
+        asked_file(s).write_text(json.dumps(list(dict.fromkeys(ids))), encoding="utf-8")
+    else:
+        asked_file(s).unlink(missing_ok=True)
+
+
 def rule_due(s, c):
     """Whether row C is named afresh once because the rules changed: listed, automatic, drifted, named by older rules."""
     return (c["id"] != HOME and not c.get("archived_at") and bool(int(c.get("n") or 0)) and c.get("title_auto", True)
@@ -624,7 +645,7 @@ def rule_due(s, c):
 
 
 def main(argv=None):
-    """python3 -m core.convs retitle [ID...] [--all] [--dry] [--web DIR] | usage [--web DIR]: name the automatic
+    """python3 -m core.convs retitle [ID...] [--all] [--dry] [--ask] [--web DIR] | usage [--web DIR]: name the automatic
  conversations that drifted (or ID..., or --all) again from their whole log (his own titles skipped, empty ones
  pruned), printing before / after; naming calls per day."""
     import argparse
@@ -632,6 +653,7 @@ def main(argv=None):
     ap.add_argument("cmd", choices=("retitle", "usage"))
     ap.add_argument("ids", nargs="*")
     ap.add_argument("--all", action="store_true")
+    ap.add_argument("--ask", action="store_true", help="leave ID... for the service to name at its next start")
     ap.add_argument("--web")
     ap.add_argument("--dry", action="store_true")
     ap.add_argument("--model", default=TITLE_MODEL)
@@ -646,6 +668,10 @@ def main(argv=None):
                   f"cache_write {d['cache_write']}  out {d['out']}  usd {d['usd']:.4f}")
         return 0
     s = Store(a.web)
+    if a.ask:
+        ask(s, asked(s) + a.ids)
+        print("left for the service:", *asked(s))
+        return 0
     if not a.dry:
         for cid in s.prune_empty():
             print(f"{cid}\tpruned (no message, never listed)")

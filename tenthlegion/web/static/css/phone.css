@@ -337,9 +337,9 @@
 /* ---- glass of the bottom controls, README 4.2.18 ----
  The chat runs on behind the strip, the composer and the arrow, and its colours and light come through them. Where a line would
  show in the gaps between them it is melted by a soft edge (a blur, as the system's own bars have), so no half word is left.
- In the iPhone app on iOS 26+ the three are the system's own Liquid Glass (SystemGlass.swift opens it to the page); a browser,
- an older iOS and the App Store build get the frosted one. "Reduce transparency" (data-solid, told by the app) and an engine
- without blur keep the solid band above. */
+ This is the browser's and older systems' look. In the iPhone app on iOS 26+ the controls are the system's own, over the page
+ (iosapp/GlassChrome.swift, js/glassdock.js: data-glassdock, the rules after these). "Reduce transparency" (data-solid, told by
+ the app) and an engine without blur keep the solid band above. */
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   :root[data-form="phone"]:not([data-solid]) .dock { background: none; }
   :root[data-form="phone"]:not([data-solid]) .dock > .edge { display: none; }   /* no hard edge left to cut a line at */
@@ -355,10 +355,26 @@
   :root[data-form="phone"]:not([data-solid]) body #dock .composer textarea::placeholder { color: var(--text); opacity: .72; }
   :root[data-form="phone"]:not([data-solid]) body #dock .jd-row :not(.pulse) { color: var(--text); }
 }
-@supports (-apple-visual-effect: -apple-system-glass-material) {
-  :root[data-form="phone"]:not([data-solid]) body #dock :is(.composer, .jobs-dock), :root[data-form="phone"]:not([data-solid]) body .to-bottom { background: none; box-shadow: none;
-    -webkit-backdrop-filter: none; backdrop-filter: none; -apple-visual-effect: -apple-system-glass-material; }
-}
 /* keyboard up, glass or solid: under the composer stand the system's own see-through bar and keys, plain ground is behind them, not half a line */
 :root[data-form="phone"][data-kb] body #dock::after { content: ""; display: block; position: absolute; z-index: -1; pointer-events: none; left: 0; right: 0; width: auto; transform: none; bottom: auto;
   top: calc(100% - var(--tabs-b) - var(--sp-5)); height: 100vh; background: linear-gradient(transparent, var(--bg) var(--sp-5)); -webkit-backdrop-filter: none; backdrop-filter: none; -webkit-mask-image: none; mask-image: none; }
+
+/* ---- iPhone app on iOS 26+: the native controls stand over the page (js/glassdock.js) ----
+ The page's own stay as state, out of sight; the dock only keeps the room (--gd = the native controls' height, told by the app) and
+ still draws what stands on top of them: held recordings, the command palette. No band, no blur of the
+ page's own: the chat runs on to the bottom edge and the system's scroll edge effect does the rest. */
+:root[data-glassdock][data-form="phone"] body #dock { padding: 0 var(--sp-4) var(--gd, var(--m-dock)); background: none; pointer-events: none; }
+:root[data-glassdock][data-form="phone"] body #dock::before, :root[data-glassdock][data-form="phone"] body #dock::after, :root[data-glassdock][data-form="phone"] :is(.dock, .top) > .edge { display: none; }
+:root[data-glassdock][data-form="phone"] .dock[data-jump] { --jump: 0px; }
+:root[data-glassdock][data-form="phone"] body #dock .composer { min-height: 0; border: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root[data-glassdock][data-form="phone"] #dock :is(.compose-row, .att-tray, .jd-head) { display: none; }
+:root[data-glassdock][data-form="phone"] #dock .composer .pick { position: fixed; left: var(--sp-4); bottom: calc(var(--kb-lift, 0px) + var(--gd, var(--m-dock)) - var(--sp-11)); width: var(--sp-11); height: var(--sp-11); }   /* the system's own picker menu opens at the plus */
+:root[data-glassdock][data-form="phone"] #dock :is(.voice-held, .cmd-pal) { pointer-events: auto; }
+:root[data-glassdock][data-form="phone"] #dock .voice-held { margin-bottom: var(--sp-2); padding: var(--sp-2); border-radius: var(--r-m); background: var(--surface); box-shadow: var(--sh-2); }
+:root[data-glassdock][data-form="phone"] #dock .voice-held[hidden] { display: none; }
+:root[data-glassdock][data-form="phone"] body #dock .jobs-dock { display: none; }
+:root[data-glassdock][data-form="phone"] .cmd-pal { left: 0; right: 0; bottom: calc(100% + var(--sp-2)); }
+:root[data-glassdock][data-form="phone"] .to-bottom { visibility: hidden; }
+:root[data-glassdock][data-form="phone"] .top :is(.m-menu, .m-title, .m-new, .inc-btn) { visibility: hidden; }
+:root[data-glassdock][data-form="phone"]:has(.app[data-page="chat"]) .top { background: none; pointer-events: none; }
+:root[data-glassdock][data-form="phone"]:has(.app[data-page="chat"]) .top::after { display: none; }

@@ -1,5 +1,8 @@
 {
   "native.app.connecting": "Connecting to AI Legion…",
+  "native.attach.camera": "Take Photo",
+  "native.attach.files": "Choose Files",
+  "native.attach.photos": "Photo Library",
   "native.banner.hostOffline": "AI Legion's Mac is offline. Messages are saved encrypted",
   "native.banner.hostOfflineSince": "AI Legion's Mac is offline (since {since}). Messages are saved encrypted",
   "native.banner.noNetwork": "No network on your phone. Messages are queued",

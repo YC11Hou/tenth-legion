@@ -41,7 +41,7 @@ const Ledger = (() => {
       return g.key === "done" ? `<details class="ov-done"><summary>${t("ui.overseer.g_done")}<i>${g.rows.length}</i></summary>${body}</details>`
         : `<h3>${t("ui.overseer.g_" + g.key)}<i>${g.rows.length}</i></h3>${body}`;
     }).join("");
-    sheet(`<div class="ov-sheet"><h2>${t("ui.overseer.title")}</h2><p class="ov-sub">${t("ui.overseer.sub", { n: data.open, at: stamp(data.at), abbr: esc(data.abbr) })}</p>${parts}
+    sheet(`<div class="ov-sheet"><h2>${t("ui.overseer.title")}</h2><p class="ov-sub">${t("ui.overseer.sub", { n: data.open, at: `<span class="num">${stamp(data.at)}</span>`, abbr: esc(data.abbr) })}</p>${parts}
       <button class="btn wide" id="s-x">${t("ui.overseer.close")}</button></div>`, (el) => {
       $("#s-x", el).onclick = closeSheet;
       $$("details[data-matter]", el).forEach((d) => (d.ontoggle = () => fill(d)));

@@ -36,7 +36,7 @@ const Desk = (() => {
     const conv = (c) => `<button type="button" class="dk-hit dk-conv" data-conv="${esc(c.id)}">${ICON.chat}<span>${esc(c.title)}</span></button>`;
     const msg = (h) => {
       const t = h.snippet, at = h.at, end = at + raw.length;
-      return `<button type="button" class="dk-hit" data-conv="${esc(h.conv)}" data-hit="${esc(h.id)}"><small>${esc(h.title === "AI Legion" ? window.t("ui.app.name") : h.title)}${h.role === "user" ? ` · ${window.t("ui.desk.you")}` : h.title === "AI Legion" ? "" : ` · ${window.t("ui.app.name")}`} · ${when(h.ts)}${h.archived ? window.t("ui.desk.archivedSuffix") : ""}</small>`
+      return `<button type="button" class="dk-hit" data-conv="${esc(h.conv)}" data-hit="${esc(h.id)}"><small>${esc(h.title === "AI Legion" ? window.t("ui.app.name") : h.title)}${h.role === "user" ? ` · ${window.t("ui.desk.you")}` : h.title === "AI Legion" ? "" : ` · ${window.t("ui.app.name")}`} · <time class="num">${when(h.ts)}</time>${h.archived ? window.t("ui.desk.archivedSuffix") : ""}</small>`
         + `<span>${Icon.marks(`${esc(t.slice(0, at))}<mark>${esc(t.slice(at, end))}</mark>${esc(t.slice(end))}`)}</span></button>`;
     };
     out.innerHTML = titles.length || found.length
