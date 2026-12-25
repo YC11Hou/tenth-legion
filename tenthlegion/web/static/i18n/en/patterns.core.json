@@ -200,5 +200,6 @@
   "patterns.exam.not_start": "\\b(?:tomorrow|yesterday|if|when|not|don't|prepar\\w+|practi[cs]e|mock)\\b|\\?",
   "patterns.exam.end": "\\b(?:interview|written test|online assessment|coding test|exam|\\bOA\\b)\\b.{0,8}\\b(?:is over|is done|finished|submitted)\\b|\\b(?:finished|done with)\\b.{0,8}\\b(?:interview|written test|online assessment|coding test|exam|\\bOA\\b)\\b",
   "patterns.exam.not_end": "\\b(?:when|if|once|after|until|not|before)\\b|\\?",
-  "patterns.exam.prep": "\\b(?:prepar\\w+|review|practi[cs]e|mock|report|notes|schedul\\w+)\\b"
+  "patterns.exam.prep": "\\b(?:prepar\\w+|review|practi[cs]e|mock|report|notes|schedul\\w+)\\b",
+  "patterns.exam.about": "recording|check|confirm|notice|result|feedback|follow[- ]?up|deadline|due|mail|remind|edit"
 }

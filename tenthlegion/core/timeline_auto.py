@@ -56,7 +56,7 @@ import time
 from datetime import datetime, timedelta
 
 import ai
-from . import i18n, localtz
+from . import examtime, i18n, localtz
 from .home import desk
 from .config import STATE_DIR, log, read_json, write_json
 
@@ -828,6 +828,7 @@ class AutoRecord(threading.Thread):
 
     def run(self):
         while True:
+            examtime.stand_by()                 # a small model call per matter: taken up after his test or interview
             try:
                 for line in live_tick(self.cfg):
                     log.info("timeline auto: %s", line)

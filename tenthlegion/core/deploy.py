@@ -150,6 +150,11 @@ class Paths:
             f.write(f"{datetime.now(TZ):%Y-%m-%d %H:%M:%S} {text}\n")
 
 
+def in_exam(t=None) -> bool:
+    from core import examtime
+    return bool(examtime.silence(t))
+
+
 class Service:
     """The running service's side: its record, its last good version, and the restart decision."""
 
@@ -157,6 +162,7 @@ class Service:
         self.p, self.started, self.pid = paths or Paths(), started, pid or os.getpid()
         self.blocked_since = None
         self.voice_held = None       # the voice reason the pending restart is deferred on (logged once per episode)
+        self.exam_at = None          # the last look that found him in a test or an interview
         self.voice_since = None      # when this pending restart first waited for a voice gap
 
     def ready(self):
@@ -190,7 +196,10 @@ class Service:
 
     def take(self, stale, dirty, t=None):
         """Restart now? STALE {rel: mtime} = loaded files changed on disk, DIRTY = uncommitted rel paths among them and
- the request's files. Returns (go, why, req, force_busy). A voice conversation vetoes any yes (rule 3)."""
+ the request's files. Returns (go, why, req, force_busy). A voice conversation vetoes any yes (rule 3), and
+ so does his test or interview, for as long as it lasts (examtime.silence, 2026-12-25)."""
+        if self.exam_wait(t):
+            return False, "his test or interview", self.request(), False
         go, why, req, force = self._decide(stale, dirty, t)
         if not go:
             return go, why, req, force
@@ -205,6 +214,19 @@ class Service:
             why += "; switching in a voice gap" if not activity.hold(state=self.p.state, t=t) else \
                 f"; no voice gap in {int(VOICE_DEFER_S)} s, switching anyway (the listener holds his words)"
         return go, why, req, force
+
+    def exam_wait(self, t=None) -> bool:
+        """In his test or interview nothing restarts, and a request keeps the time it has left for afterwards."""
+        t = t or now()
+        if not in_exam(t):
+            self.exam_at = None
+            return False
+        req = self.request()
+        if req:
+            gone = max(0.0, t - max(self.exam_at or t, req["requested"]))
+            write(self.p.request, dict(req, **{k: req[k] + gone for k in ("requested", "deadline", "idle_by") if k in req}))
+        self.exam_at = t
+        return True
 
     def voice_wait(self, t=None):
         """The voice reason to wait now, or None: a gap, or this restart already waited VOICE_DEFER_S."""
@@ -530,6 +552,8 @@ class Deployer:
                     voice_end = now() + self.voice_max_min * 60
                 if now() < voice_end:
                     t0 = max(t0, now() - wait_min * 60 + 60)
+            if in_exam(now()):                          # nor does his test or interview, however long
+                t0 = now()
             req = read(self.p.request, {}) or {}
             if req.get("id") != rid:
                 break

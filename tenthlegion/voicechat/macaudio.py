@@ -61,6 +61,15 @@ def _string(obj, sel):
 
 def recorders():
     """Bundle ids (or pids) of other processes capturing audio input; [] when none or CoreAudio cannot tell."""
+    return _running("piri")
+
+
+def players():
+    """The same for processes playing audio (a meeting he is muted in still plays)."""
+    return _running("piro")
+
+
+def _running(sel):
     try:
         n = _size(SYSTEM, _cc("prs#")) // 4
         ids = (ctypes.c_uint32 * n)()
@@ -69,7 +78,7 @@ def recorders():
         out = []
         for p in ids:
             pid, on = ctypes.c_int32(), ctypes.c_uint32()
-            if _get(p, _cc("piri"), on) and on.value and _get(p, _cc("ppid"), pid) and pid.value != os.getpid():
+            if _get(p, _cc(sel), on) and on.value and _get(p, _cc("ppid"), pid) and pid.value != os.getpid():
                 who = _string(p, _cc("pbid")) or f"pid {pid.value}"
                 if who not in SYSTEM_LISTENERS:
                     out.append(who)

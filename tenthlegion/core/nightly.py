@@ -137,7 +137,9 @@ class Nightly(threading.Thread):
 
     def yields(self, name, running=False):
         """Why pass NAME makes way for dispatched work, '' when it need not: by day for any job in the line and for a
- memory warning, at night only for one the user handed over himself."""
+ memory warning, at night only for one the user handed over himself; always in his test or interview."""
+        if batchguard.in_exam(time.time()):
+            return "his test or interview"
         if not running and time.time() - self.born < SETTLE_S:
             return "the service has just started"
         jobs, level = self.line()

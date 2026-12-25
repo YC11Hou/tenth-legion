@@ -11,7 +11,11 @@ One answer to "is he in a written test / an interview now", for every process: a
 It starts
  1. on his words, at ChatWorker.put, so also in the middle of a running turn (patterns.exam.start);
  2. when AI Legion closes the front gate for a test (`dispatch.py front quiet --why`), or by `examtime.py start`;
- 3. when a Timeline row of his that is a test / an interview, not the preparing of one, is running.
+ 3. when a Timeline row of his that is a test / an interview, not the preparing of one, is running;
+ 4. by itself (examsigns.py, 2026-12-25), from 5 min before a planned one (a reminder, a planned Timeline row), or once a
+ meeting app has held the microphone half a minute, or the screen recorder is writing. It ends 2 min after the call and
+ the recording are gone (not within 20 min of a planned start), or with none ever seen at the planned end; one he ended by
+ his words does not start again from the same call, recording or plan.
 It ends on his words, on `front open`, when that row closes, or MAX_H after the start: words he forgets to say never keep
 the phone silent. A row still open after the end does not start it again. Kept in state/exam.json, so a restart changes
 nothing; read by active alone, written by note / start / end / watch, the service's own thread.
@@ -44,6 +48,9 @@ from core import home, i18n, localtz  # noqa: E402
 MAX_H, HARD_H = 3.0, 6.0      # silent at most this long after a start; the most `start --hours` may ask for
 MAX_CHARS = 120               # a longer message is talk or a pasted text, not a start or an end
 WATCH_S = 15
+EARLY_S, LATE_S, LEAST_S = 300, 1800, 1200      # a plan starts it from 5 min before to 30 min after its time, and holds it 20 min past that
+GONE_S, HELD_S = 120, 28                        # a call or recording not seen this long is over; a call must last to count
+AUTO = ("call", "recording", "plan")
 _LOCK = threading.Lock()
 
 
@@ -141,6 +148,13 @@ def heard(text) -> str:
     return got
 
 
+def stand_by(stop_after=None, sleep=time.sleep):
+    """For a loop of the service that starts work by itself: comes back once no test or interview is on. Its next round takes
+ up what waited. STOP_AFTER: the loop's own, a test's single round never waits."""
+    while stop_after is None and silence():
+        sleep(WATCH_S)
+
+
 def note(text, at=None) -> str:
     """Record what he said (heard); an end counts only while one is on."""
     kind, now = heard(text), time.time() if at is None else at
@@ -167,8 +181,56 @@ def is_exam(text) -> bool:
     return tripjob.is_job(text) and not re.search(i18n.heard("patterns.exam.prep"), str(text), re.I)
 
 
-def watch(gate=None, now=None) -> dict:
-    """One look at the front gate's file (GATE: its content) and the running rows it caches."""
+def _unsaid(d, now, signs) -> tuple:
+    """(live signs that count, the planned one now) from SIGNS (examsigns.look), with what was seen kept in D: SEEN {sign:
+ [first, last]}, PLAN {key: last seen standing}, USED plans and SPENT signs, those of a silence that is over."""
+    seen = {k: v for k, v in (d.get("seen") or {}).items() if now - v[1] <= GONE_S}
+    for s in signs["live"]:
+        s = "call" if s == "heard" and "call" in seen else s
+        if s != "heard":
+            seen[s] = [seen.get(s, [now])[0], now]
+    if d.get("ended") and d.get("spent_at") != d["ended"]:
+        d.update(spent=[] if d.get("ended_by") == "gone" else list(seen), spent_at=d["ended"])
+    d["seen"], d["spent"] = seen, [s for s in d.get("spent") or [] if s in seen]
+    plan = {k: t for k, t in (d.get("plan") or {}).items() if now - t < 86400}
+    used, due = [t for t in d.get("used") or [] if now - t < 86400], None
+    for s in signs["sessions"]:
+        if s["at"] - 3600 <= now < s["at"] + LATE_S:
+            if s["live"]:
+                plan[s["key"]] = now
+            # one he ticked off after its alarm rang is on; one gone before that was cancelled
+            stands = s["live"] or plan.get(s["key"], 0) >= s["due"] - 60
+            if stands and now >= s["at"] - EARLY_S and not any(abs(s["at"] - t) < 900 for t in used) and (not due or s["at"] < due["at"]):
+                due = s
+    d["plan"], d["used"] = plan, used
+    return [s for s in ("recording", "call") if s in seen and s not in d["spent"] and (s == "recording" or seen[s][1] - seen[s][0] >= HELD_S)], due
+
+
+def _by_signs(d, now, live, due):
+    if _on(d, now):
+        if due and now >= due["at"]:
+            d["used"].append(due["at"])                     # begun some other way: its end is not undone by the plan
+        if d["by"] not in AUTO or d.get("row"):
+            return
+        if due:
+            d.update(least=max(d.get("least") or 0, due["at"] + LEAST_S), until=max(d["until"], min(d["start"] + 3600 * MAX_H, _plan_end(due))))
+        if live:
+            d.update(met=True, until=max(d["until"], min(d["start"] + 3600 * MAX_H, now + 1800)))
+        elif d.get("met") and now >= (d.get("least") or 0) and not set(d["seen"]) - set(d["spent"]):
+            _stop(d, now, "gone")
+    elif live or due:
+        _begin(d, now, due["why"] if due else live[0], "plan" if due else live[0], until=_plan_end(due) if due and not live else None)
+        d.update(met=bool(live), least=due["at"] + LEAST_S if due else 0)
+        if due:
+            d["used"].append(due["at"])
+
+
+def _plan_end(s) -> float:
+    return max(s["end"] + 1800 if s["end"] else 0, s["at"] + 5400)
+
+
+def watch(gate=None, now=None, signs=None) -> dict:
+    """One look at the front gate's file (GATE: its content), the running rows it caches and SIGNS (examsigns.look; none given: none)."""
     now = time.time() if now is None else now
     if gate is None:
         import frontgate
@@ -204,14 +266,18 @@ def watch(gate=None, now=None) -> dict:
             elif fresh:
                 _begin(d, now, fresh[0], "timeline")
                 d["row"] = True
+        if signs is not None:
+            _by_signs(d, now, *_unsaid(d, now, signs))
         return dict(d)
 
 
 def run_watch():
+    from core import examsigns, examstill
     from core.config import log
     while True:
         try:
-            watch()
+            watch(signs=examsigns.look())
+            examstill.tick()
         except Exception:               # noqa: BLE001 (a bad read never ends the thread; the limit holds without it)
             log.exception("exam time: watch failed")
         time.sleep(WATCH_S)

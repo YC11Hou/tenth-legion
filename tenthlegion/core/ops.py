@@ -28,7 +28,7 @@ import draftcheck  # dispatch/draftcheck.py: drafts AI Legion wrote (Outlook) an
 from . import home as jvhome
 from . import backlog
 from . import backlog_audit
-from . import deploy
+from . import deploy, examtime
 from . import i18n, localtz, memsync, timeline_conf, tokens
 from . import outlet, quiet  #: whatever AI Legion sends by itself goes out through outlet.gate / report
 from .claude import ClaudeRunner, claude_env
@@ -60,11 +60,12 @@ def dispatch_watcher(channels, stop_after=None):
  are kept running all day on their own faster thread (standing_keeper, dispatch/standing.py). A job whose resumes
  ran out is handed to the patrol at once (patrol.kick), never left standing still. Every ended job's result is read
  for a channel only the user can unblock (BLOCKED / UNBLOCKED lines, blocked.scan_job), told and reminded by
- blocked_tick."""
+ blocked_tick. In his test or interview held steps and the patrol wait (their judge calls too); ENDED keeps the jobs until then."""
     by_name = {c.name: c for c in channels}
+    ended = []
     while True:
+        still = bool(examtime.silence())
         try:
-            ended = []
             account_tick(channels, by_name)
             for job in dispatch.unreported():
                 if hold_net_job(job, channels, by_name):
@@ -115,7 +116,9 @@ def dispatch_watcher(channels, stop_after=None):
                     dispatch.update_job(job["id"], notified=True)
                 except Exception:
                     log.exception("dispatch report for %s failed, will retry", job["id"])
-            pending_tick(channels, by_name, ended)
+            if not still:
+                pending_tick(channels, by_name, ended)
+                ended = []
         except Exception:
             log.exception("dispatch watcher tick failed")
         try:
@@ -127,7 +130,7 @@ def dispatch_watcher(channels, stop_after=None):
         except Exception:
             log.exception("blocked-channel watch failed")
         try:
-            patrol_tick(channels, by_name)
+            still or patrol_tick(channels, by_name)
         except Exception:
             log.exception("dispatch patrol failed")
         try:
@@ -346,6 +349,7 @@ whose folder is free now are carried out (rename_tick); what he was promised by 
 (overseer/promises.py: the beat only looks, whatever takes longer runs beside it)."""
     by_name = {c.name: c for c in channels}
     while True:
+        examtime.stand_by(stop_after)  # nothing of its own in his test or interview; what waited is taken up after it
         try:
             standing_tick(channels, by_name)
         except Exception:
@@ -492,6 +496,7 @@ def reminder_keeper(channels, stop_after=None, **kw):
  reminders AI Legion built are read against what changed; the draft check (dispatch/draftcheck.py) rides along at its
  own pace. One chat line per deletion, to every chat but voice."""
     while True:
+        examtime.stand_by(stop_after)
         poked = remindcheck.POKE.is_set()
         remindcheck.POKE.clear()
         try:
@@ -512,6 +517,7 @@ def overseer_keeper(channels, stop_after=None):
  minute later while new messages settle, else every keeper.EVERY_S; its few lines go to the chat the matter came from."""
     by_name = {c.name: c for c in channels}
     while True:
+        examtime.stand_by(stop_after)
         poked = overseer.POKE.is_set()
         overseer.POKE.clear()
         try:
@@ -590,6 +596,7 @@ def looks_keeper(channels, stop_after=None):
     by_name = {c.name: c for c in channels}
     seen, last = None, 0.0
     while True:
+        examtime.stand_by(stop_after)
         try:
             mark = dispatch.checkpoint.mark()
             if mark != seen or time.monotonic() - last >= looks.EVERY_S:

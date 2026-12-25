@@ -1115,12 +1115,21 @@ def at_mark(now) -> bool:
     return now % 300 >= 300 - MARK_S[0] or now % 300 < MARK_S[1]
 
 
+def in_exam(now) -> bool:
+    """Is he in a written test or an interview (core/examtime.py)? Imported here: the guard's own process knows nothing of the service."""
+    state_dir()                 # puts tenthlegion/ on the path
+    from core import examtime
+    return bool(examtime.silence(now))
+
+
 def may_start(name, patience=None, state=None, now=None) -> tuple:
     """(ok, why not) for a work of WORKS about to start: no episode going on, nothing paused, and room by the governor's
  batch lines. After PATIENCE seconds of waiting only an episode, or the ~25 s of a clock mark, still holds it. For worker threads, never the event loop."""
     if state is None and os.environ.get("TENTHLEGION_NO_SETTINGS"):     # a test or an agent: never held by the live guard's word
         return True, ""
     now = now or time.time()
+    if name != "heartbeat" and in_exam(now):                       # the heartbeat asks for itself: a round of his own runs
+        return False, "his test or interview"
     d = read(Path(state or state_dir()) / "batchguard.json")
     if now - (d.get("at") or 0) > STALE_S:
         d = {}
@@ -1173,7 +1182,7 @@ class Keeper:
 
     def merges(self):
         """While the queue still builds inside the watched repository (no KEPT_TREES) a batch runs only with the screen locked
- or asleep; in any case none starts during an episode. A hold somebody else made is left alone."""
+ or asleep; in any case none starts during an episode or in his test or interview. A hold somebody else made is left alone."""
         if self.queue is None:
             from core import mergeq
             self.queue = mergeq
@@ -1183,7 +1192,7 @@ class Keeper:
         mine = hold.exists() and hold.read_text().strip() == MARK
         d = read(self.home / "batchguard.json")
         want = bool(d.get("episode") or d.get("held")) and self.wall() - (d.get("at") or 0) <= STALE_S \
-            or not kept and not waiting & OPEN and not self.gone()
+            or in_exam(self.wall()) or not kept and not waiting & OPEN and not self.gone()
         if want and not hold.exists():
             hold.parent.mkdir(parents=True, exist_ok=True)
             hold.write_text(MARK)

@@ -4,7 +4,8 @@
 read(data, name) -> (texts, gaps): texts = [(part, text)], gaps = [(part, why)] for whatever could not be read. A file with
 a gap has not been checked. Pictures go through on-device OCR (tools/ocr.swift), large ones also in overlapping tiles;
 GIF and video by frames; PDF by its text and every page as a picture; archives member by member; picture metadata by
-exiftool; pictures embedded as base64 in text are read like files; other binaries by their printable strings.
+exiftool; pictures embedded as base64 in text are read like files; a compiled asset catalog by every rendition in it
+(tools/carimages.m), a provisioning profile by its decoded text and certificates; other binaries by their printable strings.
 No network, no model call. Python 3.9, stdlib plus the tools of NEEDS.
 """
 from __future__ import annotations
@@ -15,6 +16,7 @@ import gzip
 import hashlib
 import io
 import json
+import plistlib
 import re
 import shutil
 import subprocess
@@ -25,7 +27,7 @@ from pathlib import Path
 
 VERSION = "2"                         # part of the cache key: raise it when the reader learns to see more
 TENTHLEGION = Path(__file__).resolve().parents[1]
-OCR_SRC = TENTHLEGION / "tools" / "ocr.swift"
+OCR_SRC, CAR_SRC = TENTHLEGION / "tools" / "ocr.swift", TENTHLEGION / "tools" / "carimages.m"
 NEEDS = ("ffmpeg", "ffprobe", "exiftool", "magick", "pdftotext", "pdftoppm", "rsvg-convert")
 EXTRA_PATH = ("/opt/homebrew/bin", "/usr/local/bin")
 DEPTH, UNPACKED, FRAMES = 4, 400 << 20, 600
@@ -74,8 +76,12 @@ def run(*cmd, data=None, timeout=180) -> bytes:
 
 def ocr_bin() -> Path:
     """The compiled reader, shared by every checkout of this repository (a first compile takes about 25 s)."""
+    return built("ocr", "swiftc", "-O", OCR_SRC)
+
+
+def built(name, *compiler) -> Path:
     from . import home
-    out = home.own_state("bin", "ocr")
+    out = home.own_state("bin", name)
     if not out.is_file():
         p = subprocess.run(["git", "-C", str(TENTHLEGION), "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True, text=True)
         if p.returncode == 0 and p.stdout.strip() and TENTHLEGION.parent in out.parents:     # a worktree: the main checkout's copy
@@ -83,7 +89,7 @@ def ocr_bin() -> Path:
             out = shared if shared.is_file() else out
     if not out.is_file():
         out.parent.mkdir(parents=True, exist_ok=True)
-        run("swiftc", "-O", OCR_SRC, "-o", out, timeout=400)
+        run(*compiler, "-o", out, timeout=400)
     return out
 
 
@@ -122,6 +128,10 @@ def kind(data: bytes) -> str:
         return "tar"
     if data[257:262] == b"ustar":
         return "tar"
+    if h.startswith(b"BOMStore"):
+        return "car"
+    if h.startswith(b"0\x82") and b"<key>ApplicationIdentifierPrefix</key>" in data:
+        return "profile"
     return "binary"
 
 
@@ -187,6 +197,32 @@ def frames(path: Path, work: Path, part, out, fps):
         picture(f, f"{part} frame {int(f.stem.split('-')[1])}".strip(), out)
 
 
+def catalog(data, part, texts, gaps, depth, work):
+    """Every rendition of an Assets.car, read as the file it is; one that comes out as nothing is a gap."""
+    src = work / "in.car"
+    src.write_bytes(data)
+    reader = built("carimages", "clang", "-fobjc-arc", "-O", "-framework", "Foundation", "-framework", "ImageIO", "-framework", "CoreGraphics", CAR_SRC)
+    for n, line in enumerate(run(reader, src, work).splitlines(), 1):
+        row = json.loads(line)
+        name = f"{part}!{row['name']} {n}".lstrip("!")
+        texts.append((f"{name} name", row["name"]))
+        if row.get("file"):
+            _read(Path(row["file"]).read_bytes(), name, texts, gaps, depth + 1)
+        elif not row["kind"].endswith("ImageSetRendition"):         # a set only lists the pictures beside it
+            gaps.append((name, f"rendition not read: {row['kind']}"))
+
+
+def profile(data, part, texts, work):
+    src = work / "in.mobileprovision"
+    src.write_bytes(data)
+    said = plistlib.loads(run("security", "cms", "-D", "-i", src))
+    certs = said.pop("DeveloperCertificates", [])
+    said.pop("DER-Encoded-Profile", None)                           # the same facts once more
+    texts.append((f"{part} profile".strip(), plistlib.dumps(said, sort_keys=True).decode()))
+    for n, c in enumerate(certs, 1):
+        texts.append((f"{part} certificate {n}".strip(), run("openssl", "x509", "-inform", "DER", "-noout", "-subject", "-issuer", "-email", data=c).decode(errors="replace")))
+
+
 def _binary(data, what, part, texts, gaps, depth, work):
     src = work / f"in.{what if what != 'video' else 'mp4'}"
     if what in ("png", "jpg", "webp", "tiff", "heic", "bmp", "gif", "ico", "icns", "video", "pdf", "audio"):
@@ -245,7 +281,11 @@ def _binary(data, what, part, texts, gaps, depth, work):
     else:
         runs = [r.decode("ascii") for r in ASCII_RUN.findall(data)] + [r.decode("utf-16-le") for r in WIDE_RUN.findall(data)]
         texts.append((f"{part} strings".strip(), "\n".join(runs)))
-        if not data.startswith(PLAIN_BINARY):
+        if what == "car":
+            catalog(data, part, texts, gaps, depth, work)
+        elif what == "profile":
+            profile(data, part, texts, work)
+        elif not data.startswith(PLAIN_BINARY):
             gaps.append((part, "unknown binary format: only its plain strings were read"))
 
 
