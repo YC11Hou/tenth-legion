@@ -9,12 +9,16 @@ Starts from the two pages and follows every /static/ path they and their files n
 Prompts, server strings and the service worker never go in. OWNER_CONFIG (a config.local.json): its owner name, which source
 comments quote, is replaced by "the owner" in the copies.
 """
+import html
 import json
 import os
 import re
 import shutil
 import sys
 from pathlib import Path
+
+sys.path.append(str(Path(__file__).resolve().parents[2]))
+from core import home  # noqa: E402
 
 PAGES = ["index.html", "onboard.html"]                  # served at / and /setup/all
 LANGS = ["en", "zh-CN"]
@@ -60,6 +64,9 @@ def copy(static: Path, out: Path, public: bool) -> list:
             dst.write_text(word.sub("the owner", src.read_text(encoding="utf-8")), encoding="utf-8")
         else:
             shutil.copyfile(src, dst)
+    page = out / "static/index.html"
+    if page.is_file():                               # the app has no LICENSE to read from later
+        page.write_text(page.read_text(encoding="utf-8").replace("{{copyright}}", html.escape(home.copyright_line())), encoding="utf-8")
     return files
 
 

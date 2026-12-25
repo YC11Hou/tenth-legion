@@ -10,7 +10,7 @@ import json
 import re
 from pathlib import Path
 
-from core import i18n, localtz, owner
+from core import home, i18n, localtz, owner
 
 
 def index(static: Path) -> bytes:
@@ -46,6 +46,7 @@ def localized(page: str, static: Path) -> str:
         ui = {}
     esc = lambda v: v.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
     page = re.sub(r"\{\{(ui\.[\w.]+)\}\}", lambda m: esc(ui.get(m.group(1), m.group(1))), page).replace("{{lang}}", code)
+    page = page.replace("{{copyright}}", esc(home.copyright_line()))
     blob = json.dumps({"lang": code, "ui": ui}, ensure_ascii=False).replace("</", "<\\/")
     return page.replace('<script src="/static/js/i18n.js', f"<script>window.JV_I18N={blob};</script>" + '<script src="/static/js/i18n.js', 1)
 

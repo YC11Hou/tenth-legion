@@ -267,6 +267,11 @@ def only_one_waiting():
         yield
 
 
+def next_due(now, period):
+    """The next tick, half a period off the clock: at:00,:05,... the timers of the system and of every app go off (batchguard.at_mark)."""
+    return ((int(now) - period // 2) // period + 1) * period + period // 2
+
+
 class Initiative(threading.Thread):
     def __init__(self, cfg, now=None, act=None, channels=None):
         self.daily = channels is not None
@@ -290,7 +295,7 @@ class Initiative(threading.Thread):
             self.wake.clear()
             forced = (STATE / "run_now").exists()
             if forced or woken or time.time() >= due:
-                due = (int(time.time()) // period + 1) * period
+                due = next_due(time.time(), period)
                 with contextlib.suppress(OSError):
                     (STATE / "run_now").unlink()
                 try:

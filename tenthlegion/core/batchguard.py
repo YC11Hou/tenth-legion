@@ -140,6 +140,12 @@ def used(pid) -> tuple:
     return b[19], q[2] + q[3], b[13], r[9], q[1]
 
 
+def loaded(pid) -> int:
+    """Bytes PID has read from the disk since it started, 0 when unreadable."""
+    q = (ctypes.c_uint64 * 20)()
+    return q[18] if _lib().proc_pid_rusage(pid, 2, ctypes.byref(q)) == 0 else 0
+
+
 def responsible(pid) -> int:
     """The process PID works for: the pages of a browser are started by launchd, not by it."""
     try:
@@ -552,7 +558,7 @@ class Guard:
     """One reading a tick(now). Everything it measures or does is passed in, so a test plays a storm in a second."""
 
     def __init__(self, home, service, *, fsev=None, cpu=ticks, vm=pages, procs=table, use=used, kill=os.kill, low=lower, busy=locked,
-                 front=None, wall=time.time, writes=None, cwd=folder, meter=None, fore=None):
+                 front=None, wall=time.time, writes=None, cwd=folder, meter=None, fore=None, disk=None):
         self.file, self.service = Path(home) / "batchguard.json", service
         self.fsev, self.cpu, self.vm, self.procs, self.use = fsev or Fsevents(), cpu, vm, procs, use
         self.kill, self.low, self.busy, self.front, self.wall = kill, low, busy, front or (lambda: 0.0), wall
@@ -562,6 +568,7 @@ class Guard:
         self.hot, self.first, self.ep, self.good, self.calm_at, self.saved = {}, None, None, 0, None, 0.0
         self.values, self.held, self.lowered, self.times = {}, {}, {}, {}
         self.fore, self.base, self.noted = fore or (lambda: ""), 0, None
+        self.disk, self.disks = disk or (lambda pid: 0), None
         self.meter, self.exact, self.lines_of = meter or (lambda: None), False, {}
         old = read(self.file)
         self.episodes = (old.get("episodes") or [])[-50:]
@@ -606,7 +613,7 @@ class Guard:
             k = kind or bad[0] if bad else self.ep["kind"]
             self.look("grown" if k == "mem" and v["avail"] < lines["avail"] else k)
         else:
-            self.marks, self.paths = None, {}
+            self.marks, self.paths, self.disks = None, {}, None
             self.writes(False)
             if not self.sizes or now - self.sizes[-1][0] >= 15:
                 self.sizes = self.sizes[-1:] + [(now, {p: self.use(p)[3] for p in self.procs()})]
@@ -669,6 +676,8 @@ class Guard:
         self.last = {"procs": procs, "units": found, "rate": rate, "all": max(1, sum(made.values())),
                      "top": (called(procs[top][1]) if top in procs else (brief(top) or (0, 0, "gone"))[2], made[top]) if made.get(top) else ("", 0)}
         self.last["owners"] = self.owners(procs, found, made)
+        if by == 2:
+            self.last["readers"] = self.readers(procs, found)
         fresh = self.writes(by == 0)
         self.paths = {d: n for d, n in ((d, fresh.get(d, 0) + 0.7 * self.paths.get(d, 0)) for d in {*fresh, *self.paths}) if n >= 1} if by == 0 else {}
         if sum(self.paths.values()) >= 100:      # heard enough to say who writes
@@ -699,6 +708,18 @@ class Guard:
             side = OURS.match(whose(p, procs, found, self.service)) if n >= 50 else None
             name = "other: many small ones" if n < 50 else f"{side[1] if side else 'AI Legion'}: small ones"
             out[name] = out.get(name, 0) + n
+        return out
+
+    def readers(self, procs, found) -> dict:
+        """{owner: bytes read from the disk since the last look}. Files read by the gigabyte push everybody's memory out, and the reader takes
+ no page back itself: `claude -p /usage`, 7.2 GB each quarter hour, stood as "outside, a little from each"."""
+        old, out = self.disks, {}
+        self.disks = {p: self.disk(p) for p in procs}
+        for p, n in self.disks.items() if old is not None else ():
+            n -= old.get(p, 0)
+            if n > 0:
+                name = whose(p, procs, found, self.service)
+                out[name] = out.get(name, 0) + n
         return out
 
     def writers(self, procs, found, rate, made):
@@ -743,7 +764,7 @@ class Guard:
     def begin(self, now, kind):
         self.good = 0
         self.ep = {"kind": kind, "start": self.stamp(self.first), "t0": self.first, "values": self.values, "source": "", "steps": [], "found_s": None,
-                   "pressed_s": None, "recovered_s": None, "step": -1, "at": None, "owners": {}, "front": self.fore(), "front_made": [0, 0]}
+                   "pressed_s": None, "recovered_s": None, "step": -1, "at": None, "owners": {}, "read_mb": {}, "front": self.fore(), "front_made": [0, 0]}
         log.warning("batchguard: %s over the line: %s", kind, self.values)
         if kind == "mem":
             self.count()
@@ -785,6 +806,8 @@ class Guard:
         self.good, ep["pressed_s"] = 0, None
         for name, n in self.last["owners"].items():
             ep["owners"][name] = ep["owners"].get(name, 0) + n
+        for name, n in self.last.get("readers", {}).items():
+            ep["read_mb"][name] = ep["read_mb"].get(name, 0) + n
         ep["exact"] = self.exact
         if ep["front"] and kind == "mem":        # what the app he looks at took back, however small beside the rest
             procs, found, made = self.last["procs"], self.last["units"], self.made
@@ -949,6 +972,7 @@ class Guard:
             ep["recovered_s"] = None
         whole = sum(ep["owners"].values()) or 1
         ep["owners"] = {k: round(n / whole, 3) for k, n in sorted(ep["owners"].items(), key=lambda x: -x[1])[:8]}
+        ep["read_mb"] = {k: n >> 20 for k, n in sorted(ep["read_mb"].items(), key=lambda x: -x[1])[:5] if n >= 1 << 20}
         self.episodes = [*self.episodes, ep][-50:]
         self.keep(ep)
         self.ep, self.first, self.hot = None, None, {}          # the next one counts from its own first reading
@@ -1078,7 +1102,7 @@ def drill_lines(home) -> dict:
 def watch(service, home, port):
     """The guard's own process: ends with the service and lets everything paused go on; ended itself, the next one does that."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    g, last = Guard(home, service, front=lambda: health(port), writes=Writes(), meter=Meter(), fore=Front()), time.monotonic()
+    g, last = Guard(home, service, front=lambda: health(port), writes=Writes(), meter=Meter(), fore=Front(), disk=loaded), time.monotonic()
     while os.getppid() == service:
         now = time.monotonic()
         if now - last > 30:                      # the Mac slept: what was read before says nothing
@@ -1249,6 +1273,7 @@ def told(home) -> str:
         out.append(f"paused: {h['name']}")
     one = lambda e: (f"{e['start']} {e['kind']}: source {e['source'] or 'outside AI Legion, most by ' + (e.get('outside') or '?')}; found {e['found_s']} s, pressed "
                      f"{e['pressed_s']} s, {'recovered %s s' % e['recovered_s'] if e['recovered_s'] is not None else 'over the line %s s, not recovered' % e.get('over_s')}; " + ("; ".join(f"{s['step']} {', '.join(s['on'])} at {s['s']} s" for s in e["steps"]) or "no step")
+                     + "".join(f"; {k} read {n} MB from the disk" for k, n in list((e.get("read_mb") or {}).items())[:1] if n >= 500)
                      + ("  ** over 30 s: a defect **" if e.get("slow") else ""))
     out.append("episode now: " + (one(d["episode"]) if d.get("episode") else "none"))
     out += ["last episodes:"] + [one(e) for e in reversed((d.get("episodes") or [])[-5:])] if d.get("episodes") else []

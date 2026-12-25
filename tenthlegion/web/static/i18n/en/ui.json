@@ -239,6 +239,7 @@
   "ui.desk.connected": "Connected",
   "ui.desk.connecting": "Connecting",
   "ui.desk.connection": "Connection to AI Legion on the Mac",
+  "ui.desk.copyright": "Copyright",
   "ui.desk.device": "Devices & connection",
   "ui.desk.deviceNote": "Pairing, certificate and notifications between this device and the Mac",
   "ui.desk.disconnected": "Not connected",

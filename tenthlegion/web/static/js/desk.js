@@ -120,6 +120,8 @@ const Desk = (() => {
   }
   const row = (title, note, ctl) => `<div class="dk-set"><div><b>${title}</b>${note ? `<small>${note}</small>` : ""}</div>${ctl}</div>`;
   const toggle = (act, on) => `<button type="button" class="dk-switch" role="switch" aria-checked="${on}" data-act="${act}"><i></i></button>`;
+  // The LICENSE's copyright line, put into the page by webindex.py and, for the store app, by bundle_front.py.
+  const holder = () => (document.querySelector('meta[name="copyright"]')?.content || "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
   function pane() {
     const t = root.dataset.theme || "auto", on = $("#live")?.classList.contains("on");
     if (tab === "look") return row(window.t("ui.desk.theme"), window.t("ui.desk.themeNote"),
@@ -137,7 +139,7 @@ const Desk = (() => {
     if (tab === "about") {
       // Privacy policy and terms (static/legal/, readable without login; App Review 5.1.1(i)): shown whatever the version read gives.
       const legal = [["privacy", window.t("ui.desk.privacy"), window.t("ui.desk.privacyNote")], ["terms", window.t("ui.desk.terms"), window.t("ui.desk.termsNote")]]
-        .map(([f, t, n]) => row(t, n, `<button type="button" class="dk-pill dk-go" data-legal="${f}">${window.t("ui.desk.view")}</button>`)).join("");
+        .map(([f, t, n]) => row(t, n, `<button type="button" class="dk-pill dk-go" data-legal="${f}">${window.t("ui.desk.view")}</button>`)).join("") + (holder() && row(window.t("ui.desk.copyright"), holder(), ""));
       if (!about) return row(window.t("ui.desk.version"), window.t("ui.desk.loading"), "") + legal;
       if (about.err || !about.head) return row(window.t("ui.desk.version"), window.t("ui.desk.versionFailed"), "") + legal;
       const fresh = typeof S === "undefined" || !S.ui || S.ui === about.ui;

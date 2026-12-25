@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -34,6 +35,14 @@ ROW = re.compile(r"^Current (session|week \(([^)]+)\)): (\d+)% used(?: \S (.+))?
 RESET = re.compile(r"resets\s+(?:(\w{3})\s+(\d{1,2})\s+at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?:\s*\(([^)]+)\))?", re.I)
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 USAGE_TIMEOUT_S = 60
+
+
+def unscanned(cmd):
+    """CMD, unable to read Claude's own session records. Below the percentages /usage prints what used them, and for that reads every record
+ of the last 7 days: 7.2 GB each quarter hour, which pushed everybody else's memory out."""
+    records = os.path.realpath(Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects")
+    box = shutil.which("sandbox-exec")
+    return [box, "-p", f"(version 1)(allow default)(deny file-read* (subpath {json.dumps(records, ensure_ascii=False)}))", *cmd] if box else cmd
 
 
 def parse_reset(text, now):
@@ -97,7 +106,7 @@ def read(claude, now):
            if not (k == "CLAUDECODE" or k.startswith("CLAUDE_CODE_") or k == "DISPATCH_JOB")}
     cmd = [claude, "-p", "/usage", "--strict-mcp-config", "--no-session-persistence", "--output-format", "json"]
     try:
-        r = subprocess.run(cmd, cwd=desk(), env=env, stdin=subprocess.DEVNULL, capture_output=True,
+        r = subprocess.run(unscanned(cmd), cwd=desk(), env=env, stdin=subprocess.DEVNULL, capture_output=True,
                            text=True, timeout=USAGE_TIMEOUT_S)
         data = json.loads(r.stdout.strip().splitlines()[-1])
     except (OSError, subprocess.SubprocessError, ValueError, IndexError) as e:

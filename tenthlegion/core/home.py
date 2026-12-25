@@ -26,6 +26,16 @@ def root() -> Optional[Path]:
     return Path(os.path.abspath(os.path.expanduser(raw))) if raw else None
 
 
+def copyright_line() -> str:
+    """The LICENSE's own copyright line, the one place that names the holder (in the source repo it waits with the public files)."""
+    for f in (WORKSPACE / "LICENSE", WORKSPACE / "dev/public/overlay/LICENSE"):
+        try:
+            return next((l.strip() for l in f.read_text(encoding="utf-8").splitlines() if l.startswith("Copyright ")), "")
+        except OSError:
+            continue
+    return ""
+
+
 def own_state(*parts) -> Path:
     """Below the state folder, for files that never followed the tests' TENTHLEGION_STATE_DIR."""
     base = root()
