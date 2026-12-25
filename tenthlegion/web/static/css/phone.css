@@ -383,5 +383,7 @@
 /* the private room: the same native row and round key; its lines run on under them to the bottom edge */
 :root[data-glassdock][data-form="phone"] .inc-dock { display: none; }
 :root[data-glassdock][data-form="phone"] .inc-back { visibility: hidden; }
-:root[data-glassdock][data-form="phone"] .inc-bar { min-height: calc(var(--sp-14) - 2 * var(--sp-px)); }   /* its middle is the native key's */
+/* the native keys stand at the header's own top: what the page draws beside them (the mode switch, the private room's words) shares their middle */
+:root[data-glassdock][data-form="phone"] .top { padding-bottom: calc(var(--sp-14) - 2 * var(--sp-px) - var(--sp-11)); }
+:root[data-glassdock][data-form="phone"] .inc-bar { min-height: calc(var(--sp-14) - 2 * var(--sp-px)); padding-bottom: calc(var(--sp-14) - 2 * var(--sp-px) - var(--sp-11)); }
 :root[data-glassdock][data-form="phone"] .inc-scroll { padding-bottom: calc(var(--gd, var(--m-dock)) + var(--kb-lift, 0px)); }

@@ -14,7 +14,7 @@ import WebKit
 final class GlassChrome: UIView, UITextViewDelegate, UIGestureRecognizerDelegate {
     // The numbers of web/DESIGN.md 5.1, measured off Messages and Safari of the same system; tests/38-release holds the two together.
     private enum Size {
-        static let side: CGFloat = 16, key: CGFloat = 44, gap: CGFloat = 8, jump: CGFloat = 40, icon: CGFloat = 20, mark: CGFloat = 18.5
+        static let roof: CGFloat = 0, side: CGFloat = 16, key: CGFloat = 44, gap: CGFloat = 8, jump: CGFloat = 40, icon: CGFloat = 20, mark: CGFloat = 18.5
         static let row: CGFloat = 40, apart: CGFloat = 12, send: CGFloat = 28, wide: CGFloat = 38, mic: CGFloat = 42, overKeys: CGFloat = 16, rest: CGFloat = 22
         static let maxText: CGFloat = 168
     }
@@ -149,7 +149,7 @@ final class GlassChrome: UIView, UITextViewDelegate, UIGestureRecognizerDelegate
         title.accessibilityTraits = .header
         title.accessibilityIdentifier = "glass.name"
         NSLayoutConstraint.activate([
-            head.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 5),
+            head.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: Size.roof),
             head.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Size.side),
             head.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Size.side),
             head.heightAnchor.constraint(equalToConstant: Size.key),

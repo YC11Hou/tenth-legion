@@ -50,7 +50,8 @@ MAX_CHARS = 120               # a longer message is talk or a pasted text, not a
 WATCH_S = 15
 EARLY_S, LATE_S, LEAST_S = 300, 1800, 1200      # a plan starts it from 5 min before to 30 min after its time, and holds it 20 min past that
 GONE_S, HELD_S = 120, 28                        # a call or recording not seen this long is over; a call must last to count
-AUTO = ("call", "recording", "plan")
+TALK_S, TALK_GAP_S = 90, 25                     # a talk in WeChat or a browser: longer than any voice message (60 s), unbroken until it counts
+AUTO = ("call", "talk", "recording", "plan")
 _LOCK = threading.Lock()
 
 
@@ -184,9 +185,14 @@ def is_exam(text) -> bool:
 def _unsaid(d, now, signs) -> tuple:
     """(live signs that count, the planned one now) from SIGNS (examsigns.look), with what was seen kept in D: SEEN {sign:
  [first, last]}, PLAN {key: last seen standing}, USED plans and SPENT signs, those of a silence that is over."""
+    def counts(k):
+        return k in seen and (k == "recording" or seen[k][1] - seen[k][0] >= (TALK_S if k == "talk" else HELD_S))
     seen = {k: v for k, v in (d.get("seen") or {}).items() if now - v[1] <= GONE_S}
+    if "talk" in seen and not counts("talk") and now - seen["talk"][1] > TALK_GAP_S:
+        del seen["talk"]
     for s in signs["live"]:
-        s = "call" if s == "heard" and "call" in seen else s
+        if s == "heard":
+            s = "call" if "call" in seen else "talk" if counts("talk") else s
         if s != "heard":
             seen[s] = [seen.get(s, [now])[0], now]
     if d.get("ended") and d.get("spent_at") != d["ended"]:
@@ -203,7 +209,7 @@ def _unsaid(d, now, signs) -> tuple:
             if stands and now >= s["at"] - EARLY_S and not any(abs(s["at"] - t) < 900 for t in used) and (not due or s["at"] < due["at"]):
                 due = s
     d["plan"], d["used"] = plan, used
-    return [s for s in ("recording", "call") if s in seen and s not in d["spent"] and (s == "recording" or seen[s][1] - seen[s][0] >= HELD_S)], due
+    return [s for s in ("recording", "call", "talk") if counts(s) and s not in d["spent"]], due
 
 
 def _by_signs(d, now, live, due):

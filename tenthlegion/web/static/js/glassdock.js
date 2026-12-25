@@ -139,8 +139,8 @@ const GlassDock = (() => {
 
   function header() {
     const seen = (id) => { const b = $1(id); return !!b && !b.hidden; }, title = $1("#m-title");
-    if (room()) return { on: clear(innerWidth / 2, $1(".inc-top").getBoundingClientRect().bottom - 27), title: "", new: false, badge: false, back: true };
-    return { on: clear(innerWidth / 2, $1(".top").getBoundingClientRect().bottom - 27), title: title && !title.hidden ? title.textContent : "",
+    if (room()) return { on: clear(innerWidth / 2, $1(".inc-top").getBoundingClientRect().bottom - 32), title: "", new: false, badge: false, back: true };
+    return { on: clear(innerWidth / 2, $1(".top").getBoundingClientRect().bottom - 32), title: title && !title.hidden ? title.textContent : "",
       new: seen("#m-new"), badge: seen("#m-menu .m-badge"), back: false };
   }
 

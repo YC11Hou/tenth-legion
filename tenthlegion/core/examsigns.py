@@ -3,7 +3,8 @@
 """What shows that his interview or test is on when he said nothing: nothing may disturb him in it,
 also when he forgot to say so. examtime.watch decides with look:
  live "recording": the screen recorder is writing (its status file, read only); "call": a meeting app holds the
- microphone, or plays while it already counts; WeChat or a browser in the microphone only around a planned one
+ microphone, or plays while it already counts; WeChat or a browser in the microphone around a planned one; "talk":
+ WeChat, QQ, WhatsApp or a browser that records and plays at once, at any hour (a voice message or dictation only records)
  sessions planned ones: his reminders (state/reminders.json) and the planned rows of today's Timeline, each with its start
 Everything here only reads; an unreadable source is no sign.
 
@@ -33,7 +34,8 @@ MEETING = ("com.larksuite.", "com.electron.lark", "com.bytedance.lark", "com.byt
            "com.microsoft.teams", "com.cisco.webex", "com.webex.", "com.tencent.wework",
            "com.skype.", "com.apple.facetime")
 OTHER = ("com.tencent.xinwechat", "com.google.chrome", "com.apple.safari", "com.apple.webkit", "com.microsoft.edgemac", "com.openai.atlas",
-         "company.thebrowser.", "org.mozilla.")
+         "company.thebrowser.", "org.mozilla.", "com.tencent.qq", "net.whatsapp.")
+CHAT = ("com.tencent.xinwechat", "com.tencent.qq", "net.whatsapp.")          # what still plays keeps their call; a browser also plays music
 LEN_S, NEAR_S, ROWS_S = 90 * 60, 15 * 60, 60       # a planned one without an end; round it any call counts; the Timeline at most this often
 WHEN = re.compile(r"(?<![\d/])(\d{1,2})/(\d{1,2})\s*(?:[(\uff08][^)\uff09]{1,4}[)\uff09])?\s*(\d{1,2}):(\d{2})(?:\s*[-\u2013~\uff5e]\s*(\d{1,2}):(\d{2}))?")
 _audio = {"thread": None, "got": ((), ())}
@@ -86,7 +88,9 @@ def live(mic, playing, near, rec) -> list:
     out = ["recording"] if rec else []
     if has(mic, MEETING) or near and has(mic, OTHER):
         out.append("call")
-    elif has(playing, MEETING):
+    elif any(has(mic, (n,)) and has(playing, (n,)) for n in OTHER):
+        out.append("talk")
+    elif has(playing, MEETING + CHAT):
         out.append("heard")
     return out
 
