@@ -15,5 +15,9 @@
   "prompts.checkpoint.owes": "视觉检查点「{stage}」还没有登记图：做出这一步的抽帧图或截图，运行 `{tool} add {step} 图片...`，再 `{tool} wait` 等到通过",
   "prompts.checkpoint.owes_look": "视觉检查点「{stage}」的图还没审完：运行 `{tool} wait` 等结论，通过后再交",
   "prompts.checkpoint.owes_back": "视觉检查点「{stage}」被打回，还没改好重新登记：{why}",
-  "prompts.checkpoint.bad_film": "这个视频抽不出画面：{film}（{why}）。换一个能播放的文件再登记。"
+  "prompts.checkpoint.bad_film": "这个视频抽不出画面：{film}（{why}）。换一个能播放的文件再登记。",
+  "prompts.checkpoint.contract_system": "This work has to look like the system's own. 1. Build it from the system's own materials and controls (UIGlassEffect / glassEffect, NSGlassEffectView, system bars and materials); nothing that imitates them in CSS or by hand. 2. Every registration carries a side-by-side with the system's own app in the same state (same system version, words and pictures running under the controls, light and dark, original size), and the source the look is made in: `{tool} add STAGE IMAGE... --system SIDE_BY_SIDE --made SOURCE_FILE`. 3. The whole impression is judged first: material, what is around and between the controls, layout, then sizes. Any difference from the system app goes back, so compare these four yourself before you register; alignment and cropping come after. Without that comparison nothing passes and nothing is shown to him.",
+  "prompts.checkpoint.system_missing": "这件要和系统自带的一样，所以先和系统自带 App 并排比，再看别的。做一张并排图（我们的，和有同类控件的系统 App；同一状态、原尺寸、浅色深色），登记时带上：`{tool} add 阶段 图片... --system 并排图 --made 源码文件`。",
+  "prompts.checkpoint.system_made": "用 --made 写明这个样子是在哪个源码文件里做的（要是存在的文件）：{file}。它得用系统自己的材质或控件。",
+  "prompts.checkpoint.system_drawn": "写明的源码里没有系统自己的材质或控件（{found}）。仿画的不收：用系统公开控件做（UIGlassEffect / glassEffect、NSGlassEffectView、系统栏和系统材质），再重新登记。"
 }

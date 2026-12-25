@@ -15,7 +15,7 @@
  until he schedules it (a Timeline row naming it), says to start, or UNTIL
  cli.py close ID "WHY" | reopen ID "WHY" | merge ID INTO
  cli.py liked|disliked ID IMAGE --words HIS_WORDS the version he approved / turned down, held beside later drafts
- cli.py judged CID pass|back --why WHAT_YOU_SAW your own verdict on a waiting picture (the day's looks are used up)
+ cli.py judged CID pass|back --why WHAT_YOU_SAW [--same PART...] your own verdict on a waiting picture (the day's looks are used up)
  cli.py promises [--all] what he was told he would get and when, sent or still open
  cli.py looks checkpoints of visual work: every verdict, looks and tokens a day
  cli.py tick one keeper round now, printing the lines instead of sending them
@@ -108,6 +108,7 @@ def main(argv=None):
     sub.add_parser("looks")
     sub.add_parser("promises").add_argument("--all", action="store_true")
     q = sub.add_parser("judged"); q.add_argument("id"); q.add_argument("verdict", choices=("pass", "back")); q.add_argument("--why", required=True)
+    q.add_argument("--same", nargs="+", default=[], choices=looks.PARTS)
     sub.add_parser("tick")
     sub.add_parser("seed").add_argument("file")
     a = ap.parse_args(argv)
@@ -123,7 +124,7 @@ def main(argv=None):
             print(promises.text(a.all))
             return 0
         if a.cmd == "judged":
-            r = looks.judged(dispatch, a.id, a.verdict, a.why)
+            r = looks.judged(dispatch, a.id, a.verdict, a.why, a.same)
             print(f"{r['id']} -> {r['state']}")
             return 0
         if a.cmd in ("liked", "disliked"):

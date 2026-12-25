@@ -945,10 +945,19 @@ def land(d, r, job, files, tell, busy, now):
         return None
     first = r["state"] == "open"
     look = r.get("look") if not first else register(d, job, files)
+    hold = bool(job) and d.checkpoint.system_asked(d.checkpoint.key_of(job["id"]))
+    if hold and not look and pictures(d, files):    # no comparison to look at: he never gets it, the agent hears what is missing
+        if r.get("held") != sha(files[0]) and job["status"] in d.LIVE:
+            d.follow(job["id"], i18n.t("prompts.checkpoint.system_missing", tool=d.checkpoint.tool()))
+        return put(r["id"], state="open", held=sha(files[0]), look=None)
+    if hold and not look and d.checkpoint.stage_now(d.checkpoint.key_of(job["id"])):     # a report about it waits for the pictures to pass
+        return None
     if first:
         r = put(r["id"], state="landed", landed=now, look=look, sha=sha(files[0])) or r
     c = verdict(d, look)
-    late = r["slips"] > 0 or now >= r["at"] - LEAD_S
+    late = not hold and (r["slips"] > 0 or now >= r["at"] - LEAD_S)
+    if hold and c and c["state"] == d.checkpoint.PENDING and now >= r["at"]:       # still looked at: he hears a new time instead
+        return put(r["id"], state="open")
     if c and c["state"] == d.checkpoint.PENDING and not late:
         return None
     if c and c["state"] == d.checkpoint.BACK and not late:
@@ -958,16 +967,22 @@ def land(d, r, job, files, tell, busy, now):
     return send(d, r, files, c, tell, now)
 
 
+def pictures(d, files) -> list:
+    cp = d.checkpoint
+    return [p for p in files if cp.filmsheet.is_film(p) or p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")][:cp.MAX_IMAGES]
+
+
 def register(d, job, files):
     """Start the look at once, as the finished piece or, when an earlier stage never passed, as the first one still open;
  None when this work has no checkpoint. The row is marked: it is looked at like a finished piece (looks.piece)."""
     cp = d.checkpoint
     if not job or not cp.card(job["id"]):
         return None
-    pics = [p for p in files if cp.filmsheet.is_film(p) or p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")][:cp.MAX_IMAGES]
-    for stage in dict.fromkeys((cp.STAGES[-1], cp.stage_now(cp.key_of(job["id"])))) if pics else ():
+    pics, key = pictures(d, files), cp.key_of(job["id"])
+    like = next((x for x in reversed(cp.rows_of(key)) if x.get("system") and x.get("made")), None) if cp.system_asked(key) else None
+    for stage in dict.fromkeys((cp.STAGES[-1], cp.stage_now(key))) if pics else ():
         try:
-            row = cp.add(job["id"], stage, pics, i18n.t("prompts.promise.look_note")) if stage else None
+            row = cp.add(job["id"], stage, pics, i18n.t("prompts.promise.look_note"), like=like) if stage else None
         except (cp.Refused, OSError, ValueError) as e:
             print(f"promises: {job['id']} not registered as {stage}: {e}", file=sys.stderr)
             continue

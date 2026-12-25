@@ -23,6 +23,7 @@ from . import localtz
 from . import endpoints
 from . import lessons
 from . import sourcecheck
+from . import timelimit
 from . import examtime, secretgate
 from ai import effort
 import ai  # noqa: E402 (its errors in words that say what to do, ai/faults.py)
@@ -106,12 +107,16 @@ def hold_handoff(b, reply, resubmit):
     return True
 
 
-def new_turn(b, said, busy):
+def new_turn(b, said, busy, at=None):
     """A message from the user reaches lane B: reply checks are armed again; a new turn (B idle) starts its own record of
- sources read and its own window for other lanes' replies (core.sourcecheck / core.lanesync)."""
+ sources read and its own window for other lanes' replies (core.sourcecheck / core.lanesync). AT: when the message
+ came in, from which a limit he put on the answer counts (core.timelimit)."""
     b.said, b.selfdo_held, b.source_held, b.lane_held = said, False, False, False
     if not busy:
         b.read_tools, b.turn_since, b.learn_row = [], time.time(), None
+    quick = timelimit.of(said, at)
+    if quick or not busy:
+        b.quick = quick
 
 
 def note_reads(b, res):
@@ -141,6 +146,13 @@ def check_done(b, reply, res, resubmit):
     return False, donecheck.blocked_notice(out)
 
 
+def unsourced(b, reply):
+    """What REPLY states with no source read this turn (sourcecheck.missing)."""
+    known = " ".join((getattr(getattr(b, "stream", None), "mainlines", None) or {}).values())     # read by code for this session
+    own = reply if reply and reply.strip() else ""
+    return sourcecheck.missing(own, getattr(b, "read_tools", None) or [], known) if own else None
+
+
 SOURCE_HOLDS = 2        # silent redos of an unsourced reply before its unsourced sentences are left out
 
 
@@ -157,9 +169,7 @@ def check_sources(b, reply, res, resubmit):
         return True, reply
     if res.get("tools") is None:    # reply taken from the transcript: no tool record, nothing to judge
         return False, reply
-    known = " ".join((getattr(getattr(b, "stream", None), "mainlines", None) or {}).values())     # read by code for this session
-    own = reply if reply and res["ok"] else ""
-    miss = sourcecheck.missing(own, getattr(b, "read_tools", None) or [], known) if own else None
+    miss = unsourced(b, reply) if reply and res["ok"] else None
     if not miss:
         return False, reply
     n = int(getattr(b, "source_held", 0) or 0)
@@ -187,6 +197,38 @@ def check_lanes(b, w, lane, reply, resubmit):
     log.info("lane check: %s reply held, %s answered the same matter meanwhile", lane, hits[-1]["lane"])
     resubmit(lanesync.nudge(hits, localtz.name()))
     return True
+
+
+def at_once(b, reply, res):
+    """He gave this answer a time limit (core.timelimit): the first one written goes out with what code itself mends, and
+ no check asks the model again. Returns (the limit, reply), or (None, reply) when the usual checks apply."""
+    q = getattr(b, "quick", None)
+    if not q or not reply or not res.get("ok") or res.get("fault"):
+        return None, reply
+    b.quick = None
+    log.info("time limit %g s: answer goes out %.1f s after his message", q["limit"], time.time() - q["at"])
+    return q, reply
+
+
+def look_after(b, w, lane, q, reply, res, turn, resubmit):
+    """An answer sent under time limit Q is out: what the skipped checks would have asked about goes back to the session,
+ which corrects a wrong fact in a line or stays silent. TURN: the turn_since it answered."""
+    try:
+        done = donecheck.verify(reply, "", readers=[])
+        doubts = [timelimit.row("done", p) for p in ([] if done["ok"] else done["problems"][:2])]
+        miss = unsourced(b, reply) if res.get("tools") is not None else None
+        doubts += [timelimit.row("source", c) for c in (miss["claims"][:3] if miss else [])]
+        hits = lanesync.overlaps(w.replies(), w.tag(lane), getattr(b, "said", ""), reply, turn)
+        doubts += [timelimit.row("lane", h["reply"][:300]) for h in hits[-1:]]
+    except Exception:                   # noqa: BLE001 the answer is out; a broken look costs only itself
+        log.exception("look after a timed answer failed")
+        return
+    if not doubts:
+        return
+    if getattr(b, "turn_since", None) == turn:      # no message of his meanwhile: silence is an answer, no second look
+        b.silent_held, b.learn_row = True, {}
+    log.info("time limit: %d point(s) looked up after the answer went out: %s", len(doubts), doubts[0][:100])
+    resubmit(timelimit.recheck(q, doubts))
 
 
 def park(w, ch, chat_id, msgs, error, progress, res=None, net=True):
@@ -350,7 +392,7 @@ class Brain:
                      "session_key": session_key, **(meta or {})}
             self.msgs.append(entry)
             backlog.intake(dict(entry, owner=w.owner()), self.lane)
-            new_turn(self, said, s.busy())
+            new_turn(self, said, s.busy(), entry.get("at"))
             busy_on = " ".join((w.pending[-1] if w.busy() and w.pending else "").split())[-600:]
             note = LANE_NOTE.format(lane=self.lane) + f"\n\nRecent conversation (all lanes):\n{w.router.recent_text()}"
             live = lanesync.live_block(w.live_lanes(self.lane))
@@ -481,11 +523,14 @@ class Brain:
         held, self.silent_held = self.silent_held, False
         if not reply and res["ok"] and not held and hold_silent(self, res.get("texts"), self.resubmit):
             return
-        if reply and res["ok"] and hold_handoff(self, reply, self.resubmit):
-            return
-        held, reply = check_sources(self, reply, res, self.resubmit)
-        if held or not res.get("fault") and check_lanes(self, w, self.lane, reply, self.resubmit):
-            return
+        turn = getattr(self, "turn_since", None)
+        quick, reply = at_once(self, reply, res)
+        if not quick:
+            if reply and res["ok"] and hold_handoff(self, reply, self.resubmit):
+                return
+            held, reply = check_sources(self, reply, res, self.resubmit)
+            if held or not res.get("fault") and check_lanes(self, w, self.lane, reply, self.resubmit):
+                return
         if reply and ch.name == "voice" and repeats(reply, w.router.recent, self.said):
             log.info("brain lane %s: reply repeats what was just said, not spoken again: %s", self.lane, reply[:80])
             try:                                    # its 🔊 pieces were spoken, so its text still shows
@@ -508,6 +553,8 @@ class Brain:
                 if missed_note(sent):               # images that did not go out: the main session hears it too
                     w.route_notes.append(missed_note(sent))
                 w.route_notes.append(i18n.t("prompts.chat.lane_answered", lane=self.lane, input='spoken' if ch.name == 'voice' else 'typed', said=self.said[:300], reply=reply[:600]))
+            if quick:
+                look_after(self, w, self.lane, quick, reply, res, turn, self.resubmit)
 
 
 class ChatWorker(threading.Thread):
@@ -839,7 +886,10 @@ class ChatWorker(threading.Thread):
                 return
         prompt = self.envelope(msg, text, attachments)
         overseer_keeper.poke()      # his message is placed in the ledger once this exchange has settled
-        if correction:              # asked to write the case down now
+        quick = timelimit.of(said, msg.get("date"))
+        if quick:                   # he waits for this one: nothing is written down before it is answered
+            prompt += "\n\n" + timelimit.note(quick)
+        elif correction:            # asked to write the case down now
             prompt += "\n\n" + lessons.NOTE
         meta = {"mid": msg.get("message_id"), "at": msg.get("date")}
         if ch.name != "voice" and backlog.waiting(self.owner()):     # older ones wait for the network: keep his order
@@ -852,7 +902,7 @@ class ChatWorker(threading.Thread):
             if ch.name == "voice" or self.deep():   # AI Legion never queues a message: another lane takes it now
                 b = self.lane_for(ch)
                 return b.send(ch, chat_id, prompt, text, msg.get("session_key", chat_id), meta)
-            new_turn(self, said, self.busy())
+            new_turn(self, said, self.busy(), msg.get("date"))
             live = lanesync.live_block(self.live_lanes("main"))
             if live:
                 prompt = live + "\n\n" + prompt
@@ -1024,12 +1074,14 @@ class ChatWorker(threading.Thread):
         held_silent, self.silent_held = self.silent_held, False
         if not reply and res["ok"] and not held_silent and self.hold_silent(res.get("texts")):
             return
-        if reply and res["ok"] and self.hold_handoff(reply):
-            return
-        resubmit = lambda text: self.submit(self.chat_id, text, self.session_key)
-        held, reply = check_sources(self, reply, res, resubmit)
-        if held or not res.get("fault") and check_lanes(self, self, "main", reply, resubmit):
-            return
+        resubmit, turn = lambda text: self.submit(self.chat_id, text, self.session_key), getattr(self, "turn_since", None)
+        quick, reply = at_once(self, reply, res)
+        if not quick:
+            if reply and res["ok"] and self.hold_handoff(reply):
+                return
+            held, reply = check_sources(self, reply, res, resubmit)
+            if held or not res.get("fault") and check_lanes(self, self, "main", reply, resubmit):
+                return
         reply = ai.faults.visible(self, reply, res)
         end_turn(self, self.lock, "turn_msgs", mine)
         if reply:
@@ -1044,6 +1096,8 @@ class ChatWorker(threading.Thread):
                         self.route_notes.append(missed_note(sent))
             except Exception:
                 log.exception("reply send failed")
+            if quick:
+                look_after(self, self, "main", quick, reply, res, turn, resubmit)
 
     def hold_handoff(self, reply):
         return hold_handoff(self, reply, lambda text: self.submit(self.chat_id, text, self.session_key))

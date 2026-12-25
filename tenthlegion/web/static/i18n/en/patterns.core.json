@@ -201,5 +201,16 @@
   "patterns.exam.end": "\\b(?:interview|written test|online assessment|coding test|exam|\\bOA\\b)\\b.{0,8}\\b(?:is over|is done|finished|submitted)\\b|\\b(?:finished|done with)\\b.{0,8}\\b(?:interview|written test|online assessment|coding test|exam|\\bOA\\b)\\b",
   "patterns.exam.not_end": "\\b(?:when|if|once|after|until|not|before)\\b|\\?",
   "patterns.exam.prep": "\\b(?:prepar\\w+|review|practi[cs]e|mock|report|notes|schedul\\w+)\\b",
-  "patterns.exam.about": "recording|check|confirm|notice|result|feedback|follow[- ]?up|deadline|due|mail|remind|edit"
+  "patterns.exam.about": "recording|check|confirm|notice|result|feedback|follow[- ]?up|deadline|due|mail|remind|edit",
+  "patterns.timelimit.numbers": "half-a=0.5 a=1 an=1 one=1 two=2 five=5 ten=10 fifteen=15 twenty=20 thirty=30 forty=40 sixty=60 ninety=90",
+  "patterns.timelimit.second": "s\\b|secs?\\b|seconds?\\b",
+  "patterns.timelimit.minute": "m\\b|mins?\\b|minutes?\\b",
+  "patterns.timelimit.give": "\\b(?:you have|you've got|you got|you get|give you|giving you)\\s+(?:only |just |at most |like |about )*<D>(?!\\s*(?:of\\b|long\\b|later\\b|to (?:wait|rest|prepare)\\b|video|clip|break))",
+  "patterns.timelimit.ask": "\\b(?:in|within|under)\\s+<D>,?\\s*(?:please\\s+)?(?:tell|answer|give) me\\b(?! (?:a|an|the)? ?(?:video|clip|recording))",
+  "patterns.timelimit.asked": "\\b(?:tell me|answer me|answer|give me)(?:\\s+(?:the|your|an?|quick|short|answers?|results?|conclusion|it|now))*\\s+(?:in|within|under)\\s+<D>\\s*(?:max|tops|at most)?\\s*$",
+  "patterns.timelimit.alone": "(?:uh|um|and|in|\\s)*(?:(?:within|under|max|at most|no more than)\\s+<D>\\s*(?:max|at most|tops)?|<D>\\s*(?:max|at most|tops))\\s*",
+  "patterns.timelimit.wants": "\\b(?:tell me|answer|give me the)\\b|\\?",
+  "patterns.timelimit.makes": "\\b(?:record|video|clip|audio|timer|remind|speech|pitch|countdown)\\w*",
+  "patterns.timelimit.not": "\\b(?:wait|sleep|pause|every|don't|do not|no need|he|she|they|said|told|record)\\b",
+  "patterns.timelimit.quoted": "\"[^\"\\n]*\"|“[^”]*”|```[\\s\\S]*?```|(?m:^>.*$)"
 }

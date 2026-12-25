@@ -13,6 +13,9 @@ the ledger, the rules for such work and the earlier verdicts.
  against his words, a film with imitation screens passed twice and he turned it down at once. A check that is `bad` sends back by itself, whatever verdict stands beside
  it; from `prerender` on so does one that could not be seen: not seen is never passed (listed).
  2b. Work that shows our own product is laid beside the real one (productshots.py).
+ 2c. Work asked to look like the system's own is compared with the system's app part by part (PARTS), the whole
+ impression before sizes. A part that differs or could not be compared sends back by itself: a blurred band round the
+ controls had been seen here, written down as taste, and passed. Only his own words keep a difference (compared).
 3. Back -> dispatch.follow with what was seen, his words and the change; the stage stays shut in checkpoint.py. Pass ->
  nothing is said: the agent reads it with `wait`, he is not disturbed.
 4. He hears one line only when the whole direction was off, a stage slips, or looking itself keeps failing; at night or
@@ -54,6 +57,11 @@ MAX_NEW = 16                        # pictures of the new work in one call, clos
 CHECKS = ("ui_real", "same_person", "story_logic", "device", "covered", "repeated", "timeline", "data", "motion", "sound")
 MOVING = ("motion", "sound")        # asked of the finished film only
 CORE = ("ui_real", "same_person", "story_logic")    # wrong already in a draft; the others may still be rough there
+PARTS = ("material", "around", "layout", "size")    # ours beside the system's own app; the last may be rough in a draft
+PART = {"type": "object", "properties": {
+    "part": {"type": "string", "enum": list(PARTS)}, "ours": {"type": "string"}, "theirs": {"type": "string"}, "where": {"type": "string"},
+    "state": {"type": "string", "enum": ["same", "differs", "unclear"]}, "kept": {"type": "string"}, "fix": {"type": "string"}},
+    "required": ["part", "ours", "theirs", "where", "state", "kept", "fix"]}
 CHECK = {"type": "object", "properties": {
     "item": {"type": "string", "enum": list(CHECKS)}, "state": {"type": "string", "enum": ["ok", "bad", "unclear", "na"]},
     "seen": {"type": "string"}, "where": {"type": "string"}, "fix": {"type": "string"}}, "required": ["item", "state", "seen", "where", "fix"]}
@@ -65,6 +73,13 @@ SCHEMA = {"type": "object", "properties": {
         "quote": {"type": "string"}, "fix": {"type": "string"}, "must": {"type": "boolean"}},
         "required": ["shown", "basis", "quote", "fix", "must"]}}},
     "required": ["checks", "product_ui", "verdict", "major", "summary", "findings"]}
+
+
+def schema_for(asked) -> dict:
+    """SCHEMA, with the comparison answered first when the work was ASKED to look like the system's own."""
+    if not asked:
+        return SCHEMA
+    return {**SCHEMA, "properties": {"system": {"type": "array", "items": PART}, **SCHEMA["properties"]}, "required": ["system", *SCHEMA["required"]]}
 
 
 def enabled() -> bool:
@@ -142,13 +157,14 @@ def brief(d, row, data=None) -> dict:
         keep.insert(0, f"- {at} \u300c{w}\u300d")
     rules = rules_for(d, "\n".join([w for _, w in said] + told + [(it or {}).get("title") or ""]), until)
     before = [cp.row_text(r) for r in rows if r.get("verdict") and not r["verdict"].get("carried")][-4:]
-    return {"job": job, "it": it, "title": (it or {}).get("title") or " ".join((job.get("prompt") or "").split())[:60], "said": [w for _, w in said] + told,
+    return {"job": job, "it": it, "title": (it or {}).get("title") or " ".join((job.get("prompt") or "").split())[:60], "said": [w for _, w in said] + told, "his": [w for _, w in said],
             "rules": rules, "refs": refs_of(it, rows, data), "lines": {"said": keep, "task": told, "rules": [f"{r['id']}: {r['rule'][:260]}" for r in rules], "before": before}}
 
 
-def request(b, row, new, refs, real) -> str:
+def request(b, row, new, refs, real, beside=()) -> str:
     none = i18n.t("prompts.looks.none")
-    return i18n.t("prompts.looks.request", title=b["title"], project=b["job"].get("project"), stage=row["stage"], note=row.get("note") or none,
+    first = i18n.t("prompts.looks.system_pics", pics="\n".join(beside), made="\n".join(row.get("made") or []) or none) if beside else ""
+    return first + i18n.t("prompts.looks.request", title=b["title"], project=b["job"].get("project"), stage=row["stage"], note=row.get("note") or none,
                   new="\n".join(new), sound=row.get("sound") or none, refs="\n".join(refs) or none, real="\n".join(real) or i18n.t("prompts.looks.no_real"),
                   **{k: "\n".join(v)[-TASK_CHARS if k == "task" else 0:] or none for k, v in b["lines"].items()})
 
@@ -191,6 +207,11 @@ def real_screens(tmp, store) -> list:
 def look(d, row, data=None, ask=None) -> dict:
     """One call over ROW's pictures; {verdict..., secs, cost, tokens}. Raises on any failure."""
     b, t0, ask = brief(d, row, data), time.time(), ask or ask_default(d)
+    asked = d.checkpoint.system_asked(row["card"])
+    if asked and not row.get("system"):             # registered before he asked for it: no call, the pictures are owed
+        why = i18n.t("prompts.checkpoint.system_missing", tool=d.checkpoint.tool())
+        return {"verdict": "back", "said": "", "major": False, "summary": i18n.t("prompts.looks.no_system"), "checks": [], "system": [],
+                "findings": [{"shown": i18n.t("prompts.looks.no_system"), "basis": "unseen", "quote": "", "fix": why, "must": True}]}
     with tempfile.TemporaryDirectory(prefix="tenthlegion-look-") as tmp:
         def put(src, label, crops):
             sub = Path(tmp) / label
@@ -203,14 +224,19 @@ def look(d, row, data=None, ask=None) -> dict:
             new += [got[0] + (f" = {say}" if say else "")] + [i18n.t("prompts.looks.close", path=p, n=i + 1) for p in got[1:]]
         refs = [i18n.t("prompts.looks." + k, path=put(x, f"ref{i}", False)[0], at=(r.get("at") or "")[:16].replace("T", " "), words=r.get("words") or "")
                 for i, (x, k, r) in enumerate(b["refs"], 1)]
+        beside = []
+        for i, x in enumerate(row["system"] if asked else (), 1):
+            got = put(x, f"system{i}", True)
+            beside += [got[0]] + [i18n.t("prompts.looks.close", path=p, n=f"system{i}") for p in got[1:]]
         about = "\n".join([b["title"], row.get("note") or "", *b["said"]])
         real = real_screens(tmp, d.checkpoint.store()) if productshots.named(about) else []
-        call = lambda: ask(i18n.t("prompts.looks.system"), request(b, row, new, refs, real), SCHEMA, tmp, len(new) + len(refs) + len(real))     # noqa: E731
+        system = i18n.t("prompts.looks.system") + (i18n.t("prompts.looks.system_like") if asked else "")
+        call = lambda: ask(system, request(b, row, new, refs, real, beside), schema_for(asked), tmp, len(new) + len(refs) + len(real) + len(beside))     # noqa: E731
         out, use = call()
         if out.get("product_ui") and not real and (real := real_screens(tmp, d.checkpoint.store())):
             out, more = call()
             use = {"cost": round(use["cost"] + more["cost"], 4), "turns": use["turns"] + more["turns"], "tokens": {k: v + more["tokens"][k] for k, v in use["tokens"].items()}}
-    return dict(settle(out, b, row["stage"], bool(real)), real=len(real), secs=round(time.time() - t0, 1), **use)
+    return dict(settle(out, b, row["stage"], bool(real), asked), real=len(real), secs=round(time.time() - t0, 1), **use)
 
 
 def ask_default(d):
@@ -251,13 +277,30 @@ def listed(out, stage, real) -> tuple:
     return checks, must
 
 
-def settle(out, b, stage="draft", real=False) -> dict:
+def compared(out, his, stage) -> tuple:
+    """(ours beside the system's own as answered, the findings it makes binding), the whole impression first. A part that
+ differs stands only when KEPT quotes HIS own words; one left out was not compared."""
+    got, words, rows, must = {p.get("part"): p for p in out.get("system") or []}, ledger.norm("\n".join(his)), [], []
+    for part in PARTS:
+        p = {k: str((got.get(part) or {}).get(k) or "") for k in ("ours", "theirs", "where", "state", "kept", "fix")}
+        q = ledger.norm(p["kept"])
+        seen = i18n.t("prompts.looks.beside", ours=p["ours"], theirs=p["theirs"]) if p["ours"] and p["theirs"] else ""
+        state = {"same": "ok", "differs": "ok" if len(q) >= QUOTE_MIN and q in words else "bad"}.get(p["state"], "unclear") if seen else "unclear"
+        rows.append({"item": part, "state": state, "seen": seen or i18n.t("prompts.looks.unanswered"), "where": p["where"], "fix": p["fix"]})
+        if state != "ok" and (stage != "draft" or part != PARTS[-1]):
+            must.append({"shown": " ".join(x for x in (p["where"], rows[-1]["seen"]) if x), "basis": "system", "quote": part,
+                         "fix": p["fix"] or i18n.t("prompts.looks.show_it"), "must": True})
+    return rows, must
+
+
+def settle(out, b, stage="draft", real=False, asked=False) -> dict:
     """Rule 2: a finding is binding only on a ground that exists; `back` without one becomes a pass with remarks."""
     if out.get("verdict") not in ("pass", "back"):
         raise RuntimeError("no verdict")
     words, ids = ledger.norm("\n".join(b["said"])), {r["id"] for r in b["rules"]}
     checks, must = listed(out, stage, real)
-    found = []
+    beside, unlike = compared(out, b["his"], stage) if asked else ([], [])
+    must, found = unlike + must, []
     for f in (out.get("findings") or [])[:6]:
         q = ledger.norm(f.get("quote"))
         ok = {"his": len(q) >= QUOTE_MIN and q in words, "rule": str(f.get("quote") or "").strip() in ids,
@@ -268,7 +311,7 @@ def settle(out, b, stage="draft", real=False) -> dict:
     if must and out["verdict"] == "pass":           # its own sentence says the work holds; the list says it does not
         summary = i18n.t("prompts.looks.by_list", items=i18n.t("prompts.looks.sep").join(name_of(f["quote"]) if f["quote"] else i18n.t("prompts.looks.basis_unseen") for f in must))
     return {"verdict": "back" if his or must else "pass", "said": out["verdict"], "major": (his or any(f["quote"] for f in must)) and bool(out.get("major")),
-            "summary": summary, "findings": must + found, "checks": checks}
+            "summary": summary, "findings": must + found, "checks": checks, "system": beside}
 
 
 def name_of(item) -> str:
@@ -278,7 +321,7 @@ def name_of(item) -> str:
 # ---------------------------------------------------------------- the round
 
 def reason(f) -> str:
-    return i18n.t("prompts.looks.basis_" + f["basis"], quote=name_of(f["quote"]) if f["basis"] == "check" else f["quote"])
+    return i18n.t("prompts.looks.basis_" + f["basis"], quote=name_of(f["quote"]) if f["basis"] in ("check", "system") else f["quote"])
 
 
 def back_text(cp, row) -> str:
@@ -327,19 +370,23 @@ def own_look(d, row, now, run=None) -> list:
     cp, b = d.checkpoint, brief(d, row)
     cp.edit(lambda x: [r.update(own={"n": own["n"] + 1, "next": now + OWN_S}) for r in x["rows"] if r["id"] == row["id"]] and None)
     step = i18n.t("prompts.looks.own", id=row["id"], title=b["title"], note=row.get("note") or "", images="\n".join(row["images"] + row["src"]),
-                  said="\n".join(b["lines"]["said"][-12:]), tool=f"python3 {Path(__file__).with_name('cli.py')} judged {row['id']}")
+                  said="\n".join(b["lines"]["said"][-12:]), tool=f"python3 {Path(__file__).with_name('cli.py')} judged {row['id']}") + (
+        i18n.t("prompts.looks.own_system", pics="\n".join(row.get("system") or []), parts=" ".join(PARTS)) if cp.system_asked(row["card"]) else "")
     promises.SPAWN(lambda: (run or d.run_duty)({"job": b["job"]["id"], "project": b["job"].get("project"), "step": step}))
     return [] if own["n"] else [(b["job"].get("origin"), i18n.t("server.looks.cap_final", title=b["title"], id=row["id"], n=FINAL_CAP))]
 
 
-def judged(d, cid, verdict, why) -> dict:
-    """The verdict AI Legion itself reached on registration CID; one sent back goes to the agent as always."""
+def judged(d, cid, verdict, why, same=()) -> dict:
+    """The verdict AI Legion itself reached on registration CID; one sent back goes to the agent as always. SAME: the parts
+ found like the system's own, all of them needed to pass work that was asked to look so."""
     cp = d.checkpoint
 
     def go(x):
         r = next((r for r in x["rows"] if r["id"] == cid), None)
         if r is None or r["state"] != cp.PENDING:
             raise ledger.LedgerError(f"{cid} is not waiting for a look")
+        if verdict == "pass" and cp.system_asked(r["card"], x) and not (r.get("system") and set(PARTS) <= set(same)):
+            raise ledger.LedgerError(f"asked to look like the system's own: compare the side-by-side first, then --same {' '.join(PARTS)}")
         f = {"shown": why, "basis": "unseen", "quote": "", "fix": why, "must": True}
         r.update(state=cp.PASS if verdict == "pass" else cp.BACK, judged=cp.iso(),
                  verdict={"verdict": verdict, "said": verdict, "major": False, "summary": why, "findings": [f] if verdict == "back" else [], "checks": [], "by": "tenthlegion"})

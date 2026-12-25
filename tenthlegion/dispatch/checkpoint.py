@@ -14,10 +14,14 @@ look itself is overseer/looks.py.
 3. Code holds the order: `add` refuses a stage whose predecessor has not passed and a picture already judged; denied
  (PreToolUse, through procguard) refuses a formal render or going live before `prerender` passed; lacking keeps the
  supervisor from calling the job done before `final` passed.
+ 3a. Work asked to look like the system's own (system_asked) is registered with a side-by-side beside the system's own
+ app and the source of the look: evidence refuses it without the picture, and when no source file uses the system's
+ material. looks.py holds the two against each other before anything else.
 4. late: a stage whose time is up, counted only while the job really ran, is for looks.py to ask about.
 
- checkpoint.py add STAGE IMAGE|FILM... [--note T] | wait | due STAGE "YYYY-MM-DD HH:MM" --why T | show [JOB]
+ checkpoint.py add STAGE IMAGE|FILM... [--note T] [--system SIDE_BY_SIDE] [--made SOURCE] | wait | due STAGE "YYYY-MM-DD HH:MM" --why T | show [JOB]
  checkpoint.py on JOB | off JOB --why T AI Legion only: put a live job under the contract, or take it out
+ checkpoint.py plain JOB --why T AI Legion only: this work is not asked to look like the system's own
 All state is STORE/index.json under one lock, changed only by edit. Python 3.9 compatible.
 """
 from __future__ import annotations
@@ -44,6 +48,7 @@ import filmsheet  # noqa: E402
 
 STAGES = ("draft", "prerender", "final")
 DUE_MIN = {"draft": 45, "prerender": 60, "final": 120}     # minutes of work after the job began / the stage before passed
+MAX_SYSTEM = 2              # side-by-side pictures of one registration
 MAX_IMAGES = 4              # pictures of one registration; a film is one sheet of frames, not forty files
 KEEP_DAYS = 30
 WAIT_S = 100                # `wait` answers within one foreground call (waitguard allows 120 s)
@@ -55,6 +60,11 @@ MADE = re.compile(_p("made"), re.I)
 NOT = re.compile(_p("not_made"), re.I)
 LEAD = re.compile(_p("lead"))
 META = re.compile(_p("meta"), re.I)
+SYSTEM = re.compile(_p("system"), re.I)
+NATIVE = re.compile(r"\b(?:UIGlass(?:Container)?Effect|NSGlassEffect(?:Container)?View|GlassEffectContainer|glassEffect|glassProminent|UIBlurEffect|UIVibrancyEffect|NSVisualEffectView"
+                    r"|UI(?:Tab|Navigation|Search|Tool)[Bb]ar|NSToolbar|(?:ultraThin|thin|regular|thick|ultraThick)Material)\b|\.buttonStyle\(\.glass")
+DRAWN = re.compile(r"backdrop-filter(?!\s*:\s*none)|-apple-visual-effect|CAGradientLayer|CIGaussianBlur|CABackdropLayer")
+REMARK = re.compile(r"/\*.*?\*/|(?<!:)//[^\n]*", re.S)
 LIVE_CMD = re.compile(r"\bgit\s+(?:-C\s+\S+\s+)?push\b|\btenthlegionctl\s+redeploy\b|\bmergeq\.py\s+submit\b|\b(?:wrangler|vercel|netlify)\b.*\bdeploy\b")
 WRITES = re.compile(r"(?:ffmpeg|cp|mv|rsync|remotion|manim|blender|render\w*(?:\.\w+)?)$")     # programs whose last file is what they make
 WRAPS = re.compile(r"(?:\w+=.*|-.*|nohup|nice|time|exec|env|caffeinate|python3?|node|npx|bash|sh|uv|run)$")
@@ -125,6 +135,26 @@ def made(text) -> bool:
     return bool(MADE.search(_task(text))) and not META.search(_task(text)[:200])
 
 
+def asks_system(text) -> bool:
+    """TEXT asks for the look of the system's own controls or apps."""
+    return bool(SYSTEM.search(_task(text)))
+
+
+def system_asked(k, d=None) -> bool:
+    """Whether the work of card K was asked to look like the system's own, in any text its jobs were given."""
+    c = (d or index())["cards"].get(k or "")
+    if not c or c.get("plain"):
+        return False
+    for i in [*(c.get("from") or []), *c["jobs"]]:
+        try:
+            j = json.loads((store().parent / f"{i}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if any(map(asks_system, [j.get("prompt") or "", *(f.get("text") or "" for f in j.get("followups") or [])])):
+            return True
+    return False
+
+
 def able(job) -> bool:
     return not (job.get("confine") or job.get("initiative") or job.get("standing"))
 
@@ -133,9 +163,9 @@ def wants(job, said=None, before=()) -> bool:
     """Whether JOB gets the contract. SAID: the checklist call's answer, None when there is none. BEFORE: the jobs it
  continues, whose words count too: 5980 itself only said "go on with the last round"."""
     texts = [j.get("prompt") or "" for j in (*before, job)]
-    if not able(job) or not any(map(mentions, texts)):
+    if not able(job) or not any(mentions(t) or asks_system(t) for t in texts):
         return False
-    return any(map(made, texts)) if said is None else bool(said)
+    return any(made(t) or asks_system(t) and not META.search(_task(t)[:200]) for t in texts) if said is None else bool(said)
 
 
 # ---------------------------------------------------------------- the card of one chain of jobs
@@ -152,8 +182,8 @@ def card(job_id):
     return c if c and not c.get("off") else None
 
 
-def fresh(job, now) -> dict:
-    return {"job": job["id"], "jobs": [job["id"]], "project": job.get("project"), "since": now, "frozen": 0.0, "due": {}, "asked": 0}
+def fresh(job, now, before=()) -> dict:
+    return {"job": job["id"], "jobs": [job["id"]], "from": list(before), "project": job.get("project"), "since": now, "frozen": 0.0, "due": {}, "asked": 0}
 
 
 def begin(job, chain=(), said=None, now=None) -> bool:
@@ -167,9 +197,11 @@ def begin(job, chain=(), said=None, now=None) -> bool:
     def go(d):
         old = next((k for k in (key_of(i, d) for i in [job["id"]] + before[::-1]) if k), None)
         if not old:
-            d["cards"][job["id"]] = fresh(job, now)
+            d["cards"][job["id"]] = fresh(job, now, before)
             return True
         c = d["cards"][old]
+        if job["id"] not in c["jobs"] and asks_system(job.get("prompt")):
+            reopen(d, old, localtz_ts(job["asked"]) if isinstance(job.get("asked"), str) else 0)
         if job["id"] not in c["jobs"]:
             c["jobs"].append(job["id"])
             c.update(job=job["id"], since=now, frozen=0.0, asked=0, due={})
@@ -177,9 +209,22 @@ def begin(job, chain=(), said=None, now=None) -> bool:
     return edit(go)
 
 
-def joined(job, text) -> str:
-    """The contract to add to a follow-up that turns a live JOB into visual work; '' when it does not."""
-    if not able(job) or key_of(job["id"]) or not (mentions(text) and made(text)):
+def reopen(d, k, said=0.0):
+    """Words on the system look came to card K: what passed before he SAID them, or with no side-by-side, is open again."""
+    for r in rows_of(k, d):
+        if r["state"] == PASS and (localtz_ts(r["at"]) < said or r.get("system") == []):
+            r["state"] = OLD
+
+
+def joined(job, text, his=False, now=None) -> str:
+    """The contract to add to a follow-up that turns a live JOB into visual work, or visual work into work that has to look
+ like the system's own; '' when it does neither. HIS: the words are his own, said now."""
+    k = key_of(job["id"])
+    if able(job) and k and card(job["id"]) and asks_system(text):
+        known = system_asked(k)
+        edit(lambda d: reopen(d, k, (now or time.time()) if his else 0))
+        return "" if known else "\n\n" + i18n.t("prompts.checkpoint.contract_system", tool=tool())
+    if not able(job) or k or not (mentions(text) and (made(text) or asks_system(text))):
         return ""
     switch(job, True)
     return "\n\n" + system_note(job)
@@ -199,6 +244,11 @@ def switch(job, on, why="", now=None) -> bool:
             d["cards"][job["id"]] = fresh(job, now)
         return bool(on)
     return edit(go)
+
+
+def plain(job, why, now=None):
+    """AI Legion's own correction of system_asked."""
+    edit(lambda d: d["cards"][key_of(job["id"], d)].update(plain={"at": iso(now), "why": why}) if key_of(job["id"], d) else None)
 
 
 def rows_of(k, d=None) -> list:
@@ -236,7 +286,8 @@ def system_note(job) -> str:
     s = stage_now(k, d)
     where = i18n.t("prompts.checkpoint.where", stage=name(s) if s else "-") if rows_of(k, d) else ""
     return i18n.t("prompts.checkpoint.contract", tool=tool(), at=at, draft=DUE_MIN["draft"], prerender=DUE_MIN["prerender"],
-                  final=DUE_MIN["final"], folder=store() / k, mark=DRAFT_MARK, n=MAX_IMAGES) + where
+                  final=DUE_MIN["final"], folder=store() / k, mark=DRAFT_MARK, n=MAX_IMAGES) + (
+        "\n" + i18n.t("prompts.checkpoint.contract_system", tool=tool()) if system_asked(k, d) else "") + where
 
 
 # ---------------------------------------------------------------- 3. registering, and the order
@@ -247,9 +298,35 @@ def is_image(p) -> bool:
     return head.startswith(b"\xff\xd8") or head.startswith(b"\x89PNG") or head[8:12] == b"WEBP"
 
 
-def add(job_id, stage, images, note="", now=None) -> dict:
+def evidence(k, system, made) -> tuple:
+    """(side-by-side pictures, what the sources in MADE are built of) for a registration of card K; Refused when the work
+ has to look like the system's own and either is missing, or none of the sources uses the system's material."""
+    asked, files = system_asked(k), [Path(p).expanduser().resolve() for p in system]
+    bad = [str(p) for p in files if not p.is_file() or not is_image(p)]
+    if bad or len(files) > MAX_SYSTEM:
+        raise Refused(i18n.t("prompts.checkpoint.bad_image", files=", ".join(bad) or len(files), n=MAX_SYSTEM))
+    if not asked:
+        return files, []
+    if not files:
+        raise Refused(i18n.t("prompts.checkpoint.system_missing", tool=tool()))
+    found, native = [], False
+    for p in (Path(m).expanduser().resolve() for m in made):
+        try:
+            text = REMARK.sub(" ", p.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            raise Refused(i18n.t("prompts.checkpoint.system_made", file=p)) from None
+        own, drawn = (sorted({m.group(0).strip(".(") for m in rx.finditer(text)}) for rx in (NATIVE, DRAWN))
+        native = native or bool(own)
+        found.append(f"{p.name}: {', '.join(own) or '-'}" + (f" | drawn by hand: {', '.join(drawn)}" if drawn else ""))
+    if not native:
+        raise Refused(i18n.t("prompts.checkpoint.system_drawn", found="; ".join(found)) if found else i18n.t("prompts.checkpoint.system_made", file="-"))
+    return files, found
+
+
+def add(job_id, stage, images, note="", now=None, system=(), made=(), like=None) -> dict:
     """Register IMAGES (pictures, or the film itself) as STAGE of JOB; they are copied before anything else can overwrite
- them. The same ones again return the row that has them."""
+ them. The same ones again return the row that has them. SYSTEM, MADE: see evidence; LIKE: an earlier row to take
+ both from, for what the program registers by itself."""
     now, files = now or time.time(), [Path(p).expanduser().resolve() for p in images]
     if not card(job_id):
         raise Refused(i18n.t("prompts.checkpoint.no_card", job=job_id))
@@ -258,9 +335,11 @@ def add(job_id, stage, images, note="", now=None) -> dict:
     if bad or not files or len(files) > MAX_IMAGES:
         raise Refused(i18n.t("prompts.checkpoint.bad_image", files=", ".join(bad) or len(files), n=MAX_IMAGES))
     sha = [hashlib.sha256(p.read_bytes()).hexdigest() for p in files]
+    beside, parts = ([Path(p) for p in like["system"]], like["made"]) if like else evidence(key_of(job_id), system, made)
+    sha += ["system" + hashlib.sha256(p.read_bytes()).hexdigest() for p in beside]
     tag = hashlib.sha256("".join(sorted(sha)).encode()).hexdigest()[:16]
     if not films or any(r["tag"] == tag and r["state"] != OLD for r in rows_of(key_of(job_id))):
-        return keep(job_id, stage, files, files, {}, tag, note, now)
+        return keep(job_id, stage, files, files, {}, tag, note, now, beside, parts)
     with tempfile.TemporaryDirectory(prefix="tenthlegion-film-") as tmp:
         try:
             cut = filmsheet.sheets(films[0], tmp)
@@ -268,11 +347,12 @@ def add(job_id, stage, images, note="", now=None) -> dict:
         except (RuntimeError, OSError, ValueError, filmsheet.subprocess.SubprocessError) as e:
             raise Refused(i18n.t("prompts.checkpoint.bad_film", film=films[0], why=str(e)[:200])) from e
         stills = [p for p in files if p not in films]
-        return keep(job_id, stage, files, [p for p, _ in cut] + stills, dict(heard, views=[c for _, c in cut]), tag, note, now)
+        return keep(job_id, stage, files, [p for p, _ in cut] + stills, dict(heard, views=[c for _, c in cut]), tag, note, now, beside, parts)
 
 
-def keep(job_id, stage, files, pictures, film, tag, note, now) -> dict:
-    """The row of PICTURES, made from the registered FILES; FILM says what is on each of its sheets and what is heard."""
+def keep(job_id, stage, files, pictures, film, tag, note, now, beside=(), parts=()) -> dict:
+    """The row of PICTURES, made from the registered FILES; FILM says what is on each of its sheets and what is heard,
+ BESIDE is the side-by-side with the system's own app, PARTS what the look is built of."""
     def go(d):
         k = key_of(job_id, d)
         same = next((r for r in reversed(rows_of(k, d)) if r["tag"] == tag and r["state"] != OLD), None)
@@ -289,16 +369,13 @@ def keep(job_id, stage, files, pictures, film, tag, note, now) -> dict:
         d["n"] += 1
         folder = store() / k
         folder.mkdir(parents=True, exist_ok=True)
-        kept = []
-        for i, p in enumerate(pictures, 1):
-            dst = folder / f"{iso(now)[11:16].replace(':', '')}-{stage}-{d['n']}-{i}{p.suffix.lower()}"
-            shutil.copyfile(p, dst)
-            kept.append(str(dst))
+        put = lambda p, i: str(shutil.copyfile(p, folder / f"{iso(now)[11:16].replace(':', '')}-{stage}-{d['n']}-{i}{p.suffix.lower()}"))     # noqa: E731
+        kept, own = [put(p, i) for i, p in enumerate(pictures, 1)], [put(p, f"system{i}") for i, p in enumerate(beside, 1)]
         for r in rows_of(k, d):                     # one look at the newest, never at what it replaced
             if r["stage"] == stage and r["state"] == PENDING:
                 r["state"] = OLD
         row = {"id": f"C{d['n']}", "card": k, "job": job_id, "stage": stage, "images": kept, "src": [str(p) for p in files], "tag": tag,
-               "note": note[:400], "at": iso(now), "state": PASS if carried else PENDING, "tries": 0, **film}
+               "note": note[:400], "at": iso(now), "state": PASS if carried else PENDING, "tries": 0, "system": own, "made": list(parts), **film}
         if carried:                                 # went live exactly as it passed: no second look at one picture
             row["verdict"] = dict(same["verdict"], carried=same["id"])
         d["rows"].append(row)
@@ -415,7 +492,7 @@ def row_text(r, all_=False) -> str:
     return f"{r['id']} {r['stage']} {r['at'][5:16].replace('T', ' ')} {r['state']}" + (f": {v.get('summary')}" if v else "") + "".join(
         f"\n  - {f['shown']} -> {f['fix']}" for f in v.get("findings") or [] if all_ or f.get("must")) + "".join(
         "\n  " + i18n.t("prompts.looks.row", name=i18n.t("prompts.looks.check_" + c["item"]), state=i18n.t("prompts.looks.state_" + c["state"]),
-                        where=c["where"], seen=c["seen"]).rstrip(" :\uff1a") for c in v.get("checks") or [] if all_)
+                        where=c["where"], seen=c["seen"]).rstrip(" :\uff1a") for c in (v.get("system") or []) + (v.get("checks") or []) if all_)
 
 
 def show(job_id=None) -> str:
@@ -433,17 +510,19 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     q = sub.add_parser("add"); q.add_argument("stage", choices=STAGES); q.add_argument("image", nargs="+"); q.add_argument("--note", default="")
+    q.add_argument("--system", action="append", default=[], metavar="IMAGE"); q.add_argument("--made", action="append", default=[], metavar="SOURCE")
     sub.add_parser("wait")
     q = sub.add_parser("due"); q.add_argument("stage", choices=STAGES); q.add_argument("at"); q.add_argument("--why", required=True)
     sub.add_parser("show").add_argument("job", nargs="?")
     for c in ("on", "off"):
         q = sub.add_parser(c); q.add_argument("job"); q.add_argument("--why", default="")
+    q = sub.add_parser("plain"); q.add_argument("job"); q.add_argument("--why", required=True)
     a = ap.parse_args(argv)
     try:
         if a.cmd in ("add", "wait", "due") and not me:
             raise Refused("only inside a dispatched job (DISPATCH_JOB)")
         if a.cmd == "add":
-            r = add(me, a.stage, a.image, a.note)
+            r = add(me, a.stage, a.image, a.note, system=a.system, made=a.made)
             print(i18n.t("prompts.checkpoint.again" if r.get("again") else "prompts.checkpoint.added", row=row_text(r), tool=tool()))
         elif a.cmd == "wait":
             settled(me, WAIT_S)
@@ -457,7 +536,9 @@ def main(argv=None) -> int:
                 raise Refused("only AI Legion puts a job under the contract or takes it out")
             import dispatch
             job = dispatch.read_job(a.job)
-            if switch(job, a.cmd == "on", a.why) and a.cmd == "on" and job["status"] in dispatch.LIVE:
+            if a.cmd == "plain":
+                plain(job, a.why)
+            elif switch(job, a.cmd == "on", a.why) and a.cmd == "on" and job["status"] in dispatch.LIVE:
                 dispatch.follow(a.job, system_note(job))
             print(show(a.job))
     except (Refused, ValueError, OSError) as e:

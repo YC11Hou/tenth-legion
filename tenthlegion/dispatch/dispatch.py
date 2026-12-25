@@ -1247,7 +1247,7 @@ def follow(job_id, text, origin=None, mcp=(), urgent=False, also=None, his=None,
     urgent, also, words, had = bool(urgent) and not line_of(job), (also or "").strip(), text, None
     asked = urgent if his is None else urgent and his     # his own words now, before a continuation inherits the mark; HIS False: an agent's --urgent
     with contextlib.suppress(Exception):             # these words turn a running job into visual work
-        text += checkpoint.joined(job, text) if job["status"] in LIVE else ""
+        text += checkpoint.joined(job, text, asked) if job["status"] in LIVE else ""
     text += wechatduty.note(text, job["project"]) if job["status"] in LIVE else ""      # an ended job's goes on in submit
     with locked():
         job = read_job(job_id)

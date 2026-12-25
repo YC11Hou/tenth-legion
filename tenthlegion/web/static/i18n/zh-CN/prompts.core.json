@@ -95,5 +95,10 @@
   "prompts.timeline_auto.chat_prompt": "下面是他今天在和助手对话时发的消息，按时间排。给每条编了号的消息判断它在处理哪件事，每条输出一行「编号<TAB>事项名」，只输出这些行。\n- 事项名是他在做的那件事本身，4-14 个字，不写细节、人名、日期、编号；\n- 和下面已有事项是同一件事时，一字不差抄那个名字；\n- 接着前面说的话，跟前面那条同一事项；\n- 闲聊、问候、只有一两个字又接不上前文的，写「-」。\n- 说助手自己的功能出了问题（如时间表没记、通知不弹、派单不启动）的，事项是那个功能，不是话里顺带提到的事；\n- 不同对话各说各的事：接着前面说的话只看同一个对话里的前文。\n已有事项：\n{known}\n\n消息按对话分组：\n",
   "prompts.timeline_auto.chat_context": "上文 {hm}（{matter}）{text}",
   "prompts.timeline_auto.chat_reply": "  助手：{text}",
-  "prompts.timeline_auto.chat_room": "== 对话 {n} =="
+  "prompts.timeline_auto.chat_room": "== 对话 {n} ==",
+  "prompts.timelimit.note": "[Runtime: <NAME> gave this answer {limit} seconds, counted from the moment he sent the message; {gone} s of them are gone. Answer now from what you already know in this context: no tool call unless the answer is impossible without one fast local read, the answer itself first, short enough to be written in the time left. Your first complete text is sent as it is; what you could not verify gets a few words at the end, not a lookup.]",
+  "prompts.timelimit.recheck": "[Runtime: your reply above HAS BEEN SENT at once, because <NAME> gave the answer {limit} seconds. Nobody has checked these points yet:\n{rows}\nLook them up now in the original source. If something in the sent reply is wrong, reply with only the correction, one or two sentences starting with 「更正：」, never the whole answer again. If it is right, or the points are general knowledge or no statement about how a matter stands, reply exactly NO_REPLY. If <NAME> has written something new meanwhile, answer that as usual. Do not mention this check.]",
+  "prompts.timelimit.row_done": "it says something is finished, without a proof that passed: {what}",
+  "prompts.timelimit.row_source": "status sentence with no source read this turn: {what}",
+  "prompts.timelimit.row_lane": "another AI 军团 lane told him about the same matter meanwhile: {what}"
 }

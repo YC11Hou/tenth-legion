@@ -4,5 +4,6 @@
   "patterns.checkpoint.not_made": "\\b(?:download|subtitles?|transcribe|read)\\b[^.;\\n]{0,30}|\\b(?:do not|don't|never|without)\\b[^.;\\n]{0,40}|[^.;\\n]{0,40}\\b(?:crash(?:es)?|slow|error|broken)\\b[^.;\\n]{0,20}",
   "patterns.checkpoint.lead": "^\\s*\\((?:continuing|supplement)[^\\n]*?\\)\\s*",
   "patterns.checkpoint.meta": "\\b(?:overseer|supervisor|acceptance checklist|dispatch rules?|review gate|hook)\\b",
-  "patterns.checkpoint.formal_path": "(?:deliver|release|dist|final|master)"
+  "patterns.checkpoint.formal_path": "(?:deliver|release|dist|final|master)",
+  "patterns.checkpoint.system": "\\bliquid glass\\b|\\b(?:like|as|match(?:es|ing)?|same as|consistent with)\\b[^.;\\n]{0,30}\\b(?:system(?:'s)?|native|iOS|macOS|Apple(?:'s)?|Messages|Safari)\\b[^.;\\n]{0,12}\\b(?:apps?|controls?|look|style|material|does|own)\\b|\\b(?:system|native)(?:'s own)? (?:material|glass)\\b"
 }
