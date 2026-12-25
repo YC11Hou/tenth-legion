@@ -34,7 +34,7 @@
   "onboard.q.region.ask": "Which region is this Mac in?",
   "onboard.q.region.why": "It decides which relay your phone reaches the Mac through and which maps come first: some services are not reachable everywhere.",
   "onboard.q.link.relay.ask": "Relay address for the phone app (wss://...)",
-  "onboard.q.link.relay.why": "Your phone reaches this Mac through your own relay when you are away from home. Leave empty to use the app only on the same network; tenthlegion/link/relay deploys one for free.",
+  "onboard.q.link.relay.why": "The phone app reaches this Mac through your own relay, at home and outside. Leave empty to go without the phone app; tenthlegion/link/relay deploys one for free.",
   "onboard.q.link.relays.ask": "Fallback relay addresses",
   "onboard.q.link.relays.why": "Tried in order when the first one is unreachable, e.g. a second ingress for a region where the first is blocked.",
   "onboard.q.maps.ask": "Which maps should directions open in?",

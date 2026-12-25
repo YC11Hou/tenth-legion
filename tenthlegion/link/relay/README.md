@@ -1,6 +1,6 @@
 # The relay
 
-A small Cloudflare Worker that passes sealed messages between your phone and your Mac when they are not on the same network. It sees ciphertext only: the keys are exchanged when a device is paired and never reach it. The free plan is enough for one household.
+A small Cloudflare Worker that passes sealed messages between the phone app and your Mac, at home and outside; the app needs one. It sees ciphertext only: the keys are exchanged when a device is paired and never reach it. The free plan is enough for one household.
 
 ## 1. Deploy your own
 

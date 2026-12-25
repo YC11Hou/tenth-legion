@@ -127,7 +127,8 @@ def deploy(tool) -> str:
 def answers(url, hid) -> bool:
     """Whether the relay at URL answers its status question for host id HID."""
     try:
-        with urllib.request.urlopen(f"{url}/v1/status/{hid}", timeout=10) as r:
+        ask = urllib.request.Request(f"{url}/v1/status/{hid}", headers={"User-Agent": "relay-setup/1"})    # Cloudflare refuses urllib's own (1010)
+        with urllib.request.urlopen(ask, timeout=10) as r:
             return "online" in json.loads(r.read(4096))
     except (OSError, ValueError, AttributeError, TypeError):
         return False

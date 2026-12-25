@@ -101,7 +101,10 @@ def preflight(a: dict) -> list:
                 if not str(d.get(k) or "").startswith("https://")]
     except (OSError, ValueError):
         pass
-    return out + [f"config apple.{k}: missing" for k in [*missing(a), *(["demo_pairing"] if not a.get("demo_pairing") else [])]]
+    demo = str(a.get("demo_pairing") or "")
+    if demo and not demo.startswith("tenthlegion-pair://"):      # renamed with the tree: a demo Base of the other app cannot talk to this one
+        out.append(f"config apple.demo_pairing begins {demo.split(':')[0]}:, this app pairs with tenthlegion-pair: start the demo Base from this tree")
+    return out + [f"config apple.{k}: missing" for k in [*missing(a), *(["demo_pairing"] if not demo else [])]]
 
 
 def call(a: dict, method: str, path: str, body=None):

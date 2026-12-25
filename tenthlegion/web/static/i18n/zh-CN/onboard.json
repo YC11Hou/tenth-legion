@@ -34,7 +34,7 @@
   "onboard.q.region.ask": "这台 Mac 在哪个地区？",
   "onboard.q.region.why": "决定手机连回电脑走哪条中转、先用哪家地图：有些服务不是哪里都能连上。",
   "onboard.q.link.relay.ask": "手机 App 的中转地址（wss://……）",
-  "onboard.q.link.relay.why": "你在外面时手机经你自己的中转连回这台 Mac。留空则只在同一网络下用；tenthlegion/link/relay 可免费部署一个。",
+  "onboard.q.link.relay.why": "手机 App 经你自己的中转连到这台 Mac，在家在外都一样。留空就先不用手机 App；tenthlegion/link/relay 可免费部署一个。",
   "onboard.q.link.relays.ask": "备用中转地址",
   "onboard.q.link.relays.why": "第一个连不上时依次尝试，比如为连不上的地区另加一个入口。",
   "onboard.q.maps.ask": "导航用哪家地图？",

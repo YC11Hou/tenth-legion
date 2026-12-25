@@ -1,6 +1,6 @@
 # AI Legion Privacy Policy
 
-Effective December 14, 2026
+Effective December 25, 2026
 
 ## 1. In one sentence
 
@@ -9,7 +9,7 @@ AI Legion's brain, memory and all of your data live only on your own Mac (the AI
 ## 2. Where data is kept
 - Your Mac: conversations, long-term memory, preferences, task records, attachments and the list of joined devices stay on your own Mac, under your control.
 - Your phone or other devices: only the device key needed to connect (in the system keychain / Secure Enclave), which Mac it is paired with, and cached pages and recent messages that make the app open faster.
-- Relay: when you are away, your phone reaches your Mac through a relay. Everything is encrypted on your device and your Mac; the relay sees only ciphertext and does not log message content. While your Mac is offline, ciphertext addressed to it is held for at most 7 days and deleted once collected or expired. The relay keeps only public keys, the revocation list and online status.
+- Relay: your phone reaches your Mac through a relay that you set up, normally on your own Cloudflare account; the developer runs none for you and has no access to yours. Everything is encrypted on your device and your Mac; the relay sees only ciphertext and does not log message content. While your Mac is offline, ciphertext addressed to it is held for at most 7 days and deleted once collected or expired. The relay keeps only public keys, the revocation list and online status.
 
 ## 3. AI services
 
