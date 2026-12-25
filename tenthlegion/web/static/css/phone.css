@@ -24,6 +24,8 @@
   background: linear-gradient(var(--bg), color-mix(in srgb, var(--bg) 0%, transparent)); opacity: 0; transition: opacity var(--t-move); }
 :root[data-form="phone"].m-scrolled .top:not([data-rest])::after { opacity: 1; }
 :root[data-form="phone"] .top .brand, :root[data-form="phone"] #top-date, :root[data-form="phone"] .top .side-toggle, :root[data-form="phone"] .rail-open { display: none; }
+/* one key at each end, the title between: the private chat is a row of the drawer */
+:root[data-form="phone"] .top-right > .inc-btn.inc-btn { display: none; }
 .m-menu, .m-title { display: none; }
 :root[data-form="phone"] :is(.m-menu, .top-right > button:not([hidden], .rail-open)) { position: relative; display: grid; place-items: center; width: var(--sp-10); height: var(--sp-10); padding: 0; border: 0;
   border-radius: 50%; background: var(--m-btn); color: var(--text); box-shadow: var(--m-btn-edge); cursor: pointer; -webkit-tap-highlight-color: transparent;
@@ -43,7 +45,6 @@
   :root[data-form="phone"][lang^="zh"] .page-seg button { padding: 0 var(--sp-2); } }
 @media (max-width: 340px) { :root[data-form="phone"]:not([lang^="zh"]) .page-seg button { padding: 0 var(--sp-1); font-size: var(--fs-s); } }
 :root[data-form="phone"] .top-right { grid-column: 3; justify-self: end; gap: var(--sp-2); }
-:root[data-form="phone"]:not([data-incognito="on"]) .top-right > .inc-btn { color: var(--text); }
 :root[data-form="phone"] #live.on { display: none; }   /* only a broken connection earns a mark in the header */
 :root[data-form="phone"] #live { width: var(--mark); height: var(--mark); margin: 0 var(--sp-1); }
 :root[data-form="phone"] .mac-off { top: calc(var(--sp-14) + env(safe-area-inset-top, 0px)); margin-top: var(--sp-2); }
@@ -236,6 +237,7 @@
 
 /* empty chat: the greeting sits at the optical centre of the space between header and band; the desktop's paste / drag hint goes */
 :root[data-form="phone"] .chat-hello { min-height: calc(100svh - 54px - var(--m-dock) - var(--sp-15)); justify-content: center; padding: 0 var(--sp-6) 6vh; gap: var(--sp-3); }
+:root[data-form="phone"][data-kb] .chat-hello { min-height: 36svh; }   /* all of it stays in what the keyboard leaves: taller, it scrolled up under the name */
 :root[data-form="phone"] .chat-hello h2 { margin: var(--sp-1) 0 0; font: 400 var(--fs-xl)/1.4 var(--sans); }   /* the same greeting as the computer: 44 px mark, a light 24 px line, no note */
 :root[data-form="phone"] .chat-hello .empty { display: none; }
 
@@ -362,7 +364,7 @@
 /* ---- iPhone app on iOS 26+: the native controls stand over the page (js/glassdock.js) ----
  The page's own stay as state, out of sight; the dock only keeps the room (--gd = the native controls' height, told by the app) and
  still draws what stands on top of them: held recordings, the command palette. No band, no blur of the
- page's own: the chat runs on to the bottom edge and the system's scroll edge effect does the rest. */
+ page's own: the chat runs on to the bottom edge, clear round the controls, as under Safari's bar. */
 :root[data-glassdock][data-form="phone"] body #dock { padding: 0 var(--sp-4) var(--gd, var(--m-dock)); background: none; pointer-events: none; }
 :root[data-glassdock][data-form="phone"] body #dock::before, :root[data-glassdock][data-form="phone"] body #dock::after, :root[data-glassdock][data-form="phone"] :is(.dock, .top) > .edge { display: none; }
 :root[data-glassdock][data-form="phone"] .dock[data-jump] { --jump: 0px; }
@@ -375,6 +377,11 @@
 :root[data-glassdock][data-form="phone"] body #dock .jobs-dock { display: none; }
 :root[data-glassdock][data-form="phone"] .cmd-pal { left: 0; right: 0; bottom: calc(100% + var(--sp-2)); }
 :root[data-glassdock][data-form="phone"] .to-bottom { visibility: hidden; }
-:root[data-glassdock][data-form="phone"] .top :is(.m-menu, .m-title, .m-new, .inc-btn) { visibility: hidden; }
+:root[data-glassdock][data-form="phone"] .top :is(.m-menu, .m-title, .m-new) { visibility: hidden; }
 :root[data-glassdock][data-form="phone"]:has(.app[data-page="chat"]) .top { background: none; pointer-events: none; }
 :root[data-glassdock][data-form="phone"]:has(.app[data-page="chat"]) .top::after { display: none; }
+/* the private room: the same native row and round key; its lines run on under them to the bottom edge */
+:root[data-glassdock][data-form="phone"] .inc-dock { display: none; }
+:root[data-glassdock][data-form="phone"] .inc-back { visibility: hidden; }
+:root[data-glassdock][data-form="phone"] .inc-bar { min-height: calc(var(--sp-14) - 2 * var(--sp-px)); }   /* its middle is the native key's */
+:root[data-glassdock][data-form="phone"] .inc-scroll { padding-bottom: calc(var(--gd, var(--m-dock)) + var(--kb-lift, 0px)); }

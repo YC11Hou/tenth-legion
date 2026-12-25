@@ -221,8 +221,8 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
         web.backgroundColor = tenthlegionPaper
         web.scrollView.backgroundColor = tenthlegionPaper
         web.scrollView.contentInsetAdjustmentBehavior = .never
-        // Lit only while the native controls stand on it (GlassChrome standOnEdges): it stayed lit over the page's sheets (12/18).
-        if #available(iOS 26.0, *) { web.scrollView.topEdgeEffect.isHidden = true }
+        // The system's edge blur: none at the bottom, the top one lit by GlassChrome lightTop while its header is up.
+        if #available(iOS 26.0, *) { for edge in [web.scrollView.topEdgeEffect, web.scrollView.bottomEdgeEffect] { edge.isHidden = true } }
         LocationSense.shared.web = web
         LocationSense.shared.promptAllowed = simOrigin == nil || ProcessInfo.processInfo.arguments.contains("-TenthLegionSimLocationPrompt")
         if #available(iOS 16.4, *) { web.isInspectable = !Front.on }

@@ -28,6 +28,7 @@ const Phone = (() => {
     search: Icon("find"),
     phone: Icon("call"),
     compose: Icon("compose"),
+    mask: Icon("mask"),
     gear: Icon("gear"),
   };
 
@@ -42,7 +43,7 @@ const Phone = (() => {
     const canCall = typeof Call !== "undefined" && navigator.mediaDevices?.getUserMedia && window.WebSocket;
     // The sidebar's groups, order and names (js/pages.js): actions | pages, then Recents; the running agents follow (a rail on the computer).
     drawer.innerHTML = `<div class="md-scroll" id="md-list">
-        <div class="md-group" data-sec="do">${act("new", ICON.compose, t("ui.phone.newChat"))}${act("search", ICON.search, t("ui.phone.searchChats"))}${canCall ? act("call", ICON.phone, t("ui.phone.voiceCall")) : ""}</div>
+        <div class="md-group" data-sec="do">${act("new", ICON.compose, t("ui.phone.newChat"))}${act("incognito", ICON.mask, t("ui.incognito.title"))}${act("search", ICON.search, t("ui.phone.searchChats"))}${canCall ? act("call", ICON.phone, t("ui.phone.voiceCall")) : ""}</div>
         <hr class="md-rule" aria-hidden="true">
         <div class="md-group" data-sec="pages">${Pages.ENTRIES.map((e) => `<button type="button" class="md-item" data-entry="${e.id}">${Icon(e.id)}<span>${e.name}</span>${e.id === "chat" ? '<em class="md-dot" hidden></em>' : ""}</button>`).join("")}</div>
         <div class="md-recent" id="md-recent"></div>
@@ -189,6 +190,7 @@ const Phone = (() => {
     const a = b.dataset.act;
     close();
     if (a === "new") Convs.newChat();
+    else if (a === "incognito") Incognito.open();
     else if (a === "search") { close(true); Convs.openSearch(""); }
     else if (a === "voicelog") typeof VoiceLog !== "undefined" && VoiceLog.open();
     else if (a === "call") typeof Call !== "undefined" && Call.begin();

@@ -14,13 +14,13 @@ import pref_service  # long-term preferences: context for decisions
 import tripjob  # noqa: E402 
 
 from . import home as jvhome
-from . import backlog, batchguard, tokens
+from . import backlog, batchguard, examtime, tokens
 from . import hb_report, inboxwatch
 from . import i18n, owner, localtz
 from . import outlet as pushfilter
 from .claude import clean_reply
-from .config import (DRYRUN_FILE, HEARTBEAT_FILE, HEARTBEAT_REPORT_FILE, WATCHDOG_FILE, log, read_json, sync_claude_bin,
-                     write_json)
+from .config import (DRYRUN_FILE, HEARTBEAT_FILE, HEARTBEAT_REPORT_FILE, STATE_DIR, WATCHDOG_FILE, log, read_json,
+                     sync_claude_bin, write_json)
 
 DRYRUN_SUFFIX = ("\n\nDRY RUN (debugging, nobody watching): run every read/check step exactly as you normally "
                  "would, but make NO changes at all: do not write Apple Notes, Reminders, ledgers, memory or "
@@ -39,6 +39,9 @@ def broadcast(channels, text, heartbeat=False):
 
 
 HEARTBEAT_TRIGGER = threading.Event()
+OWED_FILE = STATE_DIR / "heartbeat_owed.json"   # {since, steps, forced}: what his test or interview kept from running
+OWED_LOOK_S, OWED_JOIN_S = 15, 600   # how often to look whether it is over; a full round this near makes it up itself
+ROUND_END = "round-end"              # the checks after the last step, owed like a step
 HEARTBEAT_LOCK = threading.Lock()   # shared with ChatWorker.restart so a restart never cuts a heartbeat step
 
 
@@ -62,14 +65,52 @@ class Heartbeat(threading.Thread):
         while True:
             wait = self.seconds_to_next()
             log.info("next heartbeat in %d min", wait // 60)
-            if HEARTBEAT_TRIGGER.wait(timeout=wait):
+            turn = self.wait_turn(wait)
+            if turn == "asked":
                 HEARTBEAT_TRIGGER.clear()
                 self.run_once(forced=True)
             else:
                 for _ in range(20):              # a round is heavy too: up to 5 min for room, less once he asks for one
                     if batchguard.may_start("heartbeat")[0] or HEARTBEAT_TRIGGER.wait(timeout=15):
                         break
-                self.run_once(forced=False)
+                self.run_once(forced=False, owed=turn == "owed")
+
+    def wait_turn(self, wait):
+        """Sleep until the next round: "asked" (HEARTBEAT_TRIGGER), "hour", or "owed" once the test or interview that held
+ a round is over. Inside quiet hours it waits for the morning, as catch_up does."""
+        end = time.monotonic() + wait
+        while True:
+            left, owed = end - time.monotonic(), bool(self.owed())
+            if HEARTBEAT_TRIGGER.wait(timeout=min(left, OWED_LOOK_S) if owed else left):
+                return "asked"
+            if time.monotonic() >= end:
+                return "hour"
+            if owed and not self.in_quiet_hours() and not examtime.silence() and not self.joins_next():
+                return "owed"
+
+    def joins_next(self):
+        """The next hourly round is near and a full one: it makes up what is owed, so nothing runs twice."""
+        start, end = self.hb["quiet_hours"]
+        left = self.seconds_to_next()
+        return left <= OWED_JOIN_S and not start <= datetime.fromtimestamp(time.time() + left, self.tz).hour <= end
+
+    @staticmethod
+    def owed():
+        was = read_json(OWED_FILE, None)
+        return was if isinstance(was, dict) and isinstance(was.get("steps"), list) else {}
+
+    def owe(self, steps=(), done=(), forced=False):
+        """Add STEPS to what is owed, take DONE off. On disk, so a restart loses nothing; many held rounds are one."""
+        was = self.owed()
+        if self.dry:
+            return
+        want = (set(was.get("steps", [])) | set(steps)) - set(done)
+        names = [n for n in [s["name"] for s in self.hb["steps"]] + [ROUND_END] if n in want]
+        if names:
+            write_json(OWED_FILE, {"since": was.get("since") or datetime.now(self.tz).isoformat(), "steps": names,
+                                   "forced": bool(was.get("forced") or forced)})
+        else:
+            OWED_FILE.unlink(missing_ok=True)
 
     def seconds_to_next(self):
         every = self.hb["every_minutes"] * 60
@@ -80,23 +121,42 @@ class Heartbeat(threading.Thread):
         start, end = self.hb["quiet_hours"]
         return start <= datetime.now(self.tz).hour <= end
 
-    def run_once(self, forced=False):
+    def run_once(self, forced=False, owed=False):
+        """One round. In his test or interview (examtime.silence) none starts and a running one stops after its step; what is
+ left is owed and made up once (OWED: only that). A round he asks for meanwhile (/heartbeat) runs."""
         if not self.lock.acquire(blocking=False):
             log.info("heartbeat already running, skip")
             return
         try:
+            silent = bool(examtime.silence())
+            asked = silent and forced and not self.dry
+            if silent and not asked:
+                quiet_now = self.in_quiet_hours() and not forced
+                self.owe([s["name"] for s in self.hb["steps"] if s.get("run_in_quiet") or not quiet_now] + [ROUND_END], forced=forced)
+                log.info("heartbeat held: he is in a test or an interview, made up once afterwards")
+                return
             if not self.dry and getattr(self, "initiative_wake", None):
                 self.initiative_wake.set()
             sync_claude_bin(self.cfg)
             quiet_now = self.in_quiet_hours() and not forced
             steps = [s for s in self.hb["steps"] if s.get("run_in_quiet")] if quiet_now else self.hb["steps"]
-            if not steps:
+            if owed:
+                todo = self.owed()
+                forced = bool(todo.get("forced"))
+                if not any(i["key"] == "heartbeat" for i in backlog.items("scheduled")):   # that one needs a full round
+                    steps = [s for s in steps if s["name"] in todo.get("steps", [])]
+                log.info("heartbeat: making up what was held since %s: %s", todo.get("since"), [s["name"] for s in steps])
+            if not steps and not owed:
                 log.info("quiet hours, heartbeat skipped")
                 write_json(HEARTBEAT_FILE, {"finished": datetime.now(self.tz).isoformat(), "summary": "quiet hours"})
                 return
             summary, quiet, self.net = [], [], []
             self.round = hb_report.new_round(datetime.now(self.tz).isoformat())
-            for step in steps:
+            left = None
+            for i, step in enumerate(steps):
+                if not asked and examtime.silence():
+                    left = steps[i:]
+                    break
                 name = step["name"]
                 if not forced and step.get("every_n_runs", 1) > 1 and not self.due(name, step["every_n_runs"]):
                     summary.append(f"{name}: skipped (not due)")
@@ -117,14 +177,23 @@ class Heartbeat(threading.Thread):
                     summary.append(f"{name}: error {e}")
                     self.keep(step, "error", i18n.t("server.heartbeat.step_failed", name=name, e=e))
                     self.safe_send(i18n.t("server.heartbeat.step_failed", name=name, e=e))
-            told = "" if quiet_now else self.modules()
+            if left is None and not asked and examtime.silence():
+                left = []
+            cut = left is not None
+            if cut:
+                self.owe([s["name"] for s in left] + [ROUND_END], forced=forced)
+                summary.append("held for his test or interview: " + ", ".join([s["name"] for s in left] + [ROUND_END]))
+            told = "" if quiet_now or cut else self.modules()
             if told:
                 summary.append(f"modules: {told}")
             self.keep_report(final=True)
-            if not self.dry:
+            if not self.dry and not cut:
                 summary.append(f"reminder-check: {self.reminder_check()}")
                 summary.append(f"app-update: {self.app_update()}")
-                self.net_backlog(quiet_now)
+                if not quiet_now:
+                    self.owe(done=[ROUND_END])
+            if not self.dry:
+                self.net_backlog(quiet_now or cut or len(steps) < len(self.hb["steps"]))
             if quiet and not self.net:      # a round cut by the network says nothing: its catch-up run reports
                 self.safe_send(i18n.t("server.heartbeat.quiet_done") + " · ".join(quiet) + i18n.t("server.heartbeat.quiet_tail", strftime=datetime.now(self.tz).strftime('%H:%M'), abbr=localtz.abbr()))
             if self.dry:
@@ -132,12 +201,12 @@ class Heartbeat(threading.Thread):
                                          "summary": "; ".join(summary), "replies": self.dry_lines})
             else:
                 write_json(HEARTBEAT_FILE, {"finished": datetime.now(self.tz).isoformat(),
-                                            "summary": "; ".join(summary), "runs": self.run_count() + 1})
+                                            "summary": "; ".join(summary), "runs": self.run_count() + (0 if cut else 1)})
             log.info("%s finished: %s", "dry run" if self.dry else "heartbeat", "; ".join(summary))
         finally:
             self.lock.release()
 
-    def net_backlog(self, quiet_now):
+    def net_backlog(self, partial):
         """a round whose steps
  ended on the network error is one `scheduled` item, however many rounds fail; a full round without that error
  (the catch-up run or the next hourly one) settles it."""
@@ -147,15 +216,15 @@ class Heartbeat(threading.Thread):
                              progress=[i18n.t("server.heartbeat.net_round_failed", at=at, join=i18n.t("server.heartbeat.list_sep").join(self.net))],
                              summary=i18n.t("server.backlog.heartbeat_summary"))
             backlog.mark_down(self.net_error, via="heartbeat")
-        elif not quiet_now:
+        elif not partial:
             for it in backlog.items("scheduled"):
                 if it["key"] == "heartbeat":
                     backlog.resolve(it["id"], i18n.t("server.heartbeat.full_round", strftime=datetime.now(self.tz).strftime('%H:%M'), abbr=localtz.abbr()))
 
     def catch_up(self, item):
         """core.backlog handler for the `scheduled` heartbeat item once the network is back: one full forced round,
- outside quiet hours (inside them it waits for the morning); that round settles the item (net_backlog)."""
-        if self.in_quiet_hours() or self.lock.locked():
+ outside quiet hours (inside them it waits for the morning) and outside a test or interview; that round settles the item (net_backlog)."""
+        if self.in_quiet_hours() or self.lock.locked() or self.owed() or examtime.silence():
             return "wait"
         log.info("heartbeat: catch-up round after the network came back (net backlog %s)", item["id"])
         HEARTBEAT_TRIGGER.set()
@@ -164,6 +233,7 @@ class Heartbeat(threading.Thread):
     def keep(self, step, state, text=""):
         """One step's reply, the very text Discord got, into this round's report for the web page; a dry run keeps nothing."""
         if not self.dry:
+            self.owe(done=[step["name"]])
             hb_report.add_step(self.round, step["name"], step.get("header", ""), state, text,
                                datetime.now(self.tz).isoformat(), main=step.get("kind") == "heartbeat_md")
             if text:

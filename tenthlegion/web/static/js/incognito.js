@@ -35,6 +35,11 @@ const Incognito = (() => {
     ta.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send(); }
     });
+    // Less room (the keyboard came): the last line stays in sight for whoever was at the end, as in the chat.
+    const sc = $(".inc-scroll", box);
+    let end = true;
+    sc.addEventListener("scroll", () => { end = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40; }, { passive: true });
+    new ResizeObserver(() => { if (end) sc.scrollTop = sc.scrollHeight; }).observe(sc);
     ta.addEventListener("input", () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 160) + "px"; });
     return box;
   }

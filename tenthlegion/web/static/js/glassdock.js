@@ -22,15 +22,38 @@ const GlassDock = (() => {
 
   // ---- the box: whoever writes it in code (setSay, a command, a draft put back) also writes the native one
   function put(text) {
-    raw.set.call(box, text);
-    if (text === native) return;
+    raw.set.call(this, text);
+    if (this === box) later();
+    if (this !== box || text === native) return;
     native = text;
     post({ text, epoch: ++epoch });
+  }
+
+  // The private room has the same native row, standing for its own box: one row, two boxes, and no word of one ever lands in the other.
+  const room = () => { const el = $1("#incognito"); return el && !el.hidden ? el : null; };
+  const IN_ROOM = new Set(["text", "focus", "send", "menu", "height"]);      // the rest belongs to the chat behind it
+
+  function own(el) {
+    if (Object.hasOwn(el, "value")) return;
+    Object.defineProperty(el, "value", { configurable: true, get() { return raw.get.call(this); }, set: put });
+    el.focus = () => { paint(); if (el === box) post({ focus: true }); };
+    el.blur = () => { if (el === box) post({ focus: false }); };
+  }
+
+  function turn() {
+    const el = room()?.querySelector("textarea") || $1("#say");
+    if (el === box) return;
+    if (focused) { focus(false); post({ focus: false }); }
+    own(el);
+    box = el;
+    native = raw.get.call(el);
+    post({ text: native, epoch: ++epoch });
   }
 
   const fire = (type, Kind = Event, init = {}) => box.dispatchEvent(new Kind(type, { bubbles: type !== "focus" && type !== "blur", ...init }));
 
   function typed({ t, e, composing: open }) {
+    turn();
     if (e !== epoch) return;               // typed over a text the page has replaced since
     if (open && !composing) fire("compositionstart", CompositionEvent);
     native = t;
@@ -39,6 +62,7 @@ const GlassDock = (() => {
     if (!open && composing) fire("compositionend", CompositionEvent);
     composing = open;
     fire("input", InputEvent, { isComposing: open });
+    later();
   }
 
   function focus(now) {
@@ -106,8 +130,8 @@ const GlassDock = (() => {
     return { on, text: on && b.classList.contains("has-new") ? b.querySelector("span").textContent : "" };
   }
 
-  // Something else over the page there (a sheet, a viewer, a call, the private room): the controls stand back.
-  const OWN = "#app, #dock, .top, .m-scrim, .m-drawer";
+  // Something else over the page there (a sheet, a viewer, a call): the controls stand back.
+  const OWN = "#app, #dock, #incognito, .top, .m-scrim, .m-drawer";
   function clear(x, y) {
     const el = document.elementFromPoint(x, y);
     return !el || el === document.body || el === root || !!el.closest(OWN);
@@ -115,25 +139,28 @@ const GlassDock = (() => {
 
   function header() {
     const seen = (id) => { const b = $1(id); return !!b && !b.hidden; }, title = $1("#m-title");
+    if (room()) return { on: clear(innerWidth / 2, $1(".inc-top").getBoundingClientRect().bottom - 27), title: "", new: false, badge: false, back: true };
     return { on: clear(innerWidth / 2, $1(".top").getBoundingClientRect().bottom - 27), title: title && !title.hidden ? title.textContent : "",
-      new: seen("#m-new"), incognito: seen("#btn-incognito"), badge: seen("#m-menu .m-badge") };
+      new: seen("#m-new"), badge: seen("#m-menu .m-badge"), back: false };
   }
 
   function paint() {
     due = false;
     if (!on()) return;
-    const up = Phone.isPhone() && !$1("#app").hidden;
+    turn();
+    const up = Phone.isPhone() && !$1("#app").hidden, priv = room();
     tell("top", up ? header() : { on: false });
-    tell("low", up && !$1("#dock").hidden && clear(innerWidth / 2, innerHeight - 64));
-    tell("ready", sendable());
-    tell("mic", !$1("#btn-voice").hidden);
+    tell("low", up && (priv || !$1("#dock").hidden) && clear(innerWidth / 2, innerHeight - 64));
+    tell("ready", priv ? !!box.value.trim() : sendable());
+    tell("plus", !priv);
+    tell("mic", !priv && !$1("#btn-voice").hidden);
     tell("listening", Voice.active());
     tell("placeholder", box.placeholder);
-    tell("files", files());
-    tell("agents", agents());
-    tell("jump", jump());
+    tell("files", priv ? [] : files());
+    tell("agents", priv ? { on: false } : agents());
+    tell("jump", priv ? { on: false, text: "" } : jump());
     const name = (id) => $1(id)?.getAttribute("aria-label") || "";
-    tell("names", { menu: name("#m-menu"), new: name("#m-new"), incognito: name("#btn-incognito"), attach: name("#btn-attach"), mic: name("#btn-voice"), send: name("#dock .send"), bottom: t("ui.app.toBottom") });
+    tell("names", { menu: name(priv ? "#incognito .inc-back" : "#m-menu"), new: name("#m-new"), incognito: t("ui.incognito.title"), attach: name("#btn-attach"), mic: name("#btn-voice"), send: name(priv ? "#incognito .send" : "#dock .send"), bottom: t("ui.app.toBottom") });
   }
 
   // One look per frame however much changed. A frame may never come while the app is in the background: a timer stands in.
@@ -182,14 +209,14 @@ const GlassDock = (() => {
 
   const ACT = {
     text: typed, focus, paste, pull: (v) => Phone.pull(v),
-    send: () => $1("#dock").requestSubmit(),
+    send: () => (room()?.querySelector(".inc-dock") || $1("#dock")).requestSubmit(),
     pick, file, picked: handPicked,
     drop: (key) => dropAtt(key),
     mic: ({ at, up }) => pointer({ down: "pointerdown", move: "pointermove", up: "pointerup" }[at], up),
     hold: ({ at, up }) => Voice.native(at, up > HOLD_UP),
     agents: () => $1("#jobs-dock .jd-head")?.click(),
     row: open, bottom: () => $1("#to-bottom").click(),
-    menu: () => $1("#m-menu").click(), new: () => $1("#m-new").click(), incognito: () => $1("#btn-incognito").click(),
+    menu: () => $1(room() ? "#incognito .inc-back" : "#m-menu").click(), new: () => $1("#m-new").click(), incognito: () => Incognito.open(),
     height: (h) => root.style.setProperty("--gd", `${Math.round(h)}px`),
   };
 
@@ -198,15 +225,14 @@ const GlassDock = (() => {
     box = $1("#say");
     raw = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
     root.dataset.glassdock = "1";
-    Object.defineProperty(box, "value", { configurable: true, get() { return raw.get.call(this); }, set: put });
-    box.focus = () => post({ focus: true });
-    box.blur = () => post({ focus: false });
+    own(box);
     // A tap on the page puts the keyboard away, as a tap outside a web text box does.
     document.addEventListener("click", (e) => { if (focused && e.isTrusted && !e.target.closest(".cmd-pal")) box.blur(); }, true);
     const seen = new MutationObserver(later), look = (el, o) => el && seen.observe(el, o);
     look(document.body, { childList: true, subtree: false });
     // Looked at again once any move is over: a transition cut short ends without an event, and its layer still hid what came.
-    new MutationObserver(() => { later(); setTimeout(later, 400); }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["hidden"] });
+    // The room asks for the keyboard before the next frame may come: its box is taken over at once.
+    new MutationObserver(() => { turn(); later(); setTimeout(later, 400); }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["hidden"] });
     look($1("#app"), { attributes: true, attributeFilter: ["data-page"] });
     look($1("#dock"), { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["class", "aria-disabled", "aria-label", "placeholder"] });
     look($1("#to-bottom"), { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["class"] });
@@ -220,7 +246,7 @@ const GlassDock = (() => {
     paint();
   }
 
-  return { start, slide, on: (kind, value) => ACT[kind]?.(value), get active() { return on(); } };
+  return { start, slide, on: (kind, value) => (!room() || IN_ROOM.has(kind)) && ACT[kind]?.(value), get active() { return on(); } };
 })();
 
 GlassDock.start();

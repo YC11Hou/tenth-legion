@@ -12,34 +12,71 @@ import WebKit
 
 @available(iOS 26.0, *)
 final class GlassChrome: UIView, UITextViewDelegate, UIGestureRecognizerDelegate {
+    // The numbers of web/DESIGN.md 5.1, measured off Messages and Safari of the same system; tests/38-release holds the two together.
     private enum Size {
-        static let key: CGFloat = 44, gap: CGFloat = 8, side: CGFloat = 16, jump: CGFloat = 40
-        static let row: CGFloat = 40, apart: CGFloat = 11, overKeys: CGFloat = 15        // Messages' own input row, iOS 27
-        static let maxText: CGFloat = 168        // the page's own ceiling for the box (app.js fitSay)
+        static let side: CGFloat = 16, key: CGFloat = 44, gap: CGFloat = 8, jump: CGFloat = 40, icon: CGFloat = 20, mark: CGFloat = 18.5
+        static let row: CGFloat = 40, apart: CGFloat = 12, send: CGFloat = 28, wide: CGFloat = 38, mic: CGFloat = 42, overKeys: CGFloat = 16, rest: CGFloat = 22
+        static let maxText: CGFloat = 168
     }
 
     private weak var web: WKWebView?
     private let topGlass = UIVisualEffectView(effect: GlassChrome.container()), lowGlass = UIVisualEffectView(effect: GlassChrome.container())
-    private let menu = GlassChrome.key("line.3.horizontal"), fresh = GlassChrome.key("square.and.pencil"), incog = GlassChrome.key("theatermasks", size: 13)
-    private let head = UIView(), badge = UIView()      // head: what stands on the page's top edge
+    private let menu = GlassChrome.key("line.3.horizontal", Size.icon), fresh = GlassChrome.key("square.and.pencil", Size.icon)
+    private let head = UIView(), badge = UIView()
     private let name = UIVisualEffectView(effect: UIGlassEffect(style: .regular)), title = UILabel()      // a capsule, as Messages has it
-    private let jump = GlassChrome.key("arrow.down", size: 15), strip = AgentStrip()
-    private let plus = GlassChrome.key("plus", size: 18), send = UIButton(configuration: .prominentGlass())
-    private let field = UIVisualEffectView(effect: GlassChrome.glass()), tray = FileTray(), text = ComposerText(), hint = UILabel(), pad = UIView(), mic = UIButton(type: .system)
-    private let column = UIStackView(), attach = AttachMenu()
-    private var textHeight: NSLayoutConstraint!, lowBottom: NSLayoutConstraint!, jumpWidth: NSLayoutConstraint!
+    private let jump = GlassChrome.key("arrow.down"), strip = AgentStrip()
+    private let plus = GlassChrome.key("plus"), send = UIButton(configuration: .filled())
+    private let field = UIVisualEffectView(effect: GlassChrome.glass()), tray = FileTray(), text = ComposerText(), hint = UILabel(), pad = UIView(), mic = UIButton(configuration: .plain())
+    private lazy var hintLine = hint.firstBaselineAnchor.constraint(equalTo: text.topAnchor)
+    private let column = UIStackView(), tail = UIStackView(), attach = AttachMenu()
+    private var textHeight: NSLayoutConstraint!, lowBottom: NSLayoutConstraint!, lowLead: NSLayoutConstraint!, lowTrail: NSLayoutConstraint!, jumpWidth: NSLayoutConstraint!
+    private lazy var alone = field.leadingAnchor.constraint(equalTo: lowGlass.contentView.leadingAnchor)
+    private lazy var beside = field.leadingAnchor.constraint(equalTo: plus.trailingAnchor, constant: Size.apart)
+    private var back = false
+    private var lifts: [NSLayoutConstraint] = [], names: [String: String] = [:], files = 0
     private var epoch = 0                       // the page's last own write to the box; typed text carries it, so an older one is dropped there
-    private var ready = false, aside = false, shown = false, topShown = false, told: CGFloat = -1, micFrom: CGFloat = 0
-    private var edges: [UIScrollEdgeElementContainerInteraction] = []
+    private var ready = false, lit = false, aside = false, shown = false, topShown = false, told: CGFloat = -1, micFrom: CGFloat = 0
 
     private static func container() -> UIGlassContainerEffect { let e = UIGlassContainerEffect(); e.spacing = Size.gap; return e }
     private static func glass() -> UIGlassEffect { let e = UIGlassEffect(style: .regular); e.isInteractive = true; return e }
 
-    private static func key(_ symbol: String, size: CGFloat = 17) -> UIButton {
+    /// SYMBOL cut to its ink, so that centring the image centres what is seen: a symbol's own box leaves uneven room (the pencil's).
+    private static func icon(_ symbol: String, _ size: CGFloat = Size.mark, _ weight: UIImage.SymbolWeight = .medium) -> UIImage? {
+        guard let image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: weight)) else { return nil }
+        let look = UIGraphicsImageRendererFormat.preferred()
+        look.preferredRange = .standard
+        let zoom = look.scale, whole = UIGraphicsImageRenderer(size: image.size, format: look).image { _ in image.draw(at: .zero) }
+        guard let sheet = whole.cgImage, case let (w, h) = (sheet.width, sheet.height) else { return image }
+        var ink = [UInt8](repeating: 0, count: w * h)
+        CGContext(data: &ink, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue)?
+            .draw(sheet, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let on = ink.indices.filter { ink[$0] > 127 }, xs = on.map { $0 % w }, ys = on.map { $0 / w }
+        guard let x0 = xs.min(), let x1 = xs.max(), let y0 = ys.min(), let y1 = ys.max() else { return image }
+        let at = CGPoint(x: 1 - CGFloat(x0) / zoom, y: 1 - CGFloat(y0) / zoom), size = CGSize(width: CGFloat(x1 - x0 + 1) / zoom + 2, height: CGFloat(y1 - y0 + 1) / zoom + 2)
+        return UIGraphicsImageRenderer(size: size, format: look).image { _ in image.draw(at: at) }.withRenderingMode(.alwaysTemplate)
+    }
+
+    /// The private chat's hat and glasses (index.html i-mask, its 24-unit grid): the system has no symbol for it.
+    private static let mask: UIImage = UIGraphicsImageRenderer(size: CGSize(width: 22, height: 22)).image { sheet in
+        let line = UIBezierPath(), at = { (x: CGFloat, y: CGFloat) in CGPoint(x: x, y: y) }
+        line.move(to: at(2.7, 11.1)); line.addLine(to: at(21.3, 11.1))
+        line.move(to: at(5.4, 11.1)); line.addLine(to: at(6.9, 5.9)); line.addQuadCurve(to: at(9.2, 4.7), controlPoint: at(7.4, 4.1))
+        line.addLine(to: at(12, 5.6)); line.addLine(to: at(14.8, 4.7)); line.addQuadCurve(to: at(17.1, 5.9), controlPoint: at(16.6, 4.1))
+        line.addLine(to: at(18.6, 11.1))
+        line.append(UIBezierPath(arcCenter: at(12, 17.76), radius: 2.2, startAngle: .pi + 0.305, endAngle: 2 * .pi - 0.305, clockwise: true))
+        for x in [6.9, 17.1] { line.append(UIBezierPath(ovalIn: CGRect(x: x - 3, y: 14.1, width: 6, height: 6))) }
+        sheet.cgContext.scaleBy(x: 22 / 24, y: 22 / 24)
+        line.lineWidth = 1.7
+        line.lineCapStyle = .round
+        line.lineJoinStyle = .round
+        line.stroke()
+    }.withRenderingMode(.alwaysTemplate)
+
+    private static func key(_ symbol: String, _ size: CGFloat = Size.mark) -> UIButton {
         var look = UIButton.Configuration.glass()
-        look.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .medium))
-        look.cornerStyle = .capsule
+        look.image = icon(symbol, size)
         look.contentInsets = .zero
+        look.cornerStyle = .capsule
         look.baseForegroundColor = .label
         let b = UIButton(configuration: look)
         b.isPointerInteractionEnabled = true
@@ -52,14 +89,6 @@ final class GlassChrome: UIView, UITextViewDelegate, UIGestureRecognizerDelegate
         autoresizingMask = [.flexibleWidth, .flexibleHeight]
         buildTop()
         buildLow()
-        for effect in [web.scrollView.topEdgeEffect, web.scrollView.bottomEdgeEffect] { effect.style = .soft }
-        for (view, edge) in [(head, UIRectEdge.top), (lowGlass, .bottom)] {
-            let edgeOf = UIScrollEdgeElementContainerInteraction()
-            edgeOf.edge = edge
-            edgeOf.scrollView = web.scrollView
-            view.addInteraction(edgeOf)
-            edges.append(edgeOf)
-        }
         for view in [head, lowGlass] {       // the page's own swipe for its drawer, begun on a control
             let pan = UIPanGestureRecognizer(target: self, action: #selector(pulled))
             pan.delegate = self
@@ -89,7 +118,7 @@ final class GlassChrome: UIView, UITextViewDelegate, UIGestureRecognizerDelegate
     // Only the controls take touches: the room between them is the page's.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard !aside, let hit = super.hitTest(point, with: event) else { return nil }
-        return [self, head, topGlass, topGlass.contentView, lowGlass, lowGlass.contentView, column].contains(hit) ? nil : hit
+        return [self, head, topGlass, topGlass.contentView, lowGlass, lowGlass.contentView, column, plus.superview].contains(hit) ? nil : hit
     }
 
     private func pin(_ view: UIView, _ width: CGFloat, _ height: CGFloat) {
@@ -101,15 +130,11 @@ final class GlassChrome: UIView, UITextViewDelegate, UIGestureRecognizerDelegate
     // MARK: header keys
 
     private func buildTop() {
-        let right = UIStackView(arrangedSubviews: [fresh, incog])
-        right.spacing = Size.gap
-        for v in [head, topGlass, right, badge, name, title] { v.translatesAutoresizingMaskIntoConstraints = false }
-        for b in [menu, fresh, incog] { pin(b, Size.key, Size.key) }
+        for v in [head, topGlass, badge, name, title] { v.translatesAutoresizingMaskIntoConstraints = false }
+        for b in [menu, fresh] { pin(b, Size.key, Size.key) }
         addSubview(head)
         head.addSubview(topGlass)
-        topGlass.contentView.addSubview(menu)
-        topGlass.contentView.addSubview(right)
-        topGlass.contentView.addSubview(name)
+        [menu, name, fresh].forEach(topGlass.contentView.addSubview)
         name.cornerConfiguration = .capsule()
         name.isUserInteractionEnabled = false
         name.contentView.addSubview(title)
@@ -122,6 +147,7 @@ final class GlassChrome: UIView, UITextViewDelegate, UIGestureRecognizerDelegate
         title.maximumContentSizeCategory = .accessibilityMedium
         title.textAlignment = .center
         title.accessibilityTraits = .header
+        title.accessibilityIdentifier = "glass.name"
         NSLayoutConstraint.activate([
             head.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 5),
             head.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Size.side),
@@ -131,21 +157,26 @@ final class GlassChrome: UIView, UITextViewDelegate, UIGestureRecognizerDelegate
             topGlass.leadingAnchor.constraint(equalTo: head.leadingAnchor), topGlass.trailingAnchor.constraint(equalTo: head.trailingAnchor),
             menu.leadingAnchor.constraint(equalTo: topGlass.contentView.leadingAnchor),
             menu.topAnchor.constraint(equalTo: topGlass.contentView.topAnchor),
-            right.trailingAnchor.constraint(equalTo: topGlass.contentView.trailingAnchor),
-            right.topAnchor.constraint(equalTo: topGlass.contentView.topAnchor),
+            fresh.trailingAnchor.constraint(equalTo: topGlass.contentView.trailingAnchor),
+            fresh.topAnchor.constraint(equalTo: topGlass.contentView.topAnchor),
             badge.widthAnchor.constraint(equalToConstant: 8), badge.heightAnchor.constraint(equalToConstant: 8),
-            badge.centerXAnchor.constraint(equalTo: menu.trailingAnchor, constant: -12),
-            badge.centerYAnchor.constraint(equalTo: menu.topAnchor, constant: 12),
+            badge.centerXAnchor.constraint(equalTo: menu.trailingAnchor, constant: -7),
+            badge.centerYAnchor.constraint(equalTo: menu.topAnchor, constant: 7),
             name.centerXAnchor.constraint(equalTo: centerXAnchor),
             name.centerYAnchor.constraint(equalTo: topGlass.centerYAnchor),
-            name.heightAnchor.constraint(greaterThanOrEqualToConstant: 33),
-            name.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -2 * (Size.side + 2 * Size.key + 2 * Size.gap)),
-            title.leadingAnchor.constraint(equalTo: name.contentView.leadingAnchor, constant: 14),
-            title.trailingAnchor.constraint(equalTo: name.contentView.trailingAnchor, constant: -14),
-            title.topAnchor.constraint(equalTo: name.contentView.topAnchor, constant: 5),
-            title.bottomAnchor.constraint(equalTo: name.contentView.bottomAnchor, constant: -5),
+            name.heightAnchor.constraint(equalToConstant: Size.key),
+            name.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -2 * (Size.side + Size.key + Size.gap)),
+            title.leadingAnchor.constraint(equalTo: name.contentView.leadingAnchor, constant: Size.side),
+            title.trailingAnchor.constraint(equalTo: name.contentView.trailingAnchor, constant: -Size.side),
+            title.centerYAnchor.constraint(equalTo: name.contentView.centerYAnchor),
         ])
-        tap(menu, "menu"); tap(fresh, "new"); tap(incog, "incognito")
+        tap(menu, "menu"); tap(fresh, "new")
+        // Held, the key also offers the private chat; its first door is the drawer's row (phone.js).
+        fresh.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] give in
+            give([("new", UIImage(systemName: "square.and.pencil")), ("incognito", GlassChrome.mask)].map { kind, icon in
+                UIAction(title: self?.names[kind] ?? "", image: icon) { _ in self?.tell(kind, true) }
+            })
+        }])
     }
 
     private func tap(_ b: UIButton, _ kind: String) { b.addAction(UIAction { [weak self] _ in self?.tell(kind, true) }, for: .touchUpInside) }
@@ -155,37 +186,37 @@ final class GlassChrome: UIView, UITextViewDelegate, UIGestureRecognizerDelegate
     private func buildLow() {
         lowGlass.translatesAutoresizingMaskIntoConstraints = false
         addSubview(lowGlass)
-        let row = UIStackView(arrangedSubviews: [plus, field, send])
-        row.alignment = .bottom
-        row.spacing = Size.apart
+        let row = UIView()
+        for v in [plus, field] { v.translatesAutoresizingMaskIntoConstraints = false; row.addSubview(v) }
         column.axis = .vertical
         column.spacing = Size.apart
         column.translatesAutoresizingMaskIntoConstraints = false
         [strip, row].forEach(column.addArrangedSubview)
         lowGlass.contentView.addSubview(jump)
         lowGlass.contentView.addSubview(column)
-        for b in [plus, send] { pin(b, Size.row, Size.row) }
+        pin(plus, Size.row, Size.row)
         jump.isHidden = true
         jump.alpha = 0
         jump.translatesAutoresizingMaskIntoConstraints = false
         jumpWidth = jump.widthAnchor.constraint(equalToConstant: Size.jump)
         lowBottom = lowGlass.bottomAnchor.constraint(equalTo: bottomAnchor)
+        lowLead = lowGlass.leadingAnchor.constraint(equalTo: leadingAnchor)
+        lowTrail = lowGlass.trailingAnchor.constraint(equalTo: trailingAnchor)
         let box = lowGlass.contentView
         NSLayoutConstraint.activate([
-            lowGlass.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Size.side),
-            lowGlass.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Size.side), lowBottom,
+            lowLead, lowTrail, lowBottom,
             column.leadingAnchor.constraint(equalTo: box.leadingAnchor), column.trailingAnchor.constraint(equalTo: box.trailingAnchor),
             column.bottomAnchor.constraint(equalTo: box.bottomAnchor),
             jump.topAnchor.constraint(equalTo: box.topAnchor), jump.centerXAnchor.constraint(equalTo: box.centerXAnchor),
             jump.heightAnchor.constraint(equalToConstant: Size.jump), jumpWidth,
-            column.topAnchor.constraint(equalTo: jump.bottomAnchor, constant: 12),
+            column.topAnchor.constraint(equalTo: jump.bottomAnchor, constant: Size.apart),
+            plus.leadingAnchor.constraint(equalTo: row.leadingAnchor), beside,
+            field.trailingAnchor.constraint(equalTo: row.trailingAnchor), field.topAnchor.constraint(equalTo: row.topAnchor), field.bottomAnchor.constraint(equalTo: row.bottomAnchor),
         ])
         buildField()
-        var look = UIButton.Configuration.prominentGlass()
-        look.cornerStyle = .capsule
-        look.contentInsets = .zero
-        send.configuration = look
-        paintSend()
+        lifts = [plus.bottomAnchor.constraint(equalTo: row.bottomAnchor), tail.bottomAnchor.constraint(equalTo: field.contentView.bottomAnchor)]
+        NSLayoutConstraint.activate(lifts)
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitLegibilityWeight.self]) { (me: Self, _) in me.fit(animated: false) }
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (me: Self, _) in me.paintSend() }
         plus.menu = attach.menu
         plus.showsMenuAsPrimaryAction = true
@@ -202,35 +233,50 @@ final class GlassChrome: UIView, UITextViewDelegate, UIGestureRecognizerDelegate
     private func buildField() {
         field.cornerConfiguration = .corners(radius: .fixed(Size.row / 2))
         text.delegate = self
-        text.font = .preferredFont(forTextStyle: .body)
+        let body = UIFontDescriptor.preferredFontDescriptor(withTextStyle: .body)
+        text.font = UIFont(descriptor: body.withSymbolicTraits(.traitTightLeading) ?? body, size: 0)       // lines as close as in Messages: 20 pt, not 22
         text.adjustsFontForContentSizeCategory = true
         text.maximumContentSizeCategory = .accessibilityLarge
         text.backgroundColor = .clear
         text.tintColor = tenthlegionAccent
         text.returnKeyType = .send
-        text.textContainerInset = UIEdgeInsets(top: 9, left: 11, bottom: 9, right: 0)
+        text.textContainerInset = UIEdgeInsets(top: 0, left: 11, bottom: 0, right: 0)
         text.isScrollEnabled = false
         text.showsVerticalScrollIndicator = false
         text.onFiles = { [weak self] files in self?.tell("paste", files) }
         hint.font = text.font
         hint.adjustsFontForContentSizeCategory = true
         hint.maximumContentSizeCategory = .accessibilityLarge
-        hint.textColor = .placeholderText
+        hint.textColor = .secondaryLabel         // a step darker than a plain placeholder: the chat's lines pass under it
         hint.isAccessibilityElement = false
-        mic.setImage(UIImage(systemName: "mic", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)), for: .normal)
-        mic.tintColor = .label
+        mic.accessibilityIdentifier = "glass.mic"
+        paintMic(false)
+        paintSend()
+        // The send key stands inside the box at its end, as in Messages, with the same room above, below and beside it.
+        let seat = UIView(), rim = (Size.row - Size.send) / 2
+        seat.addSubview(send)
+        pin(send, Size.wide, Size.send)
+        let wide = seat.widthAnchor.constraint(equalToConstant: Size.wide + rim)
+        wide.priority = .defaultHigh        // the stack takes it to nothing while the key is away
+        let none = tail.widthAnchor.constraint(equalToConstant: 0)      // with every key away the stack has no width of its own: the words get it all
+        none.priority = UILayoutPriority(500)
+        text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)       // a long line wraps; it never pushes the keys aside
+        NSLayoutConstraint.activate([wide, none, seat.heightAnchor.constraint(equalToConstant: Size.row)])
+        [mic, seat].forEach(tail.addArrangedSubview)
+        seat.isHidden = true
         let box = field.contentView
-        for v in [tray, text, hint, pad, mic] { v.translatesAutoresizingMaskIntoConstraints = false; box.addSubview(v) }
+        for v in [tray, text, hint, pad, tail] { v.translatesAutoresizingMaskIntoConstraints = false; box.addSubview(v) }
         textHeight = text.heightAnchor.constraint(equalToConstant: Size.row)
-        pin(mic, Size.key, Size.row)
+        pin(mic, Size.mic, Size.row)
         NSLayoutConstraint.activate([
+            send.trailingAnchor.constraint(equalTo: seat.trailingAnchor, constant: -rim), send.centerYAnchor.constraint(equalTo: seat.centerYAnchor),
             tray.topAnchor.constraint(equalTo: box.topAnchor), tray.leadingAnchor.constraint(equalTo: box.leadingAnchor),
             tray.trailingAnchor.constraint(equalTo: box.trailingAnchor), tray.bottomAnchor.constraint(equalTo: text.topAnchor),
-            text.leadingAnchor.constraint(equalTo: box.leadingAnchor), text.trailingAnchor.constraint(equalTo: mic.leadingAnchor),
+            text.leadingAnchor.constraint(equalTo: box.leadingAnchor), text.trailingAnchor.constraint(equalTo: tail.leadingAnchor),
             text.bottomAnchor.constraint(equalTo: box.bottomAnchor), textHeight,
-            mic.trailingAnchor.constraint(equalTo: box.trailingAnchor), mic.bottomAnchor.constraint(equalTo: box.bottomAnchor),
-            hint.leadingAnchor.constraint(equalTo: text.leadingAnchor, constant: 16), hint.trailingAnchor.constraint(lessThanOrEqualTo: mic.leadingAnchor),
-            hint.centerYAnchor.constraint(equalTo: mic.centerYAnchor),
+            tail.trailingAnchor.constraint(equalTo: box.trailingAnchor),
+            hint.leadingAnchor.constraint(equalTo: text.leadingAnchor, constant: 16), hint.trailingAnchor.constraint(lessThanOrEqualTo: tail.leadingAnchor),
+            hintLine,
             pad.topAnchor.constraint(equalTo: text.topAnchor), pad.bottomAnchor.constraint(equalTo: text.bottomAnchor),
             pad.leadingAnchor.constraint(equalTo: text.leadingAnchor), pad.trailingAnchor.constraint(equalTo: text.trailingAnchor),
         ])
@@ -276,14 +322,35 @@ final class GlassChrome: UIView, UITextViewDelegate, UIGestureRecognizerDelegate
         tell("send", true)
     }
 
-    // Inks taken for this view's look: inside tinted glass the system turns light and dark round, and the arrow went white on white.
+    // Inks taken for this view's look: inside glass the system turns light and dark round, and the arrow went white on white.
     private func paintSend() {
-        let ink = (ready ? UIColor.systemBackground : .tertiaryLabel).resolvedColor(with: traitCollection)
-        let fill = ready ? UIColor.label.resolvedColor(with: traitCollection) : .clear
-        send.tintColor = fill
-        send.configuration?.baseBackgroundColor = fill
-        send.configuration?.image = UIImage(systemName: "arrow.up", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold))?.withTintColor(ink, renderingMode: .alwaysOriginal)
-        send.accessibilityTraits = ready ? .button : [.button, .notEnabled]
+        var look = UIButton.Configuration.filled()
+        look.image = GlassChrome.icon("arrow.up", 17, .semibold)?.withTintColor((lit ? UIColor.systemBackground : .tertiaryLabel).resolvedColor(with: traitCollection), renderingMode: .alwaysOriginal)
+        look.contentInsets = .zero
+        look.cornerStyle = .capsule
+        look.baseBackgroundColor = (lit ? UIColor.label : .tertiarySystemFill).resolvedColor(with: traitCollection)
+        send.configuration = look
+        send.accessibilityTraits = lit ? .button : [.button, .notEnabled]
+    }
+
+    private func paintMic(_ on: Bool) {
+        var look = UIButton.Configuration.plain()
+        look.image = GlassChrome.icon(on ? "mic.fill" : "mic")
+        look.contentInsets = .zero
+        look.baseForegroundColor = on ? tenthlegionAccent : .label
+        mic.configuration = look
+    }
+
+    /// The send key is there as soon as there is something to send, grey until it can go; whole at once, from one frame to the next, as in Messages.
+    private func showSend() {
+        guard let seat = send.superview else { return }
+        let can = ready || !text.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, on = can || files > 0       // words can always go: the page's rule
+        if can != lit { lit = can; paintSend() }
+        guard on == seat.isHidden else { return }
+        UIView.performWithoutAnimation {
+            seat.isHidden = !on
+            if window != nil { lowGlass.layoutIfNeeded() }
+        }
     }
 
     // MARK: the box
@@ -304,14 +371,42 @@ final class GlassChrome: UIView, UITextViewDelegate, UIGestureRecognizerDelegate
     func textViewDidBeginEditing(_ view: UITextView) { tell("focus", true); fit(animated: false) }
     func textViewDidEndEditing(_ view: UITextView) { tell("focus", false); fit(animated: false) }
 
+    /// The first line of WORDS as the box sets it: Chinese lines stand taller than Latin ones, and a larger text size makes both taller.
+    private func firstLine(_ words: String) -> (height: CGFloat, baseline: CGFloat) {
+        let font = text.font ?? .preferredFont(forTextStyle: .body)
+        let store = NSTextContentStorage(), laid = NSTextLayoutManager()
+        laid.textContainer = NSTextContainer(size: CGSize(width: max(60, text.bounds.width - text.textContainerInset.left - text.textContainerInset.right), height: 0))
+        store.addTextLayoutManager(laid)
+        store.textStorage?.setAttributedString(NSAttributedString(string: words, attributes: [.font: font]))
+        var line = (height: font.lineHeight, baseline: font.ascender)
+        laid.enumerateTextLayoutFragments(from: laid.documentRange.location, options: [.ensuresLayout]) { part in
+            if let first = part.textLineFragments.first { line = (first.typographicBounds.height, first.glyphOrigin.y) }
+            return false
+        }
+        return line
+    }
+
+    /// Room above and below a line that stands in the middle of the row.
+    private func room(_ line: CGFloat) -> CGFloat { max(6, (Size.row - line) / 2) }
+
+    /// One line fills the row and stands in its middle; more lines grow upwards, and the keys stay on the last one.
     private func fit(animated: Bool) {
         let empty = text.text.isEmpty
         hint.isHidden = !empty
         pad.isHidden = !empty || text.isFirstResponder || mic.isHidden
-        let want = text.sizeThatFits(CGSize(width: max(60, text.bounds.width), height: .greatestFiniteMagnitude)).height
-        let height = min(Size.maxText, max(Size.row, want.rounded(.up)))
+        showSend()
+        let line = empty ? text.font?.lineHeight ?? 20 : firstLine(String(text.text.prefix(200))).height
+        let room = self.room(line)
+        if empty {
+            let ghost = firstLine(hint.text ?? "")
+            hintLine.constant = self.room(ghost.height) + ghost.baseline
+        }
+        if abs(text.textContainerInset.top - room) > 0.1 { text.textContainerInset.top = room; text.textContainerInset.bottom = room }
+        let want = empty ? 0 : text.sizeThatFits(CGSize(width: max(60, text.bounds.width), height: .greatestFiniteMagnitude)).height
+        let row = max(Size.row, line + 2 * room), height = min(Size.maxText, max(row, want))
         text.isScrollEnabled = want > Size.maxText
-        guard height != textHeight.constant else { return }
+        lifts.forEach { $0.constant = -(row - Size.row) / 2 }
+        guard abs(height - textHeight.constant) > 0.1 else { return }
         textHeight.constant = height
         settle(animated)
     }
@@ -323,42 +418,40 @@ final class GlassChrome: UIView, UITextViewDelegate, UIGestureRecognizerDelegate
 
     // MARK: layout
 
-    private var keyboard: CGFloat = 0
+    private var keyboard: CGFloat = 0, textWidth: CGFloat = 0
 
-    /// KEYBOARD: how much of this view it covers. The controls stand 8 pt over it, else at the home indicator's inset.
+    /// KEYBOARD: how much of this view it covers. The controls stand over it as Messages' do; with it down they float, as far from both sides as from the bottom.
     func keyboardMoved(_ covered: CGFloat, _ note: Notification) {
         guard covered != keyboard else { return }
         keyboard = covered
         placeLow()
         let secs = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
-        UIView.animate(withDuration: secs, delay: 0, options: [.beginFromCurrentState, .init(rawValue: 7 << 16)], animations: { self.strip.fold(covered > 0); self.layoutIfNeeded() }) { _ in self.standOnEdges() }
+        UIView.animate(withDuration: secs, delay: 0, options: [.beginFromCurrentState, .init(rawValue: 7 << 16)], animations: { self.strip.fold(covered > 0); self.layoutIfNeeded() })
     }
 
-    private var foot: CGFloat { keyboard > 0 ? Size.overKeys : max(Size.gap, safeAreaInsets.bottom - 6) }
-    private func placeLow() { lowBottom.constant = -(keyboard + foot) }
+    private var foot: CGFloat { keyboard > 0 ? Size.overKeys : safeAreaInsets.bottom > 0 ? Size.rest : Size.gap }
+    private func placeLow() {
+        let side = keyboard > 0 || safeAreaInsets.bottom == 0 ? Size.side : Size.rest
+        lowBottom.constant = -(keyboard + foot)
+        lowLead.constant = side
+        lowTrail.constant = -side
+    }
     override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); placeLow() }
 
     /// The page keeps the end of the chat clear of the controls: their height with the inset under them, the arrow left out.
     override func layoutSubviews() {
         super.layoutSubviews()
         lowGlass.layoutIfNeeded()               // the column lies two views down: this pass has not reached it yet
+        if text.bounds.width != textWidth { textWidth = text.bounds.width; fit(animated: false); lowGlass.layoutIfNeeded() }
         let height = column.bounds.height - strip.listHeight + foot      // the unfolded list lies over the chat, it does not push it
         guard shown, height != told else { return }
         told = height
         tell("height", height)
-        DispatchQueue.main.async { self.standOnEdges() }        // a second line, a photo: the edge reaches higher
     }
 
-    /// The page's edges fade under the controls only while these stand there: a sheet of the page's own has none (12/18). The
-    /// system measures the controls when the interaction joins them, so ones that were hidden then are measured anew.
-    private func standOnEdges() {
-        web?.scrollView.topEdgeEffect.isHidden = !topShown
-        web?.scrollView.bottomEdgeEffect.isHidden = !shown
-        for (view, edge) in zip([head, lowGlass], edges) where !view.isHidden {
-            view.removeInteraction(edge)
-            view.addInteraction(edge)
-        }
-    }
+    /// As in Safari: only the status bar has the system's edge under it, and only while the chat's own controls are up (a sheet of
+    /// the page's has none, 12/18). None is tied to the controls: it blurred the lines round and between them.
+    private func lightTop() { web?.scrollView.topEdgeEffect.isHidden = !topShown }
 
     // MARK: page -> here
 
@@ -366,7 +459,7 @@ final class GlassChrome: UIView, UITextViewDelegate, UIGestureRecognizerDelegate
         shown = false; topShown = false; told = -1
         text.resignFirstResponder()
         [head, lowGlass].forEach { $0.isHidden = true }
-        standOnEdges()
+        lightTop()
     }
 
     func apply(_ m: [String: Any]) {
@@ -374,12 +467,13 @@ final class GlassChrome: UIView, UITextViewDelegate, UIGestureRecognizerDelegate
             epoch = e
             if t != text.text { text.text = t; fit(animated: true) }
         }
-        if let v = m["placeholder"] as? String { hint.text = v; text.accessibilityLabel = v }
+        if let v = m["placeholder"] as? String { hint.text = v; text.accessibilityLabel = v; fit(animated: false) }
         if let names = m["names"] as? [String: String] { label(names) }
-        if let v = m["ready"] as? Bool, v != ready { ready = v; UIView.animate(withDuration: 0.2) { self.paintSend() } }
+        if let v = m["ready"] as? Bool, v != ready { ready = v; fit(animated: true) }
+        if let v = m["plus"] as? Bool, v == plus.isHidden { showPlus(v) }
         if let v = m["mic"] as? Bool { mic.isHidden = !v; fit(animated: false) }
-        if let v = m["listening"] as? Bool { mic.tintColor = v ? tenthlegionAccent : .label; mic.setImage(UIImage(systemName: v ? "mic.fill" : "mic", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)), for: .normal) }
-        if let v = m["files"] as? [[String: Any]] { tray.show(v); settle(true) }
+        if let v = m["listening"] as? Bool { paintMic(v) }
+        if let v = m["files"] as? [[String: Any]] { files = v.count; tray.show(v); fit(animated: true); settle(true) }
         if let v = m["agents"] as? [String: Any] { strip.show(v, room: bounds.height); settle(true) }
         if let v = m["jump"] as? [String: Any] { showJump(v) }
         if let v = m["top"] as? [String: Any] { showTop(v) }
@@ -389,7 +483,8 @@ final class GlassChrome: UIView, UITextViewDelegate, UIGestureRecognizerDelegate
     }
 
     private func label(_ names: [String: String]) {
-        for (key, view) in ["menu": menu, "new": fresh, "incognito": incog, "attach": plus, "mic": mic, "send": send, "bottom": jump] as [String: UIView] {
+        self.names = names
+        for (key, view) in ["menu": menu, "new": fresh, "attach": plus, "mic": mic, "send": send, "bottom": jump] as [String: UIView] {
             if let name = names[key] { view.accessibilityLabel = name }
         }
     }
@@ -398,7 +493,6 @@ final class GlassChrome: UIView, UITextViewDelegate, UIGestureRecognizerDelegate
         if on { views.forEach { $0.isHidden = false; $0.alpha = 0 } }
         UIView.animate(withDuration: 0.18, animations: { views.forEach { $0.alpha = on ? 1 : 0 } }) { _ in
             if !on, views.first?.alpha == 0 { views.forEach { $0.isHidden = true } }
-            if !views.contains(self.jump) { self.standOnEdges() }
         }
     }
 
@@ -412,12 +506,20 @@ final class GlassChrome: UIView, UITextViewDelegate, UIGestureRecognizerDelegate
         reveal([jump], on)
     }
 
+    /// The private chat takes no files: there the box has the whole row, on the same two edges.
+    private func showPlus(_ on: Bool) {
+        plus.isHidden = !on
+        NSLayoutConstraint.deactivate([on ? alone : beside])
+        NSLayoutConstraint.activate([on ? beside : alone])
+        setNeedsLayout()
+    }
+
     private func showTop(_ v: [String: Any]) {
+        if let on = v["back"] as? Bool, on != back { back = on; menu.configuration?.image = GlassChrome.icon(on ? "chevron.left" : "line.3.horizontal", Size.icon) }
         if let s = v["title"] as? String { title.text = s }
         if let on = v["new"] as? Bool { fresh.isHidden = !on }
-        if let on = v["incognito"] as? Bool { incog.isHidden = !on }
         let on = v["on"] as? Bool ?? topShown
-        if on != topShown { topShown = on; reveal([head], on) }
+        if on != topShown { topShown = on; lightTop(); reveal([head], on) }
         name.isHidden = (title.text ?? "").isEmpty
         if let on = v["badge"] as? Bool { badge.isHidden = !on }
     }
@@ -435,6 +537,15 @@ final class GlassChrome: UIView, UITextViewDelegate, UIGestureRecognizerDelegate
         let curve = UICubicTimingParameters(controlPoint1: CGPoint(x: 0.2, y: 0.8), controlPoint2: CGPoint(x: 0.2, y: 1))
         let run = UIViewPropertyAnimator(duration: ms / 1000, timingParameters: curve)
         run.addAnimations(move)
+        run.addCompletion { [weak self] _ in      // iOS leaves the glass of plus up to half a point aside after the ride: put back in the same frame, it stands true
+            guard let self, x == 0, self.transform == .identity, !self.plus.isHidden else { return }
+            UIView.performWithoutAnimation {
+                self.plus.isHidden = true
+                self.lowGlass.layoutIfNeeded()
+                self.plus.isHidden = false
+                self.lowGlass.layoutIfNeeded()
+            }
+        }
         run.startAnimation()
     }
 
