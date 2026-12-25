@@ -32,7 +32,7 @@ SCHEMA = {"type": "object", "properties": {"matters": {"type": "array", "items":
         "probe": {"type": "object", "properties": {"kind": {"type": "string", "enum": ["visibility", "http", "file", "check"]},
                   "repo": STR, "want": STR, "url": STR, "contains": STR, "path": STR, "script": STR}, "required": ["kind"]}},
         "required": ["text"]}},
-    "void": {"type": "array", "items": INT}, "jobs": {"type": "array", "items": STR}, "due": STR},
+    "void": {"type": "array", "items": INT}, "jobs": {"type": "array", "items": STR}, "due": STR, "inner": {"type": "boolean"}},
     "required": ["item", "title", "said", "reqs", "jobs"]}},
     "ignored": {"type": "array", "items": STR}}, "required": ["matters", "ignored"]}
 
@@ -333,7 +333,7 @@ def place(ans, mine, rows, new, opened) -> set:
                 it = ledger.load(x["item"])
             else:
                 it = ledger.new(x.get("title") or said[0]["words"], said, reqs or [said[0]["words"]], jobs,
-                           due=x.get("due") if ledger.ts_of(x.get("due")) else None)
+                           due=x.get("due") if ledger.ts_of(x.get("due")) else None, inner=bool(x.get("inner")))
         except (ledger.LedgerError, IndexError):
             continue
         for want, ids, asked in waits:

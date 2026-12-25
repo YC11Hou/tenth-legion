@@ -48,7 +48,7 @@ from pathlib import Path
 
 from core import examtime, i18n, localtz, outlet, tokens
 
-from . import intake, ledger, planner, probes, promises, view
+from . import arrivals, intake, ledger, planner, probes, promises, view
 
 EVERY_S = float(os.environ.get("OVERSEER_EVERY_S") or 300)
 PUSH_ROUND, PLAN_ROUND = 2, 2        # agents started, next steps decided per round
@@ -127,6 +127,7 @@ ANSWERS = {"type": "object", "properties": {"reqs": {"type": "array", "items": {
     "n": {"type": "integer"}, "kind": {"type": "string", "enum": ["answer", "no_send", "work"]}, "answered": {"type": "boolean"},
     "asked": {"type": "string"}, "reply": {"type": "string"}, "shown": {"type": "string"}},
     "required": ["n", "kind", "answered", "asked", "reply", "shown"]}}}, "required": ["reqs"]}
+INNER_WIDE = 2                  # AI Legion's own improvements worked on at once
 ANSWER_ROUND = 12               # matters whose new replies are compared in one round
 ANSWER_S, ANSWER_N, ANSWER_ROWS, ANSWER_CHARS, ANSWER_MIN = 7200, 8, 40, 2500, 4      # replies read after each message of his
 TESTS = re.compile(r"(^|/)(tests?|fixtures|snapshots?)/|\.(lock|svg|png|jpe?g|pdf)$|(^|/)i18n/|\.md$")
@@ -417,7 +418,7 @@ def settle(d, it, jobs, ask, now) -> dict:
 
 def judge_request(it, job, todo) -> str:
     said = "\n".join(f"- {s['at'][5:16]} {s['words']}" for s in it["said"])
-    reqs = "\n".join(f"{r['n']}. ({r['state']}) {r['text']}" for r in todo)
+    reqs = "\n".join(f"{r['n']}. ({r['state']}) {ledger.asks(r)}" for r in todo)
     return i18n.t("prompts.overseer.judge_request", title=it["title"], said=said, reqs=reqs, job=job["id"],
                   result=(job.get("result") or "")[:4000], facts=facts(job)) \
         + (i18n.t("prompts.overseer.judge_settled") if any(r["state"] == "met" for r in todo) else "")
@@ -772,8 +773,8 @@ def nothing_sent(d, it, jobs, now) -> dict:
 # ---------------------------------------------------------------- 2. take up
 
 def held(d, job) -> bool:
-    """A step of JOB that pending.py holds comes back by itself."""
-    return job["id"] in view.held_ids(d)
+    """A step of JOB that pending.py holds comes back by itself (rule 29 there: not one that nothing will clear)."""
+    return bool(view.holds(d, [job]))
 
 
 def stuck_job(d, it, jobs):
@@ -834,6 +835,12 @@ def take_up(d, it, jobs, now, room) -> bool:
     return True
 
 
+def refused_steps(d, jobs, now) -> str:
+    """The steps of JOBS the agent fence refused, as a prohibition for the planner and for AI Legion's own run."""
+    rows = [x for x in d.pending.lapsed(d.STATE, [j["id"] for j in jobs], now) if d.pending.fenced(x)]
+    return "".join(i18n.t("prompts.overseer.fenced_step", step=x["step"], why=x.get("blocked_on")) for x in rows)
+
+
 def replan(d, it, jobs, ask, now, room) -> tuple:
     """(chat lines, True when an agent was started): the next step of a matter nobody is on (planner.py)."""
     a = acts(it["id"])
@@ -862,7 +869,12 @@ def replan(d, it, jobs, ask, now, room) -> tuple:
         return [], False
     act(it["id"], plan_after=now + planner.GAP_S)
     _round["plans"] += 1
-    p = planner.plan(d, it, jobs, ask, facts(max(jobs, key=planner.ended)) if jobs else "(none)", now)
+    lapsed = d.pending.lapsed(d.STATE, [j["id"] for j in jobs], now)
+    free = [x for x in lapsed if not d.pending.fenced(x)]
+    left = "".join(f"\nStep left over, nobody took it up: {x['step']} (it said: {x.get('blocked_on')})" for x in free) + refused_steps(d, jobs, now)
+    p = planner.plan(d, it, jobs, ask, (facts(max(jobs, key=planner.ended)) if jobs else "(none)") + left, now)
+    if p.get("action") in ("resume", "dispatch", "own"):
+        d.pending.hand_on(d.STATE, free, f"overseer {it['id']}")
     it = ledger.load(it["id"])
     return [], bool(p) and bool(planner.carry_out(d, it, p, jobs, origin_of(it, jobs) or WEB))
 
@@ -973,6 +985,7 @@ def own_step(d, it, now, jobs, run=None, checks_only=False) -> bool:
     nxt = {"what": p["text"]}
     job = jobs[0] if jobs else {}
     step = i18n.t("prompts.overseer.own_step", id=mid, next=nxt.get("what") or "-", detail=view.detail(d, mid)[:5000])
+    step += refused_steps(d, jobs, now)
     if ledger.trusted(it):
         step += i18n.t("prompts.overseer.own_trusted", said=ledger.trusted(it))
 
@@ -1141,6 +1154,21 @@ def notyet_rows(items, now) -> dict:
     return planned(wants, now) if wants else {}
 
 
+def inner_turn(every, now) -> set:
+    """The one or two of AI Legion's own improvements worked on now.
+ One keeps its place until it is closed or can only wait; the next is the one with an agent on it, then the nearest done."""
+    rows = {r["id"]: r for r in (ledger.read_json(ledger.home() / "index.json") or {}).get("rows") or []}
+    able = {it["id"]: it for it in every if it.get("inner") and not it.get("closed") and not ledger.notyet(it, now)
+            and (rows.get(it["id"]) or {}).get("status") not in ("wait", "him")}
+    was = ledger.meta().get("inner_on")
+    on = [i for i in was or [] if i in able][:INNER_WIDE]
+    near = lambda i: (not (rows.get(i) or {}).get("jobs"), sum(r["state"] == "open" for r in able[i]["reqs"]), able[i]["created"])     # noqa: E731
+    on += sorted((i for i in able if i not in on), key=near)[:INNER_WIDE - len(on)]
+    if on != was:
+        ledger.edit_meta(lambda m: m.update(inner_on=on))
+    return set(on)
+
+
 # ---------------------------------------------------------------- the round
 
 def owns(d, job) -> bool:
@@ -1220,6 +1248,13 @@ def tick(d, ask=None, now=None) -> list:
         rows = notyet_rows(every, now)
     except Exception:                               # noqa: BLE001 (an unreadable Timeline wakes nothing)
         rows = {}
+    try:
+        for mid in arrivals.look(d, every, now):    # a mail that answers what a matter waits for: planned this very round
+            act(mid, plan_after=0)
+        every = ledger.items()
+    except Exception as e:                          # noqa: BLE001 (an unreadable mailbox stops nothing)
+        ledger.edit_meta(lambda m: m.update(mail_error=f"{ledger.now_iso(now)} {type(e).__name__}: {e}"[:200]))
+    turn = inner_turn(every, now)
     for it in sorted(every, key=lambda x: (missed.get(x["id"], 0), x["id"] not in _round["late"], own_since(x))):
         _round["mid"] = it["id"]
         try:
@@ -1250,7 +1285,7 @@ def tick(d, ask=None, now=None) -> list:
                     reach_him(d, it, jobs, now)             # a payment / face / signature of his still reaches him
                     out += finish(d, it, jobs, now, ask)
                     continue
-                if not (fast and own_work(d, it, jobs)):     # the week's quota runs ahead of the clock (core/tokens.py)
+                if not (fast and own_work(d, it, jobs)) and (not it.get("inner") or it["id"] in turn):     # the week's quota runs ahead of the clock (core/tokens.py)
                     ready = [j for j in jobs if not ((j.get("liveness") or {}).get("lost") == "quota" and d.quota_closed(j, now))]     # a closed plan: no retry spent before its reset
                     on = not woke and take_up(d, it, ready, now, room)       # woken: planned afresh, never continued blindly
                     if not on and len(ready) == len(jobs):

@@ -892,6 +892,7 @@
   "ui.report.mailHint": "（想让我们看到那条回复，就把它写在这里。）",
   "ui.overseer.title": "你交代的事",
   "ui.overseer.nOpen": "没结束 {n}",
+  "ui.overseer.nSplit": "（你交代 {his}，内部改进 {inner}）",
   "ui.overseer.nHim": "等你 {n}",
   "ui.overseer.nStuck": "真积压 {n}",
   "ui.overseer.needsHim": "等你：{what}",

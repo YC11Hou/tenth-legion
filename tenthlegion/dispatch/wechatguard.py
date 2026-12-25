@@ -3,9 +3,12 @@
 import json
 import re
 import subprocess
+import sys
 import time
 from datetime import datetime
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from core import i18n  # noqa: E402 interface language (core/i18n.py)
 
 MATCHER = "Bash|mcp__wechat__.*|mcp__computer-use__.*|mcp__remote-devices__computer.*"
 READ = {"wechat_list_sessions", "wechat_get_messages", "wechat_get_image", "wechat_search", "wechat_current_chat"}
@@ -68,26 +71,74 @@ def action(tool, inp, cwd, fg):
 
 SEND = ("wechat_send_text", "wechat_send_file")
 ASK = re.compile(r"\u53d1|\u4f20|\u8f6c|\u544a\u8bc9|\u8ddf.{0,12}\u8bf4|\u56de\u590d|\u56de\u4e00?\u4e0b|\bsend\b|\bforward\b|\btell\b|\breply\b", re.I)
-NO = re.compile(r"\u522b|\u4e0d\u8981|\u4e0d\u7528|\u5148\u4e0d|\u52ff|\bdon'?t\b|\bdo not\b|\bnever\b", re.I)
 ASK_WINDOW = 1800
+RECENT = 3                  # in his newest messages naming the contact beside a send is enough; an older one must direct it there
+SHORT = 12                  # a stop this short is about what is under way
+FOLLOW_ON = 300             # further files of one order: this long after its first send
+BENIGN = re.compile(i18n.heard("patterns.wechatguard.benign"), re.I)   # holds a word of refusal, refuses nothing
+STOP = re.compile(i18n.heard("patterns.wechatguard.stop"), re.I)
+HOLD = re.compile(i18n.heard("patterns.wechatguard.hold"), re.I)       # said after an order: wait, or send elsewhere
+ORDER = re.compile(i18n.heard("patterns.wechatguard.order"), re.I)
+NAMED = re.compile(i18n.heard("patterns.wechatguard.named"), re.I)
+TO = i18n.heard("patterns.wechatguard.to")
 
 
-def matches(kind, inp, words, resolve):
+def stops(words, later=False):
+    """Whether WORDS refuse the send; LATER: said after the order, where a plain wait or another contact ends it too."""
+    left = BENIGN.sub(" ", words)
+    return bool(STOP.search(left) or later and HOLD.search(left))
+
+
+def order(words):
+    """Whether his words order a WeChat send (named: and say to whom), for a job that is handed them."""
+    return bool(ORDER.search(words)) and not stops(words)
+
+
+def named(words):
+    return bool(NAMED.search(words))
+
+
+def matches(kind, inp, words, resolve, direct=False):
     """His words name this recipient and ask for a send, and the tool's wxid is that contact's. Text and file are the
- assistant's to compose, as for any send he hands over. Never raw UI input."""
+ assistant's to compose, as for any send he hands over. DIRECT: the send must be directed at the name. Never raw UI input."""
     if kind not in SEND:
         return False
     who, wxid = inp.get("to"), inp.get("to_wxid")
     value = inp.get("text" if kind == "wechat_send_text" else "path")
     if not all(isinstance(s, str) and s.strip() for s in (who, wxid, value)):
         return False
-    return who.strip() in words and bool(ASK.search(words)) and not NO.search(words) and resolve(who.strip()) == wxid
+    who = who.strip()
+    if who not in words or stops(words) or not ASK.search(words):
+        return False
+    return (not direct or bool(re.search(TO.replace("{WHO}", re.escape(who)), words, re.I))) and resolve(who) == wxid
+
+
+def spent(wxid, since, now):
+    """Whether an order given at SINCE was carried out: a send to WXID went out after it, FOLLOW_ON ago or more."""
+    import sendguard
+    try:
+        sends = json.loads(sendguard.state_path().read_text())["sends"]
+    except FileNotFoundError:
+        return False
+    first = min((s["at"] for s in sends if s["rcpt"] == "wechat:" + str(wxid) and s["state"] == "sent" and s["at"] >= since), default=now)
+    return now - first >= FOLLOW_ON
 
 
 def room_of(key):
     """Conversation of a sessions.json key: c_<id> is its own room, every channel key of the main chat is home."""
     base = key.split("#")[0]
     return base if base.startswith("c_") else "home"
+
+
+def taken_back(words, origin, since):
+    """Whether he took back an order handed to a job: a stop in the conversation it came from, after he gave it (SINCE
+ when the chat log no longer has it). A long remark counts only when it speaks of sending."""
+    import livecheck
+    room = str((origin or {}).get("chat_id") or "")
+    room = room if room.startswith("c_") else "home"
+    said = [(at, " ".join(w.split())) for at, role, w, r in livecheck._rows() if role == "user" and r == room]
+    given = max((at for at, w in said if any(" ".join(x.split()) in w for x in words)), default=since)
+    return any(at > given and stops(w, later=True) and (len(w) <= SHORT or ASK.search(w) or WX.search(w)) for at, w in said)
 
 
 def quiet_since(fg):
@@ -100,8 +151,10 @@ def quiet_since(fg):
 
 
 def authorized(kind, payload, env, fg):
-    """A send he asked for: the chat lane's MCP send backed by his own recent message in that room, or an authorized
- pending duty whose grant names the recipient. Dispatched jobs, heartbeat steps and raw UI input never qualify."""
+    """A send he asked for: the chat lane's MCP send backed by his own message in that room, or an authorized pending
+ duty whose grant names the recipient. An order holds ASK_WINDOW, however much he says after it, until it is carried
+ out or he takes it back. Dispatched jobs,
+ heartbeat steps and raw UI input never qualify."""
     if kind not in SEND or env.get("DISPATCH_JOB"):
         return False
     import sendguard
@@ -116,6 +169,8 @@ def authorized(kind, payload, env, fg):
             return False
         job = json.loads((fg.STATE / (item["job"] + ".json")).read_text())
         grants = pending.authorized(item, job)
+        if taken_back(item.get("his_words") or [], job.get("origin"), pending.said_at(job, item.get("his_words") or [])):
+            return False
         return any(words in grants and matches(kind, inp, words + "\n" + (item.get("step") or ""), sendguard.contact_wxid)
                    for words in item.get("his_words") or [])
     sid = payload.get("session_id")
@@ -130,6 +185,7 @@ def authorized(kind, payload, env, fg):
     room, now = room_of(key), time.time()
     quiet = quiet_since(fg) if fg.by_words() else 0
     asks = [(at, words) for at, role, words, r in livecheck._rows() if r == room and role == "user" and 0 <= now - at <= ASK_WINDOW]
-    if not asks or NO.search(asks[-1][1]):
-        return False
-    return any(at > quiet and matches(kind, inp, words, sendguard.contact_wxid) for at, words in asks[-3:])
+    live = [(at, words, i >= len(asks) - RECENT) for i, (at, words) in enumerate(asks)
+            if at > quiet and not any(stops(w, later=True) for _, w in asks[i + 1:])]
+    return any(matches(kind, inp, words, sendguard.contact_wxid, direct=not recent)
+               and (recent or not spent(inp.get("to_wxid"), at, now)) for at, words, recent in live)

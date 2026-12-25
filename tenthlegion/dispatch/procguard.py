@@ -272,9 +272,19 @@ def acct_verdict(command):
         return None
 
 
-def verdict(command):
+def session_verdict(command, cwd=None):
+    """No other macOS user is logged in or switched to while he is in a test or an interview."""
+    try:
+        sys.path.insert(0, str(HERE))
+        import sessionguard
+        return sessionguard.verdict(command, cwd)
+    except Exception:                           # noqa: BLE001 (fail open)
+        return None
+
+
+def verdict(command, cwd=None):
     """None to allow, or the reason a Bash command is denied."""
-    other = phone_verdict(command) or settings_verdict(command) or browser_verdict(command) or look_verdict(command) or acct_verdict(command)
+    other = phone_verdict(command) or settings_verdict(command) or browser_verdict(command) or look_verdict(command) or acct_verdict(command) or session_verdict(command, cwd)
     if other:
         return other
     if not KILLERS.search(command):
@@ -338,7 +348,7 @@ def main():
     try:
         event = json.load(sys.stdin)
         command = str((event.get("tool_input") or {}).get("command") or "") if event.get("tool_name") == "Bash" else ""
-        reason = verdict(command) if command else None
+        reason = verdict(command, event.get("cwd")) if command else None
     except Exception as e:                      # noqa: BLE001 (fail open: never wedge an agent)
         print(f"tenthlegion procguard error (allowing): {e!r}", file=sys.stderr)
         return 0

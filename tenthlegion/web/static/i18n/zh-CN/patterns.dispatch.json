@@ -59,7 +59,7 @@
   "patterns.donecheck.generic": "^(任务|全部|所有|操作|流程)?(已)?(完成|成功)[!！。.]?$|^(success|completed|done)$",
   "patterns.donecheck.said": "(?:你|您)(?:自己)?说[^，。；\\n]{0,14}$",
   "patterns.donecheck.hedge": "(未|没|没有|不|尚未|还没|待|是否|能否|如果|若|要是|才算|再说|之前|以后|(?:你|您)(?:自己)?说)[^，。；\\n]{0,3}$",
-  "patterns.donecheck.loading": "加载中|正在加载|载入中|努力加载|拼命加载|请稍候|请稍等|loading|please wait",
+  "patterns.donecheck.loading": "加载中|正在加载|载入中|努力加载|拼命加载|请稍候|请稍等|(?<![a-z])loading(?![a-z])|please wait",
   "patterns.donecheck.pending": "待办|待完成|未完成|待提交|待处理|待签|待授权|待上传|未提交|未上传|未授权|未开始|去完成|去授权|去提交|去填写|立即授权|请继续完成|以下任务|需要(采集|提交|完成|填写|上传)|请点击任务|待采集|进行中|请尽快",
   "patterns.draftcheck.prefix": "答复|回复|转发|re|fw|fwd|aw",
   "patterns.draftcheck.quote": "在 ?.{4,120}写道[:：]|发件人[:：]|On .{4,200}wrote:|From:\\s",
@@ -263,6 +263,7 @@
   "patterns.pending.still_not": "仍未",
   "patterns.pending.waits_on_him": "(等待?|需要?|要|待|由|请|只有|只能由?|得由)\\s*(<NAME_RX>|用户本人|本人|用户(?![名信]))",
   "patterns.pending.when": "\\d{1,2}\\s*[/-]\\s*\\d{1,2}|\\d{1,2}\\s*[:：]\\s*\\d{2}|\\d{4}\\s*年|\\d{1,2}\\s*月|日期|时间点|工作日|周[一二三四五六日末]|下周|下个?月|明年|届时|到时|公布|发布|公示|公告|出炉|放榜|官网|间隔",
+  "patterns.pending.fenced": "围栏|主会话|对.{0,12}agent.{0,12}只读|只读.{0,12}agent|Operation not permitted|outside the (?:agent )?fence|main session",
   "patterns.pending.choice": "是否|要不要|同意|拍板|决定|选择|选哪|哪(?:个|种|一)|还是",
   "patterns.pending.his_fact": "(?:你|他|<NAME_RX>|本人)[^，。；？\\n]{0,8}(?:名下|手上|手里|身边|家里|有没有|有无|记得|做完了?吗|完成了?吗)|(?:什么时候|何时|几点|哪天)[^，。；\\n]{0,8}(?:方便|有空|到|回)|是多少|验证码|密码",
   "patterns.pending.waits_choice": "(?:等待?|待|需要?|由)\\s*(?:<NAME_RX>|你|他|用户|本人)[^，。；\\n]{0,8}(?:决定|同意|拍板|选|定夺|点头|确认|答复|回答)|(?:等你定|等他定|待定夺)",
@@ -398,5 +399,12 @@
   "patterns.acctguard.flow_url": "zhaohui|forget[_-]?pwd|reset[_-]?pwd|findpwd|find[_-]?password|modify[_-]?pwd|change[_-]?pwd|找回密码|重置密码|忘记密码|修改密码",
   "patterns.acctguard.flow_act": "发送重置|重置密码|忘记密码|找回密码|修改密码|设置新密码|更改密码|确认修改|关闭(?:两步|二次|双重)验证|解绑(?:手机|邮箱|身份验证器)|reset\\s+pwd",
   "patterns.acctguard.reset_mail": "重置密码|找回密码|修改密码|密码重置",
-  "patterns.acctguard.negated": "(?:不要|别|不准|不许|禁止|不得|不能|不可以|以后不)[^，,。；;\\n]{0,6}(?:重置|改|修改|更改|换|动)|\\b(?:don'?t|do not|never|stop)\\b[^,.;\\n]{0,16}\\b(?:reset|change)"
+  "patterns.acctguard.negated": "(?:不要|别|不准|不许|禁止|不得|不能|不可以|以后不)[^，,。；;\\n]{0,6}(?:重置|改|修改|更改|换|动)|\\b(?:don'?t|do not|never|stop)\\b[^,.;\\n]{0,16}\\b(?:reset|change)",
+  "patterns.wechatguard.benign": "特别|分别|区别|级别|类别|性别|告别|个别|识别|差别|别的|别人|别处|要不要|不要紧|(?:别|不要|勿|不能|不许|不准)(?:再|给我|又)?(?:发|弄|搞|传|送)(?:错|混|漏|重复)(?:了|人|东西|地方|对象|文件|号)*|(?:别|不要|不用|不必)(?:再|老|来|一直|都)*(?:问|找我|等(?!等)|告诉|担心|重复|重新?说|忘|漏|拖|磨|太?慢|[这那]么慢|废话)",
+  "patterns.wechatguard.stop": "别|不要|不用|先不|勿|不必|(?<![还么])不发|不能发|不许|不准|暂停|暂不|撤回|发错了|(?:等会儿?|待会儿?|过会儿?|晚点|回头|明天|等等|等一?下)再发|\\b(?:don'?t|do not|never)\\b",
+  "patterns.wechatguard.hold": "(?:^|[，,。！!？?；;\\s])(?:你|那|先|哎|诶|欸|呃|嗯|啊)*(?:等等|等一?下|等会儿?|等我|慢着|且慢|停(?!车|电|机))|先停|停一?下|停掉|停止|取消|算了|先(?:给|让|拿给|发给)我|我(?:先|再)(?:看|确认|检查)|(?:改|换成?|还是)(?:发|传)|\\b(?:stop|wait|hold|cancel|instead)\\b",
+  "patterns.wechatguard.order": "(?:发|传|送)(?![了过的来票现生])[^，,。！!？?；;\\n]{0,16}?(?:微信(?!\\s*(?:微信|文件传输助手))|文件传输助手|filehelper)(?!\\s*[了的])|微信[^，,。！!？?；;\\n]{0,8}?(?:发|传|送)(?:到|给|过去)|\\b(?:send|forward)\\b[^.;!?\\n]{0,60}\\bwechat\\b|\\bwechat\\s+(?:it|this|that|the)\\b",
+  "patterns.wechatguard.named": "文件传输助手|filehelper|给(?!我)\\S|\\bto\\s+(?!me\\b|my\\b|wechat\\b)\\w|\\bwechat\\s+(?:it|this|that|the\\s+\\w+)\\s+to\\b",
+  "patterns.wechatguard.to": "(?:发|传|送)(?![了过的来票现生])[^，,。！!？?；;\\n]{0,16}?{WHO}(?!\\s*[了过的])|(?:给|跟|和|向)[^，,。！!？?；;\\n]{0,4}{WHO}[^，,。！!？?；;\\n]{0,16}?(?:发|传|说|讲|回)(?![了过的来票现生])|(?:告诉|通知|回复|回一?下)(?![了过])[^，,。！!？?；;\\n]{0,4}{WHO}|\\b(?:send|forward|tell|reply|message|text)\\b[^.;!?\\n]{0,60}?{WHO}",
+  "patterns.wechatguard.gate": "闸门|权限|拒绝|拦|不能发|无法发|发不|派单 ?agent|主会话|(?:Tenth ?Legion|AI ?Legion|AI ?军团)"
 }

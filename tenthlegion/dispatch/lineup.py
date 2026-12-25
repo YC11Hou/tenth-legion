@@ -4,8 +4,8 @@
 the line went by priority and age only, so a job one
 requirement short of closing its matter waited behind new work. The order now:
  1. Ahead of all, as before: he waits on it at hand, never-freeze jobs, what he handed over himself, projects marked high.
- He waits on it at hand first, then what he handed over in the last half hour and has not begun (governor.fresh,
- M0195: mcps stood ninth behind urgent work from 01:00-10:33), then the rest.
+ He waits on it at hand first, then what he handed over in the last half hour and is short or has not begun, the short one
+ first (governor.hand, quick, fresh; M0195: mcps stood ninth behind urgent work from 01:00-10:33, c811, 15 min of work, behind work of hours), then the rest.
  2. The rest by stage of the matter: closing (nothing open, only checking left; or one requirement open with three
  made) -> half (something made, or this job has begun) -> new. AI Legion's own work stands half a stage lower.
  3. Waiting counts: a stage is worth STEP_S of it. The key is `created + stages x STEP_S`, a fixed moment, so nobody
@@ -93,7 +93,7 @@ def order(jobs, lead, held) -> dict:
         row, at = _matter(j, rows, of), _created(j)
         s = stage(j, row)
         kind = URGENT if tier <= 0 else HIGH if tier == 1 else IDLE if tier >= 4 else REST
-        due = at + (s + (tier == 3) / 2) * STEP_S
+        due = at + (s + (tier == 3 or bool(row and row.get("inner"))) / 2) * STEP_S
         out[j["id"]] = {"key": (hand, pin, kind, due, j["created"], j["id"]), "stage": s, "kind": kind, "row": row, "after": 0, "since": at}
         groups.setdefault(row["id"] if row else j["id"], []).append(j)
     for js in groups.values():

@@ -24,6 +24,7 @@ Python 3.9 compatible.
 from __future__ import annotations
 
 import codecs
+import contextlib
 import fcntl
 import functools
 import json
@@ -362,7 +363,8 @@ class Pty:
         if self.recording:
             self.out.write(size_mark(cols, rows))
             self.out.flush()
-        fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+        with contextlib.suppress(OSError):            # closed since: the loop sees it at its next pump
+            fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
     def stop_recording(self):
         """End the recording at the job's end, before the TUI is stopped: its exit leaves the alternate screen and
@@ -374,15 +376,40 @@ class Pty:
         out, self.fresh = bytes(self.fresh), bytearray()
         return out
 
-    def press(self, keys: bytes):
-        """Send raw KEYS (an answer to a dialog: Enter, Esc), as a person pressing them."""
-        os.write(self.fd, keys)
+    def send(self, data: bytes) -> bool:
+        """Write DATA piece by piece, reading what the terminal prints meanwhile; False once it has closed, never an
+ exception (5e67: OSError 5 on a session the governor had just ended took the worker down)."""
+        while data:
+            if self.closed or not self.alive():
+                return False
+            try:
+                if select.select([], [self.fd], [], 0.5)[1]:
+                    os.set_blocking(self.fd, False)      # a frozen reader takes only part of a long message
+                    try:
+                        data = data[os.write(self.fd, data[:512]):]
+                    finally:
+                        os.set_blocking(self.fd, True)
+            except BlockingIOError:
+                time.sleep(0.05)
+            except OSError:
+                self.pump(0)                             # its last words are still there to be read
+                self.closed = True
+                return False
+            if select.select([self.fd], [], [], 0)[0]:
+                self.pump(0)
+        return True
 
-    def type(self, text):
-        """Send TEXT as one pasted message and submit it, as when someone pastes into the prompt and presses Enter."""
-        os.write(self.fd, b"\x1b[200~" + text.encode("utf-8") + b"\x1b[201~")
+    def press(self, keys: bytes) -> bool:
+        """Send raw KEYS (an answer to a dialog: Enter, Esc), as a person pressing them; False on a closed terminal."""
+        return self.send(keys)
+
+    def type(self, text) -> bool:
+        """Send TEXT as one pasted message and submit it, as when someone pastes into the prompt and presses Enter.
+ False when the terminal closed before all of it was in."""
+        if not self.send(b"\x1b[200~" + text.encode("utf-8") + b"\x1b[201~"):
+            return False
         time.sleep(0.5)
-        os.write(self.fd, b"\r")
+        return self.send(b"\r")
 
     def quit(self, wait=8.0) -> bool:
         """Leave Claude Code the way a person does (Ctrl-C twice; a third if the first only interrupted a turn), so it

@@ -239,6 +239,16 @@ def by_words(now=None) -> dict:
     return st if st["source"] == "words" else {}
 
 
+def exam_now() -> dict:
+    """status while he is in a test or an interview that nobody closed the gate for (his words or his Timeline row alone)."""
+    try:
+        from core import examtime
+        exam = examtime.silence()
+    except Exception:                                # noqa: BLE001 (never wedge a caller)
+        exam = {}
+    return {"closed": True, "source": "exam", "why": i18n.t("server.gov.exam_hold", why=exam.get("why") or "")} if exam else {}
+
+
 def _heredocs(cmd):
     """(CMD with each heredoc replaced by a word HEREDOC<n>, its bodies)."""
     out, bodies, lines, i = [], [], cmd.split("\n"), 0
@@ -454,7 +464,7 @@ def lift(d, governor, job_id, why) -> dict:
     """End JOB's gate pause now if it is exempt (or WHY is an explicit allow); returns the job as it now stands."""
     job = d.read_job(job_id)
     p = job.get("paused") or {}
-    if p.get("gate") and (why == "front allow" or (not p.get("hand") and exempt(job))):
+    if p.get("gate") and (why == "front allow" or not p.get("session") and not p.get("hand") and exempt(job)):
         job = governor.resume(d, job, i18n.t("server.frontgate.lifted", why=why))
     return job
 
@@ -471,6 +481,9 @@ def check(env) -> dict:
         job = d.read_job(jid) if jid else {}
     except Exception:                                # noqa: BLE001 (unknown job: judged like any caller)
         job = {}
+    exam = exam_now()
+    if exam and not asked_since(job):
+        return exam
     if job and exempt(job):
         return {"closed": False, "source": None, "why": i18n.t("server.frontgate.exempt", jid=jid)}
     try:
@@ -508,7 +521,10 @@ def hook(raw, env=None, poll=POLL) -> int:
         return 0
     if not jid:
         return 0
-    shut = by_words()
+    if payload.get("tool_name") == "Bash" and another_session(jid, (payload.get("tool_input") or {}).get("command") or "",
+                                                              payload.get("cwd") or "", poll):
+        return 0
+    shut = by_words() or exam_now()
     what = grabs(payload.get("tool_name"), {"cwd": payload.get("cwd"), **(payload.get("tool_input") or {})}, strict=bool(shut))
     if not what:
         return 0
@@ -551,7 +567,7 @@ def hook(raw, env=None, poll=POLL) -> int:
         if job["status"] not in d.LIVE:
             return 0
         p = job.get("paused") or {}
-        shut = by_words()
+        shut = by_words() or exam_now()
         if shut and not asked_since(job):            # his words came while this call waited at his ◐ row
             if p.get("since_ts") == mine["since_ts"]:
                 governor.resume(d, job, i18n.t("server.frontgate.denied_resume"))
@@ -568,6 +584,43 @@ def hook(raw, env=None, poll=POLL) -> int:
             governor.resume(d, job, i18n.t("server.frontgate.open_resume"))
             _out(i18n.t("server.frontgate.hook_open", what=what))
             return 0
+
+
+def another_session(jid, cmd, cwd, poll=POLL) -> bool:
+    """CMD touches another macOS user's session (sessionguard.py): denied in his test or interview, else it waits, the job
+ paused, until he is not at the Mac, urgent jobs too. False = no such command: the usual rules decide."""
+    import sessionguard
+    from core import examtime
+    hit = sessionguard.what(cmd, cwd)
+    if not hit:
+        return False
+    import dispatch as d
+    import governor
+    mine = None
+    while True:
+        job, exam = d.read_job(jid), examtime.silence()
+        if job["status"] not in d.LIVE:
+            return True
+        p = job.get("paused") or {}
+        if exam:
+            if mine and p.get("since_ts") == mine["since_ts"]:       # nothing left to wait for him with: afterwards by room
+                governor._mark(d, jid, paused={**p, "manual": False, "gate": False, "session": False})
+            _say_no(sessionguard.denial(hit, exam))
+            return True
+        why = "" if job.get("front") else sessionguard.busy()          # `front allow`: his words for this very job
+        if not why or mine and p.get("since_ts") != mine["since_ts"]:
+            if p.get("session"):
+                governor.resume(d, job, i18n.t("server.frontgate.open_resume"))
+            return True
+        if not p:
+            mine = dict(gate_record(i18n.t("server.frontgate.other_session"), why), session=True)
+            governor._mark(d, jid, paused=mine)
+        time.sleep(poll)
+
+
+def _say_no(reason):
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                             "permissionDecisionReason": reason}}, ensure_ascii=False))
 
 
 def main(argv) -> int:

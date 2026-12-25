@@ -174,6 +174,15 @@ job on its own turn; the step one job could not finish and another job unblocked
 27. Our own code going live is AI Legion's main session's: main_review, run
  by takeover before anything is recorded for him, puts it on the ledger matter as `next` of who tenthlegion (read the
  diff, approve and hand in outside the fence), also when AI Legion's own step handed it back as `decided`.
+29. A wait is a wait only while something outside will clear it (six
+ matters stood as "waiting on external conditions" on steps AI Legion or an agent could do at once): real_wait tells the overseer whether an
+ open step still waits. It does not once its blocker only says who may run it (the fence, the main session), names a
+ time that has passed, or has stood for HOLD_MAX_S (rule 11: within the day). The overseer then plans the matter afresh,
+ is shown the step (lapsed), and hand_on closes it, so it is never done twice. A step the fence refused is no wait
+ either, but it stays held and no other route runs it: AI Legion's own run outside the fence is told to leave it alone.
+28. A WeChat send he ordered always has a sender: no agent may send, so leftovers
+ makes that step AI Legion's whoever the verdict gave it to, and capture adds it when the verdict left it out. It waits,
+ untried, while his words close the screen, and is off once he takes it back.
 
 Python 3.9 compatible (imported by the AI Legion service).
 """
@@ -204,11 +213,13 @@ import outward
 import remindcheck
 import selfdo
 import tripjob
+import wechatguard
 from blocked import localtz  # the user's local zone (core/localtz.py), one import path
 from core import outlet  # what each line is for him, said where it is written
 from blocked import i18n, owner  # interface language (core/i18n.py) of the chat lines
 
 TZ = localtz.STORE
+HOLD_MAX_S = 24 * 3600         # rule 29
 MAX_TRIES = int(os.environ.get("PENDING_MAX_TRIES") or 2)
 RETRY_SEC = 300             # a failed unblock check is retried at most this often (the judge may be down)
 REMIND_LIST = localtz.setting("reminders_list", "AI Legion")   # the Reminders list (config `reminders_list`)
@@ -233,6 +244,8 @@ OUTSIDE = re.compile(i18n.pattern("patterns.pending.outside"))
 NOT_OUTSIDE = re.compile(i18n.pattern("patterns.pending.not_outside"), re.I)
 # Rule 11: a blocker that is only a date / a later publication, and one that something will clear (tool, result, reply).
 WHEN = re.compile(i18n.pattern("patterns.pending.when"))
+FENCED = re.compile(i18n.pattern("patterns.pending.fenced"), re.I)      # rule 29: who may run it, no condition
+NAMED_TIME = re.compile(r"(20\d\d-\d\d-\d\d)(?:[ T](\d\d:\d\d))?")
 CLEARS = re.compile(i18n.pattern("patterns.pending.clears"), re.I)
 # Rule 11 onboarding papers: issued by the other side only at onboarding / formal signing, or onboarding itself.
 _PAPER = ("(?:" + i18n.pattern("patterns.pending.paper") + ")")
@@ -413,6 +426,42 @@ def time_only(x) -> bool:
     return bool(DATE_STEP.search(step)) and not CLEARS.search(step.split(i18n.pattern("patterns.pending.still_not"))[0])
 
 
+def real_wait(it, now=None) -> str:
+    """Rule 29: "queued" (it goes back by itself), "wait" (something outside it will clear it), "" (nobody will)."""
+    now, b = now or time.time(), it.get("blocked_on") or ""
+    if it.get("status") in ("resumed", "duty", "doing"):
+        return "queued"
+    if it.get("waits_answer") or it.get("depends_on") or gated(it):
+        return "wait"
+    if not b.strip():
+        return "queued"
+    if FENCED.search(b):
+        return ""
+    named = [stamp(f"{d[0]}T{d[1] or '23:59'}:00") for d in NAMED_TIME.findall(b)]
+    if named:                                       # its own time decides, however long ago it was held
+        return "wait" if max(named) > now else ""
+    born = stamp(it.get("created") or it.get("at") or "")
+    return "" if born and now - born > HOLD_MAX_S else "wait"
+
+
+def lapsed(state, jobs, now=None) -> list:
+    """Rule 29: the open steps of JOBS that nothing will clear any more."""
+    return [it for it in items(state, ("open",)) if set(jobs) & set([it.get("job")] + list(it.get("from_jobs") or []))
+            and not real_wait(it, now)]
+
+
+def fenced(it) -> bool:
+    """The fence refused this step; only a way approved for it may run it, never AI Legion itself in the agent's place."""
+    return bool(FENCED.search(it.get("blocked_on") or ""))
+
+
+def hand_on(state, rows, by) -> None:
+    """Rule 29: ROWS went into the overseer's next plan BY; closed here so that they never come back a second time."""
+    for it in rows:
+        it.update(status="dropped", closed=now_iso(), closed_by=by)
+        save(state, it)
+
+
 def external_wait(x) -> bool:
     """Rule 15: a step that waits on a reply or an act from someone outside (HR, a company, a landlord, support), not on
  the user (asked, rule 7) nor on another agent / job (held)."""
@@ -483,6 +532,18 @@ def his_words(job) -> list:
     return out
 
 
+def stamp(v) -> float:
+    at = _at(v)
+    return at.timestamp() if at else 0.0
+
+
+def said_at(job, words) -> float:
+    """When JOB was handed WORDS (record time), its start when no part of it holds them."""
+    parts = [(job.get("created"), job.get("prompt"))] + [(f.get("at"), f.get("text")) for f in job.get("followups") or []]
+    at = [_at(a) for a, text in parts if any(w in " ".join(str(text or "").split()) for w in words)] or [_at(job.get("created"))]
+    return max((a.timestamp() for a in at if a), default=0.0)
+
+
 def authorized(x, job) -> list:
     """Rule 16: his words that hand step X to AI Legion, when X names AI Legion as its doer, cites them, is not code work and
  waits on nothing of his; [] otherwise. A send rule 14 gates needs one of them to be an explicit instruction."""
@@ -491,8 +552,9 @@ def authorized(x, job) -> list:
         return []
     if not (TENTHLEGION_DOER.search(step) and CITES.search(step)):
         return []
-    words = [w for w in his_words(job or {}) if (ASSIGN.search(w) or outward.explicit(w)) and _shares(w, step)]
-    if words and outward.gated(step) and not any(outward.explicit(w) for w in words):
+    explicit = lambda w: outward.explicit(w) or wechatguard.order(w)
+    words = [w for w in his_words(job or {}) if (ASSIGN.search(w) or explicit(w)) and _shares(w, step)]
+    if words and outward.gated(step) and not any(explicit(w) for w in words):
         return []
     return words
 
@@ -729,6 +791,7 @@ def now_on(x, job=None) -> dict:
 def leftovers(job) -> list:
     """The leftover steps of a job's final verdict, normalised; [] when it left nothing (or was not judged). A step
  the verdict gave to an agent but that waits on the user himself is his (who=user)."""
+    import wechatduty
     rounds = (job.get("supervise") or {}).get("rounds") or []
     last, out = rounds[-1] if rounds else {}, []
     need = str(last.get("need") or "") if (job.get("supervise") or {}).get("verdict") == "need_user" else ""
@@ -740,7 +803,10 @@ def leftovers(job) -> list:
         it = {"step": step[:300], "who": x.get("who") if x.get("who") in ("user", "done", "tenthlegion") else "agent",
               "blocked_on": " ".join(str(x.get("blocked_on") or "").split())[:300],
               "question": " ".join(str(x.get("question") or "").split())[:300], "options": opts}
-        if selfdo.test_wait(it):            # rule 21: a test he would run is the agent's own
+        mine = wechatduty.claim(it, job)
+        if mine:                            # rule 28: his WeChat send is AI Legion's, never the agent's or his own
+            it.update(mine)
+        elif selfdo.test_wait(it):            # rule 21: a test he would run is the agent's own
             it.update(self_test(it))
         elif selfdo.OPTIONAL.search(it["step"]) and (it["who"] == "user" or waits_on_him(it)):
             it["who"] = "user"              # rule 24: whether to do an optional step at all is AI Legion's (takeover)
@@ -1052,6 +1118,11 @@ def capture(state, job, dispatcher=None) -> tuple:
             it.update(status="dropped", closed=now_iso(), closed_by="settled_parent")
             save(state, it)
         return touched, []
+    import wechatduty
+    send = wechatduty.owed(state, job, left)                     # rule 28: beside whatever else the verdict left
+    if send:
+        touched.append(new_item(state, job, send, "duty"))
+        lines.append(authorized_line(send))
     ok = job.get("status") == "done" and (job.get("supervise") or {}).get("verdict") in ("done", None)
     if len(held) == 1 and len(left) <= 1 and not (left and left[0]["who"] == "agent"
             and left[0].get("blocked_on") and held[0].get("blocked_on") == left[0]["blocked_on"]
@@ -1147,10 +1218,14 @@ def new_item(state, job, x, status) -> dict:
 def claim_duties(state) -> tuple:
     """Rule 9: the duty items to run now, marked "doing" (a cleared held duty included; a "doing" one whose run was
  lost is retried, stuck after MAX_TRIES). Returns (items to run, [(origin, chat line)] for the stuck)."""
+    import frontgate
+    import wechatduty
     run, out, now = [], [], time.time()
     for it in items(state, ("duty", "doing", "open")):
         if it["status"] == "open" and (it.get("who") != "tenthlegion" or it.get("blocked_on")) \
                 or it.get("kind") in ("entry", "schedule"):       # former rule 12 items: migrate makes them his reminder
+            continue
+        if it.get("kind") == "authorized" and wechatduty.ours(it) and frontgate.by_words():      # rule 28
             continue
         if it["status"] == "doing":
             try:

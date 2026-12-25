@@ -892,6 +892,7 @@
   "ui.report.mailHint": "(Describe the reply here if you want to share it.)",
   "ui.overseer.title": "Handed over",
   "ui.overseer.nOpen": "{n} open",
+  "ui.overseer.nSplit": " ({his} yours, {inner} own improvements)",
   "ui.overseer.nHim": "{n} waiting for you",
   "ui.overseer.nStuck": "{n} real backlog",
   "ui.overseer.needsHim": "Needs you: {what}",

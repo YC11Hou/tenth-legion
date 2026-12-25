@@ -239,7 +239,7 @@ def listen(now):
             if r["role"] != "tenthlegion" or r.get("nopush") or mine(r["text"]) or str(r["text"]).startswith(intake_noise()) or not (cue(r["text"]) or more):
                 continue
             slim = {k: r[k] for k in ("id", "role", "text", "ts", "conv") if k in r}
-            d["todo"].append({"row": dict(slim, rich=[m.get("caption") or m.get("name") for m in r.get("rich") or []], job=(r.get("job") or {}).get("id")), "n": 0, "next": 0})
+            d["todo"].append({"row": dict(slim, rich=[m.get("caption") or m.get("name") for m in r.get("rich") or []], files=names(r), job=(r.get("job") or {}).get("id")), "n": 0, "next": 0})
         d["seen"] = max([d["seen"]] + [r["ts"] for r in rows])
     edit(go)
 
@@ -250,8 +250,8 @@ def arrived(line, rows):
     for r in rows:
         if ledger.ts_of(line["ts"]) < r["said"]:    # what he had before the word is not the piece promised (as in land)
             continue
-        hit = next((p for p in places(r) if sha(p) and sha(p) in got and (p.parent == folder(r) or not mine(line["text"]))), None)
-        sent = next((x for x in r.get("shas") or [r.get("sha")] if x and x in got), "")
+        hit = next((p for p in places(r) if sha(p) and sha(p) in got and sha(p) != r.get("held") and (p.parent == folder(r) or not mine(line["text"]))), None)
+        sent = next((x for x in r.get("shas") or [r.get("sha")] if x and x in got and x != r.get("held")), "")     # held: its look sent it back
         if hit or sent:
             close(r["id"], line["id"], sha(hit) if hit else sent, line["ts"])
     if mine(line["text"]):
@@ -262,13 +262,13 @@ def arrived(line, rows):
         edit(go)
 
 
-def close(pid, msg="", sha_="", at=None, via="chat"):
+def close(pid, msg="", sha_="", at=None, via="chat", **proof):
     now = ledger.now_iso()
 
     def go(d):
         r = next((r for r in d["rows"] if r["id"] == pid and r["state"] in OPEN), None)
         if r:
-            r.update(state="sent", sent={"at": at or now, "msg": msg, "sha": sha_, "via": via})
+            r.update(state="sent", sent={"at": at or now, "msg": msg, "sha": sha_, "via": via, **proof})
     edit(go)
 
 
@@ -309,6 +309,8 @@ def understand(d, t, ask, now):
         record(d, row, p, now)
     for pid in ans.get("delivered") or []:
         r = next((r for r in ctx["open"] if r["id"] == pid), None)
+        if r and r["kind"] == "file" and ruled_out(d, r, row.get("job"), list(zip(map(str, row.get("rich") or []), row.get("files") or []))):
+            continue
         if r and (row.get("rich") or r["kind"] == "words"):
             close(pid, row["id"], at=row["ts"])
     for pid in ans.get("dropped") or []:
@@ -547,27 +549,146 @@ def given(job, p) -> bool:
     return p.name in {Path(x).name for x in inputs(task(job))}
 
 
+def stage_of(what) -> str:
+    """The checkpoint stage WHAT names, the last one named; '' when none."""
+    at = {s: max((m.end() for m in _p("stage_" + s).finditer(what)), default=0) for s in ("draft", "prerender", "final")}
+    best = max(at, key=at.get)
+    return best if at[best] else ""
+
+
+def subject(what) -> str:
+    """WHAT without its stage: two promises of one subject are versions of one piece."""
+    what = base(what)
+    for s in ("draft", "prerender", "final"):
+        what = _p("stage_" + s).sub(" ", what)
+    return what
+
+
+def chain_of(d, job) -> list:
+    """JOB and every job its session came from: the work a promise is bound to, whichever of them reports."""
+    out = []
+    for i in view.roots(d, job) if job else ():
+        try:
+            out.append(d.read_job(i))
+        except Exception:                           # noqa: BLE001 (a record that is gone proves nothing)
+            continue
+    return out
+
+
+def seen_by_look(d, chain) -> tuple:
+    """({content: highest stage that passed, "" when none did or it was sent back last}, whether this work is looked at)."""
+    cp, ids = d.checkpoint, {j["id"] for j in chain}
+    x = cp.index()
+    keys = {k for k, c in x["cards"].items() if ids & set(c["jobs"])}
+    out = {}
+    for c in x["rows"]:
+        if c["card"] not in keys or c["state"] == cp.OLD:
+            continue
+        films = [p for p in c["src"] if os.path.exists(p) and os.stat(p).st_mtime <= ledger.ts_of(c["at"]) + 1]     # overwritten since: not what was seen
+        for s in {sha(p) for p in [*c["images"], *films]} - {""}:
+            if c["state"] == cp.PASS:
+                out[s] = max(out.get(s) or c["stage"], c["stage"], key=cp.STAGES.index)
+            elif c["state"] == cp.BACK or not out.get(s):
+                out[s] = ""
+    return out, any(not x["cards"][k].get("off") for k in keys)
+
+
+def aside(what, words, name="") -> bool:
+    """A step's screenshot, a checking record or an index: shows that work was done, is not the piece."""
+    return Path(name).name.lower() in LISTS or any(Path(w).name.lower() in LISTS for w in words.split()) or any(
+        _p(k).search(words) and not _p(k).search(what) for k in ("inner", "process"))
+
+
+def ruled_out(d, r, job_id, files) -> bool:
+    """None of FILES ([caption, stored name]) can be R's piece, whatever they are called: each was sent back or never
+ passed in this work's looks, or stands aside."""
+    try:
+        seen = seen_by_look(d, chain_of(d, d.read_job(job_id)))[0] if job_id else {}
+    except Exception:                               # noqa: BLE001
+        seen = {}
+    return bool(files) and all(not seen[k] if (k := stored(n)) in seen else aside(r["what"], c, n) for c, n in files)
+
+
+def stored(name) -> str:
+    """The content a chat file is stored under (core/rich.py): what sha gives for the same bytes."""
+    return Path(str(name or "")).stem.replace("rich-", "")
+
+
+def proven(d, r, line, by, chain, others, old) -> dict | None:
+    """What of LINE, the report of BY, is R's piece, and why; None when nothing is. Proof is the content itself: it passed
+ this work's look at R's stage or a later one, or it is what the work was told to make, or the only file of the kind
+ promised. The name only decides between promises and speaks last. OLD holds what he had before the word."""
+    order, what = d.checkpoint.STAGES.index, base(r["what"])
+    rank = lambda x: order(stage_of(x["what"]) or "prerender")               # noqa: E731 (no stage named: more than a draft)
+    same = lambda x: like(subject(what), subject(x["what"])) >= 0.8          # noqa: E731
+    seen, looked_at = seen_by_look(d, chain)
+    ids = {j["id"] for j in chain}
+    beside = [x for x in others if x.get("job") and ids & {j["id"] for j in chain_of(d, leaf(d, x))}]
+    paths = {}
+    for p in re.findall(r"\]\(\s*<?(/[^)>\n]+?)>?\s*\)", by.get("result") or ""):
+        paths.setdefault(sha(p), p)
+    kinds = set(re.findall(EXTS, what.lower()))
+    files, why = [], []
+    for m in [m for m in line["rich"] if isinstance(m, dict) and stored(m.get("name")) not in old]:
+        key, ext = stored(m.get("name")), Path(str(m.get("name") or "")).suffix.lower()
+        p = Path(paths.get(key) or m["name"])
+        said = f"{m.get('caption') or ''} {p.stem if key in paths else ''}"
+        near = lambda x: like(base(x["what"]), said)                         # noqa: E731
+        if kinds and ext.lstrip(".") not in kinds:
+            continue
+        if key in seen:
+            stage = seen[key]
+            if not stage or order(stage) < rank(r) or any(rank(r) <= rank(x) <= order(stage) and not same(x) and near(x) >= near(r) for x in beside):
+                continue
+            why.append(f"look:{stage}")
+        else:
+            named = stage_of(said)
+            if (looked_at and (ext in PICS or ext.lstrip(".") in FILM) or aside(what, f"{said} {p.name}") or (by.get("supervise") or {}).get("verdict") == "unfinished"
+                    or named and order(named) < rank(r) or any(near(x) > max(near(r), FIT - 0.01) for x in others)):
+                continue
+            made = key in paths and (str(p) in r["files"] or any(str(p) in told_files(j) for j in chain)) and not given(by, p)
+            alone = not [x for x in beside if not same(x)]
+            only = bool(kinds) and sum(Path(str(x.get("name") or "")).suffix.lower() == ext for x in line["rich"] if isinstance(x, dict)) == 1
+            if like(what, str(m.get("caption") or "")) >= NEAR:     # a file name repeats its matter's title whatever it holds
+                why.append("name")
+            elif alone and (made or only):
+                why.append("path" if made else "kind")
+            elif alone and key in paths and ext in (*TEXT, ".pdf") and like(what, reads(p) or "") >= FIT:
+                why.append("content")
+            else:
+                continue
+        files.append(m["name"])
+    return {"files": files, "proof": " ".join(dict.fromkeys(why)), "job": by["id"]} if files else None
+
+
 def handed(d, r, job) -> bool:
-    """The work behind R has ended and its report, in R's conversation after the word, attaches the piece: kept by that
- line. An own piece still waiting to go out is sent by land as ever."""
-    if r["kind"] != "file" or not job or job["status"] != "done" or like(base(r["what"]), task(job)) < FIT or any(fresh(p, r["said"]) for p in inbox(r)):
+    """The work R is bound to, any job of its chain, has ended and its report in R's conversation after the word carries
+ the piece: kept by that line, its message and files on the record (four pictures that had passed as
+ C349, none named like the promise, and the finished work was started again). An own piece still waiting to go out is
+ sent by land as ever."""
+    if r["kind"] != "file" or not job or any(fresh(p, r["said"]) for p in inbox(r)):
         return False
     log = ledger.state_dir() / "web" / "chat.jsonl"
-    key = (job["id"], log.stat().st_size if log.exists() else 0)
+    key = (job["id"], job["status"], log.stat().st_size if log.exists() else 0, d.checkpoint.mark())
     if _looked.get(r["id"]) == key:
         return False
     _looked[r["id"]] = key
-    kinds = set(re.findall(EXTS, r["what"].lower()))
-    others = [x for x in rivals(r) if x["state"] in OPEN]
-    for line in ledger._lines(log):
-        if (line.get("job") or {}).get("id") != job["id"] or (line.get("conv") or "home") != r["chat"] or not line.get("rich") or ledger.ts_of(line["ts"]) < r["said"]:
+    chain = chain_of(d, job)
+    ended_ = {j["id"]: j for j in chain if j["status"] == "done" and ledger.ts_of(j.get("finished") or "") >= r["said"]}
+    if not ended_ or not any(f"promised/{r['id']}/" in task(j) or like(base(r["what"]), task(j)) >= FIT for j in chain):
+        return False
+    lines, rest = ledger._lines(log), rivals(r)
+    old = {stored(n) for x in lines if x.get("role") == "tenthlegion" and x.get("rich") and ledger.ts_of(x["ts"]) < r["said"] for n in names(x)}
+    for line in lines:
+        by = ended_.get((line.get("job") or {}).get("id"))
+        if not by or (line.get("conv") or "home") != r["chat"] or not line.get("rich") or ledger.ts_of(line["ts"]) < r["said"]:
             continue
-        for m in [m for m in line["rich"] if isinstance(m, dict)]:
-            said, ext = str(m.get("caption") or ""), Path(str(m.get("name") or "")).suffix.lower().lstrip(".")
-            near = like(base(r["what"]), said)
-            if near >= NEAR and (not kinds or ext in kinds) and not any(like(x["what"], said) > max(near, FIT - 0.01) for x in others):
-                close(r["id"], line["id"], Path(m["name"]).stem.replace("rich-", ""), line["ts"])
-                return True
+        shown_ = set(names(line))                   # one kept by these very files still claims them: the order of asking never decides
+        others = [x for x in rest if x["state"] in OPEN or shown_ & set((x.get("sent") or {}).get("files") or ())]
+        got = proven(d, r, line, by, chain, others, old)
+        if got:
+            close(r["id"], line["id"], stored(got["files"][0]), line["ts"], **got)
+            return True
     return False
 
 
@@ -1323,4 +1444,4 @@ def text(all_=False) -> str:
     """Every promise, newest last, for cli.py promises."""
     rows = [r for r in load()["rows"] if all_ or r["state"] in OPEN or time.time() - r["said"] < 86400]
     return "\n".join(f"{r['id']} {r['state']} {stamp(r['at'])} {r['what']} ({r['chat']}, {r.get('job') or '-'})" + (f" first {stamp(r['first'])}, moved {len(r['moves'])}x" if r["moves"] else "")
-                     + "".join(f"\n    {f}" for f in r["files"]) + (f"\n    sent {r['sent']['at'][11:16]} via {r['sent']['via']} {r['sent']['msg']}" if r.get("sent") else "") for r in rows) or "nothing promised"
+                     + "".join(f"\n    {f}" for f in r["files"]) + (f"\n    sent {r['sent']['at'][11:16]} via {r['sent']['via']} {r['sent']['msg']} {r['sent'].get('proof') or ''}".rstrip() if r.get("sent") else "") for r in rows) or "nothing promised"

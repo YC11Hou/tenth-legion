@@ -149,6 +149,21 @@ def held_ids(d) -> set:
             if not (p["status"] == "resumed" and p.get("resumed_as") in (p.get("from_jobs") or [])) for i in [p["job"]] + list(p.get("from_jobs") or [])}
 
 
+def holds(d, jobs, now=None) -> str:
+    """What the held steps of JOBS amount to (pending.py rule 29): "wait", "paused" (they come back by themselves) or ""."""
+    ids = {j["id"] for j in jobs}
+    got = {d.pending.real_wait(p, now) for p in d.pending.items(d.STATE, ("open", "resumed", "duty", "doing"))
+           if ids & set([p["job"]] + list(p.get("from_jobs") or []))
+           and not (p["status"] == "resumed" and p.get("resumed_as") in (p.get("from_jobs") or []))}
+    return "wait" if "wait" in got else "paused" if "queued" in got else ""
+
+
+def behind(it) -> bool:
+    """IT is AI Legion's own improvement and not one of the one or two being worked on now (keeper.inner_turn)."""
+    on = ledger.meta().get("inner_on") if it.get("inner") and not it.get("closed") else None
+    return on is not None and it["id"] not in on
+
+
 def leaves(d, it) -> list:
     """Latest record of every chain of matter IT, each chain once."""
     out = {}
@@ -160,6 +175,11 @@ def leaves(d, it) -> list:
 
 
 def status(d, it, table=None, jobs=None) -> str:
+    st = _status(d, it, table, jobs)
+    return "paused" if st in ("broken", "idle") and behind(it) else st      # in line behind the improvement in hand
+
+
+def _status(d, it, table=None, jobs=None) -> str:
     jobs = leaves(d, it) if jobs is None else jobs
     if it.get("closed"):
         return "check" if late_back(d, it, jobs) else "done"
@@ -180,10 +200,10 @@ def status(d, it, table=None, jobs=None) -> str:
     if any(uncompared(d, j, a) and j.get("notified") for j in jobs):
         return "check"
     last = max(jobs, key=lambda j: j.get("finished") or j["created"]) if jobs else None      # what an older chain left undone, a later one may have done
-    held = "open" in reqs and bool({j["id"] for j in jobs} & held_ids(d))
+    held = holds(d, jobs) if "open" in reqs else ""
     lined = "open" in reqs and any(line_on(d, j) for j in jobs)
     if last and "open" in reqs and job_state(d, last, table) == "broken" and not lined:
-        return "check" if last.get("notified") and uncompared(d, last, a) else "wait" if held else "broken"
+        return "check" if last.get("notified") and uncompared(d, last, a) else held or "broken"
     if plan.get("action") == "own" and not plan.get("ran"):     # AI Legion itself is on it, or will be in its turn
         return "doing" if plan.get("began") else "paused" if "open" in reqs else "verify"
     who = (it.get("next") or {}).get("who")
@@ -194,7 +214,7 @@ def status(d, it, table=None, jobs=None) -> str:
     if any(job_state(d, j, table) in (("done", "him") if ledger.trusted(it) else ("done",)) and j["id"] not in (a.get("judged") or []) for j in jobs):
         return "check"                              # just came back: the keeper compares it with his words next
     if held or lined:
-        return "wait"                               # a held step (dispatch/pending.py) or its line's next round comes by itself
+        return held or "paused"                     # a held step (dispatch/pending.py) or its line's next round comes by itself
     return "idle" if "open" in reqs else "verify" if "claimed" in reqs else "done"
 
 
@@ -212,7 +232,9 @@ def row(d, it, table=None) -> dict:
         nxt = {"who": "tenthlegion", "what": label(st)}
     elif nxt.get("who") == "him" and st != "him" and (it.get("plans") or [{}])[-1].get("action") == "told":
         nxt = dict(nxt, who="tenthlegion")
-    return {"id": it["id"], "title": it["title"], "status": st,
+    if st == "paused" and behind(it) and not any(j["status"] in d.LIVE for j in jobs):
+        nxt = {"who": "tenthlegion", "what": i18n.t("server.overseer.inner_line", ids=", ".join(ledger.meta().get("inner_on") or []) or "-")}
+    return {"id": it["id"], "title": it["title"], "status": st, **({"inner": True} if it.get("inner") else {}),
             "met": sum(r["state"] in ledger.SETTLED for r in it["reqs"]), "total": len(it["reqs"]),
             **({} if it.get("closed") else {"open": sum(q["state"] == "open" for q in it["reqs"]),      # dispatch/lineup.py
                                             "made": sum(q["state"] in ("met", "claimed") for q in it["reqs"])}),
@@ -270,6 +292,8 @@ def tally(rows, now=None) -> dict:
     n["stuck"] = n["backlog"] - n["late"]
     n["owed"] = n["verify"] + n["late"]
     n["open"] = n["backlog"] + n["doing"] + n["paused"] + n["wait"] + n["him"]
+    n["inner"] = sum(bool(r.get("inner")) and t in ("backlog", "doing", "paused", "wait", "him") for r, t in zip(rows, tiers))
+    n["his"] = n["open"] - n["inner"]
     return n
 
 
@@ -317,9 +341,14 @@ def line(r) -> str:
     return s
 
 
+def split(n) -> dict:
+    """Tally N with his matters and AI Legion's own improvements apart, also one written before they were."""
+    return {"his": n["open"], "inner": 0, **n}
+
+
 def head(rows, now=None, n=None) -> str:
     """The head line; N = the tally index.json already holds, so a message never counts again (and reads what MAINLINES reads)."""
-    return i18n.t("server.overseer.head", **(n or tally(rows, now)))
+    return i18n.t("server.overseer.head", **split(n or tally(rows, now)))
 
 
 def capped(head_text, lines, limit) -> str:
@@ -425,6 +454,8 @@ def detail(d, mid) -> str:
     out += ["", i18n.t("server.overseer.d_reqs")]
     for q in it["reqs"]:
         out.append(f"{q['n']}. [{i18n.t('server.overseer.req_' + q['state'])}] {q['text']}")
+        if q.get("measure"):
+            out.append("   " + i18n.t("server.overseer.d_measure", text=q["measure"]))
         p = q.get("proof")
         if p:
             out.append(f"   {p['at'][5:16].replace('T', ' ')} {p['how']} → {p['result']} ({p['ref']})")

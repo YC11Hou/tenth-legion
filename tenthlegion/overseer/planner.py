@@ -39,8 +39,8 @@ PLAN = {"type": "object", "properties": {
     "action": {"type": "string", "enum": ["resume", "dispatch", "own", "wait", "him"]}, "reqs": {"type": "array", "items": {"type": "integer"}},
     "method": {"type": "string"}, "why": {"type": "string"}, "next": {"type": "string"}, "text": {"type": "string"},
     "job": {"type": "string"}, "project": {"type": "string"}, "hours": {"type": "number"},
-    "options": {"type": "array", "items": {"type": "string"}}},
-    "required": ["action", "reqs", "method", "why", "next", "text"]}
+    "options": {"type": "array", "items": {"type": "string"}}, "waits_on": {"type": "string"}},
+    "required": ["action", "reqs", "method", "why", "next", "text", "waits_on"]}
 
 
 def ended(job) -> str:
@@ -171,7 +171,7 @@ def talk(now) -> str:
 
 def request(d, it, jobs, facts, now=None) -> str:
     said = "\n".join(f"- {s['at'][5:16].replace('T', ' ')} {s['words']}" for s in it["said"][-12:])
-    reqs = "\n".join(f"{r['n']}. ({r['state']}) {r['text']}" + (f"\n   proof: {r['proof']['how']} -> {r['proof']['result']} [{r['proof']['ref']}]" if r.get("proof") else "")
+    reqs = "\n".join(f"{r['n']}. ({r['state']}) {ledger.asks(r)}" + (f"\n   proof: {r['proof']['how']} -> {r['proof']['result']} [{r['proof']['ref']}]" if r.get("proof") else "")
                      for r in it["reqs"])
     rows = d.registry.active_projects()
     active = {p["name"] for p in rows}
@@ -200,7 +200,7 @@ def outward(d, text) -> bool:
 def task(it, p, n) -> str:
     """What the agent is handed: his words, what is missing, the planned step."""
     said = "\n".join(f"- {s['at'][5:16].replace('T', ' ')} {s['words']}" for s in it["said"][:1] + it["said"][1:][-5:])
-    left = "\n".join(f"{r['n']}. {r['text']}" + (f" ({r['proof']['result']})" if r.get("proof") and r["state"] == "open" else "")
+    left = "\n".join(f"{r['n']}. {ledger.asks(r)}" + (f" ({r['proof']['result']})" if r.get("proof") and r["state"] == "open" else "")
                      for r in it["reqs"] if r["state"] in ("open", "claimed"))
     return i18n.t("prompts.overseer.plan_task", id=it["id"], title=it["title"], said=said, left=left, step=p["text"],
                   method=p["method"], n=n)
@@ -219,6 +219,12 @@ def give_up(it, now) -> str:
     return i18n.t("server.overseer.stuck", title=it["title"], n=MAX_IDLE, left=left, tried=i18n.t("server.overseer.brief_join").join(tried))
 
 
+def groundless(d, p) -> bool:
+    """A wait that names nothing outside this house (an answer that leaves `waits_on` empty) and no running agent."""
+    return p.get("action") == "wait" and "waits_on" in p and not str(p["waits_on"] or "").strip() \
+        and not any(j["id"] == p.get("job") for j in d.live_jobs())
+
+
 def plan(d, it, jobs, ask, facts, now) -> dict:
     """Ask for the next step and write it down; returns the plan, {} when no usable answer came. A method already used
  without moving anything is refused once by name, then the plan is dropped until the next round."""
@@ -226,7 +232,12 @@ def plan(d, it, jobs, ask, facts, now) -> dict:
     body, p = request(d, it, jobs, facts, now), {}
     for again in ("", "refused"):
         p = ask(i18n.t("prompts.overseer.plan_system") +
-                "\nOnly dispatch or resume within a listed project's purpose. If none fits, dispatch to NEW:<slug>.", body + (i18n.t("prompts.overseer.plan_again", method=p["method"]) if again else ""), PLAN)
+                "\nOnly dispatch or resume within a listed project's purpose. If none fits, dispatch to NEW:<slug>.", body + ((i18n.t("prompts.overseer.plan_nowait") if groundless(d, p) else i18n.t("prompts.overseer.plan_again", method=p["method"])) if again else ""), PLAN)
+        if groundless(d, p):                        # nothing outside is waited for: a step to do, not a wait
+            if again:
+                p.update(action="own")
+                break
+            continue
         if p.get("action") in ("wait", "him", "own") or ledger.norm(p.get("method")) not in used:
             break
     else:
@@ -314,7 +325,7 @@ def carry_out(d, it, p, jobs, origin) -> str:
         if d.pending.archived(name):            # M0102's guard, kept as a backstop to target
             raise d.DispatchError(f"Archived project: {name}")
         if job:
-            r = d.follow(job["id"], text)
+            r = d.follow(job["id"], text, **({"own": True} if job.get("status") == "done" else {}))    # his round is over: this step is AI Legion's
             new = (r.get("continued") or r["job"])["id"]
         else:
             why = f"overseer {it['id']}: {p['method']}"

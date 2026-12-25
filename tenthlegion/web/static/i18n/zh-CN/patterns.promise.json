@@ -8,5 +8,9 @@
   "patterns.promise.read": "读|先看|对照|参考|参照|查阅|核对|依据|根据|详见|已有",
   "patterns.promise.put": "放(?:到|进|在|入)|存(?:到|进|成|为)|写(?!清|明)|做成|制作|合成|渲染|改|更新|输出|导出|生成|产出|保存|落(?:在|到)|交(?:到|付|回)|成品",
   "patterns.promise.inner": "验收|核验|核对|审稿|复核|台账|自测",
-  "patterns.promise.text": "文字稿|文稿|逐字稿|转写|转录|字幕|纪要|笔记|记录|稿子|文档|报告|清单"
+  "patterns.promise.text": "文字稿|文稿|逐字稿|转写|转录|字幕|纪要|笔记|记录|稿子|文档|报告|清单",
+  "patterns.promise.stage_draft": "分镜|首版|草稿|初稿|样片",
+  "patterns.promise.stage_prerender": "正式渲染|上线前",
+  "patterns.promise.stage_final": "成品|成片|终稿|定稿|正式版",
+  "patterns.promise.process": "过程|进度|核实|实测|比对|中间|步骤|读回|日志|被拦|核对页|证明|原文|索引|时间线|登录"
 }

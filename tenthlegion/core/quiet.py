@@ -48,7 +48,7 @@ PROCESS = ("server.gov.held_start", "server.gov.room", "server.gov.paused", "ser
            "server.standing.many_rounds", "server.tokens.hold", "server.tokens.worse", "server.remind.resurrected",
            "server.blocked.redeleted", "server.draft.gmail_again", "server.backlog.stalled",
            # 2026-12-21 sweep: what the governor, pending, later, checkpoints and the job panel say about their own work
-           "server.gov.overdue_line", "server.gov.heavy_line", "server.gov.unhold_line", "server.gov.requeued",
+           "server.gov.overdue_line", "server.gov.heavy_line", "server.gov.unhold_line", "server.gov.requeued", "server.gov.back_line",
            "server.gov.revoke_line", "server.gov.emergency_line", "server.gov.swollen", "server.gov.log_scan", "server.gov.front_line", "server.gov.gate_told",
            "server.governor.throttled", "server.governor.ended_frozen", "server.pending.same_question",
            "server.pending.decide", "server.pending.release", "server.pending.entrusted", "server.pending.authorized",

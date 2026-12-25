@@ -177,6 +177,8 @@
   "server.frontgate.keys": "simulated keyboard / mouse",
   "server.frontgate.lifted": "front gate released ({why})",
   "server.frontgate.not_busy": "<NAME> is not doing his own work at the Mac",
+  "server.frontgate.at_mac": "his screen is on and unlocked",
+  "server.frontgate.other_session": "logging in to or switching to another macOS user",
   "server.frontgate.open_app": "opening an app / file",
   "server.frontgate.open_browser": "opening a browser instance",
   "server.frontgate.open_default": "front released",

@@ -132,6 +132,7 @@ import patrol  # noqa: E402
 import approval  # noqa: E402 (permission approval: a permission dialog is shown on the web page and answered from there)
 import toolset  # noqa: E402 (MCP scoping: a job starts only the MCP servers its task needs)
 import waitguard  # noqa: E402 
+import eta  # noqa: E402 (how long a project's jobs take: a short one of his is finished first)
 import governor  # noqa: E402 (resource governor: agents are paused / held when this Mac is tight and resumed once it has room)
 import frontgate  # noqa: E402 
 import submodel  # noqa: E402 (no subagent on a small model: the hook, and the mod every claude loads, 12/22)
@@ -158,6 +159,7 @@ import donecheck  # noqa: E402 (completion check: a done claim needs a verified 
 import credguard  # noqa: E402 (account login: no dispatch asks an agent to try credentials; cyber safeguard)
 import accountswitch  # noqa: E402 (resume after account switch: an old account's session continues only across an explicitly mentioned switch)
 import twice  # noqa: E402 (one matter, one job: a second lane's dispatch or supplement of the same words is refused)
+import wechatduty  # noqa: E402 (who sends the WeChat message: never the agent; this is stated when the work is handed out, and AI Legion sends it after the work)
 import testskip  # noqa: E402 
 import standing  # noqa: E402 (standing dispatch: a project kept running all day as a dispatched agent, shown on the panel)
 import registry  # noqa: E402 (the routing table)
@@ -679,7 +681,8 @@ def recover_lost(job):
     if lv.get("lost") != why[0]:
         job = note_liveness(job["id"], lost=why[0])     # resume_text / notice_text name the reason from the tag
     n = lv.get("resumes", 0) + 1
-    nxt = follow(job["id"], liveness.resume_text(job, n))["continued"]
+    unsent = i18n.t("prompts.dispatch.lost_msgs", lost=job["unsent"]) if job.get("unsent") else ""
+    nxt = follow(job["id"], liveness.resume_text(job, n) + unsent)["continued"]
     if not nxt:
         return None
     nxt = note_liveness(nxt["id"], resumes=n, **{"from": job["id"]})
@@ -1081,6 +1084,7 @@ def submit(project_name, prompt, resume=None, cont=False, origin=None, new=None,
  load on top of what the task needs (toolset.py; "all" = no scoping). ALSO: why it is different work although its
  words were just handed to another job, which is otherwise refused (Duplicate)."""
     p = registry.require_active(project(project_name))
+    prompt += wechatduty.note(prompt, p["name"])            # no agent sends on WeChat: it is told who does
     if cont:
         resume = last_session(p["name"])
         if not resume:
@@ -1097,6 +1101,7 @@ def submit(project_name, prompt, resume=None, cont=False, origin=None, new=None,
     if decision and (also or "").strip():
         decision["also"] = also.strip()
     origin = origin or parent_origin()
+    est = eta.typical(p["name"], eta.durations(job_index()))
     with locked():              # looked up and created under one lock, or two lanes each see no job and both start one
         same = next((j["id"] for j in job_index() if resume and j["session"] == resume and j["project"] == p["name"]
                      and j["status"] in LIVE and not _gone(j)), None)
@@ -1117,10 +1122,13 @@ def submit(project_name, prompt, resume=None, cont=False, origin=None, new=None,
                    "notified": False, "pid": None, "claude_pid": None, "key": inbox.new_key(), "followups": [],
                    "decision": decision, "confine": confine, "mcp_extra": [m for m in mcp if m] or None}
             job.update(jobname.initial(prompt, before))
+            if est:
+                job["est"] = round(est)      # governor.quick: a short one of his is finished first
             if urgent:
                 job["urgent"] = True         # governor: starts even when tight, never auto-paused
             if asked:
-                job["asked"] = now_iso()     # he handed this over himself just now: governor.fresh starts it first
+                job["asked"] = asked if isinstance(asked, str) else now_iso()     # he handed this over himself, a stamp:
+                # when he did, carried by a continuation; governor.fresh starts it first
             if pins:
                 job.update(pins, urgent=True)   # governor.pin: never held or frozen (urgent / the user waits at hand / relief)
             prio = p.get("priority") or ("low" if Path(p["path"]).resolve() == WORKSPACE.resolve() else "normal")
@@ -1220,7 +1228,7 @@ def at_hand(job, text):
     return {"why": why, "at": now_iso()}
 
 
-def follow(job_id, text, origin=None, mcp=(), urgent=False, also=None, his=None) -> dict:
+def follow(job_id, text, origin=None, mcp=(), urgent=False, also=None, his=None, own=False) -> dict:
     """Hand a supplement or correction to the agent already on JOB. Live: into its inbox, delivered in order between
  its tool calls or as its next turn. Ended: its session continues as a new job. Returns {job, item | continued}.
  URGENT: the job is green-lit (governor.prioritize: urgent, a held or paused one
@@ -1228,7 +1236,9 @@ def follow(job_id, text, origin=None, mcp=(), urgent=False, also=None, his=None)
  job's question or say he is ready at hand (at_hand), the job is also pinned, never held or frozen; a
  continuation inherits its job's pins (governor.carried_pin). The very same text within minutes is not handed in twice:
  the earlier item comes back with `duplicate`. Other text on the same words of his seconds after another lane's, or
- the step a job was on when it was stopped by hand, is refused (Duplicate) unless ALSO says why (twice.py)."""
+ the step a job was on when it was stopped by hand, is refused (Duplicate) unless ALSO says why (twice.py).
+ A continuation of what he handed over is still his: it keeps `asked` with the time he said it (322d and
+ b9ca went on without it and stood 170 min in line). OWN: a new step AI Legion thought of itself, which does not inherit it."""
     if not text.strip():
         raise DispatchError("empty follow-up")
     job = read_job(job_id)
@@ -1238,6 +1248,7 @@ def follow(job_id, text, origin=None, mcp=(), urgent=False, also=None, his=None)
     asked = urgent if his is None else urgent and his     # his own words now, before a continuation inherits the mark; HIS False: an agent's --urgent
     with contextlib.suppress(Exception):             # these words turn a running job into visual work
         text += checkpoint.joined(job, text) if job["status"] in LIVE else ""
+    text += wechatduty.note(text, job["project"]) if job["status"] in LIVE else ""      # an ended job's goes on in submit
     with locked():
         job = read_job(job_id)
         live = job["status"] in LIVE
@@ -1252,12 +1263,12 @@ def follow(job_id, text, origin=None, mcp=(), urgent=False, also=None, his=None)
             write_job(job)
     if live:
         if urgent:
-            if asked and not job.get("asked"):
-                update_job(job_id, asked=now_iso())      # his own words to it just now: governor.his
+            if asked:      # his own words to it just now: governor.his; `named` = the last time (governor.named, his interview)
+                update_job(job_id, named=now_iso(), **({} if job.get("asked") else {"asked": now_iso()}))
             job = governor.prioritize(sys.modules[__name__], job_id, present=at_hand(job, text))
         return {"job": job, "item": had or item, "continued": None, "duplicate": bool(had)}
     if continued_to(job):     # already continued: the latest continuation owns the session now
-        return follow(continued_to(job), text, origin, mcp, urgent, also, his)
+        return follow(continued_to(job), text, origin, mcp, urgent, also, his, own)
     if not also and twice.stopped(words, job):
         raise Duplicate(i18n.t("server.dispatch.dup_stopped", id=job_id, reason=job["abort_reason"]), job_id)
     if job["status"] == "done":
@@ -1278,7 +1289,7 @@ def follow(job_id, text, origin=None, mcp=(), urgent=False, also=None, his=None)
         if top else None
     nxt = submit(job["project"], body, resume=resume, origin=origin or job.get("origin"), follows=job_id, also=also,
                  new=None if resume else i18n.t("server.dispatch.reopen", job_id=job_id), mcp=mcp, urgent=urgent,
-                 hold=hold, pins=carry, asked=asked)
+                 hold=hold, pins=carry, asked=asked or (not own and governor.his(job) and job["asked"]))
     with locked():
         job = read_job(job_id)
         item = inbox.add(job, text, origin, now_iso())
@@ -1604,6 +1615,7 @@ def work(job_id):
         env.update(agent_env(job))
         was = back if back.get("at") == "parked" else {}
         if not was:                                  # told to make way while the checklist was written
+            governor.hold_still(sys.modules[__name__], job_id)          # or his interview began meanwhile
             governor.wait_admitted(sys.modules[__name__], job_id, aside=lambda: step_aside(job_id, "ready"))
         if read_job(job_id)["status"] not in LIVE:
             return
@@ -1830,7 +1842,10 @@ def work_terminal(job_id, job, note, env, deadline, timed_out, live, switch=Fals
     def typed(text, *a, **k):   # remembered: what was typed into a tree frozen and then parked is typed again
         registry.check_job(job)  # A long-lived terminal can outlast its project.
         live["typed"] = (time.time(), text)
-        return typer(text, *a, **k)
+        sent = typer(text, *a, **k)
+        if not sent and not parked(job_id):      # closed under it: the loop below ends the round, the next one is told this
+            update_job(job_id, unsent=text)
+        return sent
     term.type = typed
     t0, st = time.time(), {"model": None, "text": "", "n": 0, "error": False}
     over, copied = accountswitch.Dialog(rows) if switch else None, None      # COPIED: when the copy was asked for (UTC)
@@ -2217,6 +2232,20 @@ def asked_now(flag=False) -> bool:
     return bool(flag) or (os.environ.get(CHAT_ENV) == "1" and not inbox.hook_job_id())
 
 
+def named_now(job_id, said):
+    """`resume` / `prio` during his test or interview: only on his own words since it began (read back from the chat log)."""
+    exam = governor.examtime.silence()
+    if not exam or governor.named(read_job(job_id), exam["start"]):
+        return
+    import livecheck
+    flat = lambda t: "".join(str(t or "").split())      # noqa: E731
+    if not (len(flat(said)) >= 4 and any(role == "user" and at >= exam["start"] and flat(said) in flat(text)
+                                         for at, role, text in livecheck.messages())):
+        raise DispatchError("he is in a test or an interview: nothing is resumed until it is over but a job he names himself "
+                            "(--said with his own words since it began, read back from the chat)")
+    update_job(job_id, named=now_iso())
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -2272,7 +2301,9 @@ def main():
     q.add_argument("--said", default="", help="allow, while his words close the gate: his own later words asking to open it")
     q = sub.add_parser("resume", help="resume a paused / held job now"); q.add_argument("job")
     q.add_argument("--auto", action="store_true", help="hand a manual pause to the governor: resume once there is room")
+    q.add_argument("--said", help=f"during a test or an interview: {owner.ref()}'s own words since it began that ask for this job")
     q = sub.add_parser("prio", help="green light: mark a job urgent and let it run now"); q.add_argument("job")
+    q.add_argument("--said", help="as for resume")
     q = sub.add_parser("restart"); q.add_argument("job"); q.add_argument("text", nargs="?", default=i18n.t("server.dispatch.restart_default"))
     q.add_argument("--origin")
     q = sub.add_parser("pending", help=i18n.t("server.dispatch.help_pending"))
@@ -2380,12 +2411,13 @@ def main():
             print(f"dispatched {j['id']} → {j['project']} ({j['cwd']}), session {j['session']}; "
                   f"the result is reported back to chat when it finishes")
             print(JOB_LINE + json.dumps({"id": j["id"], "project": j["project"], "seq": j["seq"]}, ensure_ascii=False))
-            busy = busy_note()
-            if busy:
-                print(busy)
+            for line in (busy_note(), wechatduty.heard(text, j["project"])):
+                if line:
+                    print(line)
         elif a.cmd in ("follow", "restart"):
-            r = (follow(a.job, handed_brief(a, follow=True), parse_origin(a.origin), a.mcp, asked_now(a.urgent), a.also, his=asked_now())
-                 if a.cmd == "follow" else restart(a.job, a.text, parse_origin(a.origin)))
+            text = handed_brief(a, follow=True) if a.cmd == "follow" else a.text
+            r = (follow(a.job, text, parse_origin(a.origin), a.mcp, asked_now(a.urgent), a.also, his=asked_now())
+                 if a.cmd == "follow" else restart(a.job, text, parse_origin(a.origin)))
             j, n = r["job"], r["item"]["n"]
             if r["continued"]:
                 c = r["continued"]
@@ -2400,6 +2432,8 @@ def main():
                     print(f"note: --mcp {' '.join(a.mcp)} not applied: a live job keeps the MCP set it started with")
                 print(FOLLOW_LINE + json.dumps({"id": j["id"], "project": j["project"], "seq": j.get("seq"), "n": n},
                                                ensure_ascii=False))
+            if a.cmd == "follow" and wechatduty.heard(text, j["project"]):
+                print(wechatduty.heard(text, j["project"]))
         elif a.cmd == "_inbox":
             inbox_hook()
         elif a.cmd == "_turn":
@@ -2418,6 +2452,8 @@ def main():
             print(f"{j['id']} {j['status']}")
         elif a.cmd in ("pause", "resume", "prio"):
             me = sys.modules[__name__]
+            if a.cmd == "prio" or a.cmd == "resume" and not a.auto:
+                named_now(a.job, a.said)
             try:
                 j = (governor.hold(me, a.job, a.reason, a.for_job, front=a.front) if a.cmd == "pause" else governor.prioritize(me, a.job, pressing=True)
                      if a.cmd == "prio" else governor.to_auto(me, a.job) if a.auto

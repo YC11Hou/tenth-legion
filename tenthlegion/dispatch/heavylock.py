@@ -17,6 +17,8 @@ locks lived in each checkout's own tests/private/deps, so a worktree never saw t
  owner's claude process ends), `release`, `status`, `mine` (exit 0 if this job holds it: waitguard rule 6),
  `bootable` (exit 0 if this process runs under the lock: tools/shims/xcrun, what a script boots out of the hook's sight).
 5. Whoever gets the lock finds every simulator slimmed (simslim.py): a stock boot starts ~200 processes at once.
+6. A frozen holder keeps nothing: the
+ governor ends its run when it pauses it, and the next waiter does so itself after FROZEN_LOOKS looks.
 Python 3.9 compatible (service python and the hooks).
 """
 from __future__ import annotations
@@ -58,6 +60,7 @@ NEED = 3 << 29                       # a booted simulator or an xcodebuild, byte
 GOV_WAIT_SEC = 600
 FG_WAIT_SEC = 100                    # `hold` waits this long in the foreground, then exits 75 (still queued)
 POLL = 2.0
+FROZEN_LOOKS = 10                    # looks in a row at a frozen holder, past the governor's next round, before a waiter ends its run
 
 
 def _alive(pid) -> bool:
@@ -268,7 +271,7 @@ def acquire(label, owner=None, pid=None, wait=None, say=None, lock=None, queue=N
     gate = gate or (_sim_gate if lock is None else _gov_ok)
     lock, queue, clear = lock or LOCK, queue or QUEUE, clear or _clear_sims
     ticket = _ticket(owner, label, pid, queue, est)
-    t0, said, last_gov, gov_ok = time.time(), set(), 0.0, False
+    t0, said, last_gov, gov_ok, still = time.time(), set(), 0.0, False, (0, 0)
 
     def once(m):
         if m not in said:
@@ -292,6 +295,14 @@ def acquire(label, owner=None, pid=None, wait=None, say=None, lock=None, queue=N
                     fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError:
                     fh.close()
+                    h = (holder(lock) if lock == LOCK else None) or {}      # the test lane is the governor's alone
+                    ice = h.get("pid") if h and stopped(h.get("pid")) else 0
+                    still = (ice, still[1] + 1 if ice and ice == still[0] else int(bool(ice)))
+                    if still[1] >= FROZEN_LOOKS:             # it cannot let go by itself
+                        once(f"heavylock: the holder {h.get('owner') or h.get('pid')} is frozen; its run is ended, the slot is yours")
+                        revoke(lock, f"frozen while {owner} waits")
+                        still = (0, 0)
+                        continue
                 else:
                     fh.seek(0)
                     prev = fh.read()

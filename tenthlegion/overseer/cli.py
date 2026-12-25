@@ -99,6 +99,8 @@ def main(argv=None):
     q.add_argument("--until", default=""); q.add_argument("--key", action="append", default=[])
     for name in ("close", "reopen"):
         q = sub.add_parser(name); q.add_argument("id"); q.add_argument("why")
+    q = sub.add_parser("inner"); q.add_argument("id"); q.add_argument("on", choices=("on", "off")); q.add_argument("why")
+    q = sub.add_parser("measure"); q.add_argument("id"); q.add_argument("n", type=int); q.add_argument("text")
     q = sub.add_parser("unlink"); q.add_argument("id"); q.add_argument("job"); q.add_argument("why")
     q = sub.add_parser("merge"); q.add_argument("id"); q.add_argument("into")
     for name in ("liked", "disliked"):
@@ -146,6 +148,10 @@ def main(argv=None):
             if a.until or a.key:
                 raise ledger.LedgerError("--until / --key go with notyet only")
             it = ledger.update(a.id, lambda x: x.update(next=None if a.who == "none" else {"who": a.who, "what": ledger._clip(a.what, 80)}), wake=True)
+        elif a.cmd == "inner":
+            it = ledger.inner(a.id, a.on == "on", a.why)
+        elif a.cmd == "measure":
+            it = ledger.measure(a.id, a.n, a.text)
         elif a.cmd == "close":
             it = ledger.close(a.id, a.why)
             keeper.tell(a.id, "done@" + it["closed"]["at"][:16], None)      # AI Legion closed it in a turn: it says so itself

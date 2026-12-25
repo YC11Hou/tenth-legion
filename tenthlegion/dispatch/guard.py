@@ -249,7 +249,7 @@ def verdict(event, dirs):
         command = str(inp.get("command") or "")
         sys.path.insert(0, str(HERE))
         import procguard
-        broad = procguard.verdict(command)
+        broad = procguard.verdict(command, event.get("cwd"))
         if broad:
             procguard.log_denial(command, broad)
             return broad

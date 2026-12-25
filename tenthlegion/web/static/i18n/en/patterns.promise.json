@@ -8,5 +8,9 @@
   "patterns.promise.read": "\\b(?:read|check(?:ed)? against|compare(?:d)? with|refer to|see|based on)\\b",
   "patterns.promise.put": "\\b(?:put|save|write|export|render|output|store|deliver|produce|make)\\b",
   "patterns.promise.inner": "\\b(?:acceptance|verification|review record|self-?test|ledger|tracker)\\b",
-  "patterns.promise.text": "\\b(?:transcripts?|subtitles?|captions?|notes|minutes|write-?ups?|texts?|reports?|lists?)\\b"
+  "patterns.promise.text": "\\b(?:transcripts?|subtitles?|captions?|notes|minutes|write-?ups?|texts?|reports?|lists?)\\b",
+  "patterns.promise.stage_draft": "\\b(?:storyboard|first version|(?:first |rough )?draft)\\b",
+  "patterns.promise.stage_prerender": "\\bbefore (?:the formal render|going live)\\b",
+  "patterns.promise.stage_final": "\\b(?:finished piece|final(?: version| cut)?)\\b",
+  "patterns.promise.process": "\\b(?:in progress|progress|step|verification|comparison|read-?back|logs?|blocked|proof|raw output|index|timeline|sign-?in)\\b"
 }

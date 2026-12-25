@@ -85,6 +85,14 @@ def _quantile(xs, q):
     return xs[lo] + (xs[min(lo + 1, len(xs) - 1)] - xs[lo]) * (i - lo)
 
 
+def typical(project, hist=None) -> float:
+    """Half of PROJECT's finished jobs took no longer than this (every project's while it has too few); 0 with no history."""
+    hist = hist or durations()
+    own = hist["by"].get(project, [])
+    pool = own if len(own) >= MIN_PROJECT else hist["all"]
+    return statistics.median(pool) if pool else 0.0
+
+
 def used_secs(rec, now=None) -> float:
     """Seconds REC's agent has really run: since its start (0 before it), minus every finished pause and the one now."""
     now = now or time.time()

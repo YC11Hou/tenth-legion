@@ -436,8 +436,33 @@ def _clip(text, n) -> str:
     return text if len(text) <= n else text[:n - 1] + "…"
 
 
+MEASURE_MAX = 200
+
+
 def req(n, text, state="open", proof=None, probe=None) -> dict:
     return {"n": n, "text": _clip(text, REQ_MAX), "state": state, "proof": proof or None, "probe": probe or None}
+
+
+def measure(mid, n, text) -> dict:
+    """Say when requirement N counts as done, in something finite that can be measured; its words stay his."""
+    def go(it):
+        r = next((r for r in it["reqs"] if r["n"] == n), None)
+        if not r or not str(text or "").strip():
+            raise LedgerError(f"{mid}: no requirement {n}, or an empty measure")
+        r["measure"] = _clip(text, MEASURE_MAX)
+    return update(mid, go, f"req {n} is done when: {_clip(text, 120)}")
+
+
+def asks(r) -> str:
+    """Requirement R as a model reads it: his words and, where they have no end of their own, when they count as done."""
+    return r["text"] + (f" [done when: {r['measure']}]" if r.get("measure") else "")
+
+
+def inner(mid, on, why) -> dict:
+    """Mark a matter as AI Legion improving itself (counted apart, one or two at a time), or take the mark off."""
+    if not str(why or "").strip():
+        raise LedgerError("say why it is, or is not, AI Legion's own improvement")
+    return update(mid, lambda it: it.update(inner=bool(on)), f"{'own improvement' if on else 'his matter'}: {why}")
 
 
 def said_row(msg, at, words) -> dict:
@@ -459,7 +484,7 @@ def _next_id() -> str:
     return f"M{n:04d}"
 
 
-def new(title, said, reqs, jobs=(), created=None, nxt=None, due=None, closed=None, why="") -> dict:
+def new(title, said, reqs, jobs=(), created=None, nxt=None, due=None, closed=None, why="", inner=False) -> dict:
     """Open a matter. REQS: texts or {text, state, proof, probe}; SAID: said_rows; JOBS: first job id of each chain."""
     with locked():
         rows = [r if isinstance(r, dict) else {"text": r} for r in reqs]
@@ -467,7 +492,7 @@ def new(title, said, reqs, jobs=(), created=None, nxt=None, due=None, closed=Non
               "created": created or (said[0]["at"] if said else now_iso()), "updated": now_iso(), "said": list(said),
               "reqs": [req(i, r.get("text"), r.get("state") or "open", r.get("proof"), r.get("probe"))
                        for i, r in enumerate(rows, 1)],
-              "jobs": list(dict.fromkeys(jobs)), "due": due, "next": nxt or None, "closed": closed, "log": []}
+              "jobs": list(dict.fromkeys(jobs)), "due": due, "next": nxt or None, "closed": closed, "log": [], **({"inner": True} if inner else {})}
         check(it)
         it["id"] = _next_id()
         note(it, why or "opened")

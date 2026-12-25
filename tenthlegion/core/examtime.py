@@ -6,6 +6,8 @@ One answer to "is he in a written test / an interview now", for every process: a
  1. nothing is pushed to his phone: link/notify.py, the Discord heartbeat channel and core/starve.py put what they would
  have pushed into one store on disk (hold), and link/notify.py sends it as ONE notification once it is over;
  2. no job of AI Legion's own starts (initiative.py, overseer/keeper.py engaged). His own messages are still answered.
+ 3. no dispatched job starts or goes on again but one he names meanwhile (governor.py 18), and no agent logs in to or
+ switches to another macOS user (sessionguard.py): in his interview, both happened. They ask silence.
 It starts
  1. on his words, at ChatWorker.put, so also in the middle of a running turn (patterns.exam.start);
  2. when AI Legion closes the front gate for a test (`dispatch.py front quiet --why`), or by `examtime.py start`;
@@ -83,6 +85,21 @@ def active(now=None) -> dict:
     """The running exam {start, until, why, by}, else {}. One small file read."""
     d = _read("exam.json")
     return d if _on(d, time.time() if now is None else now) else {}
+
+
+def silence(now=None) -> dict:
+    """active, or the front gate closed for a test / an interview that watch has not taken over yet (its next look, or no
+ service running). What may touch his Mac asks this one: governor.py (no job starts), sessionguard.py (no other login)."""
+    now, d = time.time() if now is None else now, _read("exam.json")
+    if _on(d, now):
+        return d
+    import frontgate
+    q = frontgate.read().get("quiet") or {}
+    since = q.get("since_ts") or 0
+    until = min(q.get("until_ts") or 0, since + 3600 * MAX_H)
+    if since > (d.get("ended") or 0) and now < until and is_exam(q.get("why")):
+        return {"start": since, "until": until, "why": str(q["why"])[:80], "by": "front quiet"}
+    return {}
 
 
 def _begin(d, now, why, by, hours=MAX_H, until=None):

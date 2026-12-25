@@ -22,7 +22,7 @@ def index() -> dict:
             rows.sort(key=lambda r: (r.get("closed") or {}).get("at") or r["updated"], reverse=True)
         out.append({"key": key, "rows": rows})
     n = view.tally(idx["rows"])                     # the same count as the head line and MAINLINES
-    return {"at": idx["at"], "abbr": localtz.abbr(), "groups": out, "open": n["open"], "backlog": n["backlog"]}
+    return {"at": idx["at"], "abbr": localtz.abbr(), "groups": out, "open": n["open"], "his": n["his"], "inner": n["inner"], "backlog": n["backlog"]}
 
 
 def matter(mid) -> dict:

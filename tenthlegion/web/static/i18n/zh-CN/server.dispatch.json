@@ -177,6 +177,8 @@
   "server.frontgate.keys": "键鼠模拟",
   "server.frontgate.lifted": "前台闸门放行（{why}）",
   "server.frontgate.not_busy": "<NAME> 没在 Mac 前做自己的事",
+  "server.frontgate.at_mac": "电脑屏幕还亮着，他可能在用",
+  "server.frontgate.other_session": "登录或切换别的 macOS 用户",
   "server.frontgate.open_app": "打开应用 / 文件",
   "server.frontgate.open_browser": "开浏览器实例",
   "server.frontgate.open_default": "放开前台",
