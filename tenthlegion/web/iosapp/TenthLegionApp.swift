@@ -16,11 +16,14 @@ private let simSession = UserDefaults.standard.string(forKey: "TenthLegionSimSes
 private let kbTraceTag = UserDefaults.standard.string(forKey: "TenthLegionKbTrace")
 // `-TenthLegionKbNoBar 1`: once the keyboard is up, its frame is announced again without the form bar, the fault test11 stages.
 private let kbNoBar = UserDefaults.standard.bool(forKey: "TenthLegionKbNoBar")
+// `-TenthLegionAskNotifications 1`: the system's permission prompt without a paired Mac (tests/33-native/homename.py).
+private let askNow = UserDefaults.standard.bool(forKey: "TenthLegionAskNotifications")
 #else
 private let simOrigin: URL? = nil
 private let simSession: String? = nil
 private let kbTraceTag: String? = nil
 private let kbNoBar = false
+private let askNow = false
 #endif
 private let kbTraceStart = Date()
 
@@ -55,13 +58,16 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         UNUserNotificationCenter.current().delegate = self
         KeepAlive.register()                    // before launch ends (BGTaskScheduler)
         if simOrigin != nil { return true }     // test server: no notification prompt over the screenshots
-        if !Front.on || LinkHub.shared.isPaired { Self.askNotifications() }     // App Store build: asked once paired, not over the welcome
+        if askNow || !Front.on || LinkHub.shared.isPaired { Self.askNotifications() }     // App Store build: asked once paired, not over the welcome
         return true
     }
 
     static func askNotifications() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
             guard granted else { return }
+            #if DEBUG
+            if askNow { Notice.rehearse() }
+            #endif
             DispatchQueue.main.async { UIApplication.shared.registerForRemoteNotifications() }
         }
     }

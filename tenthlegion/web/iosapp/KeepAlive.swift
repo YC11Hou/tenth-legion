@@ -223,7 +223,7 @@ enum LocalNotice {
                 return done(false, "denied")
             }
             let content = UNMutableNotificationContent()
-            content.title = p["title"] as? String ?? "AI Legion"
+            content.title = p["title"] as? String ?? L("native.notify.title")
             content.body = body
             content.sound = .default
             content.threadIdentifier = p["conv"] as? String ?? "home"

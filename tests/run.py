@@ -267,12 +267,19 @@ def machine_cap(idle=None):
     return max(1, MACHINE_MAX // 2) if idle is not None and idle < runlock.AWAY_MIN else MACHINE_MAX
 
 
-NIGHT_ENV = "TENTHLEGION_NIGHT_RUN"         # set by the 03:00-06:00 pass (tenthlegion/core/nightly.py): full width while he sleeps
+NIGHT_ENV = "TENTHLEGION_NIGHT_RUN"         # when the night pass's window ends (tenthlegion/core/nightly.py): full width until then, not into his morning
+
+
+def by_night() -> bool:
+    try:
+        return time.time() < float(os.environ.get(NIGHT_ENV) or 0)
+    except ValueError:
+        return False
 
 
 def past_total(snap) -> bool:
     """By day: the whole Mac asks for more memory than the governor's line."""
-    return not os.environ.get(NIGHT_ENV) and (snap.get("asked") or 0) > governor.DEMAND_FULL * snap.get("total", 0)
+    return not by_night() and (snap.get("asked") or 0) > governor.DEMAND_FULL * snap.get("total", 0)
 
 
 def admit(key, others, snap=None, waited=COOL_SEC):
@@ -625,7 +632,7 @@ def pace_tokens(stop, pace=None, every=1.0):
     pace, held = pace or governor.Pace(), {}
     dirs = [Path(os.environ[k]) for k in (common.TOKENS_ENV, PAGE_TOKENS_ENV) if os.environ.get(k)]
     while not stop.wait(every):
-        why = pace.room(0 if os.environ.get(NIGHT_ENV) else 1)[1]
+        why = pace.room(0 if by_night() else 1)[1]
         for d in dirs:
             mine, all_ = held.setdefault(d, []), sorted(d.glob("slot-*"))
             if not why:

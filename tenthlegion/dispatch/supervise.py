@@ -220,14 +220,18 @@ def judge_bin(default) -> str:
     return os.environ.get("DISPATCH_JUDGE_BIN") or default
 
 
-def _ask(claude, system, request, schema, timeout=JUDGE_TIMEOUT_S, model=JUDGE_MODEL, source="supervise") -> dict:
-    """One claude -p call with no tools, no CLAUDE.md, no memory; returns the structured answer and its cost."""
+def _ask(claude, system, request, schema, timeout=JUDGE_TIMEOUT_S, model=JUDGE_MODEL, source="supervise", effort="medium", quick=False) -> dict:
+    """One claude -p call with no tools, no CLAUDE.md, no memory; returns the structured answer and its cost. QUICK: someone waits
+ for it, so no side requests and no user settings, whose hooks run on the structured answer too (17 s -> 8 s)."""
     env = {k: v for k, v in os.environ.items()
            if not (k == "CLAUDECODE" or k.startswith("CLAUDE_CODE_") or k == "DISPATCH_JOB")}
     env.update(CLAUDE_CODE_DISABLE_CLAUDE_MDS="1", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1", **tokens.brief_env())
-    cmd = [claude, "-p", request, "--effort", "medium", "--model", model, "--tools", "", "--strict-mcp-config", "--system-prompt",
+    cmd = [claude, "-p", request, "--effort", effort, "--model", model, "--tools", "", "--strict-mcp-config", "--system-prompt",
            system, "--no-session-persistence", "--disable-slash-commands", "--output-format", "json",
            "--json-schema", json.dumps(schema)]
+    if quick:
+        env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
+        cmd += ["--setting-sources", ""]
     r = subprocess.run(cmd, cwd=desk(), env=env, stdin=subprocess.DEVNULL, capture_output=True,
                        text=True, timeout=timeout)
     data = json.loads(r.stdout.strip().splitlines()[-1])

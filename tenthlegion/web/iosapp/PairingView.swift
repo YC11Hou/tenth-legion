@@ -45,7 +45,7 @@ final class PairingController: UIViewController, AVCaptureMetadataOutputObjectsD
         cameraNote.translatesAutoresizingMaskIntoConstraints = false
         camera.addSubview(cameraNote)
 
-        field.placeholder = "tenthlegion-pair://v1?…"
+        field.placeholder = L("native.pair.link")
         field.borderStyle = .roundedRect
         field.autocapitalizationType = .none
         field.autocorrectionType = .no

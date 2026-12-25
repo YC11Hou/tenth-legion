@@ -21,7 +21,7 @@ const Call = (() => {
     box.className = "call";
     box.hidden = true;
     box.innerHTML = `<div class="c-card" role="dialog" aria-label="${t("ui.call.callTenthLegion")}">
-      <div class="c-seal" aria-hidden="true"><span class="seal">T</span><i class="c-ring"></i></div>
+      <div class="c-seal" aria-hidden="true"><span class="seal"><img src="/static/icons/seal.svg" alt="" style="display:block;width:100%;height:100%;border-radius:inherit"></span><i class="c-ring"></i></div>
       <div class="c-state">${t("ui.call.connecting")}</div>
       <div class="c-lines"><p class="c-me"></p><p class="c-jv"></p></div>
       <button type="button" class="c-start btn primary" hidden>${t("ui.call.start")}</button>

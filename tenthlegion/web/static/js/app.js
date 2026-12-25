@@ -1059,7 +1059,7 @@ function renderChat() {
   const parts = chatParts(list.concat(Outbox.items())), turn = turnHtml();   // voice turns live in their own window (voicelog.js)
   // Before the first answer lands (no cached list, e.g. iOS reclaimed the app) the chat is loading, not empty.
   if (!parts.length && !S.turn && !S.chatReady) parts.push(`<div class="chat-loading" role="status" aria-live="polite">${t("ui.app.loadingChat")}</div>`);
-  if (!parts.length && !S.turn) parts.push(`<div class="chat-hello"><span class="hello-mark" aria-hidden="true">T</span><h2>${OWNER.address ? t("ui.app.helloTo", { who: esc(OWNER.address) }) : t("ui.app.hello")}</h2><p class="empty">${Convs.id === "home" ? t("ui.app.helloHome") : t("ui.app.helloNew")}</p></div>`);
+  if (!parts.length && !S.turn) parts.push(`<div class="chat-hello"><span class="hello-mark" aria-hidden="true"><img src="/static/icons/seal.svg" alt="" style="display:block;width:100%;height:100%;border-radius:inherit"></span><h2>${OWNER.address ? t("ui.app.helloTo", { who: esc(OWNER.address) }) : t("ui.app.hello")}</h2><p class="empty">${Convs.id === "home" ? t("ui.app.helloHome") : t("ui.app.helloNew")}</p></div>`);
   if (turn) parts.push(turn);
   keepPlace(() => { paintChat(parts); Trace.settle($("#chat")); });
   ChatCache.save();   // the next cold start paints this at once (chatcache.js)

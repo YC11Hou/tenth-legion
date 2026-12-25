@@ -137,7 +137,7 @@
 </svg>
 <div id="login" class="login" hidden>
   <div class="login-core">
-    <div class="seal big">T</div>
+    <div class="seal big" style="padding:0"><img src="/static/icons/seal.svg" alt="" style="display:block;width:64px;height:64px;border-radius:inherit"></div>
     <h1>AI Legion</h1>
     <p class="muted" id="login-msg">{{ui.index.loginVerify}}</p>
     <p class="muted small route-note" id="login-route" hidden>{{ui.index.loginRelay}}</p>
@@ -155,7 +155,7 @@
 <div id="app" class="app" data-page="today" hidden>
   <header class="top">
     <button type="button" class="side-toggle" id="side-open" aria-label="{{ui.index.sideOpen}}" title="{{ui.index.sideOpenKey}}" aria-controls="side-nav"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-side"/></svg></button>
-    <div class="brand"><span class="seal">T</span><span>AI LEGION</span></div>
+    <div class="brand"><span class="seal"><img src="/static/icons/seal.svg" alt="" style="display:block;width:100%;height:100%;border-radius:inherit"></span><span>AI LEGION</span></div>
     <div id="page-seg" class="page-seg" role="tablist" hidden></div>
     <div class="top-right"><button type="button" id="rail-open" class="rail-open" aria-label="{{ui.index.railOpen}}" title="{{ui.index.railOpen}}"></button><button type="button" id="btn-incognito" class="inc-btn" aria-label="{{ui.index.incognitoLabel}}" title="{{ui.index.incognito}}" hidden></button><button type="button" id="btn-voicelog" class="vl-btn" aria-label="{{ui.index.voicelogLabel}}" title="{{ui.index.voicelog}}" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wave"/></svg></button><span id="live" class="live" title="{{ui.index.live}}"></span><span id="top-date"></span></div>
   </header>
@@ -231,7 +231,7 @@
   </div></form>
 
   <nav class="tabs" id="side-nav">
-    <div class="side-head"><div class="side-brand" aria-hidden="true"><span class="seal">T</span></div><button type="button" class="side-toggle" id="side-close" aria-label="{{ui.index.sideClose}}" title="{{ui.index.sideCloseKey}}" aria-controls="side-nav"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-side"/></svg></button></div>
+    <div class="side-head"><div class="side-brand" aria-hidden="true"><span class="seal"><img src="/static/icons/seal.svg" alt="" style="display:block;width:100%;height:100%;border-radius:inherit"></span></div><button type="button" class="side-toggle" id="side-close" aria-label="{{ui.index.sideClose}}" title="{{ui.index.sideCloseKey}}" aria-controls="side-nav"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-side"/></svg></button></div>
     <hr class="side-rule" aria-hidden="true">
     <button data-entry="chat" data-page="chat"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chat"/></svg><span>{{ui.index.navChat}}</span><em id="chat-badge" hidden></em></button>
     <button data-entry="plan" data-page="today" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plan"/></svg><span>{{ui.pages.plan}}</span></button>

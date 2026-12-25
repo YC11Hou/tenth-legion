@@ -33,6 +33,9 @@ TESTS = WORKSPACE / "tests"
 DEFAULTS = {"enabled": True, "at": "03:00", "until": "06:00", "day_at": "08:30", "day_until": "12:00", "loud": ["16"]}
 
 
+RUN_DIR = re.compile(r"\(log (\S+)/[^/\s]+\.log\)")
+
+
 def alive(pid):
     try:
         os.kill(pid, 0)
@@ -58,6 +61,8 @@ RETRIES = 3                     # re-runs of groups that left no result, per pas
 NATIVE = {"33"}                 # simulator benchmarks: re-run only once runlock.native_hold says there is room
 NATIVE_LOOK_S = 60              # how often the room for them is looked at: at night it comes and goes within minutes (12/23: 4.9 to 3.3 GB)
 SETTLE_S = 10 * 60              # after a start of the service the jobs held over it go first (the day pass took 2.7 GB in the first second)
+SILENT_S = 1800                 # no line from any of its benchmarks this long: hung (one was, 4.4 GB held for three hours)
+LATE_S = 1800                   # and a pass still running this long after its window is ended: he is up
 END_S = 10                      # a pass told to end sweeps its own benchmarks within this, else it is killed
 WAITED_S = 60                   # a job in the line this long ends a pass that runs
 NATIVE_LEFT_S = 45 * 60         # a re-run with the simulators (33) starts only this long before the window ends: never into his morning
@@ -144,6 +149,17 @@ class Nightly(threading.Thread):
             return f"{len(jobs)} job(s) wait for room, first {jobs[0]['id']}"
         return "memory pressure warning" if name == "day" and level >= 2 else ""
 
+    def stuck(self, run, now, end) -> str:
+        """Why RUN ends without waiting further: every benchmark of it silent for SILENT_S, or its window (until END) over for LATE_S."""
+        last = datetime.fromisoformat(run["started"]).replace(tzinfo=now.tzinfo) if run.get("started") else now
+        close = last.replace(hour=int(end[:2]), minute=int(end[3:]), second=0, microsecond=0)
+        if last < close and (now - close).total_seconds() >= LATE_S:
+            return f"its window closed at {end}"
+        path = WORKSPACE / run["log"]
+        logs = [path, *(f for d in set(RUN_DIR.findall(path.read_text(errors="replace"))) for f in (WORKSPACE / d).glob("*.log"))] if path.exists() else []
+        still = now.timestamp() - max((f.stat().st_mtime for f in logs), default=now.timestamp())
+        return f"nothing written for {still / 60:.0f} min" if still >= SILENT_S else ""
+
     def end(self, pid):
         """End a pass with everything it started, stopped or not: its memory comes back, which a pause never gives."""
         import heavylock                         # tenthlegion/dispatch/, on the path since line
@@ -197,12 +213,14 @@ class Nightly(threading.Thread):
         if st.get("pid") and not st.get("finished") and not run.get("closed"):
             path = WORKSPACE / run["log"]
             if run.get("keys") and alive(run["pid"]):
-                why = self.yields(st.get("pass", "night"), running=True)
+                gave = self.yields(st.get("pass", "night"), running=True)
+                why = gave or self.stuck(run, now, end)
                 if not why:
                     return st
-                log.info("nightly tests %s ended to make way: %s", st.get("pass"), why)
+                log.info("nightly tests %s ended: %s", st.get("pass"), why)
                 self.end(run["pid"])
-                run["yielded"] = st["held"] = why
+                run["yielded"] = gave
+                st["held"] = why
             text = path.read_text(errors="replace") if path.exists() else ""
             res = outcome(text)
             if not run.get("keys") and res is None and alive(run["pid"]):
@@ -291,9 +309,10 @@ class Nightly(threading.Thread):
         logf = LOG_DIR / f"nightly-{name}-{now.strftime('%Y%m%d-%H%M')}.log"
         if logf.exists():
             logf = logf.with_suffix(f".retry-{time.time_ns()}.log")
+        end = now.replace(hour=int(self.conf["until"][:2]), minute=int(self.conf["until"][3:]), second=0, microsecond=0)
         with open(logf, "x") as out:
             p = subprocess.Popen([nightfix.PY, str(TESTS / "run.py"), *keys], cwd=str(WORKSPACE),
-                                 env={**os.environ, "TENTHLEGION_NIGHT_RUN": "1" if name == "night" else ""}, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+                                 env={**os.environ, "TENTHLEGION_NIGHT_RUN": str(end.timestamp()) if name == "night" else ""}, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
         log.info("nightly tests %s started: pid %s, %s, log %s", name, p.pid, " ".join(keys), logf)
         return {"pass": name, "date": today, "pid": p.pid, "keys": keys, "started": now.isoformat(timespec="seconds"),
                 "log": str(logf.relative_to(WORKSPACE)), "head": head}

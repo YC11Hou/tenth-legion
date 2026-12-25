@@ -12,18 +12,7 @@ final class NotificationService: UNNotificationServiceExtension {
         self.content = content
         deliver = handler
         let info = request.content.userInfo
-        switch info["k"] as? String {
-        case "host_offline":
-            let since = (info["since"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) }
-            content.body = since.map { L("native.notify.offlineSince", ["since": LinkApp.sinceLabel($0)]) } ?? L("native.notify.offline")
-        case "host_back":
-            content.body = L("native.notify.back")
-        default:
-            if let box = info["e"] as? String, let opened = Self.open(box) {
-                if let title = opened["title"] as? String, !title.isEmpty { content.title = title }
-                if let body = opened["body"] as? String, !body.isEmpty { content.body = body }
-            }
-        }
+        Notice.word(content, info, opened: (info["e"] as? String).flatMap(Self.open))
         handler(content)
         deliver = nil
     }

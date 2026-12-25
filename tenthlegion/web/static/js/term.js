@@ -180,7 +180,7 @@ const Term = (() => {
         const k = style(cell), ch = cell.getChars() || " ";
         if (r === y && x < ind && ch.charCodeAt(0) > 127) {   // a tree / bullet glyph: exactly one cell, so the indent lines up
           if (run) out += key ? `<span style="${key}">${run}</span>` : run;
-          out += `<span class="c1"${k ? ` style="${k}"` : ""}>${esc(ch)}</span>`;
+          out += `<span class="c1"${k ? ` style="${k}"` : ""}>${ch === "\u23fa" ? "\u25cf" : esc(ch)}</span>`;      // iOS draws Claude Code's step dot as a blue emoji, its colour lost
           run = ""; key = null;
           continue;
         }

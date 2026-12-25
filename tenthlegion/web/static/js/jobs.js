@@ -239,7 +239,7 @@ const Jobs = (() => {
     const p = j.brief;
     if (!p) return "";
     const b = p.brief || {}, ch = p.chain || [];
-    const calls = (n, tools) => (n ? `<span class="jb-calls">${t("ui.jobs.calls", { n })}${tools && tools.length ? ` · ${esc(tools.join(t("ui.jobs.listSep")))}` : ""}</span>` : "");
+    const calls = (n, tools) => (n ? `<span class="jb-calls">${t(n === 1 ? "ui.jobs.calls_one" : "ui.jobs.calls", { n })}${tools && tools.length ? ` · ${esc(tools.join(t("ui.jobs.listSep")))}` : ""}</span>` : "");
     const chain = ch.map((x) => `<li class="${x.k}">${calls(x.calls, x.tools)}<div class="jb-tx"><span class="jb-k">${x.k === "think" ? "∴" : "●"}</span>${esc(x.text)}</div></li>`).join("");
     const tail = live(j) && p.since ? `<li class="now"><span class="jb-calls"><span class="pulse"></span>${t("ui.jobs.since", { n: p.since, last: esc(p.last) })}</span></li>` : "";
     const meta = [b.at ? t("ui.jobs.briefUpdated", { ago: ago(b.at) }) : "", p.active && live(j) ? t("ui.jobs.lastAction", { ago: ago(p.active) }) : "", b.error ? t("ui.jobs.briefFailed") : ""].filter(Boolean).join(" · ");

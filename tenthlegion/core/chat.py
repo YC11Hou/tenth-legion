@@ -111,7 +111,7 @@ def new_turn(b, said, busy):
  sources read and its own window for other lanes' replies (core.sourcecheck / core.lanesync)."""
     b.said, b.selfdo_held, b.source_held, b.lane_held = said, False, False, False
     if not busy:
-        b.read_tools, b.turn_since = [], time.time()
+        b.read_tools, b.turn_since, b.learn_row = [], time.time(), None
 
 
 def note_reads(b, res):

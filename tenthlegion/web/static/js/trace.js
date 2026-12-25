@@ -33,7 +33,7 @@ const Trace = (() => {
 
   function jobStats(j) {
     const el = isLive(j) && !j.paused ? `<span class="mono" data-jel="${j.t0}">${Clock.spent(Live.secs(j.t0, 60))}</span>` : Clock.spent(j.secs);
-    return [j.n ? t("ui.trace.calls", { n: j.n }) : "", el, j.cost ? `$${(+j.cost).toFixed(2)}` : ""].filter(Boolean).join(" · ");
+    return [j.n ? t(j.n === 1 ? "ui.trace.calls_one" : "ui.trace.calls", { n: j.n }) : "", el, j.cost ? `$${(+j.cost).toFixed(2)}` : ""].filter(Boolean).join(" · ");
   }
 
   // Jobs whose steps are being drawn right now: one of them met again inside (a job that names itself, or two that name each
@@ -253,7 +253,7 @@ const Trace = (() => {
     const t = m.trace, j = m.job && norm(m.job, S.jobs[m.job.id]);
     const edits = t && t.edits ? Diff.sum(...t.edits) : Diff.total(t && t.steps), plus = edits ? ` · ${edits}` : "";
     const head = j ? `${jobChip(j)}<span class="sum facts">${line(`${window.t("ui.trace.trace")} · ${STATUS[j.status] || j.status} · ${jobStats(j)}${plus}`)}</span>`
-      : `${chip((t && t.actor) || "AI Legion", "tenthlegion")}<span class="sum facts">${line(`<b class="thought">${window.t(mulled(t) ? "ui.trace.thoughtFor" : "ui.trace.workedFor", { d: thought(mindSecs(t)) })}</b>${t && t.n ? ` · ${window.t("ui.trace.calls", { n: t.n })}` : ""}${plus}${t && (t.lite ? t.none : t.steps && t.steps[0] && t.steps[0].none) ? ` · ${window.t("ui.trace.noThinking")}` : ""}`)}</span>`;
+      : `${chip((t && t.actor) || "AI Legion", "tenthlegion")}<span class="sum facts">${line(`<b class="thought">${window.t(mulled(t) ? "ui.trace.thoughtFor" : "ui.trace.workedFor", { d: thought(mindSecs(t)) })}</b>${t && t.n ? ` · ${window.t(t.n === 1 ? "ui.trace.calls_one" : "ui.trace.calls", { n: t.n })}` : ""}${plus}${t && (t.lite ? t.none : t.steps && t.steps[0] && t.steps[0].none) ? ` · ${window.t("ui.trace.noThinking")}` : ""}`)}</span>`;
     if (!t || !(t.lite || (t.steps || []).length)) return j ? `<div class="trace-line">${head}</div>` : "";
     const list = `<ol class="steps${j ? "" : " tbox"}" data-box="${esc(m.id)}"${near && (lazy && !(j && open) || t.lite) ? ` data-lazy="${sign(m)}" style="--n:${t.lite || t.steps.length}"></ol>` : `>${stepsOf(m)}</ol>`}`;
     // AI Legion's own reasoning is the same fixed box as the live card, never folded, headed by a plain line 

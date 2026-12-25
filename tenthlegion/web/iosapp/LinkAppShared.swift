@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Shared by the app and its notification extension: where the link keys live and how a time is shown to him.
 import Foundation
+import UserNotifications
 
 enum LinkApp {
     static let info = Bundle.main.infoDictionary ?? [:]
@@ -83,3 +84,32 @@ enum Strings {
 
 /// The text of KEY in the interface language.
 func L(_ key: String, _ vars: [String: Any] = [:]) -> String { Strings.text(key, vars) }
+
+/// A push's words in the phone's language; the relay's clear title and text are English on every phone.
+enum Notice {
+    static func word(_ content: UNMutableNotificationContent, _ info: [AnyHashable: Any], opened: [String: Any]?) {
+        content.title = L("native.notify.title")
+        switch info["k"] as? String {
+        case "host_offline":
+            let since = (info["since"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) }
+            content.body = since.map { L("native.notify.offlineSince", ["since": LinkApp.sinceLabel($0)]) } ?? L("native.notify.offline")
+        case "host_back":
+            content.body = L("native.notify.back")
+        default:
+            if let title = opened?["title"] as? String, !title.isEmpty { content.title = title }
+            if let body = opened?["body"] as? String, !body.isEmpty { content.body = body }
+        }
+    }
+
+    #if DEBUG
+    /// `simctl push` never runs the extension, so the walk has the app post the same words itself (tests/33-native/homename.py).
+    static func rehearse() {
+        for (kind, wait) in [("host_offline", 10.0), ("host_back", 24.0)] {
+            let content = UNMutableNotificationContent()
+            word(content, ["k": kind, "since": (Date().timeIntervalSince1970 - 300) * 1000], opened: nil)
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: kind, content: content,
+                trigger: UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false)))
+        }
+    }
+    #endif
+}
