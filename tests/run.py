@@ -17,6 +17,7 @@ run.py processes (four agents' runs at once, load 205). How many run at once is 
 headroom, not a fixed number (a fixed 3 for the whole Mac
 queued a whole affected set): MACHINE_FLOOR always may run, each one more only while the dispatch governor's own
 judge (tenthlegion/dispatch/governor.py) says there is room for its measured peak memory (tests/private/bench-mem.json).
+While the whole Mac asks for more memory than it has (past_total) one runs at a time, by night too.
 Each benchmark runs in its own process group, swept when it ends or run.py is stopped, so no Playwright driver / browser outlives it (orphans from 11-27).
 """
 import fcntl
@@ -267,19 +268,44 @@ def machine_cap(idle=None):
     return max(1, MACHINE_MAX // 2) if idle is not None and idle < runlock.AWAY_MIN else MACHINE_MAX
 
 
-NIGHT_ENV = "TENTHLEGION_NIGHT_RUN"         # when the night pass's window ends (tenthlegion/core/nightly.py): full width until then, not into his morning
+NIGHT_ENV = "TENTHLEGION_NIGHT_RUN"         # when the night pass's window ends (tenthlegion/core/nightly.py)
+LEFT = set()                           # benchmarks of this run not finished yet
 
 
-def by_night() -> bool:
+def night_left() -> float:
+    """Seconds the night pass still has; 0 for any other run and past the window."""
     try:
-        return time.time() < float(os.environ.get(NIGHT_ENV) or 0)
+        return max(0.0, float(os.environ.get(NIGHT_ENV) or 0) - time.time())
     except ValueError:
+        return 0.0
+
+
+def behind() -> bool:
+    """The night pass would not get through before its window ends, one benchmark at a time: only then it may go wider."""
+    left = night_left()
+    if not left:
         return False
+    try:
+        cost = json.loads(COST.read_text())
+    except (OSError, ValueError):
+        cost = {}
+    return sum((cost.get(BENCH[k].name) or {}).get("wall", 60) for k in list(LEFT)) > left
 
 
 def past_total(snap) -> bool:
-    """By day: the whole Mac asks for more memory than the governor's line."""
-    return not by_night() and (snap.get("asked") or 0) > governor.DEMAND_FULL * snap.get("total", 0)
+    """The whole Mac asks for more memory than the governor's line: one benchmark at a time, at night too
+."""
+    return (snap.get("asked") or 0) > governor.DEMAND_FULL * snap.get("total", 0)
+
+
+def night_wait() -> str:
+    """Why the night pass's next benchmark waits: pages coming back, a pause of the guard, a clock mark; after COOL_SEC
+ only an episode or the mark still holds it, and nothing does once the pass is behind."""
+    if not night_left() or behind():
+        return ""
+    str(ROOT / "tenthlegion") in sys.path or sys.path.append(str(ROOT / "tenthlegion"))
+    from core import batchguard
+    return batchguard.may_start("nightly", COOL_SEC, state=batchguard.state_dir())[1]
 
 
 def admit(key, others, snap=None, waited=COOL_SEC):
@@ -291,7 +317,7 @@ def admit(key, others, snap=None, waited=COOL_SEC):
     snap = dict(snap or snapshot())
     if governor.over(dict(snap, level=1, paging=0.0)) and (others or waited < COOL_SEC):      # CPU only: memory is judged below
         return False
-    if others and past_total(snap):
+    if past_total(snap) and len(others) >= (MACHINE_FLOOR if behind() else 1):
         return False
     if len(others) < min(MACHINE_FLOOR, machine_cap()):
         return True
@@ -394,8 +420,11 @@ def slots(key, log=None):
                 break
         else:
             others = machine_holders(set(mine))
+            calm = night_wait()
             if gate_holder():                             # it took its lock since: both sides take theirs, then look
                 why = "the merge queue's tests come first"
+            elif calm:
+                why = calm
             elif admit(key, others, waited=time.time() - t0):
                 for fh in mine.values():                  # what admission of the next one counts this one as
                     fh.truncate(0)
@@ -632,7 +661,7 @@ def pace_tokens(stop, pace=None, every=1.0):
     pace, held = pace or governor.Pace(), {}
     dirs = [Path(os.environ[k]) for k in (common.TOKENS_ENV, PAGE_TOKENS_ENV) if os.environ.get(k)]
     while not stop.wait(every):
-        why = pace.room(0 if by_night() else 1)[1]
+        why = pace.room(0 if behind() else 1)[1]
         for d in dirs:
             mine, all_ = held.setdefault(d, []), sorted(d.glob("slot-*"))
             if not why:
@@ -707,6 +736,7 @@ def run_parallel(keys, jobs):
     logs = PRIVATE / "logs" / f"run-{stamp}"
     logs.mkdir(parents=True, exist_ok=True)
     lock, done, running, results = threading.Condition(), [], set(), {}
+    LEFT.update(keys)
 
     def fits(k):
         # a simulator benchmark runs with nothing else of this run beside it (33 booting next to 4 / 7 / 8, load 449)
@@ -730,6 +760,7 @@ def run_parallel(keys, jobs):
         with lock:
             results[k] = (rc, secs)
             running.discard(k)
+            LEFT.discard(k)
             sys.stdout.write(log.read_text(errors="replace"))
             print(f"-------- {BENCH[k].name}: {'PASS' if rc == 0 else 'FAIL'} in {secs:.1f}s (log {os.path.relpath(log, ROOT)})", flush=True)
             done.append(k)

@@ -16,6 +16,7 @@ const Voice = (() => {
   let box = null, stream = null, ctx = null, src = null, node = null, ticker = 0, t0 = 0, peak = null, rate = 16000;
   let wanted = false, drop = false, latched = false, levels = [], pad = null;
   let rec = null, held = [], warmed = null, acc = [], accN = 0, note = "", saved = 0, after = null;
+  let said = null, kinds = new Map(), boxed = 0;      // the last recording whose words reached the box, and the kinds of input since it was empty
 
   const supported = () => !!(navigator.mediaDevices?.getUserMedia && (window.AudioContext || window.webkitAudioContext));
   const coarse = () => matchMedia("(pointer: coarse)").matches;
@@ -271,6 +272,23 @@ const Voice = (() => {
   function taken(text) {
     for (const r of [rec, ...held]) if (r && r.owner === draftOwner && r.heardShown && text.includes(r.heardShown)) { r.sent = true; store.put(r); }
   }
+  // How TEXT came into the box, for the service log: "hold:<recording>" = its words were said into this page's mic, else
+  // "keys:" and each kind of input with the most characters one of them added. The system's own dictation shows only there.
+  function source(text) {
+    const r = [rec, ...held].find((x) => x && x.owner === draftOwner && x.heardShown && text.includes(x.heardShown));
+    const id = r ? r.id : said && said.text && text.includes(said.text) ? said.id : "";
+    const keys = [...kinds].slice(0, 3).map(([k, n]) => `${k}-${n}`).join(",");
+    said = null;
+    boxed = 0;
+    kinds.clear();
+    return id ? `hold:${id}` : `keys:${keys}`;
+  }
+  function noteInput(e) {
+    const n = $("#say").value.length - boxed, k = String(e.inputType || "set").replace(/\W/g, "").slice(0, 24);
+    boxed += n;
+    if (!boxed) return kinds.clear();
+    kinds.set(k, Math.max(kinds.get(k) || 0, n));
+  }
   function unsent(r, text) {
     const rest = text.startsWith(r.heardShown) ? text.slice(r.heardShown.length) : "";
     if (/[\p{L}\p{N}]/u.test(rest)) setSay(join(draftBox(r.owner).value.trimEnd(), rest), r.owner);
@@ -285,6 +303,7 @@ const Voice = (() => {
     forget(r);
     report(r, "late");
     if (r.sent) return unsent(r, text);
+    if (text) said = { id: r.id, text };
     if (!text) return toast(t("ui.voice.noSpeech"), true, 6000);
     if (r.shown && say.value === r.shown) setSay(join(r.base, text), r.owner);
     else if (r.heardShown && say.value.includes(r.heardShown)) setSay(say.value.replace(r.heardShown, text), r.owner);
@@ -450,6 +469,7 @@ const Voice = (() => {
     forget(r);
     report(r, r.again || r.fails ? "retried" : "ok");
     // A spoken command goes out by itself, but only fresh (a held recording's never does, see landed) and alone in the box.
+    if (text) said = { id: r.id, text };
     if (r.send && !r.sent && !r.base && say.value === r.shown && r.owner === draftOwner && !S.atts.length) {
       setSay(text, r.owner);
       after = null;
@@ -503,6 +523,7 @@ const Voice = (() => {
     say.addEventListener("focus", sync);
     say.addEventListener("blur", sync);
     say.addEventListener("input", sync);
+    say.addEventListener("input", noteInput);
     sync();
   }
 
@@ -557,5 +578,5 @@ const Voice = (() => {
     });
   }
 
-  return { wire, sync, native, active: () => st !== "idle", hint: () => "", held: () => held.length, nudge, saying: () => (rec && rec.owner === draftOwner && !rec.sent ? heard() : ""), thenSend, taken };
+  return { wire, sync, native, active: () => st !== "idle", hint: () => "", held: () => held.length, nudge, saying: () => (rec && rec.owner === draftOwner && !rec.sent ? heard() : ""), thenSend, taken, source };
 })();

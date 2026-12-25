@@ -13,7 +13,7 @@ const Outbox = (() => {
 
   // ------------------------------------------------------------ storage
   const save = () => {
-    try { localStorage.setItem(KEY, JSON.stringify(list.map(({ cid, conv, text, at, t, atts, dead, err, tries, client, fix }) => ({ cid, conv, text, at, t, atts, dead, err, tries, client, fix })))); }
+    try { localStorage.setItem(KEY, JSON.stringify(list.map(({ cid, conv, text, at, t, atts, dead, err, how, tries, client, fix }) => ({ cid, conv, text, at, t, atts, dead, err, how, tries, client, fix })))); }
     catch (e) { /* private window or full: the queue still lives in memory */ }
   };
   const read = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; } };
@@ -68,6 +68,7 @@ const Outbox = (() => {
   // ATTS: the dock's tray entries ({ key, name, id?, state, up?, file?, url? }); called synchronously by the submit.
   function add(text, atts, tap = Date.now()) {
     const e = { cid: Math.random().toString(36).slice(2) + Date.now().toString(36), conv: here(), text, at: deps.now(), t: tap, added: Date.now(), tries: 0, dead: false, err: "",
+      how: typeof Voice !== "undefined" && Voice.source ? Voice.source(text) : "",      // said into the page's mic, or by keys
       atts: atts.map((a) => ({ key: a.key, name: a.name, id: a.state === "ok" ? a.id : null, kind: a.url ? "Image" : "File" })),
       ...(typeof Device !== "undefined" ? { client: Device.client(), fix: Device.snapshot() } : {}) };   // which device, where (device.js)
     for (const a of atts) {
@@ -147,7 +148,7 @@ const Outbox = (() => {
     try {
       got = await deps.attempt("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: e.text, cid: e.cid, conv: e.conv || "home", try: e.tries, attachments: e.atts.map((a) => ({ id: a.id, name: a.name })),
-          client: e.client, fix: e.fix, typed: e.t }) }, cfg.sendTimeout);
+          client: e.client, fix: e.fix, typed: e.t, how: e.how }) }, cfg.sendTimeout);
     } catch (err) { if (deps.netFail) deps.netFail(); return "net"; }
     // A relay's own error page (5xx, no JSON from the service) means the Mac is not there: wait, do not mark it refused.
     if (got.r.status >= 500 && !got.data.error) { if (deps.netFail) deps.netFail(); return "net"; }

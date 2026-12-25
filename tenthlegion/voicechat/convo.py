@@ -44,7 +44,8 @@ def fragment(text):
 class Conversation:
     """Per ear: joins fragments to the next words, counts empty rounds, says when to stop listening."""
 
-    def __init__(self, clock=time.time):
+    def __init__(self, clock=time.time, keep=None):
+        self.keep = keep or (lambda text: False)        # words of a goodbye that mean something else just now
         self.clock, self.carry, self.carry_at, self.empty = clock, "", 0.0, 0
 
     def take(self, text):
@@ -54,7 +55,7 @@ class Conversation:
             self.empty += 1
             return ("bye", "") if self.empty >= EMPTY_LIMIT else ("empty", "")
         self.empty = 0
-        if dismissed(text):
+        if dismissed(text) and not self.keep(text):
             self.carry = ""
             return "bye", ""
         if self.carry and self.clock() - self.carry_at > CARRY_S:

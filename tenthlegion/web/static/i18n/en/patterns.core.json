@@ -177,7 +177,7 @@
   "patterns.timeline_auto.issue_label": "Current limits or problems",
   "patterns.timeline_auto.lead": "^.*?<NAME> \\d{1,2}:\\d{2} words(?: \\(the part handed to you[^)]*\\))?:\\s*",
   "patterns.timeline_auto.rtrim": "",
-  "patterns.timeline_auto.said": "<NAME> (\\d{2}:\\d{2})(?:\\s*[-~–]\\s*(\\d{2}:\\d{2}))?\\s*(?:voice |typed |web )?(?:words|decided|said|added|replied)|(?:voice|typed|web) words\\s*\\(?\\s*(?:<NAME>\\s*)?(\\d{2}:\\d{2})(?:\\s*(?:[-~–]|/)\\s*(\\d{2}:\\d{2}))?|(\\d{2}:\\d{2})\\s*(?:voice|typed)?:\\s*\\\"",
+  "patterns.timeline_auto.said": "<NAME> (?<![\\d:])(\\d{2}:\\d{2})(?::\\d{2})?(?!\\d|:\\d)(?:\\s*[-~–]\\s*(?<![\\d:])(\\d{2}:\\d{2})(?::\\d{2})?(?!\\d|:\\d))?\\s*(?:voice |typed |web )?(?:words|decided|said|added|replied)|(?:voice|typed|web|<NAME>) words\\s*\\(?\\s*(?:<NAME>\\s*)?(?<![\\d:])(\\d{2}:\\d{2})(?::\\d{2})?(?!\\d|:\\d)(?:\\s*(?:[-~–]|/)\\s*(?<![\\d:])(\\d{2}:\\d{2})(?::\\d{2})?(?!\\d|:\\d))?|(?<![\\d:])(\\d{2}:\\d{2})(?::\\d{2})?(?!\\d|:\\d)\\s*(?:voice|typed)?:\\s*\\\"",
   "patterns.timeline_auto.title_label": "(?:first|second) line|matter(?: name)?|task(?: name)?|title|row name|name",
   "patterns.timeline_auto.trim": "",
   "patterns.timeline_voice.relevant": "(?i:\\b(question|problem|exercise|option|answer|sub-?question|part [a-z0-9])s?\\b|\\bnext one\\b)",

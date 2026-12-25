@@ -37,7 +37,7 @@ import registry  # noqa: E402
 import blocked  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from core import home as jvhome  # noqa: E402 (the data root)
-from core import i18n, localtz  # noqa: E402 record clock (config record_timezone)
+from core import examtime, i18n, localtz  # noqa: E402 record clock (config record_timezone)
 
 REC_TZ = localtz.STORE
 DAILY = ROOT / "skills" / "daily-check"
@@ -53,6 +53,9 @@ XHS_ALERT_NEEDS = ("agent: alert only, no restart and no re-login from here; a r
 COOL, ALERT = "cool", "alert"
 REPAIR_COOLDOWN_H = 6
 DISPATCH_COOLDOWN_H = 72
+INBOX_STALE_S = 600    # it polls every 30 s; a slow judge call or a restart stays well below this
+AUTO_STALE_S = 900     # a round every 30 s; several model or Notes timeouts in one still end before this
+AUTO_FAILS = 3         # one or two failed rounds are a busy Notes, not a stop
 INIT = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"hb-doctor","version":"1"}}}\n'
 
 
@@ -271,6 +274,49 @@ def fix_standing():
     return f"dispatch.py standing tick (exit {code})"
 
 
+def probe_inbox_watch():
+    """The inbox watch (core/inboxwatch.py) is on and polls: every poll rewrites its state file. Off is a fault unless the
+ config says who wanted it (`inbox_watch.off_reason`, the user's own words)."""
+    conf = localtz.setting("inbox_watch", {})
+    if localtz.setting("onboarding.done", True) is False:
+        return COOL, "first-run setup not finished: nothing is read before that"
+    if not conf.get("enabled", True):
+        why = str(conf.get("off_reason") or "").strip()
+        if why:
+            return COOL, f"turned off by the user: {why[:120]}"
+        return ALERT, "not running: inbox_watch.enabled is false and no off_reason says the user wanted that"
+    path = STATE.parent / "inbox_watch.json"
+    try:
+        age = time.time() - path.stat().st_mtime
+    except OSError:
+        return ALERT, "not running: on in the config, but it has never polled"
+    if age > INBOX_STALE_S:
+        return ALERT, f"not running: on in the config, last poll {fmt(time.time() - age)} ({age / 60:.0f} min ago)"
+    st = jread(path)
+    return True, f"last poll {age:.0f}s ago, watermarks chat {st.get('chat_rowid')} mail {st.get('mail_rowid')}"
+
+
+def probe_timeline_auto():
+    """The Timeline auto-record's last round (core/timeline_auto.py RUN_FILE): failing in a row, or no round at all."""
+    if localtz.setting("timeline_auto", True) is False:
+        return COOL, "turned off in config.local.json (timeline_auto)"
+    rec = jread(STATE.parent / "timeline_auto_run.json")
+    try:
+        last = datetime.fromisoformat(rec["at"]).timestamp()
+    except (KeyError, TypeError, ValueError):
+        return ALERT, "no round on record"
+    fails = int(rec.get("fails") or 0)
+    if fails >= AUTO_FAILS:
+        return ALERT, f"{fails} rounds failed in a row since {str(rec.get('since'))[:16]}: {str(rec.get('error'))[:200]}"
+    age = time.time() - last
+    if age > AUTO_STALE_S:
+        if examtime.silence():
+            return COOL, "waits until the test or interview is over"
+        return ALERT, f"no round since {fmt(last)} ({age / 60:.0f} min ago)"
+    owed = f", still to make up: {', '.join(rec['owed'])}" if rec.get("owed") else ""
+    return True, f"last round {age:.0f}s ago" + (f", {fails} failed" if fails else "") + owed
+
+
 def restart_service(suffix):
     """launchctl kickstart of the one job whose label ends with suffix; labels are looked up, not written here."""
     listing = subprocess.run(["launchctl", "list"], capture_output=True, text=True).stdout
@@ -371,6 +417,11 @@ CHECKS = [
      "by the scheduled recovery-link job (mcps browser/README.md section 9 item 15.9-15.10); never run signin, do not dispatch"),
     ("tenthlegion-service", probe_service, fix_service, "tenthlegion-workspace: ./tenthlegionctl redeploy --restart (core/deploy.py)"),
     ("standing", probe_standing, fix_standing, "tenthlegion-workspace: dispatch.py standing status; dispatch the fault"),
+    ("inbox-watch", probe_inbox_watch, None,
+     "tenthlegion-workspace: find out who turned it off; the user's own words → write them into inbox_watch.off_reason, else turn it "
+     "on again (tenthlegion/README.md section 5 item 41.11); on but not polling → dispatch the fault"),
+    ("timeline-auto", probe_timeline_auto, None,
+     "tenthlegion-workspace: dispatch the fault with this error (core/timeline_auto.py); the missed day is made up by itself afterwards"),
 ]
 
 

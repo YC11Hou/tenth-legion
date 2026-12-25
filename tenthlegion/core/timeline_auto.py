@@ -45,7 +45,7 @@ dispatch job records, because every such matter he hands over becomes a job:
 Matters he only talks through in a conversation, never dispatched, are recorded the same way by timeline_chat (12/21).
 
 Runs as a thread in the service (main.py, cfg "timeline_auto", default on); `cd tenthlegion && python3 -m
-core.timeline_auto tick [--dry] | status | adopt <day> <stem> <thread id>...` runs one round / binds threads by hand.
+core.timeline_auto tick [--dry [--day D]] | status | adopt <day> <stem> <thread id>...` runs one round / binds threads by hand.
 """
 import json
 import re
@@ -62,6 +62,7 @@ from .config import STATE_DIR, log, read_json, write_json
 
 STATE_FILE = STATE_DIR / "timeline_auto.json"
 ROUTES_FILE = STATE_DIR / "router" / "routes.jsonl"
+RUN_FILE = STATE_DIR / "timeline_auto_run.json"     # how the last round went (tools/hb_doctor.py) and the days still owed
 POLL_S = 30
 MERGE_GAP = timedelta(minutes=30)     # a new job of the same project this soon after the last one is the same matter
 BREAK = timedelta(minutes=10)         #: his messages this far apart (or more) are separate stretches
@@ -73,6 +74,7 @@ GRACE_S = 180                         # a new row waits this long, so a row AI L
 COVER_BEFORE = timedelta(minutes=10)  # a hand row naming the project (or the same matter, this long either side) covers it
 KEEP_DAYS = 3
 ENDED = ("done", "failed", "aborted")
+DATA_ERRORS = (AttributeError, IndexError, KeyError, TypeError, ValueError)   # a record that cannot be read: its matter waits, the others go on
 INITIATIVE = "INITIATIVE"
 JOB_ID = re.compile(r"\bJ\d{8}-\d{6}-[0-9a-f]{4}\b")
 HIS_WORDS = re.compile(i18n.t("patterns.timeline_auto.his_words"))
@@ -391,10 +393,16 @@ def said_at(job):
     out = []
     for stamp, text in [(job["created"], job.get("prompt") or "")] + \
             [(f.get("at"), f.get("text") or "") for f in job.get("followups") or [] if isinstance(f, dict) and f.get("at")]:
-        at = rec_time(stamp)
-        for m in SAID_RE.finditer(text):
+        try:
+            at = rec_time(stamp)
+        except (TypeError, ValueError):
+            continue
+        for m in SAID_RE.finditer(text if isinstance(text, str) else ""):
             for hm in filter(None, m.groups()):
-                t = at.replace(hour=int(hm[:2]), minute=int(hm[3:]), second=0)
+                try:
+                    t = at.replace(hour=int(hm[:2]), minute=int(hm[3:]), second=0)
+                except ValueError:
+                    continue                  # no clock time (27:29, 11:75)
                 if at - QUOTE_BACK <= t <= at + timedelta(minutes=1):
                     out.append(t)
     return out
@@ -589,10 +597,11 @@ def desired(thread, jobs, now, waiting=lambda j: "", said=None, carried=frozense
     day_end = datetime.fromisoformat(thread["day"]).replace(tzinfo=localtz.zone()) + timedelta(hours=23, minutes=59)
     segs = [[a.strftime("%H:%M"), min(b if b in chat and a < b else b + timedelta(minutes=1),
                                       day_end).strftime("%H:%M")] for a, b in spans]
-    talking = now - spans[-1][1] < BREAK
+    talking = now - spans[-1][1] < BREAK and now < day_end      # the day's last minute closes it: nobody comes back to it
     ended = all(j.get("status") in ENDED for j in mine)
     last = max([j for j in mine if j["id"] not in carried] or mine, key=lambda j: j.get("finished") or j["created"])
-    settled = ended and (now - rec_time(last.get("finished") or last["created"])).total_seconds() >= SETTLE_S
+    age = (now - rec_time(last.get("finished") or last["created"])).total_seconds()
+    settled = ended and not 0 <= age < SETTLE_S      # below 0: a past day made up later, the job long over
     if talking:
         segs[-1][1] = None
         status, tail = "running", ""
@@ -655,12 +664,45 @@ def write_row(thread, want, dry=False):
     return "stale"
 
 
-def name_threads(threads, jobs, now, titler, by_id, known_for, waiting, said, carried):
+def sound(jobs, faults):
+    """JOBS whose own stamps can be read; a broken record is left out and named in FAULTS, never the end of the round."""
+    out = []
+    for j in jobs:
+        try:
+            for stamp in filter(None, (j["created"], j.get("finished"))):
+                rec_time(stamp)
+            if not j["id"] or not j["project"] or not j["created"]:
+                raise ValueError("no id, project or start")
+            out.append(j)
+        except DATA_ERRORS as err:
+            fault(faults, str(j.get("id") if isinstance(j, dict) else j), err)
+    return out
+
+
+_told = {}              # {matter: its fault already in the log}: one that stays is written there once, not every round
+
+
+def fault(faults, key, err):
+    """One matter that cannot be worked out: kept in FAULTS (the round's record, RUN_FILE), its trace logged once."""
+    faults[key] = f"{type(err).__name__}: {err}"[:200]
+    if _told.get(key) != faults[key]:
+        _told[key] = faults[key]
+        log.error("timeline auto: %s left out of this round", key, exc_info=err)
+
+
+def name_threads(threads, jobs, now, titler, by_id, known_for, waiting, said, carried, faults):
     """Name every new thread that has something to show (matter + title, one titler call each) and fold a thread whose
  matter already has a thread today into it, before anything is written; returns report lines."""
     out = []
     for t in sorted(threads.values(), key=lambda x: x["id"]):
-        if t["state"] != "active" or t["title"] or desired(t, jobs, now, waiting, said, carried) is None:
+        if t["state"] != "active" or t["title"]:
+            continue
+        try:
+            shows = desired(t, jobs, now, waiting, said, carried)
+        except DATA_ERRORS as err:
+            fault(faults, t["id"], err)
+            continue
+        if shows is None:
             continue
         first, known = by_id.get(t["jobs"][0]), known_for(t["day"])
         raw = titler(first, known) if titler and first else ""
@@ -684,11 +726,14 @@ def name_threads(threads, jobs, now, titler, by_id, known_for, waiting, said, ca
 
 
 def tick(jobs, now=None, state_file=STATE_FILE, titler=None, writer=write_row, waiting=lambda j: "", dry=False, said=None,
-         stems=None, chat_dir=None, labeler=None):
+         stems=None, chat_dir=None, labeler=None, faults=None):
     """One round over the dispatch job records and, with CHAT_DIR, the matters he only talks through (timeline_chat;
  LABELER(prompt) -> answer labels his messages); returns report lines. TITLER(job, known) names a new thread (known =
- the day's row stems: STEMS(day) from the note, plus today's matters)."""
+ the day's row stems: STEMS(day) from the note, plus today's matters). A matter whose records cannot be read is left out
+ and put into FAULTS ({thread or job id: error}); the others are written all the same."""
     now = now or localtz.now()
+    faults = {} if faults is None else faults
+    jobs = sound(jobs, faults)
     state = read_json(state_file, {})
     state.setdefault("since", now.replace(hour=0, minute=0, second=0, microsecond=0).strftime("%Y-%m-%dT%H:%M:%S"))
     threads = assign(state, jobs, now)
@@ -702,18 +747,26 @@ def tick(jobs, now=None, state_file=STATE_FILE, titler=None, writer=write_row, w
                     and t["state"] not in ("removed", "merged")]
             cache[day] = list(dict.fromkeys(mine + list(stems(day) if stems else [])))
         return cache[day]
-    out = name_threads(threads, jobs, now, titler, by_id, known_for, waiting, said, carried)
+    out = name_threads(threads, jobs, now, titler, by_id, known_for, waiting, said, carried, faults)
     taken = {}
     observed = chat_times(threads, by_id, chat_dir, now, taken) if chat_dir else {}
-    if chat_dir:
+    today = now.strftime("%Y-%m-%d")
+    # the labels are kept for the running day only: a past day made up later must not clear them, and what a row of that day
+    # already shows (part of it known from its labels alone) stays
+    if (state.get("chat") or {}).get("day", "") > today:
+        for t in threads.values():
+            if t["day"] == today and t.get("written") and t.get("kind") != "chat" and observed.get(t["id"], ()) is not None:
+                observed[t["id"]] = set(observed.get(t["id"]) or ()) | shown_minutes(t)
+    elif chat_dir:
         from . import timeline_chat
-        today = now.strftime("%Y-%m-%d")
         extra = timeline_chat.update(state, threads, timeline_chat.scan(chat_dir, now), taken, known_for(today),
                                      labeler, now, thread_matter)
         for tid, minutes in extra.items():
             if tid not in observed or observed[tid] is not None:
                 observed[tid] = set(observed.get(tid) or ()) | minutes
     for t in sorted(threads.values(), key=lambda x: x["id"]):
+        if t["day"] > today:
+            continue                          # a past day is being made up: later rows are not its business
         if t["state"] == "merged" and t.get("written"):
             want = ([], None, "")             # merged into the thread it carries on: take back its own row
         elif t["state"] != "active":
@@ -725,7 +778,11 @@ def tick(jobs, now=None, state_file=STATE_FILE, titler=None, writer=write_row, w
             turns = observed.get(t["id"], ())
             if turns is None:
                 continue
-            want = desired(t, jobs, now, waiting, said, carried, turns)
+            try:
+                want = desired(t, jobs, now, waiting, said, carried, turns)
+            except DATA_ERRORS as err:
+                fault(faults, t["id"], err)
+                continue
         if want is None:
             if t.get("written") and all(by_id.get(i) and by_id[i].get("status") in ENDED for i in t["jobs"]):
                 want = ([], None, "")         # only blips left: take back the row written for it
@@ -777,13 +834,18 @@ def tick(jobs, now=None, state_file=STATE_FILE, titler=None, writer=write_row, w
     return out
 
 
-def live_tick(cfg=None, dry=False):
+def live_tick(cfg=None, dry=False, day=None, faults=None):
+    """One round on the live records; DAY ("YYYY-MM-DD"): that past day, as it stood at its end."""
     import dispatch
     from . import timeline_chat
     bin_ = ai.bin("judge", (cfg or {}).get("claude_bin") or dispatch.claude_bin())
-    today = localtz.now().strftime("%Y-%m-%d")
-    jobs = dispatch.jobs_named([r["id"] for r in dispatch.job_index() if (r["created"] or "") >= today])
-    return tick(jobs, titler=None if dry else (lambda j, known: model_title(j, bin_, known)), waiting=dispatch.waiting_on_him,
+    now = localtz.now()
+    if day:
+        now = datetime.fromisoformat(day).replace(hour=23, minute=59, second=59, tzinfo=localtz.zone())
+    today = now.strftime("%Y-%m-%d")
+    jobs = dispatch.jobs_named([r["id"] for r in dispatch.job_index() if (r["created"] or "") >= today
+                                and (not day or r["created"][:10] == day)])
+    return tick(jobs, now=now, faults=faults, titler=None if dry else (lambda j, known: model_title(j, bin_, known)), waiting=dispatch.waiting_on_him,
                 dry=dry, said=route_times(ROUTES_FILE), stems=note_stems, chat_dir=STATE_DIR / "web" / "conv",
                 labeler=None if dry else (lambda text: timeline_chat.model_label(text, bin_)))
 
@@ -821,6 +883,56 @@ def adopt(day, stem, ids, state_file=STATE_FILE):
     return i18n.t("server.timeline_auto.adopted", id=head['id'], stem=stem, jobs=len(head['jobs']), absorbed=[t['id'] for t in picked[1:]])
 
 
+def shown_minutes(t):
+    """First and last minute of every stretch the thread's row shows."""
+    at = lambda hm: datetime.fromisoformat(f"{t['day']}T{hm}").replace(tzinfo=localtz.zone())
+    return {at(hm) for seg in t["written"]["segs"] for hm in seg if hm}
+
+
+def note_round(day, error="", path=None, now=None):
+    """Write down how a round of DAY went: ERROR counts up `fails` and leaves DAY owed until a clean round of it."""
+    path, now = path or RUN_FILE, now or localtz.now()
+    rec = read_json(path, {})
+    stamp = now.isoformat(timespec="seconds")
+    owed = set(rec.get("owed") or ()) - {day}
+    new = {"at": stamp, "fails": 0}
+    if error:
+        owed.add(day)
+        new.update(fails=int(rec.get("fails") or 0) + 1, since=rec.get("since") or stamp, error=error[:300])
+    cutoff = (now - timedelta(days=KEEP_DAYS)).strftime("%Y-%m-%d")
+    new["owed"] = sorted(d for d in owed if d >= cutoff)
+    write_json(path, new)
+    return new
+
+
+def one_round(cfg, live=None, path=None, now=None):
+    """What the thread does every POLL_S: today's round, then each past day a failure left owed (every
+ round died on one quoted time, and after midnight nobody looked at that day again). Never raises for a failed round."""
+    live, faults = live or live_tick, {}
+    today = (now or localtz.now()).strftime("%Y-%m-%d")
+    try:
+        for line in live(cfg, faults=faults):
+            log.info("timeline auto: %s", line)
+    except Exception as err:
+        log.exception("timeline auto-record failed")
+        return note_round(today, f"{type(err).__name__}: {err}", path, now)
+    rec = note_round(today, "; ".join(f"{k}: {v}" for k, v in faults.items()), path, now)
+    for day in [d for d in rec["owed"] if d < today]:
+        try:
+            lines = live(cfg, day=day, faults={})
+        except Exception:
+            log.exception("timeline auto: %s not made up yet", day)
+            break
+        for line in lines:
+            log.info("timeline auto: made up %s", line)
+        if any(line.endswith(": stale") for line in lines):
+            break                             # the note was being changed: next round
+        rec["owed"].remove(day)
+        write_json(path or RUN_FILE, rec)
+        log.info("timeline auto: %s made up", day)
+    return rec
+
+
 class AutoRecord(threading.Thread):
     def __init__(self, cfg):
         super().__init__(name="timeline-auto", daemon=True)
@@ -830,16 +942,15 @@ class AutoRecord(threading.Thread):
         while True:
             examtime.stand_by()                 # a small model call per matter: taken up after his test or interview
             try:
-                for line in live_tick(self.cfg):
-                    log.info("timeline auto: %s", line)
+                one_round(self.cfg)
             except Exception:
-                log.exception("timeline auto-record failed")
+                log.exception("timeline auto-record: the round could not be written down")
             time.sleep(POLL_S)
 
 
 def main(argv):
     if not argv or argv[0] not in ("tick", "status", "adopt") or argv[0] == "adopt" and len(argv) < 4:
-        print("usage: python3 -m core.timeline_auto tick [--dry] | status | adopt <YYYY-MM-DD> <stem> <thread id>...")
+        print("usage: python3 -m core.timeline_auto tick [--dry [--day YYYY-MM-DD]] | status | adopt <YYYY-MM-DD> <stem> <thread id>...")
         return 2
     if argv[0] == "adopt":
         print(adopt(argv[1], argv[2], argv[3:]))
@@ -850,7 +961,11 @@ def main(argv):
             w = t.get("written") or {}
             print(f"{t['day']} [{t['state']}] {t['title'] or '?'} · {t['project']} · {w.get('status')} {w.get('segs')} · jobs {len(t['jobs'])}")
         return 0
-    for line in live_tick(dry="--dry" in argv):
+    day = argv[argv.index("--day") + 1] if "--day" in argv[:-1] else None
+    if "--day" in argv and (not day or "--dry" not in argv):
+        print("a past day is only shown here (--dry --day YYYY-MM-DD); the service writes it, from `owed` in " + RUN_FILE.name)
+        return 2
+    for line in live_tick(dry="--dry" in argv, day=day):
         print(line)
     return 0
 

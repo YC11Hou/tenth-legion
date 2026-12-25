@@ -111,10 +111,10 @@ class Call:
  ask(text) / next(id) are Voice.ask / Voice.next, tts(text, keep) -> audio bytes, heard(text) -> cleaned text."""
 
     def __init__(self, send, transcribe, ask, next_, tts, heard=lambda t: t.strip(), clip_dir=None, clock=time.time,
-                 codec=None, send_audio=None, ack=False, backchannel=True):
+                 codec=None, send_audio=None, ack=False, backchannel=True, keep=None):
         from voicechat import convo, endpoint
         self.ep_mod, self.convo_mod = endpoint, convo
-        self.convo = convo.Conversation(clock)
+        self.convo = convo.Conversation(clock, keep)
         self.send, self.transcribe, self.ask, self.next, self.tts, self.heard = send, transcribe, ask, next_, tts, heard
         self.send_audio = send_audio or (lambda meta, audio: send({**meta, "b64": base64.b64encode(audio).decode()}))
         self.clock = clock

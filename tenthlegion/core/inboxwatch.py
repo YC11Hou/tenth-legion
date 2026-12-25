@@ -858,6 +858,17 @@ def heartbeat_note(hours=36, path=None):
     return "\n".join(out)
 
 
+def catch_up(path=None, chat_db=None, mail_index=None):
+    """Move both watermarks to the newest message without judging or pushing anything: before the watch is turned on again
+ after a stop, so days of old mail are not pushed at once. Only while no watch runs (it holds its own copy per poll)."""
+    with _LOCK:
+        st = load(path)
+        old = st.get("chat_rowid"), st.get("mail_rowid")
+        st["chat_rowid"], st["mail_rowid"] = chat_max(chat_db), mail_max(mail_index)
+        save(st, path)
+    return old, (st["chat_rowid"], st["mail_rowid"])
+
+
 # ---------- the watch ----------
 
 class InboxWatch(threading.Thread):
@@ -1273,6 +1284,7 @@ def main(argv=None):
     sub.add_parser("status")
     sub.add_parser("pending")
     sub.add_parser("note")
+    sub.add_parser("catchup", help="skip everything up to now, push nothing: before turning a stopped watch on again")
     rp = sub.add_parser("replay", help="judge one chat.db message (--mail: Mail ROWID) as if new; prints the push "
                                        "(no channel send)")
     rp.add_argument("rowid", type=int)
@@ -1286,6 +1298,13 @@ def main(argv=None):
     elif a.cmd == "pending":
         for p in pending():
             print(f"{p['key']} | {p.get('sender')} | net_wait={bool(p.get('net_wait'))} | {(p.get('text') or '')[:60]}")
+    elif a.cmd == "catchup":
+        path = STATE_FILE
+        if path.exists() and time.time() - path.stat().st_mtime < 3 * POLL_S:
+            print("the watch is running (it polled just now): nothing to catch up")
+            return 1
+        old, new = catch_up()
+        print(f"chat {old[0]} -> {new[0]}, mail {old[1]} -> {new[1]}, nothing pushed")
     elif a.cmd == "note":
         print(heartbeat_note())
     elif a.cmd == "replay":

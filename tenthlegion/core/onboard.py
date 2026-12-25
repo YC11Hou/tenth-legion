@@ -504,7 +504,10 @@ def parse(q, raw):
     if q["kind"] == "number":
         return int(raw)
     if q["kind"] == "choice" and q["options"] and isinstance(q["options"][0], bool):
-        return _yes(raw)
+        # The form sends the stored value itself, in no language: read as a word, "true" was a no on a Chinese install, and
+        # Next on the page turned the inbox watch off.
+        plain = str(raw).strip().lower()
+        return plain == "true" if plain in ("true", "false") else _yes(raw)
     if q["key"] == "timeline.windows":
         return timeline_conf.parse_windows(raw) if raw else []
     if q["key"] in ("timeline.categories", "channels", "link.relays", "inbox_watch.ignore_senders", "scan_roots",

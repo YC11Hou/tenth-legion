@@ -405,6 +405,13 @@ class ChatLog:
         return hit
 
 
+def said_how(how):
+    """How the words came into the box, as the page saw it (voice.js source): "hold:<recording>" or "keys:<kinds of input>".
+ For the log only: a spoken command is told from a typed one there."""
+    how = str(how or "")
+    return how if re.fullmatch(r"(?:hold|keys):[\w,:-]{0,90}", how, re.ASCII) else ""
+
+
 class Room:
     """One conversation as the page sees it (core/convs.py): its log, its live turn card, its burst of typed messages,
  the background subagents still reporting into its replies. The main conversation is `home`; WebApp forwards its old
@@ -1442,7 +1449,8 @@ class WebApp:
         if not isinstance(atts, list) or len(atts) > 10:
             raise ValueError(i18n.t("server.web.max_files", n=10))
         cid = str(body.get("cid") or "")[:64]
-        log.info("chat post cid=%s try=%s via=%s", cid, body.get("try"), request.headers.get("X-Forwarded-For", "local"))
+        how = said_how(body.get("how"))
+        log.info("chat post cid=%s try=%s via=%s how=%s", cid, body.get("try"), request.headers.get("X-Forwarded-For", "local"), how or "-")
         try:
             room = await self.request_room(body.get("conv"))
         except KeyError:                # deleted meanwhile (another device): the words still reach AI Legion, in the main chat
@@ -1462,7 +1470,7 @@ class WebApp:
         known = self.repeat_of(cid, text, atts)
         if known:
             return await self.duplicate_receipt(known, room)
-        answer = {"ok": True, "item": room.post_chat(text, atts, cid, origin, prepared=prepared)}
+        answer = {"ok": True, "item": room.post_chat(text, atts, cid, {**(origin or {}), "how": how}, prepared=prepared)}
         self.taken(cid, text, atts, answer)
         await asyncio.gather(room.chat.stored(), self.mirror.stored())
         log.info("chat post cid=%s receipt %.0f ms", cid, (time.monotonic() - t0) * 1000)   #: the live receipt, read from the log
@@ -1882,7 +1890,7 @@ class WebApp:
                             self.voice_channel.next, self.tts,
                             heard=heard, clip_dir=phone_call.clip_dir(self.state_root), codec=request.query.get("codec"),
                             send_audio=lambda meta, audio: send_bin(phone_call.frame_audio(meta, audio)),
-                            ack=bool(vc.get("call_ack", False)), backchannel=bool(vc.get("backchannel", True)))
+                            ack=bool(vc.get("call_ack", False)), backchannel=bool(vc.get("backchannel", True)), keep=self.voice_channel.siri.keep)
         pcm = asyncio.Queue()
         threading.Thread(target=lambda: [c.feed(b) for b in iter(lambda: asyncio.run_coroutine_threadsafe(
             pcm.get(), loop).result(), None)], name="call-feed", daemon=True).start()
