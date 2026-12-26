@@ -81,7 +81,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core.config import CONFIG_FILE, STATE_DIR  # noqa: E402
-from core import batchguard, disk, examtime, i18n, outlet  # noqa: E402
+from core import batchguard, disk, examtime, i18n, outlet, steady  # noqa: E402
 
 log = logging.getLogger("tenthlegion")
 
@@ -322,10 +322,7 @@ def read_state(path: Path) -> dict:
 
 def write_state(path: Path, data: dict):
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, path)
+        steady.put(path, json.dumps(data, ensure_ascii=False, indent=1))
     except OSError:
         log.exception("starve: state write failed")
 

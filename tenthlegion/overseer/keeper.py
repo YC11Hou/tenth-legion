@@ -31,6 +31,9 @@ the result of a finished job with his requirements (judge). For every open matte
  (view.late_back, recheck): a gap it shows opens the matter again, else the matter stays as it was.
 8. checks AI Legion owes (urge): a result waiting for AI Legion's check longer than view.VERIFY_LATE_S counts as backlog in
  every count and is taken first in the round, its own check step without the tight-Mac wait; noted once in the matter.
+9. standing still (standstill.py): nobody on a matter, or its agent suspended for no reason that stands, for half an hour ->
+ the main session is woken on it; one of AI Legion's own improvements that still stands afterwards goes to the back of the
+ line (inner_turn). Once an hour what matters wait for is held against what came back elsewhere.
 Sends to the outside and paused lines are never started here: those stay with patrol.
 """
 from __future__ import annotations
@@ -48,7 +51,7 @@ from pathlib import Path
 
 from core import examtime, i18n, localtz, outlet, tokens
 
-from . import arrivals, intake, ledger, planner, probes, promises, view
+from . import arrivals, intake, ledger, planner, probes, promises, standstill, view
 
 EVERY_S = float(os.environ.get("OVERSEER_EVERY_S") or 300)
 PUSH_ROUND, PLAN_ROUND = 2, 2        # agents started, next steps decided per round
@@ -852,18 +855,21 @@ def replan(d, it, jobs, ask, now, room) -> tuple:
         return [], False
     if any(held(d, j) for j in jobs) or any(gated(d, it, j) and view.job_state(d, j) in ("broken", "him") for j in jobs):
         return [], False                            # patrol / pending ask him about these
-    if len(planner.idle(it)) >= planner.MAX_IDLE:
-        last = it["plans"][-1]
-        if last["action"] == "told" or last.get("reassessment"):
-            if last["action"] == "told" or now - ledger.ts_of(last["at"]) >= 86400:
-                left = [r for r in it["reqs"] if r["state"] in ("open", "claimed")]
-                detail = (it.get("next") or {}).get("what") if last["action"] == "told" else None
-                step = i18n.t("server.overseer.reassess", left=detail or left[0]["text"])
-                planner.record(it, "own", view.label("verify"), step, [r["n"] for r in left],
-                               nxt={"who": "tenthlegion", "what": step}, reassessment=True, at=ledger.now_iso(now))
+    last = (it.get("plans") or [{}])[-1]
+    looked = planner.review(last)
+    if looked and (not last.get("ran") or (it.get("next") or {}).get("who") == "him"):
+        return [], False                            # own_step runs the review; one that ended on his step is his
+    if len(planner.idle(it)) >= planner.MAX_IDLE and not looked:
+        if last["action"] == "told":
+            left = [r for r in it["reqs"] if r["state"] in ("open", "claimed")]
+            step = i18n.t("server.overseer.reassess", left=(it.get("next") or {}).get("what") or left[0]["text"])
+            planner.record(it, "own", view.label("verify"), step, [r["n"] for r in left],
+                           nxt={"who": "tenthlegion", "what": step}, reassessment=True, at=ledger.now_iso(now))
             return [], False
-        return ([(origin_of(it, jobs), planner.give_up(it, now))] if speaking(now) else []), False
-    if planner.backoff(d, it, jobs, now):            # two agents in a row moved nothing: the third waits, it is not dropped
+        again = any(p.get("reassessment") for p in planner.idle(it))      # the same standstill after its review: noted, said once
+        line = (origin_of(it, jobs), planner.give_up(it, now))
+        return ([line] if speaking(now) and not again else []), False
+    if not looked and planner.backoff(d, it, jobs, now):            # two agents in a row moved nothing: the third waits, it is not dropped
         return [], False
     if not room or not (budget(now) or budget(now, "done")):
         return [], False
@@ -872,6 +878,8 @@ def replan(d, it, jobs, ask, now, room) -> tuple:
     lapsed = d.pending.lapsed(d.STATE, [j["id"] for j in jobs], now)
     free = [x for x in lapsed if not d.pending.fenced(x)]
     left = "".join(f"\nStep left over, nobody took it up: {x['step']} (it said: {x.get('blocked_on')})" for x in free) + refused_steps(d, jobs, now)
+    if looked:                                      # the review's own words, not the line cut to 80 characters
+        left += i18n.t("prompts.overseer.reviewed", next=(it.get("next") or {}).get("what") or "-", back=last.get("back") or "-")
     p = planner.plan(d, it, jobs, ask, (facts(max(jobs, key=planner.ended)) if jobs else "(none)") + left, now)
     if p.get("action") in ("resume", "dispatch", "own"):
         d.pending.hand_on(d.STATE, free, f"overseer {it['id']}")
@@ -965,11 +973,11 @@ def own_step(d, it, now, jobs, run=None, checks_only=False) -> bool:
         if any(j["status"] in d.LIVE or not j.get("notified") or view.uncompared(d, j, notes) for j in jobs):
             return False
     kind, cap = ("own", share(OWN_DAY, now)) if any(r["state"] == "open" for r in it["reqs"]) else ("check", CHECK_DAY)
-    if checks_only and kind == "own":
+    if checks_only and kind == "own" and not p.get("wake"):
         return False
     day, m = ledger.now_iso(now)[:10], ledger.meta().get(kind) or {}
     n = m.get("n", 0) if m.get("day") == day else 0
-    late = now - ledger.ts_of(p["at"]) >= OWN_TIGHT_S or mid in _round["late"]
+    late = now - ledger.ts_of(p["at"]) >= OWN_TIGHT_S or mid in _round["late"] or bool(p.get("wake"))      # woken: it stood half an hour already
     if n >= cap and kind == "own" or (interviewing(now) if kind == "check" else engaged()):
         return False                                # a check only reads what came back: only an interview going on stops it
     snap = d.governor.snapshot()
@@ -1154,16 +1162,36 @@ def notyet_rows(items, now) -> dict:
     return planned(wants, now) if wants else {}
 
 
-def inner_turn(every, now) -> set:
+def gives_way(d, it, st, now) -> bool:
+    """IT holds a place and moves nothing: its next review is hours off, or it still stands after the main session was woken."""
+    if st not in view.STUCK + ("paused",):
+        return False
+    a, jobs = acts(it["id"]), view.leaves(d, it)
+    if st in view.STUCK and planner.resting(it, now) and any(p.get("reassessment") for p in planner.idle(it)):
+        return True
+    since, _ = standstill.still(d, it, jobs, st, a, now)
+    return bool(since) and now - since >= standstill.STILL_S and bool((a.get("woke") or {}).get("n")) and not standstill.queued(it)
+
+
+def inner_turn(d, every, now) -> set:
     """The one or two of AI Legion's own improvements worked on now.
- One keeps its place until it is closed or can only wait; the next is the one with an agent on it, then the nearest done."""
+ One keeps its place until it is closed, can only wait, or stands still (gives_way, 12/26: two that stood kept eight
+ waiting); it then goes behind those that never gave way. The next is the one with an agent on it, then the nearest done."""
     rows = {r["id"]: r for r in (ledger.read_json(ledger.home() / "index.json") or {}).get("rows") or []}
     able = {it["id"]: it for it in every if it.get("inner") and not it.get("closed") and not ledger.notyet(it, now)
             and (rows.get(it["id"]) or {}).get("status") not in ("wait", "him")}
     was = ledger.meta().get("inner_on")
-    on = [i for i in was or [] if i in able][:INNER_WIDE]
-    near = lambda i: (not (rows.get(i) or {}).get("jobs"), sum(r["state"] == "open" for r in able[i]["reqs"]), able[i]["created"])     # noqa: E731
+    had = [i for i in was or [] if i in able][:INNER_WIDE]
+    left = [i for i in had if len(able) > len(had) and gives_way(d, able[i], (rows.get(i) or {}).get("status"), now)]
+    for i in left:
+        act(i, yielded=now)
+        ledger.update(i, lambda x: ledger.note(x, "stands still: the next improvement goes first"))
+    on = [i for i in had if i not in left]
+    near = lambda i: (float(acts(i).get("yielded") or 0), not (rows.get(i) or {}).get("jobs"), sum(r["state"] == "open" for r in able[i]["reqs"]), able[i]["created"])     # noqa: E731
     on += sorted((i for i in able if i not in on), key=near)[:INNER_WIDE - len(on)]
+    for i in on:
+        if i not in had:
+            act(i, entered=now, woke={})
     if on != was:
         ledger.edit_meta(lambda m: m.update(inner_on=on))
     return set(on)
@@ -1217,6 +1245,18 @@ def urge(now) -> set:
     return set(late)
 
 
+def rouse(d, it, jobs, table, now, full=False):
+    """What stood still past standstill.STILL_S goes to the main session in this very round, its finding into the ledger.
+ FULL: this round had no place left for it, so what the keeper continues by itself comes next round, nobody is woken."""
+    st = view.status(d, it, table, jobs)
+    if full and st in view.STUCK:
+        return
+    notes = standstill.look(d, it, jobs, st, acts(it["id"]), now)
+    if notes:
+        act(it["id"], **notes)
+        own_step(d, ledger.load(it["id"]), now, jobs)
+
+
 def tick(d, ask=None, now=None) -> list:
     """One round over the ledger; returns [(origin, chat line)]."""
     if not enabled():
@@ -1254,7 +1294,13 @@ def tick(d, ask=None, now=None) -> list:
         every = ledger.items()
     except Exception as e:                          # noqa: BLE001 (an unreadable mailbox stops nothing)
         ledger.edit_meta(lambda m: m.update(mail_error=f"{ledger.now_iso(now)} {type(e).__name__}: {e}"[:200]))
-    turn = inner_turn(every, now)
+    try:                                            # what a matter waits for was reached another way: the main session looks
+        for it, why in standstill.reached(d, every, ask, now):
+            standstill.wake(it, i18n.t("prompts.overseer.wake_reached", why=why), why, now, "reached")
+        every = ledger.items()
+    except Exception as e:                          # noqa: BLE001 (asked again next round)
+        ledger.edit_meta(lambda m: m.update(reached_error=f"{ledger.now_iso(now)} {type(e).__name__}: {e}"[:200]))
+    turn = inner_turn(d, every, now)
     for it in sorted(every, key=lambda x: (missed.get(x["id"], 0), x["id"] not in _round["late"], own_since(x))):
         _round["mid"] = it["id"]
         try:
@@ -1294,6 +1340,8 @@ def tick(d, ask=None, now=None) -> list:
                 elif not any(view.uncompared(d, j, acts(it["id"])) for j in jobs):     # held: nothing new starts on its own
                     verify(d, it, jobs, acts(it["id"]), now)                             # code, what came back is still checked
                     own_step(d, ledger.load(it["id"]), now, jobs, checks_only=True)
+                if not on and not (fast and own_work(d, it, jobs)):
+                    rouse(d, ledger.load(it["id"]), jobs, table, now, not room or _round["plans"] >= PLAN_ROUND)
                 room -= on
                 reach_him(d, it, jobs, now)
                 out += lines

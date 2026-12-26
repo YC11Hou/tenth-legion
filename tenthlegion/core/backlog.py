@@ -171,7 +171,7 @@ def _write(d):
     d["done"] = [x for x in d["done"] if x.get("done_at", 0) >= cut][-500:]
     d["outages"] = d["outages"][-50:]
     d["items"].sort(key=lambda e: e.get("at", 0))
-    write_json(FILE, d)
+    write_json(FILE, d, again=True)
 
 
 def _norm(e) -> dict:

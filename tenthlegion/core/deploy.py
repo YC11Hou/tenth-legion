@@ -73,6 +73,7 @@ if str(TENTHLEGION) not in sys.path:
 from core import home as jvhome  # noqa: E402 (the data root)
 from core import localtz  # noqa: E402 record clock (config record_timezone)
 from core import i18n  # noqa: E402
+from core import steady  # noqa: E402 the beat is written every 5 s
 TZ = localtz.STORE
 STATE = jvhome.state()
 QUIET_S = float(os.environ.get("DEPLOY_QUIET_S") or 120)          # a file written this recently may be half done
@@ -150,6 +151,15 @@ class Paths:
             f.write(f"{datetime.now(TZ):%Y-%m-%d %H:%M:%S} {text}\n")
 
 
+POLLED = {}        # name of a watch in this process -> its last poll; the beat carries it out, so a quiet poll writes no file
+
+
+def last_poll(name, state=STATE):
+    """(when the watch NAME last polled or None, when the service started), from the service record under STATE."""
+    st = read(Path(state) / "service.json", {}) or {}
+    return (st.get("polled") or {}).get(name), st.get("started") or 0
+
+
 def in_exam(t=None) -> bool:
     from core import examtime
     return bool(examtime.silence(t))
@@ -184,7 +194,9 @@ class Service:
             return
         t = now()
         st.update(beat=t, idle=bool(idle), stale=sorted(stale))
-        write(self.p.status, st)
+        if POLLED:
+            st["polled"] = dict(POLLED)
+        steady.put(self.p.status, json.dumps(st, ensure_ascii=False, indent=1))
         good = read(self.p.last_good, {}) or {}
         if st.get("ready_at") and t - st["ready_at"] >= HEALTHY_SEC and good.get("pid") != self.pid:
             write(self.p.last_good, {"head": st.get("head"), "pid": self.pid, "started": self.started, "at": t})

@@ -212,5 +212,6 @@
   "patterns.timelimit.wants": "\\b(?:tell me|answer|give me the)\\b|\\?",
   "patterns.timelimit.makes": "\\b(?:record|video|clip|audio|timer|remind|speech|pitch|countdown)\\w*",
   "patterns.timelimit.not": "\\b(?:wait|sleep|pause|every|don't|do not|no need|he|she|they|said|told|record)\\b",
-  "patterns.timelimit.quoted": "\"[^\"\\n]*\"|“[^”]*”|```[\\s\\S]*?```|(?m:^>.*$)"
+  "patterns.timelimit.quoted": "\"[^\"\\n]*\"|“[^”]*”|```[\\s\\S]*?```|(?m:^>.*$)",
+  "patterns.timelimit.unverified": "not verified|unverified"
 }

@@ -65,6 +65,7 @@ from core import localtz  # noqa: E402 record clock (config record_timezone)
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
 from core import i18n  # noqa: E402 interface language (core/i18n.py)
+from core import steady  # noqa: E402 rewritten every 5 s
 
 TZ = localtz.STORE
 GAP_MIN = float(os.environ.get("STANDING_GAP_MIN") or 5)
@@ -119,10 +120,7 @@ def is_on(s) -> bool:
 
 def save(state, data):
     p = path_of(state)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(p)
+    steady.put(p, json.dumps(data, ensure_ascii=False, indent=1))
 
 
 @contextlib.contextmanager
@@ -130,7 +128,7 @@ def locked(state):
     """One tick / pause / resume at a time across threads and processes (service keeper, CLI, hb_doctor repair)."""
     p = Path(state) / "standing.lock"
     p.parent.mkdir(parents=True, exist_ok=True)
-    with open(p, "w") as f:
+    with steady.lock(p) as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         try:
             yield

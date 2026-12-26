@@ -37,7 +37,7 @@ import registry  # noqa: E402
 import blocked  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from core import home as jvhome  # noqa: E402 (the data root)
-from core import examtime, i18n, localtz  # noqa: E402 record clock (config record_timezone)
+from core import deploy, examtime, i18n, localtz  # noqa: E402 record clock (config record_timezone)
 
 REC_TZ = localtz.STORE
 DAILY = ROOT / "skills" / "daily-check"
@@ -275,8 +275,9 @@ def fix_standing():
 
 
 def probe_inbox_watch():
-    """The inbox watch (core/inboxwatch.py) is on and polls: every poll rewrites its state file. Off is a fault unless the
- config says who wanted it (`inbox_watch.off_reason`, the user's own words)."""
+    """The inbox watch (core/inboxwatch.py) is on and polls: the service record carries the time of its last poll (its
+ own file is written only when something came,). Off is a fault unless the config says who wanted it
+ (`inbox_watch.off_reason`, the user's own words)."""
     conf = localtz.setting("inbox_watch", {})
     if localtz.setting("onboarding.done", True) is False:
         return COOL, "first-run setup not finished: nothing is read before that"
@@ -285,14 +286,15 @@ def probe_inbox_watch():
         if why:
             return COOL, f"turned off by the user: {why[:120]}"
         return ALERT, "not running: inbox_watch.enabled is false and no off_reason says the user wanted that"
-    path = STATE.parent / "inbox_watch.json"
-    try:
-        age = time.time() - path.stat().st_mtime
-    except OSError:
-        return ALERT, "not running: on in the config, but it has never polled"
+    at, started = deploy.last_poll("inbox", STATE.parent)
+    if not at:
+        up = time.time() - started
+        return (True, f"the service started {up:.0f}s ago, first poll not in yet") if up <= INBOX_STALE_S else \
+            (ALERT, "not running: on in the config, but it has never polled since the service started")
+    age = time.time() - at
     if age > INBOX_STALE_S:
         return ALERT, f"not running: on in the config, last poll {fmt(time.time() - age)} ({age / 60:.0f} min ago)"
-    st = jread(path)
+    st = jread(STATE.parent / "inbox_watch.json")
     return True, f"last poll {age:.0f}s ago, watermarks chat {st.get('chat_rowid')} mail {st.get('mail_rowid')}"
 
 

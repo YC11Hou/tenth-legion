@@ -186,6 +186,7 @@ from core import examtime  # noqa: E402 (is he in a test / an interview)
 from core import home as jvhome  # noqa: E402 (the data root)
 from core import i18n  # noqa: E402 (interface language of the chat lines)
 from core import localtz  # noqa: E402 record clock (config record_timezone)
+from core import steady  # noqa: E402 the state file is rewritten every few seconds
 
 TZ = localtz.STORE
 GB = 1 << 30
@@ -1697,15 +1698,9 @@ def read_state(d) -> dict:
 
 def write_state(d, st):
     p = _state_path(d)
-    p.parent.mkdir(parents=True, exist_ok=True)
     # Every waiting worker and the service write this file unlocked: a shared tmp name let one writer's
-    # os.replace take another's tmp away.
-    tmp = p.with_name(f"{p.stem}.{os.getpid()}.{threading.get_ident()}.tmp")
-    try:
-        tmp.write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, p)
-    finally:
-        tmp.unlink(missing_ok=True)
+    # os.replace take another's tmp away; steady.put keeps writers apart.
+    steady.put(p, json.dumps(st, ensure_ascii=False, indent=1))
 
 
 def _mark(d, job_id, **fields):
@@ -1746,13 +1741,14 @@ def movable(jobs, table, now=None, small=False) -> list:
     """Agents that may be ended for room, their session kept: never one he is at, one just let in, one coming up, one held by hand,
  one with a question open, one others queue behind, or one that only waits for its own background work, which would be lost.
  A frozen one first, then lower ones, his short ones last, the largest first. SMALL: for its place, not its memory, one just
- let in as well."""
+ let in as well. A lower one just let in stays only while no job of his would be ended in its stead (settled)."""
     now = time.time() if now is None else now
     held = [j for j in jobs if holds_place(j, table) and j.get("claude_pid") in table]
     line = heavy_line(table)
     size = {j["id"]: footprint(j["claude_pid"], table, j["id"])["rss"] for j in held}
     can = [j for j in held if not relief(j) and not at_hand(j) and not coming(j, now) and not manual(j) and not j.get("ask")
-           and not stopped_ext(j, table) and not heavy_blocks(j, line) and (small or not just_in(j, size[j["id"]] / 2 ** 20, now))]
+           and not stopped_ext(j, table) and not heavy_blocks(j, line)]
+    can = can if small else settled(can, size, now)
     return sorted(can, key=lambda j: (paused(j), lower(j), not quick(j, now), size[j["id"]]), reverse=True)
 
 
@@ -1772,7 +1768,8 @@ def older(job, jobs, table, now=None) -> list:
  while two of ten hours, frozen, kept both places and went on before it). Only a start takes one, so no two take turns."""
     if not fresh(job, now) or place_for(job, jobs, table, now):
         return []
-    return [j for j in movable(jobs, table, now, small=True) if j["id"] != job["id"] and his(j) and not spot(j) and not lately(j, now)][:1]
+    can = [j for j in movable(jobs, table, now, small=True) if j["id"] != job["id"]]
+    return ([j for j in can if lower(j)] or [j for j in can if his(j) and not spot(j) and not lately(j, now)])[:1]
 
 
 def just_ended(jobs, now=None) -> bool:
@@ -1879,6 +1876,15 @@ def just_in(job, mb, now=None) -> bool:
     return 0 <= now - at < ENDED_WAIT_SEC and mb < JUST_IN_MB
 
 
+def settled(jobs, size, now=None) -> list:
+    """JOBS that may be ended for memory (SIZE: bytes by id): without those just let in, whose end gives little back. When that
+ leaves none but his, the lower ones just let in stay in the choice and go before his (40: 701e of his was
+ ended for 482 MB while d13c, let in 222 s before with 177 MB, worked on 86 s). With none of his in question they are spared."""
+    late = {j["id"] for j in jobs if just_in(j, size[j["id"]] / 2 ** 20, now)}
+    out = [j for j in jobs if j["id"] not in late]
+    return out if not out or any(map(lower, out)) else out + [j for j in jobs if j["id"] in late and lower(j)]
+
+
 def relieve(d, table=None, _seen={}) -> list:
     """Give memory back while the whole Mac is short of it (crunch): frozen agents are ended at once whatever froze them, then
  with every further burst one running, lower ones first, the largest first, until one is left. Sessions are kept and go
@@ -1898,7 +1904,7 @@ def relieve(d, table=None, _seen={}) -> list:
     if len(up) > 1 and (_seen.get("at"), _seen.get("n")) != (c["at"], c["n"]):
         _seen.update(at=c["at"], n=c["n"])
         held = {j["id"]: footprint(j["claude_pid"], tbl, j["id"])["rss"] for j in up}
-        up = [j for j in up if not just_in(j, held[j["id"]] / 2 ** 20, now)]
+        up = settled(up, held, now)
         if up:
             due.append(pause(d, max(up, key=lambda j: (lower(j), not at_hand(j), not quick(j), held[j["id"]])), why, tbl))
     return lines + park_all(d, [j for j in due if not finishing(j, tbl, now)], why, tbl)

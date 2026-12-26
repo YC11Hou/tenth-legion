@@ -14,9 +14,11 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from core import home as jvhome
+from core import steady
 from . import crypto
 
 PAIR_TTL = 300          # a pairing code lives 5 minutes (design 4.2)
+SEEN_EVERY = 30         # seconds between two writes of last_seen alone (a page of requests wrote link.json 100 times a minute)
 PENDING_TTL = 120       # an unanswered request is dropped after the relay's pairing socket closes
 
 
@@ -63,10 +65,13 @@ class Store:
 
     @contextmanager
     def edit(self):
-        with self.mutex, open(self.root / ".lock", "w") as lock:
+        with self.mutex, steady.lock(self.root / ".lock") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             data = self._read()
+            was = json.dumps(data, sort_keys=True)
             yield data
+            if json.dumps(data, sort_keys=True) == was and self.path.exists():
+                return                           # nothing changed: no write
             tmp = self.path.with_suffix(".tmp")
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -125,6 +130,10 @@ class Store:
         return self.read()["devices"].get(dev)
 
     def touch(self, dev: str, **fields):
+        """FIELDS of the device DEV. Its last_seen alone, set by every message, is kept to SEEN_EVERY seconds."""
+        d = self.device(dev)
+        if d is None or all(k in d and (d[k] == v or k == "last_seen" and 0 <= v - (d[k] or 0) < SEEN_EVERY) for k, v in fields.items()):
+            return
         with self.edit() as data:
             d = data["devices"].get(dev)
             if d is not None:

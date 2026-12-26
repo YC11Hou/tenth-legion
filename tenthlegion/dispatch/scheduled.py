@@ -56,6 +56,7 @@ from core import localtz  # noqa: E402 the user's local zone: --at is read and s
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
 from core import i18n  # noqa: E402 interface language (core/i18n.py)
+from core import steady  # noqa: E402 the lock is taken every 5 s
 
 TZ = localtz.STORE
 HOME = localtz.DEFAULT   # his home zone: back in it (with no travel window over today) = back from a trip
@@ -393,7 +394,7 @@ def shown(at_iso: str) -> str:
 @contextlib.contextmanager
 def locked(state):
     Path(state).mkdir(parents=True, exist_ok=True)
-    with open(Path(state) / ".scheduled.lock", "w") as fh:
+    with steady.lock(Path(state) / ".scheduled.lock") as fh:
         fcntl.flock(fh, fcntl.LOCK_EX)
         yield
 

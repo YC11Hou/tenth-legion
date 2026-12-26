@@ -116,7 +116,50 @@ def new_turn(b, said, busy, at=None):
         b.read_tools, b.turn_since, b.learn_row = [], time.time(), None
     quick = timelimit.of(said, at)
     if quick or not busy:
+        close_clock(b)
         b.quick = quick
+
+
+def close_clock(b):
+    clock, b.clock = getattr(b, "clock", None), None
+    return clock.close() if clock else None
+
+
+def start_clock(b, w, lane, ch, chat_id):
+    """The message just handed to B has a time limit: from here on core.timelimit.Clock keeps it."""
+    q = getattr(b, "quick", None)
+    if not q or getattr(b, "clock", None):
+        return
+    s = b.stream
+    live = lambda: b.stream is s and s.busy() and b.quick is q
+
+    def stop(prompt):
+        if not live() or any(timelimit.acts(*call) for call in list(getattr(s, "open_calls", {}).values())):
+            return False
+        return s.interrupt(prompt)
+
+    def line(text):
+        if not live():
+            return False
+        reply = secretgate.outbound(clean_reply(text))
+        w.router.remember("AI Legion", reply)
+        lanesync.record(w.replies(), w.tag(lane), b.said, reply)
+        hand_over(ch, chat_id, reply, w.cfg["workspace"])
+        return True
+    b.clock = timelimit.Clock(q, stop, None if ch.name == "voice" else line)     # spoken text is out piece by piece already
+    if live():
+        b.clock.start()
+    else:                               # answered meanwhile
+        close_clock(b)
+
+
+def tell_clock(b, ev):
+    clock = getattr(b, "clock", None)
+    if clock:
+        try:
+            clock.seen(ev)
+        except Exception:               # noqa: BLE001
+            log.exception("time limit: event not read")
 
 
 def note_reads(b, res):
@@ -201,11 +244,18 @@ def check_lanes(b, w, lane, reply, resubmit):
 
 def at_once(b, reply, res):
     """He gave this answer a time limit (core.timelimit): the first one written goes out with what code itself mends, and
- no check asks the model again. Returns (the limit, reply), or (None, reply) when the usual checks apply."""
-    q = getattr(b, "quick", None)
-    if not q or not reply or not res.get("ok") or res.get("fault"):
+ no check asks the model again. Returns (the limit, reply), or (None, reply) when the usual checks apply. What already
+ went out at the line is not sent twice: only the rest of it follows."""
+    q, clock = getattr(b, "quick", None), getattr(b, "clock", None)
+    if not q or not res.get("ok") or res.get("fault"):
         return None, reply
-    b.quick = None
+    sent = close_clock(b)
+    if not reply and sent is None:
+        return None, reply
+    b.quick, q["cut"] = None, list(clock.cut.values()) if clock else []
+    q["whole"] = reply or sent
+    if sent is not None:
+        return q, timelimit.rest(secretgate.outbound(clean_reply(sent)), secretgate.outbound(reply))     # the reply comes masked already
     log.info("time limit %g s: answer goes out %.1f s after his message", q["limit"], time.time() - q["at"])
     return q, reply
 
@@ -215,7 +265,9 @@ def look_after(b, w, lane, q, reply, res, turn, resubmit):
  which corrects a wrong fact in a line or stays silent. TURN: the turn_since it answered."""
     try:
         done = donecheck.verify(reply, "", readers=[])
-        doubts = [timelimit.row("done", p) for p in ([] if done["ok"] else done["problems"][:2])]
+        doubts = [timelimit.row("cut", c) for c in q.get("cut", [])[:3]]
+        doubts += [timelimit.row("open", "")] if not doubts and timelimit.unverified(reply) else []
+        doubts += [timelimit.row("done", p) for p in ([] if done["ok"] else done["problems"][:2])]
         miss = unsourced(b, reply) if res.get("tools") is not None else None
         doubts += [timelimit.row("source", c) for c in (miss["claims"][:3] if miss else [])]
         hits = lanesync.overlaps(w.replies(), w.tag(lane), getattr(b, "said", ""), reply, turn)
@@ -406,6 +458,7 @@ class Brain:
                 ch.progress(chat_id, self.own_ids({"type": "start"}))
             self.active = time.time()
             s.send(note + "\n\n" + w.prompts.mainlines_news(s) + w.prompts.techview_news(s, said) + prompt)
+            start_clock(self, w, self.lane, ch, chat_id)
         log.info("brain lane %s: message handed over at once (main session %s)", self.lane, "busy" if busy_on else "idle")
 
     def resubmit(self, text):
@@ -475,6 +528,7 @@ class Brain:
 
     def on_event(self, s, ev):
         if s is self.stream and self.to:
+            tell_clock(self, ev)
             try:
                 self.to[0].progress(self.to[1], self.own_ids(secretgate.event(ev)))
             except Exception:
@@ -553,8 +607,8 @@ class Brain:
                 if missed_note(sent):               # images that did not go out: the main session hears it too
                     w.route_notes.append(missed_note(sent))
                 w.route_notes.append(i18n.t("prompts.chat.lane_answered", lane=self.lane, input='spoken' if ch.name == 'voice' else 'typed', said=self.said[:300], reply=reply[:600]))
-            if quick:
-                look_after(self, w, self.lane, quick, reply, res, turn, self.resubmit)
+        if quick:
+            look_after(self, w, self.lane, quick, quick["whole"], res, turn, self.resubmit)
 
 
 class ChatWorker(threading.Thread):
@@ -783,6 +837,7 @@ class ChatWorker(threading.Thread):
 
     def on_event(self, s, ev):
         if s is self.stream:
+            tell_clock(self, ev)
             self.progress(ev)
 
     def drop_stream(self):
@@ -879,14 +934,14 @@ class ChatWorker(threading.Thread):
         except Exception:
             log.exception("front gate words failed")
         self.selfdo_held = False
+        quick = timelimit.of(said, msg.get("date"))
         correction = lessons.is_correction(text)     # his own words, before routing adds notes to them
         if text and not msg.get("forced_duty") and msg["channel"] != "voice":    # voice: no classifier, ever
-            text = self.route(msg, text, attachments)
+            text = self.route({**msg, "timed": bool(quick)}, text, attachments)
             if not text:
                 return
         prompt = self.envelope(msg, text, attachments)
         overseer_keeper.poke()      # his message is placed in the ledger once this exchange has settled
-        quick = timelimit.of(said, msg.get("date"))
         if quick:                   # he waits for this one: nothing is written down before it is answered
             prompt += "\n\n" + timelimit.note(quick)
         elif correction:            # asked to write the case down now
@@ -917,6 +972,7 @@ class ChatWorker(threading.Thread):
                                    "session_key": msg.get("session_key", chat_id), **meta})
             backlog.intake(dict(self.turn_msgs[-1], owner=self.owner()), "main")
             self.submit(chat_id, prompt, msg.get("session_key", chat_id), ch=ch, said=said)
+            start_clock(self, self, "main", ch, chat_id)
 
     def route(self, msg, text, attachments):
         """Intent routing before the chat session: project parts are dispatched here and announced; returns the part
@@ -1096,8 +1152,8 @@ class ChatWorker(threading.Thread):
                         self.route_notes.append(missed_note(sent))
             except Exception:
                 log.exception("reply send failed")
-            if quick:
-                look_after(self, self, "main", quick, reply, res, turn, resubmit)
+        if quick:
+            look_after(self, self, "main", quick, quick["whole"], res, turn, resubmit)
 
     def hold_handoff(self, reply):
         return hold_handoff(self, reply, lambda text: self.submit(self.chat_id, text, self.session_key))

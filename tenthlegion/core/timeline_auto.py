@@ -830,7 +830,7 @@ def tick(jobs, now=None, state_file=STATE_FILE, titler=None, writer=write_row, w
     cutoff = (now - timedelta(days=KEEP_DAYS)).strftime("%Y-%m-%d")
     state["threads"] = {k: v for k, v in threads.items() if v["day"] >= cutoff}
     if not dry:
-        write_json(state_file, state)
+        write_json(state_file, state, again=True)
     return out
 
 
@@ -901,7 +901,7 @@ def note_round(day, error="", path=None, now=None):
         new.update(fails=int(rec.get("fails") or 0) + 1, since=rec.get("since") or stamp, error=error[:300])
     cutoff = (now - timedelta(days=KEEP_DAYS)).strftime("%Y-%m-%d")
     new["owed"] = sorted(d for d in owed if d >= cutoff)
-    write_json(path, new)
+    write_json(path, new, again=True)
     return new
 
 

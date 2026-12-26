@@ -13,6 +13,7 @@ from pathlib import Path
 
 from . import home as jvhome
 from . import localtz
+from . import steady
 
 TENTHLEGION = Path(__file__).resolve().parent.parent          # tenthlegion/
 WORKSPACE = TENTHLEGION.parent
@@ -121,7 +122,11 @@ def read_json(path, default):
         return default
 
 
-def write_json(path, data):
+def write_json(path, data, again=False):
+    """AGAIN: a file looked at every few seconds and mostly unchanged: the same content is not written again (core/steady.py)."""
+    if again:
+        steady.once(path, json.dumps(data, ensure_ascii=False, indent=2))
+        return
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     with open(tmp, "w", encoding="utf-8") as f:

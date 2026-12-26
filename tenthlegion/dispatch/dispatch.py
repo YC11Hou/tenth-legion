@@ -144,6 +144,7 @@ from core import veil  # noqa: E402
 from core import ctxbudget  # noqa: E402 (when an agent compacts, and what it must not lose then)
 import ai  # noqa: E402 (which AI runs the agents and the small judgements: one setting, ai/README.md)
 from core import i18n, owner  # noqa: E402 (interface language: the relay and the brief follow `language` in config)
+from core import steady  # noqa: E402 (the record lock is taken all the time: opened without a write)
 from core import privacy  # noqa: E402 (no agent opens System Settings: `open` shim and flag in its environment)
 import blocked  # noqa: E402 
 import selfdo  # noqa: E402 (self-do: logins, codes, lookups are the agent's; only face / payment / signing go to the user)
@@ -403,7 +404,7 @@ def locked():
     """The one lock every read-modify-write of a job record takes (flock: not re-entrant within a process). Held for
  milliseconds, so a wait past LOCK_STUCK_SEC means its holder is stopped (freed) or hung (LOCK_MAX_SEC: an error)."""
     STATE.mkdir(parents=True, exist_ok=True)
-    with open(STATE / ".lock", "w") as fh:
+    with steady.lock(STATE / ".lock") as fh:
         t0 = checked = time.monotonic()
         while True:
             try:

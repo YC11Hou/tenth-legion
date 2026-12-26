@@ -215,6 +215,7 @@ import selfdo
 import tripjob
 import wechatguard
 from blocked import localtz  # the user's local zone (core/localtz.py), one import path
+from core import steady
 from core import outlet  # what each line is for him, said where it is written
 from blocked import i18n, owner  # interface language (core/i18n.py) of the chat lines
 
@@ -442,6 +443,13 @@ def real_wait(it, now=None) -> str:
         return "wait" if max(named) > now else ""
     born = stamp(it.get("created") or it.get("at") or "")
     return "" if born and now - born > HOLD_MAX_S else "wait"
+
+
+def backed(it, now=None) -> bool:
+    """Rule 29: the wait of IT stands on something on record: his answer or word, the step before it, a time still to come.
+ Any other is only what an agent wrote as it left; standstill.py has the main session look at it."""
+    named = [stamp(f"{d[0]}T{d[1] or '23:59'}:00") for d in NAMED_TIME.findall(it.get("blocked_on") or "")]
+    return bool(it.get("waits_answer") or it.get("depends_on") or gated(it) or max(named, default=0) > (now or time.time()))
 
 
 def lapsed(state, jobs, now=None) -> list:
@@ -1282,7 +1290,8 @@ def finish_duty(state, it, ans, job=None):
     ans = ans or {"outcome": "failed", "result": i18n.t("server.pending.duty_no_result")}
     from core import quiet      # same path as core.i18n above
     res = quiet.whole(" ".join(str(ans.get("result") or "").split()), 200)       # whole sentences, never a stub
-    it["history"] = (it.get("history") or []) + [{"at": now_iso(), "state": ans.get("outcome"), "why": res}]
+    whole = str(ans.get("result") or "").strip()[:6000]     # a review's findings are read by whoever mends them; nothing else keeps them
+    it["history"] = (it.get("history") or []) + [{"at": now_iso(), "state": ans.get("outcome"), "why": res, **({"full": whole} if len(whole) > len(res) else {})}]
     if ans.get("outcome") == "done":
         told = quiet.whole(" ".join(str(ans.get("told") or "").split()), 200) if "told" in ans else res or it["step"]
         it.update(status="done", closed=now_iso(), closed_by="tenthlegion", result=res, inside=not told and it.get("kind") != "authorized",
@@ -1365,7 +1374,7 @@ def asks_locked(state):
         return
     p = home(state) / "asks.lock"
     p.parent.mkdir(parents=True, exist_ok=True)
-    with open(p, "w") as fh:
+    with steady.lock(p) as fh:
         end = time.monotonic() + ASKS_WAIT_S
         while True:
             try:

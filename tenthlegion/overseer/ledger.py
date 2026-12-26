@@ -382,13 +382,14 @@ def trusted(it) -> str:
     return ""
 
 
+WAIT_MAX_D = 7               # the longest wait the main session may write by hand
 MAIN_WAIT_S = 6 * 3600      # how long a step left to the main session keeps the planner off the matter
 
 
 def main_step(text) -> dict:
     """`next` for our own code waiting to go live (selfdo.own_code): the main session's, naming the commit in TEXT."""
     sha = re.search(r"(?<![0-9a-zA-Z])(?=[a-f]*\d)(?=\d*[a-f])[0-9a-f]{8,40}(?![0-9a-zA-Z])", str(text or ""))
-    return {"who": "tenthlegion", "what": i18n.t("server.overseer.main_review", sha=sha[0][:8] + " " if sha else ""), "until": now_iso(time.time() + MAIN_WAIT_S)}
+    return {"who": "tenthlegion", "what": i18n.t("server.overseer.main_review", sha=sha[0][:8] + " " if sha else ""), "until": now_iso(time.time() + MAIN_WAIT_S), "main": True}
 
 
 NOTYET = "notyet"
@@ -403,6 +404,14 @@ def until_iso(text) -> str:
         raise LedgerError(f"--until {text!r}: want YYYY-MM-DD or 'YYYY-MM-DD HH:MM'")
     text = text if "T" in text else text + "T00:00"
     return text if text.count(":") == 2 else text + ":00"
+
+
+def wait_until(text, what, now=None) -> str:
+    """The end of a wait for something outside or for data only days bring; at most WAIT_MAX_D ahead, and it says for what."""
+    until = until_iso(text)
+    if until and (not str(what or "").strip() or not now_iso(now) < until <= now_iso((now or time.time()) + WAIT_MAX_D * 86400)):
+        raise LedgerError(f"--until needs WHAT is waited for and a time within {WAIT_MAX_D} days")
+    return until
 
 
 def not_yet(what, until="", words=0, keys=()) -> dict:

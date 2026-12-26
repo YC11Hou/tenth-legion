@@ -80,7 +80,7 @@ import threading
 import time
 from datetime import date, datetime
 
-from . import backlog, egress, i18n, localtz, outlet, owner, talks
+from . import backlog, deploy, egress, i18n, localtz, outlet, owner, talks
 from .home import desk
 import ai  # noqa: E402
 import tripjob  # noqa: E402 
@@ -831,7 +831,7 @@ def save(st, path=None):
     # kept by when we recorded it, not by the mail's age: a late or replayed mail judged ours must still reach the
     # heartbeat note, or the daily check reports it again (12/15: a 12/7 mail was dropped on the save that recorded it)
     st["own"] = [p for p in st.get("own", []) if p.get("at", p.get("arrived", 0)) >= cut][-100:]
-    write_json(path or STATE_FILE, st)
+    write_json(path or STATE_FILE, st, again=True)
 
 
 def pending(path=None):
@@ -922,6 +922,7 @@ class InboxWatch(threading.Thread):
             st = load(self.state_file)
             self.collect(st)
             save(st, self.state_file)
+        deploy.POLLED["inbox"] = time.time()      # save leaves an unchanged file alone: its mtime is no sign of life
         return self.drain()
 
     def collect(self, st):
@@ -1104,6 +1105,8 @@ class InboxWatch(threading.Thread):
             items = [p for p in load(self.state_file)["pending"] if only is None or p["key"] == only]
         done, net_ok = [], None
         for it in items:
+            if only is None:
+                deploy.POLLED["inbox"] = time.time()      # a poll with many messages to judge is still at work
             if "verdict" not in it:
                 if it.get("net_wait") and net_ok is None:
                     net_ok = self.reachable()
@@ -1299,8 +1302,7 @@ def main(argv=None):
         for p in pending():
             print(f"{p['key']} | {p.get('sender')} | net_wait={bool(p.get('net_wait'))} | {(p.get('text') or '')[:60]}")
     elif a.cmd == "catchup":
-        path = STATE_FILE
-        if path.exists() and time.time() - path.stat().st_mtime < 3 * POLL_S:
+        if time.time() - (deploy.last_poll("inbox", STATE_FILE.parent)[0] or 0) < 3 * POLL_S:
             print("the watch is running (it polled just now): nothing to catch up")
             return 1
         old, new = catch_up()

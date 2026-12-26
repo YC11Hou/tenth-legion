@@ -797,6 +797,9 @@ class Router:
             if topic:
                 self.hold_touch(msg, topic)
             return {"duty": text, "work": [], "by": "talk", "hint": self.TALK_HINT, "asks": questions(text)[0]}
+        if msg.get("timed"):        # he waits seconds for this one (core/timelimit.py); the classifier alone takes 5 to 60
+            log.info("router: an answer with a time limit, kept for AI Legion")
+            return {"duty": text, "work": [], "by": "limit"}
         try:
             table, names = _registry()
             live_jobs = [j for j in self.live() if j["project"] in names]

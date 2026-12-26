@@ -350,7 +350,7 @@ def tick(now=None, state_file=STATE_FILE, msgs=None, focus_data=None, is_open=No
             log.info("timeline voice: %s left alone for today (%s)", st["row"], err)
             out.append(f"left alone: {err}")
     if not dry:
-        write_json(state_file, state)
+        write_json(state_file, state, again=True)
     return out
 
 

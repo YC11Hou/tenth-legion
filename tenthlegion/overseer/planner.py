@@ -9,8 +9,9 @@ decides the next step and gives it to someone.
 2. The plan is written into the matter (`plans`, newest last, KEEP at most; `next` = its one line) before it is carried
  out, so what comes back is planned from there: plan -> dispatch -> verify (keeper.settle) -> plan again.
 3. No spinning, checked by code: a plan that moved no requirement counts as idle. PLAIN_MAX resumes as they were, then
- only a way of working not used yet is accepted; MAX_IDLE idle plans in a row -> he is told once what was tried, and
- AI Legion reassesses after a cooldown without handing him the work.
+ only a way of working not used yet is accepted; MAX_IDLE idle plans in a row -> what was tried is noted, AI Legion reviews
+ the matter after COOL_S, and what the review wrote as next is given out in the same round (12/26: it waited 24 h, so
+ M0007 and M0195 stood still). Nothing moved again -> the next review waits IDLE_GAP_S and the matter lets others go first.
 4. A step that sends to the outside or resumes a paused line is never started and never put to him: it becomes AI Legion's own step, told that the outward part is not sent (it records
  why and hands on only the inside work); `him` stands only for
  his own part (selfdo.his_part: a payment, a face check, a signature, a login only he approves, a fact only he knows,
@@ -33,13 +34,16 @@ INFRA = ("quota", "api_error", "stall", "worker")    # a step that ended on thes
 GAP_S = 600
 TALK_S, TALK_N = 6 * 3600, 14      # the chat read before planning
 OWN_LOST_S = 3600               # an own step not back after this counts as ended
+COOL_S = 1200                   # between noting a standstill and the first review of it
+DATA_H = 72                     # the longest wait for data that only days can bring
 STOPPED_S = 3600                # a job ended on purpose: whoever ended it gets this long to say what comes instead
 RANK = {"open": 0, "him": 0, "claimed": 1, "met": 2, "void": 2}
 PLAN = {"type": "object", "properties": {
     "action": {"type": "string", "enum": ["resume", "dispatch", "own", "wait", "him"]}, "reqs": {"type": "array", "items": {"type": "integer"}},
     "method": {"type": "string"}, "why": {"type": "string"}, "next": {"type": "string"}, "text": {"type": "string"},
     "job": {"type": "string"}, "project": {"type": "string"}, "hours": {"type": "number"},
-    "options": {"type": "array", "items": {"type": "string"}}, "waits_on": {"type": "string"}},
+    "options": {"type": "array", "items": {"type": "string"}}, "waits_on": {"type": "string"},
+    "observing": {"type": "boolean"}},
     "required": ["action", "reqs", "method", "why", "next", "text", "waits_on"]}
 
 
@@ -72,7 +76,7 @@ def idle(it, d=None, jobs=()) -> list:
         unborn = p["action"] in ("resume", "dispatch") and not p.get("job") and not p.get("failed")      # the service went down first: never tried
         if d and p.get("job") in by and broke(d, by[p["job"]]):
             continue
-        if p["action"] not in ("wait", "told") and not unborn:    # waiting neither helps nor hides a standstill
+        if p["action"] not in ("wait", "told") and not p.get("wake") and not unborn:    # waiting neither helps nor hides a standstill
             out.insert(0, p)
     return out
 
@@ -85,6 +89,18 @@ def backoff(d, it, jobs, now) -> bool:
     by = {j["id"]: j for j in jobs}
     last = max((ledger.ts_of(ended(by[p["job"]])) for p in steps if p["job"] in by), default=0)
     return bool(last) and now - last < IDLE_GAP_S
+
+
+def review(p) -> bool:
+    """P is a look of the main session at a standstill: after MAX_IDLE idle plans, or woken on it (standstill.py)."""
+    return bool(p.get("reassessment") or p.get("wake"))
+
+
+def resting(it, now) -> bool:
+    """The standstill was just noted. The first review comes after COOL_S, one after a review that led nowhere IDLE_GAP_S."""
+    p = (it.get("plans") or [{}])[-1]
+    gap = IDLE_GAP_S if any(x.get("reassessment") for x in idle(it)) else COOL_S
+    return p.get("action") == "told" and now < ledger.ts_of(p["at"]) + gap
 
 
 def record(it, action, method, text, reqs, why="", nxt=None, **kw):
@@ -135,7 +151,7 @@ def waiting(it, now, jobs=()) -> bool:
     if p["action"] == "told":
         # A verified advance or a new handoff supersedes the old cooldown.
         return (not moved(it, p) and not any(j["created"] > p["at"] for j in jobs)
-                and now < ledger.ts_of(p["at"]) + 3600)
+                and resting(it, now))
     if p["action"] == "him" and (it.get("next") or {}).get("who") == "him":
         return not any(j["created"] > p["at"] for j in jobs)
     if p["action"] == "wait":
@@ -216,7 +232,8 @@ def give_up(it, now) -> str:
     if reason:
         left = i18n.t("server.overseer.stall_detail", left=left, reason=reason)
     record(it, "told", "", "", [], why=reason, nxt={"who": "tenthlegion", "what": left}, at=ledger.now_iso(now))
-    return i18n.t("server.overseer.stuck", title=it["title"], n=MAX_IDLE, left=left, tried=i18n.t("server.overseer.brief_join").join(tried))
+    return i18n.t("server.overseer.stuck", title=it["title"], n=MAX_IDLE, left=left, tried=i18n.t("server.overseer.brief_join").join(tried),
+                  again=i18n.t("server.overseer.stuck_again"))
 
 
 def groundless(d, p) -> bool:
@@ -262,7 +279,8 @@ def plan(d, it, jobs, ask, facts, now) -> dict:
     if p["action"] == "resume" and not jobs:
         p["action"] = "dispatch"
     who = {"own": "tenthlegion", "wait": "tenthlegion", "him": "him"}.get(p["action"], "agent")
-    extra = {"until": ledger.now_iso(now + 3600 * min(max(float(p.get("hours") or 6), 2), 24))} if p["action"] == "wait" else {}
+    days = p.get("observing") and all(r.get("measure") for r in it["reqs"] if r["state"] == "open")      # each has its finite standard
+    extra = {"until": ledger.now_iso(now + 3600 * min(max(float(p.get("hours") or 6), 2), DATA_H if days else 24))} if p["action"] == "wait" else {}
     record(it, p["action"], p["method"], p["text"], p["reqs"], p["why"],
            main or dict({"who": who, "what": ledger._clip(p["next"], 80)}, **extra), **extra)
     return p

@@ -12,8 +12,12 @@ source itself. WORKS is the one register of the service's heavy background work.
  one that takes pages back while it asks for more (75 % of a burst, booked as "outside: claude"). Calls alone name a program that only reads: a grep was paused for another worktree's tests. A unit is a
  work of WORKS, a command an agent or the heartbeat runs with the browsers it opened, an agent's own session, or an unlisted child of
  the service. Each episode keeps what every owner took (owners), ours that is never pressed and his apps too (whose).
+ Who writes is told by the place written to (wrote), not by who makes most calls: 12/26 the service's own state files stood as
+ "outside AI Legion, most by tenthlegion_bot.py", and an app's plug-in, the largest writer, was not named at all.
 4. steps lower -> pause (its source) -> all (every work, every busy unit) -> end (works that may simply run again),
- STEP_S apart while still over a line; files and memory start at pause, a lower priority hardly helps there. A process with a lock file open goes on.
+ GAP_S apart while still over a line, so that one of ours stands within 10 s of the first reading over it, a wrong first guess
+ included (M0007); files and memory start at pause, a lower priority hardly helps there. What he handed over in chat comes a step after
+ everything else of ours that takes a tenth. A process with a lock file open goes on.
  Each step keeps what it did to the readings 2 s later (then, worked): standing still counts only when the paging went down.
 5. calm paused units go on one at a time after CALM_S, twice as long each time the same one comes back.
 Never touched: his apps, macOS, the service, chat lanes, the standing lines, the shared browsers, a restart of the service in progress.
@@ -40,6 +44,11 @@ from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve()
+if __package__:
+    from . import steady
+else:                                        # started with -I -S as a file of its own; appended: a module here never hides a system one
+    sys.path.append(str(HERE.parent))
+    import steady
 log = logging.getLogger("tenthlegion")
 PY = r"^\S*[Pp]ython[\d.]*\s+(?:-[A-Za-z]+\s+)*?"
 # name: (command, who starts it, what it waits for before it starts, may be ended and run again)
@@ -74,6 +83,8 @@ MARK = "batchguard"
 LINES = {"files": 50.0, "cpu": 8.0, "decomp": 8000.0, "swap": 1500.0, "avail": 700.0}     # as governor FSEV_TIGHT, DECOMP_TIGHT, PAGING_TIGHT; MB
 NEED = {"files": 3, "cpu": 5, "mem": 4}      # readings over the line, less those under it
 EVERY, STEP_S, CALM_S, HOLD_MAX_S, AGENT_MAX_S = 1.0, 4.0, 20.0, 300.0, 120.0
+GAP_S = {"lower": 2.0, "pause": 3.0}         # to the next step, STEP_S after the others: 2 s show what a step does; work is ended no sooner than before
+FRESH_S = 3.0                                # a count this old still tells what was taken since
 WAKE_S, WAKE_LATE_S, SETTLE_S, MILD_MAX_S = 2.0, 5.0, 6.0, 60.0     # paused work wakes one branch at a time; with memory left it never stands longer than the last
 SLOW_S = 30.0                                # an episode longer than this is a defect to repair
 SHARE = 0.15                                 # of what all units made: less names no source
@@ -181,30 +192,52 @@ class Meter:
     """The counts from the root helper, None when there is none (no sudo without a password): then the guard estimates as before."""
     def __init__(self, cmd=None):
         self.cmd = cmd or ["/usr/bin/sudo", "-n", sys.executable, "-I", "-S", str(HERE), "meter"]
-        self.p, self.off = None, 0.0
+        self.p, self.off, self.owed = None, 0.0, None
 
     def __call__(self, wait=0.5):
+        """A late answer is let pass and the next one asked for; only a minute of silence ends the helper, for a minute (12/26: one answer
+ late just when memory was short, and every sixth burst went by the estimate)."""
         now = time.monotonic()
         if now < self.off:
             return None
         try:
             if self.p is None or self.p.poll() is not None:
                 self.p, wait = subprocess.Popen(self.cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL), 2.0
+                self.owed = None
+            if self.owed:
+                since, got = self.owed
+                got, done = self.answer(got, 0.0)
+                self.owed = None if done else (since, got)
+                if not done and now - since > 60:
+                    raise OSError("no answer for a minute")
+                if not done:
+                    return None
             self.p.stdin.write(b"\n")
             self.p.stdin.flush()
-            got, fd = b"", self.p.stdout.fileno()
-            while not got.endswith(b"\n"):
-                more = os.read(fd, 1 << 16) if select.select([fd], [], [], max(0.0, now + wait - time.monotonic()))[0] else b""
-                if not more:
-                    raise OSError("no answer")
-                got += more
+            got, done = self.answer(b"", now + wait)
+            if not done:
+                self.owed = now, got
+                return None
             return {int(p): n for p, n in json.loads(got).items()}
         except (OSError, ValueError):
             self.close()
             self.off = now + 60
             return None
 
+    def answer(self, got, until) -> tuple:
+        """(what came of a line until the time UNTIL, whether it is whole)."""
+        fd = self.p.stdout.fileno()
+        while not got.endswith(b"\n"):
+            if not select.select([fd], [], [], max(0.0, until - time.monotonic()))[0]:
+                return got, False
+            more = os.read(fd, 1 << 16)
+            if not more:
+                raise OSError("it ended")
+            got += more
+        return got, True
+
     def close(self):
+        self.owed = None
         if self.p:
             for f in (self.p.stdin, self.p.stdout):          # it ends when nobody asks any more
                 try:
@@ -342,6 +375,9 @@ def folder(pid) -> str:
 # ------------------------------------------------------------------ whose work it is
 
 HOME = str(Path.home())
+REPO = str(HERE.parents[2])
+TENTHLEGION = re.compile(rf"(?:{re.escape(REPO)}|{re.escape(HOME)}/Library/Caches/tenthlegion-[^/]+)(?=/|$)")
+HEARD_N = 20                                 # file events heard that are enough to name the place, a second or two of a slow storm
 # Places that say nothing of whose they are
 WIDE = {"/", "/Users", "/private", "/private/tmp", "/private/var", HOME, *(f"{HOME}/{d}" for d in (
     "Desktop", "Desktop/Projects", "Library", "Library/Caches", "Library/Application Support"))}
@@ -367,6 +403,15 @@ def owner(path, where):
         if path.endswith("/.claude/worktrees"):
             return ()
     return where.get(path, ())
+
+
+def place(d) -> str:
+    """The folder D in words for the record: `AI Legion: writes in...` for our own, `writes in...` for anybody else's."""
+    m = TENTHLEGION.match(d)
+    if m:
+        return "AI Legion: writes in " + (d[len(REPO) + 1:] or "its own folder" if m[0] == REPO else d.replace(HOME, "~"))[-90:]
+    return f"writes in {d.replace(HOME, '~')[-90:]}"
+
 
 def family(procs) -> dict:
     kids = {}
@@ -572,7 +617,8 @@ class Guard:
         self.values, self.held, self.lowered, self.times = {}, {}, {}, {}
         self.fore, self.base, self.noted = fore or (lambda: ""), 0, None
         self.disk, self.disks = disk or (lambda pid: 0), None
-        self.meter, self.exact, self.lines_of = meter or (lambda: None), False, {}
+        self.meter, self.exact, self.lines_of, self.asked = meter or (lambda: None), False, {}, {}
+        self.counted, self.counted_at, self.now, self.hits = None, -1e9, 0.0, {}
         old = read(self.file)
         self.episodes = (old.get("episodes") or [])[-50:]
         self.crunch, self.bursts = old.get("crunch") or None, []
@@ -603,18 +649,22 @@ class Guard:
     def tick(self, now, lines=None):
         """LINES: other lines, for a drill with a small storm."""
         self.lines = lines = {**LINES, **(lines or {})}
-        before = self.was
+        before, self.now = self.was, now
         self.values = v = self.read(now)
         bad = self.over(v, lines)
         hot = {k: min(NEED[k], self.hot.get(k, 0) + 1) if k in bad else self.hot.get(k, 0) - 1 for k in NEED}
+        self.hits = {k: n for k, n in self.hits.items() if k in self.hot}       # an episode that ended took its count with it
         self.hot = {k: n for k, n in hot.items() if n > 0}     # one reading below the line does not start it over
+        self.hits = {k: self.hits.get(k, 0) + (k in bad) for k in self.hot}     # nor does it put it off (36: found after 11 s)
         if self.hot and self.first is None:
             self.base = (before or self.was)[2][0]
         self.first = (now if self.first is None else self.first) if self.hot else None
-        kind = next((k for k in bad if self.hot[k] >= NEED[k]), None)
-        if bad or self.ep:
-            k = kind or bad[0] if bad else self.ep["kind"]
+        kind = next((k for k in bad if self.hits[k] >= NEED[k]), None)
+        if self.hot or self.ep:                  # in between too: every look needs the one before it
+            k = kind or bad[0] if bad else self.ep["kind"] if self.ep else max(self.hot, key=self.hot.get)
             self.look("grown" if k == "mem" and v["avail"] < lines["avail"] else k)
+            if self.by != 2 and "mem" in bad:    # files first, memory next: the turn found nobody (12/26: 14 bursts named nothing)
+                self.counted, self.counted_at = self.meter(), now
         else:
             self.marks, self.paths, self.disks = None, {}, None
             self.writes(False)
@@ -657,22 +707,26 @@ class Guard:
         by = {"files": 0, "cpu": 1, "mem": 2, "grown": 3}[kind]
         spent = {p: self.use(p) for p in procs}
         old = self.marks or {}
-        was = self.made if self.marks and self.by == by else {}      # the last few seconds count too: work comes in bursts
         count = self.meter() if by == 2 else None
+        seen = self.counted if self.now - self.counted_at <= FRESH_S else None
+        if count is not None:
+            self.counted, self.counted_at = count, self.now
+            count = count if seen is not None or not self.marks else None        # nothing to compare it with yet: the estimate, this once
+        same = self.marks and self.by == by and (by != 2 or self.exact == (count is not None))      # pages and bytes do not add up
+        was = self.made if same else {}          # the last few seconds count too: work comes in bursts
         if by == 3:                              # growth since the calm 15 to 30 s ago; a process born since counts whole
             self.sizes = self.sizes or [(time.monotonic(), {p: s[3] for p, s in spent.items()})]     # started in the middle of it
             base = self.sizes[0][1]
             made = {p: max(0, s[3] - base.get(p, 0)) for p, s in spent.items()}
         elif by == 2 and count is not None:      # the kernel's own count; it starts from nothing when a process turns into another program
-            seen = self.counted if self.exact and self.marks else None
             new = {p: n - (seen[p] if seen.get(p, n + 1) <= n else 0) if seen is not None else 0 for p, n in count.items()}
             most = MISREAD * max(self.values["decomp"], self.lines["decomp"])        # no process takes back more than the whole Mac did
-            made = {p: (n if n <= most else 0) + 0.7 * (was.get(p, 0) if self.exact else 0) for p, n in new.items()}
+            made = {p: (n if n <= most else 0) + 0.7 * was.get(p, 0) for p, n in new.items()}
         elif by == 2:                            # out of the compressor: more in memory, not more of its own; faults also count fresh and shared pages
             made = {p: (max(0, s[4] - old[p][4] - max(0, s[3] - old[p][3])) if p in old else 0) + 0.7 * was.get(p, 0) for p, s in spent.items()}
         else:
             made = {p: ((s[by] - old[p][by]) & 0xffffffff if p in old else 0) + 0.7 * was.get(p, 0) for p, s in spent.items()}
-        self.made, self.exact, self.counted = made, count is not None, count
+        self.made, self.exact = made, count is not None
         self.marks, self.by = spent, by
         rate = {r: sum(made.get(p, 0) for p in u[1]) for r, u in found.items()}
         top = max(made, key=made.get, default=0)
@@ -682,6 +736,7 @@ class Guard:
         if by == 2:
             self.last["readers"] = self.readers(procs, found)
         fresh = self.writes(by == 0)
+        self.last["fresh"] = fresh
         self.paths = {d: n for d, n in ((d, fresh.get(d, 0) + 0.7 * self.paths.get(d, 0)) for d in {*fresh, *self.paths}) if n >= 1} if by == 0 else {}
         if sum(self.paths.values()) >= 100:      # heard enough to say who writes
             self.writers(procs, found, rate, made)
@@ -695,6 +750,21 @@ class Guard:
                 return True                      # asked again next time
             self.lines_of[job] = bool(d.get("standing"))
         return bool(job) and self.lines_of[job]
+
+    def after_others(self, srcs) -> list:
+        """SRCS, or in place of what he handed over in chat (governor.his) the others of ours that take a tenth: his own goes only with
+ the next step, if the Mac is still over the line."""
+        us, rate, jobs = self.last["units"], self.last["rate"], getattr(self.last["procs"], "jobs", {})
+
+        def his(r):
+            job = jobs.get(r)
+            if job and job not in self.asked:
+                self.asked[job] = bool(read(self.file.parent / "dispatch" / f"{job}.json").get("asked"))
+            return bool(job) and self.asked[job]
+        if not any(his(r) for r in srcs):
+            return srcs
+        others = [r for r in us if r not in self.held and us[r][2] != "child" and not his(r) and rate[r] >= PART * self.last["all"]]
+        return sorted(others, key=rate.get, reverse=True) or srcs
 
     def owners(self, procs, found, made) -> dict:
         """{owner: what it made}, the biggest dozen processes by name, the rest as one."""
@@ -766,8 +836,8 @@ class Guard:
 
     def begin(self, now, kind):
         self.good = 0
-        self.ep = {"kind": kind, "start": self.stamp(self.first), "t0": self.first, "values": self.values, "source": "", "steps": [], "found_s": None,
-                   "pressed_s": None, "recovered_s": None, "step": -1, "at": None, "owners": {}, "read_mb": {}, "front": self.fore(), "front_made": [0, 0]}
+        self.ep = {"kind": kind, "start": self.stamp(self.first), "t0": self.first, "values": self.values, "source": "", "steps": [], "seen_s": round(now - self.first, 1), "found_s": None, "stopped_s": None,
+                   "pressed_s": None, "recovered_s": None, "step": -1, "at": None, "owners": {}, "read_mb": {}, "wrote": {}, "front": self.fore(), "front_made": [0, 0]}
         log.warning("batchguard: %s over the line: %s", kind, self.values)
         if kind == "mem":
             self.count()
@@ -811,6 +881,8 @@ class Guard:
             ep["owners"][name] = ep["owners"].get(name, 0) + n
         for name, n in self.last.get("readers", {}).items():
             ep["read_mb"][name] = ep["read_mb"].get(name, 0) + n
+        for d, n in self.last["fresh"].items():
+            ep["wrote"][d] = ep["wrote"].get(d, 0) + n
         ep["exact"] = self.exact
         if ep["front"] and kind == "mem":        # what the app he looks at took back, however small beside the rest
             procs, found, made = self.last["procs"], self.last["units"], self.made
@@ -819,36 +891,49 @@ class Guard:
         self.again(kind)
         if self.wakes(kind or ep["kind"], after()):
             return
-        if kind is None or ep["at"] is not None and now - ep["at"] < STEP_S:
+        if kind is None or ep["at"] is not None and now - ep["at"] < GAP_S.get(STEPS[min(ep["step"], 3)], STEP_S):
+            return
+        if not self.last["top"][0] and not ep.get("blind"):          # who takes it is not measured yet: with the next reading
+            ep["blind"] = True
             return
         ep["kind"] = kind if ep["step"] < 0 else ep["kind"]
         mild = self.mild(ep["kind"])
         src = self.source(THIRD if mild else SHARE)
         srcs = self.together(src) if ep["kind"] == "mem" else [src] if src is not None else []
         src = srcs[0] if srcs else None
-        if mild and ep["steps"] and self.values["decomp"] < 0.5 * ep["steps"][-1]["values"]["decomp"] and (src is None or now - ep["at"] < 2 * STEP_S):
+        if mild and ep["steps"] and self.values["decomp"] < 0.5 * ep["steps"][-1]["values"]["decomp"] and (src is None or now - ep["at"] < STEP_S):
             return                               # going down: a further step would only hit others, unless one of ours came late and keeps
                                                  # it up (a simulator, 82 % of a burst of 21 s, untouched)
-        if src is None and self.drains(now):
+        if src is None and self.drains(now) or self.ebbs(now):
             return
         if ep["found_s"] is None:
             ep["found_s"] = after()
             ep["source"] = self.last["units"][src][0] if src else self.own()
-            ep["outside"] = "" if ep["source"] else self.last["top"][0]
+            ep["unit"] = src is not None
+            ep["outside"] = "" if ep["source"] else self.others()
+        srcs = self.after_others(srcs)
+        src = srcs[0] if srcs else None
         step = max(ep["step"] + 1, 0 if ep["kind"] == "cpu" else 1)
         if src is None:                          # no source of ours: give his work all the room there is
             step = max(step, 2)
         elif step == 0 and src in self.lowered:
             step = 1
-        elif mild and self.exact:                # another one of ours goes on taking pages back: it is next, not everybody a little
+        elif mild:                               # another one of ours goes on taking pages back: it is next, not everybody a little
+            step = 1
+        elif step > 2 and self.last["units"][src][2] != "child":     # found late, never stopped yet: ending others leaves it running (41)
             step = 1
         if mild and step > 2:                    # pages only coming back: ending work frees nothing that is short (the night run ended with 2.9 GB left)
             return
         ep["at"], ep["step"] = now, min(step, len(STEPS))
         if step >= len(STEPS):
             return
-        ep["steps"].append({"at": self.stamp(), "s": after(), "step": STEPS[step], "on": self.do(STEPS[step], srcs or [None], now, mild), "values": self.values,
+        began = time.monotonic()
+        ep["steps"].append({"at": self.stamp(), "s": after(), "step": STEPS[step], "on": self.do(STEPS[step], srcs or [None], now, mild),
+                            "took": round(time.monotonic() - began, 2), "values": self.values,
                             "share": round(sum(self.last["rate"][r] for r in srcs) / self.last["all"], 2), "top": self.last["top"][0]})
+        h = self.held.get(src)
+        if ep["stopped_s"] is None and h and not set(h["pids"]) <= set(h.get("keep", ())):
+            ep["stopped_s"] = round(after() + ep["steps"][-1]["took"], 1)
         log.warning("batchguard: %s %s after %.1f s: %s", STEPS[step], ep["steps"][-1]["on"], after(), self.values)
         self.save(now)
 
@@ -866,10 +951,32 @@ class Guard:
             self.ep.update(found_s=after, source=self.held[r]["name"])
         return True
 
+    def places(self) -> dict:
+        """{place in words: events heard there} of this file storm."""
+        out = {}
+        for d, n in self.ep["wrote"].items():
+            out[place(d)] = out.get(place(d), 0) + n
+        return out
+
     def own(self) -> str:
         """Ours that took most although it is never pressed (the service, a lane, a shared browser); '' when most is not ours."""
+        if self.ep["kind"] == "files":
+            if sum(self.ep["wrote"].values()) >= HEARD_N:
+                return written(self.places())[0]
+            name = max(self.ep["owners"], key=self.ep["owners"].get, default="")      # too little heard: by the calls made
+            return "" if not name or OURS.match(name) else f"{name if name.startswith('AI Legion') else f'AI Legion: {name}'}, by its calls"
         name = max(self.last["owners"], key=self.last["owners"].get, default="") if self.exact else ""
         return name if name and not OURS.match(name) and self.last["owners"][name] >= SHARE * self.last["all"] else ""
+
+    def others(self) -> str:
+        """What is not ours and took most, in words: the place written to most once enough was heard, else the busiest process.
+ In a file storm the busiest of all of it: that of the last second was the service itself (21)."""
+        if self.ep["kind"] != "files":
+            return self.last["top"][0]
+        if sum(self.ep["wrote"].values()) >= HEARD_N:
+            return written(self.places())[1]
+        calls = {k: n for k, n in self.ep["owners"].items() if OURS.match(k)}
+        return OURS.sub("", max(calls, key=calls.get), count=1) if calls else self.last["top"][0]
 
     def effect(self, now, ended=False):
         """What the last step did, 2 s later: it worked when what was short went down by half."""
@@ -886,6 +993,12 @@ class Guard:
         others = sum(self.paths.values()) - sum(n for r, n in self.last["rate"].items() if r in self.held)
         return self.ep["kind"] == "files" and self.ep["step"] == 1 and bool(self.held) and now - self.ep["at"] < DRAIN_S \
             and (others < 100 or sum(self.paths.values()) < 100)
+
+    def ebbs(self, now) -> bool:
+        """The writer stands paused and fseventsd is down by half: whoever is heard writing now did not make the storm (a drill of an agent's tests were stopped beside it). Not for long: a second real writer stands within 10 s too."""
+        ep = self.ep
+        return ep["kind"] == "files" and ep["step"] == 1 and bool(self.held) and now - ep["at"] < DRAIN_S / 3 \
+            and self.values["files"] <= 0.5 * ep["steps"][-1]["values"]["files"]
 
     def do(self, step, srcs, now, mild=False) -> list:
         us, rate, src = self.last["units"], self.last["rate"], srcs[0]
@@ -962,7 +1075,17 @@ class Guard:
 
     def end(self, now):
         self.effect(now, True)
-        ep = {k: v for k, v in self.ep.items() if k not in ("t0", "at", "step", "front_made")}
+        if self.ep["kind"] == "files" and self.ep["found_s"] is not None and not self.ep.get("unit"):      # by all that was heard, not its first two seconds
+            self.ep["source"] = self.own()
+            self.ep["outside"] = "" if self.ep["source"] else self.others()
+        elif self.ep["kind"] != "files" and not self.ep.get("unit") and sum(self.ep["owners"].values()) > 0:
+            self.ep["source"], self.ep["outside"] = named(self.ep["owners"], self.exact)
+        ep = {k: v for k, v in self.ep.items() if k not in ("t0", "at", "step", "front_made", "unit", "blind")}
+        wrote = ep.pop("wrote")
+        if ep["kind"] == "files":                # few events and a busy fseventsd: each one costs it much, not their number
+            ep["events"], sums = sum(wrote.values()), self.places()
+            ep["wrote"] = {k: round(n / ep["events"], 3) for k, n in sorted(sums.items(), key=lambda x: -x[1])[:8]}
+            ep["tenthlegion_wrote"] = round(sum(n for d, n in wrote.items() if TENTHLEGION.match(d)) / ep["events"], 3) if wrote else 0
         ep["over_s"] = ep["recovered_s"]
         ep["slow"] = ep["over_s"] > SLOW_S
         mine, all_ = self.ep["front_made"]
@@ -1075,10 +1198,33 @@ class Guard:
 
     def save(self, now):
         self.saved = now
-        tmp = self.file.with_suffix(f".{os.getpid()}.tmp")
-        tmp.write_text(json.dumps({"at": self.wall(), "pid": os.getpid(), "values": self.values, "episode": self.ep, "crunch": self.crunch, "held": self.held,
-                                   "lowered": self.lowered, "episodes": self.episodes}, ensure_ascii=False, indent=1))
-        os.replace(tmp, self.file)
+        steady.put(self.file, json.dumps({"at": self.wall(), "pid": os.getpid(), "values": self.values, "episode": self.ep, "crunch": self.crunch, "held": self.held,
+                                          "lowered": self.lowered, "episodes": self.episodes}, ensure_ascii=False, indent=1))
+
+
+def named(owners, exact=True) -> tuple:
+    """(source, outside) of a burst of memory or CPU by all that was taken in it, not by the one reading that found it: the biggest owner with
+ a name of its own. When none has a fair share (a third, by the estimate) many take a little: whose they are together, and which took most."""
+    all_ = sum(owners.values())
+    known = {k: n for k, n in owners.items() if not k.endswith("small ones")} or owners
+    top = max(known, key=known.get)
+    if known[top] < (SHARE if exact else THIRD) * all_:
+        sides = {}
+        for k, n in owners.items():
+            side = OURS.match(k)
+            sides[side[1] if side else "AI Legion"] = sides.get(side[1] if side else "AI Legion", 0) + n
+        side = max(sides, key=sides.get)
+        mine = {k: n for k, n in known.items() if (OURS.match(k) or ("", "AI Legion"))[1] == side}
+        name = f"{side}: many together" + (f", {OURS.sub('', max(mine, key=mine.get), count=1)} most" if mine else "")
+        return (name, "") if side == "AI Legion" else ("", name)
+    return ("", OURS.sub("", top, count=1)) if OURS.match(top) else (top, "")
+
+
+def written(places) -> tuple:
+    """(source, outside) of a file storm by the places written to: ours when all of AI Legion's together is the largest writer."""
+    ours, rest = ({k: n for k, n in places.items() if k.startswith("AI Legion: ") == mine} for mine in (True, False))
+    most = max(rest, key=rest.get, default="")
+    return (max(ours, key=ours.get), "") if ours and sum(ours.values()) >= rest.get(most, 0) else ("", most)
 
 
 def read(path) -> dict:
@@ -1242,8 +1388,7 @@ def drill(kind, folder="", seconds=25.0, size=0):
         try:
             while time.time() < end:
                 for i in range(n):
-                    (d / f"{i}.tmp").write_text(str(i))
-                    (d / f"{i}.tmp").unlink()
+                    (d / f"{i}.tmp").write_text(str(i))          # the same files again: a new one each time stays with fseventsd for good
         finally:
             for f in d.iterdir():
                 f.unlink()
@@ -1277,6 +1422,7 @@ def told(home) -> str:
     one = lambda e: (f"{e['start']} {e['kind']}: source {e['source'] or 'outside AI Legion, most by ' + (e.get('outside') or '?')}; found {e['found_s']} s, pressed "
                      f"{e['pressed_s']} s, {'recovered %s s' % e['recovered_s'] if e['recovered_s'] is not None else 'over the line %s s, not recovered' % e.get('over_s')}; " + ("; ".join(f"{s['step']} {', '.join(s['on'])} at {s['s']} s" for s in e["steps"]) or "no step")
                      + "".join(f"; {k} read {n} MB from the disk" for k, n in list((e.get("read_mb") or {}).items())[:1] if n >= 500)
+                     + (f"; {e['events']} file events, {100 * e['tenthlegion_wrote']:.0f}% of them AI Legion's" if "tenthlegion_wrote" in e else "")
                      + ("  ** over 30 s: a defect **" if e.get("slow") else ""))
     out.append("episode now: " + (one(d["episode"]) if d.get("episode") else "none"))
     out += ["last episodes:"] + [one(e) for e in reversed((d.get("episodes") or [])[-5:])] if d.get("episodes") else []

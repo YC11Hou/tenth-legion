@@ -236,6 +236,7 @@ class ClaudeStream:
  Every intermediate event (thinking summary, text, tool call, tool result) goes to on_event.
  """
     context, compacting, queued = 0, False, False     # defaults; __init__ sets them per stream, see compact
+    cut = None                  # what the turn goes on with once its running step has been ended, see interrupt
 
     def __init__(self, runner, cwd, system_prompt, session_id, resume, on_result, on_event=None, persist=True,
                  settings=None):
@@ -283,6 +284,7 @@ class ClaudeStream:
         self.last_out = time.time()     # last event that was progress (the CLI's api_retry notices are not)
         self.retry_at = 0.0             # last api_retry notice: the CLI is retrying the API, not running a tool
         self.open_tools = set()         # tool_use ids still waiting for their result (core.backlog stalled_turn)
+        self.open_calls = {}            # the same calls: id -> (name, input), see core/timelimit.py acts
         threading.Thread(target=self._read_stdout, name="claude-out", daemon=True).start()
         threading.Thread(target=self._read_stderr, name="claude-err", daemon=True).start()
 
@@ -334,6 +336,19 @@ class ClaudeStream:
             self.proc.stdin.write(line + "\n")
             self.proc.stdin.flush()
         log.info("claude stream send session=%s prompt=%r", self.sid, text[:80] if self.persist else "<incognito>")
+
+    def interrupt(self, then):
+        """End the running step (a tool that hangs reads no message) and go on with THEN in the same turn. Claude Code's own
+ control request; False when there is nothing to end, or another AI runs the chat (ai/shim.py takes no such request)."""
+        with self.lock:
+            if not getattr(self, "native", False) or self.turn_started is None or self.compacting or self.cut or not self.alive():
+                return False
+            self.cut = then
+            self.proc.stdin.write(json.dumps({"type": "control_request", "request_id": f"cut-{time.time_ns()}",
+                                              "request": {"subtype": "interrupt"}}) + "\n")
+            self.proc.stdin.flush()
+        log.info("claude stream interrupt session=%s", self.sid)
+        return True
 
     def compact(self):
         """Run /compact now, between turns (the CLI's own auto-compact at ~967k tokens fired inside a
@@ -389,19 +404,22 @@ class ClaudeStream:
  the CLI is only retrying the API, which tool calls are still open."""
         now, kind = time.time(), data.get("type")
         self.open_tools = getattr(self, "open_tools", set())     # a stream built without __init__ (tests)
+        self.open_calls = getattr(self, "open_calls", {})
         if kind == "system" and data.get("subtype") == "api_retry":
             self.retry_at = now
             return
         self.last_out = now
         content = (data.get("message") or {}).get("content")
         if kind == "result":
-            self.open_tools = set()
+            self.open_tools, self.open_calls = set(), {}
         elif isinstance(content, list) and kind in ("assistant", "user"):
             for b in content:
                 if isinstance(b, dict) and b.get("type") == "tool_use":
                     self.open_tools.add(b.get("id"))
+                    self.open_calls[b.get("id")] = (b.get("name"), b.get("input") or {})
                 elif isinstance(b, dict) and b.get("type") == "tool_result":
                     self.open_tools.discard(b.get("tool_use_id"))
+                    self.open_calls.pop(b.get("tool_use_id"), None)
 
     def _read_stdout(self):
         for line in self.proc.stdout:
@@ -451,6 +469,13 @@ class ClaudeStream:
                 # On --resume the CLI may first close a leftover queued item (task notification) with a zero-turn
                 # result; it answers no prompt of ours, so ending the turn here would cut the live trace in two.
                 log.info("claude stream: zero-turn result ignored, turn keeps running (text=%r)", text[:80])
+                continue
+            then, self.cut = self.cut, None
+            if then and data.get("is_error") and data.get("subtype") == "error_during_execution":
+                self.turn_texts = []                    # the step was ended by interrupt: no answer, the turn goes on
+                self.mapper.open.clear()
+                self.mapper.unclosed.clear()
+                self.send(then)
                 continue
             lost = "; ".join(data.get("errors") or []) if data.get("is_error") and not data.get("num_turns") else ""
             if "No conversation found" in lost:

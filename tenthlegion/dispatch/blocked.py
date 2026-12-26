@@ -99,7 +99,7 @@ from zoneinfo import ZoneInfo
 sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.localtz
 from core import home as jvhome  # noqa: E402 (the data root)
 from core import localtz  # noqa: E402 the user's local zone: what he is shown; records stay on TZ
-from core import i18n, owner  # noqa: E402 interface language of the chat lines and reminders
+from core import i18n, owner, steady  # noqa: E402 interface language of the chat lines and reminders
 from core import quiet as pushfilter  # noqa: E402 what reaches his chat carries no technical detail
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parent))
@@ -234,7 +234,7 @@ def path_of(state) -> Path:
 def locked(state):
     p = path_of(state)
     p.parent.mkdir(parents=True, exist_ok=True)
-    with open(p.with_suffix(".lock"), "w") as fh:
+    with steady.lock(p.with_suffix(".lock")) as fh:
         fcntl.flock(fh, fcntl.LOCK_EX)
         try:
             yield
@@ -253,10 +253,7 @@ def load(state) -> dict:
 
 def save(state, st):
     p = path_of(state)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(p)
+    steady.once(p, json.dumps(st, ensure_ascii=False, indent=1))
 
 
 def channel_of(text) -> str:

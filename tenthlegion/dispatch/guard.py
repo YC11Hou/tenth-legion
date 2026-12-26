@@ -14,8 +14,9 @@ It denies:
  invocation, and Bash commands that write this workspace's code (redirects, sed -i,
  cp / mv / rm …, python writing a file, git commits). AI Legion's own Notes tools, dispatch.py and the window screenshot
  tool wincap.py (TENTHLEGION_TOOLS) pass:
- their words (a dispatch prompt included) are arguments, not writes. So does the one-day wake-up alarm (wake_alarm):
- setting, reading and stopping it is AI Legion's own duty; a dispatch to stop a ringing one took 3 min.
+ their words (a dispatch prompt included) are arguments, not writes. So do the few fixed calls of FIXED_CALLS (fixed_call),
+ AI Legion's own duties: the one-day wake-up alarm (a dispatch to stop a ringing one took 3 min,) and the
+ Mac server of his phone remote, which no fenced agent can start (down from for over a day).
 It also denies broad kills (procguard.py: pkill / killall / kill that would hit processes the session does not own).
 The denial reason tells the model to dispatch instead. Any internal error allows the call (never wedge the chat).
 Python 3.9 compatible.
@@ -53,8 +54,9 @@ OPEN_VALUE_FLAGS = {"-a", "-b"}
 OPEN_SWITCHES = {"-g", "-F", "-n", "-R", "-e", "-t", "-j", "-h", "--fresh", "--hide", "--background", "--new", "--reveal"}
 OPEN_RUNNABLE = re.compile(r"\.(?:command|tool|sh|zsh|bash|terminal|app|workflow|scpt|applescript|pkg|mpkg|dmg|"
                            r"webloc|inetloc|fileloc|py|rb|pl)/?$", re.I)
-WAKE_PROJECT = "my-project"
-WAKE_ARGS = r"bin/morningwaker once (?:status|off|[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2})"
+# {project: the only calls of its program the chat session makes itself}, each the whole line after the project's full path
+FIXED_CALLS = {"my-project": r"bin/morningwaker once (?:status|off|[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2})",
+               "butler": r"bin/butler remote(?: on| off)?"}      # bare `remote` only reads how it stands
 CODE_REF = re.compile(r"(?<![\w.-])(?:\./)?((?:tenthlegion|skills|tests|dev)/[\w./-]*|AGENTS\.md|CLAUDE\.md|README\.md)")
 
 
@@ -165,9 +167,9 @@ def own_tools(command):
     return bool(parts) and all(tenthlegion_tool(w) and not any(t in (">", ">>", "&>", ">|") for t in w) for w in parts)
 
 
-def wake_alarm(command, dirs):
-    """The whole line is one call of the one-day alarm: once YYYY-MM-DD HH:MM | once status | once off, nothing else."""
-    return any(name == WAKE_PROJECT and re.fullmatch(re.escape(given + os.sep) + WAKE_ARGS, command.strip())
+def fixed_call(command, dirs):
+    """The whole line is one call of FIXED_CALLS, its path written out in full, nothing before, after or added."""
+    return any(name in FIXED_CALLS and re.fullmatch(re.escape(given + os.sep) + FIXED_CALLS[name], command.strip())
                for name, _, given in dirs)
 
 
@@ -255,7 +257,7 @@ def verdict(event, dirs):
             return broad
         name = mentioned(command, dirs)
         if name and ("dispatch/dispatch.py" in command or read_only(command) or own_tools(command)
-                     or wake_alarm(command, dirs)):
+                     or fixed_call(command, dirs)):
             name = None
         if not name and writes_own_code(command):
             name = self_name()

@@ -477,5 +477,8 @@
   "server.timeline_auto.chat_detail": "discussed in chat",
   "server.push.exam": "{n} kept while you were in a test or an interview, all in the chat:",
   "server.push.exam_mixed": "{n} kept while you were in a test or an interview (those from scripts in full, the rest in the chat):",
-  "server.push.exam_more": "{n} more in the chat"
+  "server.push.exam_more": "{n} more in the chat",
+  "server.timelimit.part": "{text}\n\n(Out of time: this much for now, the rest follows.)",
+  "server.timelimit.nothing": "Out of time: nothing certain found yet, not verified. I am still looking and will send it as soon as I have it.",
+  "server.timelimit.more": "Addition: {text}"
 }

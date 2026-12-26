@@ -146,9 +146,10 @@ def main(argv=None):
             it = ledger.update(a.id, lambda x: x.update(next=ledger.not_yet(a.what, until, len(x["said"]), a.key)),
                                f"not started: waits for his schedule{' until ' + until if until else ''}", wake=True)
         elif a.cmd == "next":
-            if a.until or a.key:
-                raise ledger.LedgerError("--until / --key go with notyet only")
-            it = ledger.update(a.id, lambda x: x.update(next=None if a.who == "none" else {"who": a.who, "what": ledger._clip(a.what, 80)}), wake=True)
+            if a.key or a.until and a.who != "tenthlegion":
+                raise ledger.LedgerError("--key goes with notyet only, --until with notyet or tenthlegion")
+            until = ledger.wait_until(a.until, a.what)
+            it = ledger.update(a.id, lambda x: x.update(next=None if a.who == "none" else dict({"who": a.who, "what": ledger._clip(a.what, 80)}, **({"until": until} if until else {}))), wake=True)
         elif a.cmd == "inner":
             it = ledger.inner(a.id, a.on == "on", a.why)
         elif a.cmd == "measure":

@@ -477,5 +477,8 @@
   "server.timeline_auto.chat_detail": "对话讨论",
   "server.push.exam": "考试 / 面试期间攒下 {n} 条，全文都在对话里：",
   "server.push.exam_mixed": "考试 / 面试期间攒下 {n} 条（脚本发的已写全，其余全文在对话里）：",
-  "server.push.exam_more": "另有 {n} 条在对话里"
+  "server.push.exam_more": "另有 {n} 条在对话里",
+  "server.timelimit.part": "{text}\n\n（时间到，先发这些，剩下的马上补。）",
+  "server.timelimit.nothing": "时间到了，还没查到能确定的内容，未核实。我接着查，查到马上发你。",
+  "server.timelimit.more": "补充：{text}"
 }

@@ -69,6 +69,7 @@ from core import endpoints  # noqa: E402 (device endpoints: which device a messa
 from core import owner      # noqa: E402 (the owner's name / address for user-visible strings, config `owner`)
 from core import i18n       # noqa: E402 (interface language, config `language`: <meta jv-lang> for the page)
 from core import features   # noqa: E402 (one-tap switches of heavy features in Settings: /api/features)
+from core import timelimit  # noqa: E402
 import dashboard as initiative_dashboard  # noqa: E402
 from core.config import HEARTBEAT_REPORT_FILE, read_json  # noqa: E402
 
@@ -127,6 +128,8 @@ COMPLETE_S = 0.25                        # a standalone sentence still admits a 
 def burst_delay(messages):
     if len(messages) == 1 and not messages[0]["attachments"]:
         text = messages[0]["text"]
+        if messages[0].get("timed"):        # seconds count: what he adds joins the running turn
+            return min(COMPLETE_S, BURST_S)
         if text.endswith(("?", "!", ".", "\u3002", "\uff01", "\uff1f")) and not text.endswith(".."):
             return min(COMPLETE_S, BURST_S)
     return BURST_S
@@ -449,14 +452,15 @@ class Room:
 
     def prepare_chat(self, text, atts):
         files = [(self.media_path(a["id"]), str(a.get("name") or "")[:120]) for a in atts]
-        return secretgate.inbound(text, self.conv), files
+        text = secretgate.inbound(text, self.conv)
+        return text, files, bool(timelimit.seconds(text))
 
     def post_chat(self, text, atts=(), cid="", origin=None, *, prepared=None):
         """Show the message at once; deliver it to AI Legion now if a turn is running (it is folded into that turn) or it
  is a command, else after a short delay so a quick burst of messages becomes one prompt. CID: the page outbox's id,
  stored on the item so its pending bubble is matched and a resend is known after a restart. ORIGIN: the device it
  was typed on and where his phone was then (WebApp.origin_of), read by core/chat.py envelope. Loop thread only."""
-        text, files = prepared if prepared is not None else self.prepare_chat(text, atts)
+        text, files, timed = prepared if prepared is not None else self.prepare_chat(text, atts)
         busy = self.turn is not None
         shown = [{"url": f"/api/media/{p.parent.name}/{p.name}", "name": n or p.name, "kind": self.media_kind(p.name)} for p, n in files]
         item = self.chat.add("user", text, atts=shown, inserted=busy, cid=cid)
@@ -464,6 +468,8 @@ class Room:
         msg = {"channel": "web", "chat_id": self.chat_id, "conv": self.conv, "session_key": None, "message_id": item["id"],
                "sender_id": "web", "sender": owner.sender("web"), "date": time.time(), "text": text, "quoted": None,
                "attachments": [{"kind": self.media_kind(p.name), "ref": str(p), "name": n or p.name} for p, n in files]}
+        if timed:
+            msg["timed"] = True
         if origin:
             msg.update(origin)
         if busy or text.startswith("/") or not self.loop:

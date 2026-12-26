@@ -44,7 +44,8 @@
   "server.overseer.late": "⏳ 「{title}」超过预计时间了：做到 {met}/{total}，还差「{left}」等 {n} 条，我继续盯着往下推。",
   "server.overseer.reassess": "核对新证据和阻碍变化，不重复执行原步骤。待核实 {left}",
   "server.overseer.stall_detail": "{left} · 上次尝试：{reason}",
-  "server.overseer.stuck": "⚠️ 「{title}」连着 {n} 次没有推进，我先停下。试过：{tried}。卡在「{left}」，我会在一小时后重新评估。",
+  "server.overseer.stuck": "⚠️ 「{title}」连着 {n} 次没有推进，我先停下。试过：{tried}。卡在「{left}」，我会在{again}后重新评估。",
+  "server.overseer.stuck_again": "二十分钟",
   "server.overseer.ext": "⚠️ 「{title}」的 {project} {seq} 号被外部冻住，我恢复了 {n} 次又被冻住，先不再拉锯。是谁冻的要你说一声。",
   "server.overseer.restored": "⚠️ 统筹总账 {id} 的文件坏了，已用上一版恢复，坏文件留了证。",
   "server.overseer.damaged": "⚠️ 统筹总账 {id} 的文件坏了，而且没有上一版可恢复，我会按对话记录重建这件。",
@@ -92,5 +93,8 @@
   "server.overseer.woke": "未开始的事项醒了（{why}），重新规划：{what}",
   "server.overseer.woke_words": "他又说了话",
   "server.overseer.woke_row": "他排进了 Timeline：「{row}」",
-  "server.overseer.woke_until": "到了 {at}"
+  "server.overseer.woke_until": "到了 {at}",
+  "server.overseer.wake_method": "主会话看停住的事",
+  "server.overseer.still_held": "任务被挂起：{why}",
+  "server.overseer.still_step": "留下的一步没人在做，只写着「{why}」"
 }

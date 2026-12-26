@@ -44,7 +44,8 @@
   "server.overseer.late": "⏳ \"{title}\" is past its expected time: {met}/{total} done, left: \"{left}\" ({n} in all). I'm still on it.",
   "server.overseer.reassess": "Review new evidence and changed blockers without repeating earlier work. Check {left}",
   "server.overseer.stall_detail": "{left} · Last attempt: {reason}",
-  "server.overseer.stuck": "⚠️ \"{title}\" made no progress {n} times in a row, so I stopped. Tried: {tried}. Stuck on \"{left}\". I will reassess in an hour.",
+  "server.overseer.stuck": "⚠️ \"{title}\" made no progress {n} times in a row, so I stopped. Tried: {tried}. Stuck on \"{left}\". I will reassess in {again}.",
+  "server.overseer.stuck_again": "twenty minutes",
   "server.overseer.ext": "⚠️ \"{title}\": {project} #{seq} was frozen from outside again after I resumed it {n} times. I stopped; tell me who froze it.",
   "server.overseer.restored": "⚠️ Ledger file {id} was damaged; restored from its previous version, the damaged one is kept.",
   "server.overseer.damaged": "⚠️ Ledger file {id} was damaged and has no previous version; I will rebuild it from the conversation.",
@@ -92,5 +93,8 @@
   "server.overseer.woke": "not started, woke ({why}); plan again: {what}",
   "server.overseer.woke_words": "he spoke of it again",
   "server.overseer.woke_row": "his Timeline row \"{row}\"",
-  "server.overseer.woke_until": "{at} has come"
+  "server.overseer.woke_until": "{at} has come",
+  "server.overseer.wake_method": "main session looks at a standstill",
+  "server.overseer.still_held": "agent suspended: {why}",
+  "server.overseer.still_step": "a step left behind that nobody is on, saying only: {why}"
 }
