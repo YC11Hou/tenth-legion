@@ -36,6 +36,7 @@ Voice needs: ffmpeg + mlx_whisper on PATH or in /opt/homebrew/bin, and.venv/ nex
  /usr/bin/python3 -m venv.venv &&.venv/bin/pip install pilk
 """
 import array
+import contextlib
 import hashlib
 import json
 import math
@@ -325,7 +326,41 @@ def whisper_worker():
     return 0
 
 
+TURN_LIMIT = 300                      # jobs whose limits add up to less are a voice message: they never wait
+TURN_WAIT = 1200
+
+
+@contextlib.contextmanager
+def whisper_turn(limit, deadline=None):
+    """One long transcription at a time on this Mac, started once there is room (dispatch/heavylock.py, a slot of its own): two
+ recordings transcribed side by side stuck it for up to 143 s. It goes on without the slot after TURN_WAIT
+ or a third of the time left: later, never not at all."""
+    slot = None
+    if limit > TURN_LIMIT:
+        try:
+            sys.path.append(str(HERE.parents[1] / "tenthlegion" / "dispatch"))
+            import heavylock
+            left = _left(deadline)
+            inside = {"gate": lambda *a: True} if os.environ.get(heavylock.HELD_ENV) else {}
+            slot = heavylock.acquire("transcription", owner="whisper", wait=TURN_WAIT if left is None else max(0, min(TURN_WAIT, left / 3)),
+                                     lock=heavylock.DIR / "slot-whisper-0.lock", queue=heavylock.DIR / "whisper-queue", clear=lambda say: None, **inside)
+        except Exception as e:                  # noqa: BLE001 (no queue here: as before)
+            print(f"media: transcription starts without the queue ({e!r})", file=sys.stderr)
+    try:
+        yield bool(slot)
+    finally:
+        if slot:
+            slot.truncate(0)
+            slot.close()
+
+
 def whisper_batch(jobs, deadline=None):
+    todo = [j for j in jobs if not Path(j[2]).exists()]
+    with whisper_turn(sum(j[3] for j in todo), deadline):
+        return whisper_all(jobs, deadline)
+
+
+def whisper_all(jobs, deadline=None):
     """jobs: [(wav, prompt?, out_json, limit_s)] -> {out_json: segments} for every job that landed. Results already on
  disk are reused; the rest go to one worker (model loaded once, ~10-20 s saved per chunk), and whatever it leaves
  undone to the CLI one file at a time with one retry. Stops early (jobs missing) when the deadline is near."""

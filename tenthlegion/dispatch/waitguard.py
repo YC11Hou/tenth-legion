@@ -43,15 +43,22 @@ exit), when:
  (`xargs -P N`, `parallel`, `make -jN`) the Mac cannot take now, by the governor's live measures (loadgate.py; a job's mlx-whisper ran at load 55.7, swap 6.84 / 8 GB): denied in the background
  too, the reason names the width that fits or heavylock.py's queue. A new subagent (Agent / Task) is denied the
  same way while the Mac is past its line.
+ 13. it searches file contents (or walks) through one of the big stores by the way: `.claude/worktrees` (copies of this repo),
+ `tenthlegion/state`, `tests/private`, or reads more than SEARCH_MAX of records or transcripts at once (wide_search). The shell's
+ own `grep` and `rg` leave the stores out by the repo's.gitignore files; what asks past those is denied with the same
+ search narrowed. four such searches read 1.2 to 4.3 GB each and the Mac stuck over 10 s.
 Quoted strings and heredoc bodies are ignored (a commit message saying "until" is not a loop). Calls already in the
 background pass. Any internal error allows the call (never wedge an agent). Every denial is appended to
 tenthlegion/state/waitguard.log. Python 3.9 compatible.
 """
 from __future__ import annotations
 
+import fnmatch
+import glob
 import json
 import os
 import re
+import shlex
 import sys
 import time
 from pathlib import Path
@@ -178,6 +185,154 @@ def heavy_unlocked(command) -> str | None:
     except Exception:                        # noqa: BLE001 (no lock module -> still ask for the wrapper)
         pass
     return f"`{hit.strip()}` starts simulator / xcodebuild work outside the Mac-wide heavy lock"
+
+
+SEARCH_MAX = 512 << 20                # bytes one search may read in the stores: a day of one project's transcripts is under it
+WALK_MAX = 60_000                     # files looked at to add that up
+STORES = (".claude/worktrees", "tenthlegion/state", "tests/private")          # in the main checkout; git-ignored there
+RECORDS = ("~/.claude/projects", "~/.codex/sessions")
+GREPS = {"grep", "egrep", "fgrep", "ugrep", "rg", "ag"}
+VALUED = re.compile(r"-[a-zA-Z]*[efmABCgtTjMdD]|--(?:regexp|file|max-count|after-context|before-context|context|glob|type|type-not|threads|max-depth|include|exclude|exclude-dir)")
+DATED = {"-mtime", "-mmin", "-newer", "-newermt", "-mnewer"}
+
+
+def segments(command) -> list:
+    """COMMAND as [[words]], quotes resolved, one list per simple command; [] when the shell syntax cannot be read."""
+    lex = shlex.shlex(HEREDOC.sub("<<EOF", command).replace("\\\n", " "), posix=True, punctuation_chars=";&|()\n")
+    lex.whitespace, lex.whitespace_split, lex.commenters = " \t\r", True, ""
+    out = [[]]
+    try:
+        for w in lex:
+            if w and not w.strip(";&|()\n"):
+                out.append([])
+            else:
+                out[-1].append(w)
+    except ValueError:
+        return []
+    return [s for s in out if s]
+
+
+def program(words) -> tuple:
+    """(name, words after it, whether it is the shell's own: Claude Code's `grep` reads.gitignore files, the program does not)."""
+    own, i = True, 0
+    while i < len(words):
+        w = words[i]
+        if re.fullmatch(r"\w+=.*", w, re.S) or w in ("do", "then", "else", "{", "!", "time", "if", "while"):
+            i += 1
+        elif os.path.basename(w) in ("command", "env", "nohup", "nice", "xargs", "sudo", "caffeinate", "exec", "taskpolicy"):
+            own, i = False, i + 1
+            while i < len(words) and (words[i].startswith("-") or words[i].isdigit() or words[i] in ("{}", "utility", "background")):
+                i += 1
+        else:
+            break
+    if i >= len(words):
+        return "", [], False
+    return os.path.basename(words[i]).lstrip("\\"), words[i + 1:], own and "/" not in words[i] and not words[i].startswith("\\")
+
+
+def braces(word) -> list:
+    """`a/{b,c}` as the shell hands it on: [a/b, a/c]."""
+    m = re.search(r"\{([^{}]*,[^{}]*)\}", word)
+    return [w for part in m[1].split(",") for w in braces(word[:m.start()] + part + word[m.end():])] if m else [word]
+
+
+def bytes_under(root, names) -> int:
+    """Bytes of the files under ROOT that fit NAMES, no further than SEARCH_MAX or WALK_MAX files."""
+    if os.path.isfile(root):
+        return os.path.getsize(root)
+    size = seen = 0
+    for d, _, files in os.walk(root):
+        for f in files:
+            seen += 1
+            if not names or any(fnmatch.fnmatch(f, n) for n in names):
+                try:
+                    size += os.lstat(os.path.join(d, f)).st_size
+                except OSError:
+                    continue
+        if size > SEARCH_MAX or seen > WALK_MAX:
+            return max(size, SEARCH_MAX + 1)
+    return size
+
+
+def wide_search(command, cwd=None, main=None, home=None, inner=False) -> tuple | None:
+    """Rule 13: (what COMMAND searches needlessly, the folders to leave out; none when it is the amount), or None."""
+    if "heavylock.py" in command or not re.search(r"\b(?:[ef]?grep|ugrep|rg|ag|find)\b", command):
+        return None
+    if main is None:
+        import heavylock
+        main = heavylock.main_root()
+    main, cwd, home = os.path.realpath(main), os.path.realpath(cwd or os.getcwd()), home or os.path.expanduser("~")
+    stores = [os.path.join(main, s) for s in STORES]
+    records = [os.path.realpath(r.replace("~", home, 1)) for r in RECORDS]
+    listed = []                                     # what a find hands on to the grep after it: [(root, names)]
+    for words in segments(command):
+        name, args, own = program(words)
+        own = own and not inner                     # a shell of its own knows no `grep` but the program
+        if name == "cd" and args:
+            cwd = os.path.realpath(os.path.join(cwd, args[0].replace("~", home, 1)))
+            continue
+        if name in ("sh", "bash", "zsh") and "-c" in args[:-1]:
+            hit = wide_search(args[args.index("-c") + 1], cwd, main, home, True)
+            if hit:
+                return hit
+            continue
+        full = lambda w: os.path.realpath(os.path.join(cwd, re.sub(r"^(?:~|\$HOME|\$\{HOME\})(?=/|$)", home, w)))   # noqa: E731
+        if name == "find":
+            at = next((i for i, a in enumerate(args) if a.startswith(("-", "(", "!")) and a not in ("-H", "-L", "-P", "-E", "-x")), len(args))
+            roots = [full(w) for a in args[:at] for w in braces(a) if not a.startswith("-")] or [cwd]
+            tests = args[at:]
+            pruned = "-prune" in tests and [a for a in tests if "worktrees" in a or a.rstrip("/*").endswith(".claude")]
+            shallow = "-maxdepth" in tests and tests[tests.index("-maxdepth") + 1] in ("0", "1", "2")
+            over = [r for r in roots if (stores[0] + "/").startswith(r.rstrip("/") + "/")]
+            if over and not pruned and not shallow:
+                return f"find {os.path.relpath(over[0], cwd)}", [STORES[0]]
+            names = [tests[i + 1] for i, a in enumerate(tests[:-1]) if a in ("-name", "-iname")]
+            below = [d for s, d in zip(STORES, stores) if any(d.startswith(r + "/") for r in roots) and not any(s.split("/")[-1] in a for a in tests)]
+            listed = [] if DATED & set(tests) or shallow else [(r, names) for r in (*roots, *below)]
+            if not {"-exec", "-execdir", "-ok"} & set(tests) or not GREPS & {os.path.basename(a) for a in tests}:
+                continue
+            roots, skip, names, own = [r for r, _ in listed], [], names, False
+        elif name in GREPS:
+            piped = "xargs" in [os.path.basename(w) for w in words[:words.index(next(w for w in words if os.path.basename(w).lstrip("\\") == name))]]
+            plain, skip, names, deep, blind, given, i = [], [], [], name in ("rg", "ag"), name not in ("rg", "ag") and not own, False, 0
+            while i < len(args):
+                a, i = args[i], i + 1
+                if a == "--":
+                    plain += args[i:]
+                    break
+                if not a.startswith("-") or a == "-":
+                    plain.append(a)
+                    continue
+                key, eq, val = a.partition("=")
+                if not eq and VALUED.fullmatch(key) and i < len(args):
+                    val, i = args[i], i + 1
+                given |= bool(re.fullmatch(r"-[a-zA-Z]*[ef]|--regexp|--file", key)) or key == "--files"
+                skip += [val.strip("!*/")] if key == "--exclude-dir" or key in ("-g", "--glob") and val.startswith("!") else []
+                names += [val] if key == "--include" or key in ("-g", "--glob") and not val.startswith("!") else []
+                deep |= bool(re.fullmatch(r"-[a-zA-Z]*[rR][a-zA-Z]*|--(?:dereference-)?recursive", key))
+                blind |= key.startswith(("--no-ignore", "--unrestricted")) or name == "rg" and bool(re.fullmatch(r"-u+", key))
+            files = plain if given else plain[1:]
+            roots = [p for g in files for f in braces(g) for p in (sorted(glob.glob(full(f))) or [full(f)])]
+            if piped:
+                roots = [r for r, _ in listed]
+                names, deep = [n for _, ns in listed for n in ns], True
+            elif not roots and deep:
+                roots = [cwd]
+            over = [s for s, d in zip(STORES, stores) if deep and any((d + "/").startswith(r.rstrip("/") + "/") and r != d for r in roots)
+                    and not any(part in skip for part in (*s.split("/"), s))
+                    and (blind or not any(os.path.isfile(os.path.join(r, ".gitignore")) and (r == main or r == os.path.join(main, s.split("/")[0]) and "/" in s) or main.startswith(r + "/") for r in roots))]
+            if over and not piped:
+                return f"{name} {' '.join(files[:4]) or '.'}", over
+            roots = roots if deep else [r for r in roots if os.path.isfile(r)]
+        else:
+            continue
+        size = 0
+        for r in dict.fromkeys(roots):
+            if any(r == b or r.startswith(b + "/") for b in (*stores[1:], *records)) or r == stores[0]:
+                size += bytes_under(r, names)
+            if size > SEARCH_MAX:
+                return f"{name} {os.path.relpath(r, cwd) if r.startswith(main) else r.replace(home, '~', 1)}", []
+    return None
 
 
 KEEPER = re.compile(r"^\S*(?:singpass|qr)\w*\.(?:py|sh|js|mjs)\b", re.I)
@@ -331,6 +486,15 @@ def verdict(tool_input) -> str | None:
         load = None
     if load:
         return load
+    try:
+        wide = wide_search(command)
+    except Exception:                            # noqa: BLE001 (fail open)
+        wide = None
+    if wide:
+        what, out = wide
+        return i18n.t("prompts.waitguard.wide_search", what=what, stores=", ".join(out), skip=" ".join(
+            f"--exclude-dir={s.split('/')[-1]}" for s in out)) if out else i18n.t(
+                "prompts.waitguard.big_search", what=what, gb=f"{SEARCH_MAX / (1 << 30):.1f}", lock=HERE / "heavylock.py")
     if tool_input.get("run_in_background"):
         return None
     why = None

@@ -223,6 +223,7 @@
   "server.governor.status_row": "  {_label} {id}  {v3:.0f} MB  CPU {cpu:.0f}%  优先级 {lvl}  {state}",
   "server.governor.status_waits": "；另有 {n} 个只在等结果，不占名额",
   "server.governor.status_asked": "；整机一共要用 {asked:.1f} GB，超过 {line:.1f} GB 就只留 {n} 个位子",
+  "server.governor.status_budget": "总预算：AI 军团自己占 {held:.1f} GB，预算 {own:.1f} GB（内存减去应用和系统的 {others:.1f} GB）；agent 至少留 {least:.1f} GB",
   "server.governor.status_only_waits": "只在等后台结果（合并、批准等），不占名额；一被叫醒就重新占回",
   "server.governor.status_running": "运行",
   "server.governor.status_verdict": "判定：{verdict}（{why}）；单个 agent 约 {v3:.0f} MB；按现在的余量可同时跑约 {capacity} 个（运行 {len}，挂起 {sum}）",

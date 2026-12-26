@@ -109,6 +109,7 @@
   "server.gov.fits_line": "room only for the agents running now ({why}); number {n} in line",
   "server.gov.open_full": "{cap} agents are open at once, the most this Mac takes; number {n} in line, starts by itself when one ends",
   "server.gov.over_total": "the whole Mac asks for {asked} GB of {total}; number {n} in line, starts by itself once there is room",
+  "server.gov.over_budget": "AI Legion itself holds {held} GB, his apps and the system leave it {own} GB; number {n} in line, starts by itself once there is room",
   "server.gov.way_total": "the whole Mac asks for {asked} GB of {total}: its memory is given back, it goes on by itself later",
   "server.gov.fits_no_cut": "priority jobs are running, not cutting in ({why})",
   "server.gov.fits_pinned": "never paused ({why}), starting now",

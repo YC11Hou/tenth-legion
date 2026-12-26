@@ -64,6 +64,7 @@ SELF = re.compile(PY + r"\S*/core/batchguard\.py watch\b")
 CLAUDE = re.compile(r"^\S*(?:/|^)(?:claude|codex)\s")
 APP = re.compile(r"^/(?:System|usr/libexec)/|\.app/Contents/MacOS/(?!Python)")     # an app of his an agent happened to open
 LANE = "--input-format stream-json"
+HEARD = re.compile(r"/media\.py _whisper\b")
 AUTO = re.compile(r"/Chrome Auto\.app/|/ms-playwright/")                 # browsers only agents use
 SHARED = re.compile(r"/social-chrome\b|-jobhunt-comms\b")                      # one login many jobs or a standing line live on
 HIS_SIM = re.compile(r"/(?:Simulator|Xcode)\.app/Contents/MacOS/(?:Simulator|Xcode)\b")      # its window is open: the simulator is his
@@ -419,6 +420,8 @@ def units(procs, service) -> dict:
             name, kind = f"agent {job}", "tool"
         elif pp == 1 and auto and not SHARED.search(cmd):
             name, kind = "browser", "child"
+        elif HEARD.search(cmd[:400]):                        # started from the chat: nobody could pause it (143 s, 47 % of what was taken back)
+            name, kind = "transcription", "tool"
         elif pp == service and re.match(PY, cmd):
             name, kind = "service child", "child"
         else:

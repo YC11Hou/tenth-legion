@@ -105,6 +105,10 @@ for a while instead of dispatching less, and when the computer gets bigger the l
  c. `pause --for` ends when that job ends, is itself paused HAND_BACK_SEC, or after MAKE_WAY_MAX_SEC (give_back): the job then
  stands in the line. Meanwhile nothing lower goes on (behind). A line he took off standing is never handed back.
  d. A lock whose holder is paused goes to the next at once (yield_locks, frozen_holds).
+ 20. AI Legion's own budget (budget, M0007 2026-12-26): RAM less what his apps, macOS and other programs really hold. Past it a lower
+ start waits unless it fits beside the agents at work (over_budget; what he handed over, is at, or brings the load down does
+ not), a frozen session is ended after OVER_PARK_SEC, a browser whose job's session ended is closed (idle_browsers).
+ No agent at work is ended for the budget; give_way and relieve stay the only ones that do that.
  3. A job about to start while the machine is tight does not launch its claude yet (admit, called by the worker):
  it waits as a held start and is released like a paused one. A new agent is the costliest moment (claude plus
  its MCP servers), so holding it frees real memory where freezing a running one cannot.
@@ -243,6 +247,14 @@ OPEN_FRAC = 0.20             # of RAM: what agents can have beside his apps, AI 
 # 16 GB with six agents, 2 GB of it theirs, while `available` said 4 GB and room for more; nothing had counted it before. Every 5 s under 18 GB 2,200 pages a second
 # came back out of the compressor, over it 4,500. His apps, macOS and AI Legion alone ask for 16.3: 1.08 leaves two or three agents.
 DEMAND_FULL = float(os.environ.get("DISPATCH_DEMAND_FULL") or 1.08)
+# AI Legion's own budget (M0007, 2026-12-26): RAM less what his apps, macOS and other programs hold, from the guard's line a minute
+# (batchguard.mem.jsonl). 12/25-26, bursts over 10 s an hour outside the night: ours 4-5 GB 5, 6 GB 10, 9 GB 18, while 0 to 5
+# agents made no order at all: what they weigh together counts, not how many they are. With his apps at 10.8 of 16 GB nothing is
+# left on paper, so agents keep BUDGET_MIN of RAM: two of the usual size, or one that runs tests.
+BUDGET_MIN = float(os.environ.get("DISPATCH_BUDGET_MIN") or 0.10)
+MEM_NOTE_SEC = 300           # an older line says nothing: only the other rules hold then
+OVER_PARK_SEC = 300          # past it a frozen agent is ended after this long, whatever froze it (12/24-26: 123 of 137 freezes were over by then)
+IDLE_BROWSER_SEC = 1800      # past it the browser of a job whose session ended this long ago is closed
 OPEN_MIN = 2                 # places left however much his apps ask for (12/24-25: 2 open 19 first bursts an hour, 5 open 39)
 OPEN_MAX = int(os.environ.get("DISPATCH_OPEN_MAX") or 0)    # agents open at once, 0 = OPEN_FRAC of RAM / START_NEED (16 GB: 5)
 WAIT_SETTLE_SEC, WAIT_CPU = 60, 5.0   # an ended turn this old whose tree uses less % CPU than this only waits
@@ -319,7 +331,7 @@ def snapshot() -> dict:
         prev = json.loads((SERVICE_FILE.parent / "dispatch" / "governor.json").read_text()).get("snap") or {}
     except (OSError, ValueError, AttributeError):
         prev = {}
-    return {"total": total, "avail": available(out), "asked": asked_of(out), "level": level, "swap_used": swap_used, "swap_total": swap_total,
+    return {"total": total, "avail": available(out), "asked": asked_of(out), "others": others_hold(now), "level": level, "swap_used": swap_used, "swap_total": swap_total,
             "load1": load1, "ncpu": ncpu, "idle": idle, "at": now, "fsevents": fsevents_cpu(), "guard": guarding(now), **foreground(now),
             "swap_pages": swap_pages(out), "paging": paging(now, swap_pages(out), (t0, swap_pages(vm0)), prev),
             "decomp_pages": decompressed(out), "decomp": paging(now, decompressed(out), (t0, decompressed(vm0)), prev, "decomp_pages")}
@@ -344,6 +356,19 @@ def asked_of(text) -> int:
     got = [re.search(rf"^{name}:\s+(\d+)", text, re.M) for name in ("Anonymous pages", "Pages wired down", "Pages stored in compressor")]
     page = re.search(r"page size of (\d+)", text)
     return sum(int(m[1]) for m in got) * int(page[1] if page else 16384) if all(got) else 0
+
+
+def others_hold(now=None) -> int:
+    """Bytes his apps, macOS and everything else that is not AI Legion's hold (compressed and swapped pages too), by the guard's last
+ line; 0 when there is no fresh one."""
+    try:
+        with open(SERVICE_FILE.parent / "batchguard.mem.jsonl", "rb") as f:
+            f.seek(max(0, os.fstat(f.fileno()).st_size - 2000))
+            r = json.loads(f.read().decode("utf-8", "ignore").strip().splitlines()[-1])
+        old = (time.time() if now is None else now) - time.mktime(time.strptime(r["at"], "%Y-%m-%d %H:%M:%S"))
+        return int(r["asked_mb"] - r["ours_mb"]) << 20 if 0 <= old + 60 and old < MEM_NOTE_SEC else 0
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        return 0
 
 
 def foreground(now):
@@ -1421,6 +1446,66 @@ def throttle_runaways(table, jobs) -> list:
     return lines
 
 
+def browser_name(cmd) -> str:
+    m = re.search(r"--user-data-dir=.*?/Chrome-Auto-(\S+)", cmd or "")
+    return m[1] if m else ""
+
+
+def idle_browsers(table, jobs, now, cmds=None, urls=None) -> list:
+    """Names of the automation browsers to close past the budget: their job's session was ended IDLE_BROWSER_SEC ago, so nobody
+ drives them, and opening one again brings its logins back. mcps keeps such a one for good (job "held": to 12/26,
+ 0.34 GB). A one-off profile (-blank) loses what it holds: only when it shows nothing but a sign-in or empty page."""
+    since = {j["id"]: _stamp((j.get("paused") or {}).get("parked_at")) for j in jobs if (j.get("paused") or {}).get("kind") == "park"
+             and j["status"] in ("queued", "running")}
+    tags, out = getattr(table, "tags", {}) or {}, []
+    mine = [p for p in getattr(table, "browsers", ()) if since.get(tags.get(p)) and now - since[tags[p]] >= IDLE_BROWSER_SEC]
+    cmds = {p: row[2] for p, row in _ps_rows().items() if p in mine} if cmds is None and mine else cmds or {}
+    for p in mine:
+        name = browser_name(cmds.get(p))
+        shown = (browser_pages() if urls is None else urls).get(name) if name else None
+        if name and name not in KEEP_BROWSERS and ("-blank" not in name or shown is not None and all(
+                re.match(r"about:|chrome:", u) or re.search(r"/(?:log-?in|sign-?in)\b[^/]*$", u, re.I) for u in shown)):
+            out.append(name)
+    return out
+
+
+KEEP_BROWSERS = {"social-chrome", "jobhunt-comms", "ledger"}     # shared by every project (mcps browser/registry.py SHARED)
+MCPS_BROWSER = Path(os.environ.get("MCPS_BROWSER_DIR") or Path.home() / "Desktop/Projects/mcps/browser")
+
+
+def _stamp(at) -> float:
+    try:
+        return datetime.fromisoformat(at).replace(tzinfo=TZ).timestamp()
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def browser_pages() -> dict:
+    """{instance: its pages} by mcps' register, renewed every five minutes."""
+    try:
+        reg = json.loads((Path.home() / "Library/Application Support/mcps/browser/registry.json").read_text())
+        return {n: e.get("urls") for n, e in reg.items()}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def close_browsers(names, _at={}, run=subprocess.Popen) -> list:
+    """Close them one after the other in a process of its own through mcps' stop: continued first, logins kept, one that hangs
+ is given up after its limit and the next one goes on. Each is asked once in ten minutes."""
+    now, stop = time.time(), "import sys; sys.path.insert(0, sys.argv[1]); import registry; [registry.stop(n, False) for n in sys.argv[2:]]"
+    names = [n for n in names if now - _at.get(n, 0) >= 600]
+    if not names or not (MCPS_BROWSER / "registry.py").is_file():
+        return []
+    _at.update(dict.fromkeys(names, now))
+    log = Path.home() / "Library/Logs/mcps/browser/reap.log"
+    try:
+        with open(log if log.parent.is_dir() else os.devnull, "a") as out:
+            run([sys.executable, "-c", stop, str(MCPS_BROWSER), *names], stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True)
+    except OSError:
+        return []
+    return names
+
+
 LOG_SCAN_SEC, LOG_SCAN_CPU = 60, 50.0
 LEFT_BROWSER_SEC = 600
 LEFT_BROWSER = re.compile(r"launch-server --browser .*/jv-ui-bs-")      # tests/4-ui/harness.py BrowserServer
@@ -1744,6 +1829,30 @@ def over_total(jobs, table, snap, more=0, extra=0, but="") -> bool:
     return n >= OPEN_MIN + extra and snap["asked"] + (starting(jobs, but) + more + 1) * START_NEED > DEMAND_FULL * snap["total"]
 
 
+def budget(snap) -> tuple | None:
+    """(bytes all of AI Legion may hold: RAM less what the others hold, bytes it holds), or None when it is not known."""
+    if not (snap or {}).get("asked") or not snap.get("others"):
+        return None
+    return snap["total"] - snap["others"], max(0, snap["asked"] - snap["others"])
+
+
+def past_budget(snap) -> bool:
+    b = budget(snap)
+    return bool(b) and b[1] > b[0]
+
+
+def over_budget(jobs, table, snap, more=0, but="") -> bool:
+    """One more agent does not fit into what the budget leaves them beside the service, browsers and the rest of ours, at least
+ BUDGET_MIN of RAM. The first one always starts; nothing at work is ended for it."""
+    b = budget(snap)
+    held = [j for j in jobs if j["id"] != but and holds_place(j, table)]
+    if not b or not held and not more:
+        return False
+    theirs = sum(footprint(j["claude_pid"], table, j["id"])["rss"] for j in held if j.get("claude_pid") in table)
+    left = max(BUDGET_MIN * snap["total"], b[0] - max(0, b[1] - theirs))
+    return theirs + (starting(jobs, but) + more + 1) * START_NEED > left
+
+
 def give_way(jobs, table, snap, now=None) -> list:
     """At most one agent to end now, its session kept (it goes on by itself, park): the whole Mac asks for more than DEMAND_FULL of
  its RAM and more than OPEN_MIN are at work, or one of his waits for the place a lower one holds. Before it sticks, where
@@ -1835,6 +1944,8 @@ def full(job, jobs, table, total=None, more=0, snap=None) -> bool:
     kept_one = spot(job) and not place_for(job, jobs, table)
     if over_total(jobs, table, snap, more, extra=int(at_hand(job) or relief(job)), but=job["id"]):
         return True
+    if not his(job) and not at_hand(job) and not relief(job) and over_budget(jobs, table, snap, more, job["id"]):
+        return True
     if his(job) and not crunch() and not over_share(jobs, table, total):
         return False
     if over_share(jobs, table, total) or cooling(job, jobs):
@@ -1845,6 +1956,11 @@ def full(job, jobs, table, total=None, more=0, snap=None) -> bool:
 
 def over_why(snap, n) -> str:
     return i18n.t("server.gov.over_total", asked=f"{snap['asked'] / GB:.1f}", total=f"{snap['total'] / GB:.0f}", n=n)
+
+
+def budget_why(snap, n) -> str:
+    own, held = budget(snap)
+    return i18n.t("server.gov.over_budget", held=f"{held / GB:.1f}", own=f"{max(0, own) / GB:.1f}", n=n)
 
 
 def lacks(job, jobs, snap, n, table) -> str:
@@ -1891,6 +2007,8 @@ def fits(d, job_id, measure=snapshot, table=None):
     if full(dict(me, paused={"kind": "start"}), jobs, tbl, snap=snap):
         if over_total(jobs, tbl, snap, but=job_id):
             return False, over_why(snap, ahead + 1) + miss + told("server.gov.over_total")
+        if not his(me) and over_budget(jobs, tbl, snap, but=job_id):
+            return False, budget_why(snap, ahead + 1) + miss + told("server.gov.over_budget")
         return False, i18n.t("server.gov.open_full", cap=open_cap(), n=ahead + 1) + miss + told("server.gov.open_full")
     verdict, why = judge(snap, START_NEED)
     fits_in = his_fit(me, snap, n, jobs, tbl) if his(me) else judge(with_starts(snap, n + 1), 0)[0]
@@ -1905,7 +2023,7 @@ def fits(d, job_id, measure=snapshot, table=None):
     return False, i18n.t("server.gov.fits_line", n=ahead + 1, why=why) + told("server.gov.fits_line")
 
 
-WAIT_KEYS = ("server.gov.fits_urgent_tight", "server.gov.fits_line", "server.gov.open_full", "server.gov.over_total")
+WAIT_KEYS = ("server.gov.fits_urgent_tight", "server.gov.fits_line", "server.gov.open_full", "server.gov.over_total", "server.gov.over_budget")
 
 
 def waited(jobs, key, now=None) -> list:
@@ -2453,12 +2571,13 @@ def park_after(job) -> float:
     return float("inf") if p.get("way") else MAKE_WAY_PARK_SEC if p.get("for") else PARK_AFTER_SEC
 
 
-def park_due(job, table, now) -> bool:
+def park_due(job, table, now, short=False) -> bool:
     """JOB is paused past park_after and its claude still holds memory: frozen, or launched although it was held
- (a --for that came while its worker was writing the checklist, 2026-12-15 8699)."""
+ (a --for that came while its worker was writing the checklist, 2026-12-15 8699). SHORT: past the budget, an idle session
+ goes first, so OVER_PARK_SEC is the most."""
     p = job.get("paused") or {}
     return (job["status"] in ("queued", "running") and p.get("kind") in ("run", "start") and not job.get("ask")
-            and job.get("claude_pid") in table and now - p.get("since_ts", now) >= park_after(job))
+            and job.get("claude_pid") in table and now - p.get("since_ts", now) >= (min(park_after(job), OVER_PARK_SEC) if short else park_after(job)))
 
 
 def finishing(job, table, now) -> set:
@@ -2655,7 +2774,7 @@ def plan(snap, jobs, table, now, last_action):
             out.append(("park" if paused(j) else "pause", dict(j, _end=True), i18n.t(
                 "server.gov.way_total", asked=f"{snap['asked'] / GB:.1f}", total=f"{snap['total'] / GB:.0f}")))
     going = {j["id"] for a, j, _ in out if a in LET_GO or a == "park"}
-    return out + [("park", j, why) for j in jobs if park_due(j, table, now) and j["id"] not in going], verdict, why
+    return out + [("park", j, why) for j in jobs if park_due(j, table, now, past_budget(snap)) and j["id"] not in going], verdict, why
 
 
 def decide(snap, jobs, table, now, last_action):
@@ -2849,6 +2968,9 @@ def tick(d, measure=snapshot, table=None, now=None, dry=False) -> list:
         rows = _ps_rows()
         left_browsers(rows)
         left_sims(rows)
+        if past_budget(snap):
+            for name in close_browsers(idle_browsers(tbl, jobs, now, {p: r[2] for p, r in rows.items()})):
+                print(f"governor: past the budget, idle browser {name} is closed", file=sys.stderr)
     old = [] if dry else [j for j in jobs if j["status"] in ("queued", "running") and not paused(j) and frontgate.legacy(j)]
     gate = frontgate.status() if old else {}
     for j in old if gate.get("closed") else []:      # launched before the gate hook: freeze it whole meanwhile
@@ -2961,6 +3083,9 @@ def status_text(d, measure=snapshot, table=None) -> str:
                    line=sum(1 for j in live if not is_open(j, tbl)))
             + (i18n.t("server.governor.status_waits", n=idle) if (idle := sum(1 for j in live if only_waits(j, tbl))) else "")
             + (i18n.t("server.governor.status_asked", asked=snap["asked"] / GB, line=DEMAND_FULL * snap["total"] / GB, n=OPEN_MIN) if snap.get("asked") else "")]
+    own = budget(snap)
+    if own:
+        rows.append(i18n.t("server.governor.status_budget", held=own[1] / GB, own=max(0, own[0]) / GB, others=snap["others"] / GB, least=BUDGET_MIN * snap["total"] / GB))
     for j in live:
         fp = footprint(j.get("claude_pid"), tbl)
         p = j.get("paused") or {}
