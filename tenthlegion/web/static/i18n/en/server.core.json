@@ -43,6 +43,8 @@
   "server.autopush.round_line": "round {started} → {ended}{v4}",
   "server.autopush.same_snapshot": "uncommitted changes same as the last snapshot",
   "server.autopush.sep": "; ",
+  "server.autopush.site_later": "later: {why}",
+  "server.autopush.site_live": "; read back from the live site ({n} files)",
   "server.autopush.skipped": "skipped {ref}: {why}",
   "server.autopush.snapshot_failed": "snapshot failed: {v1}",
   "server.autopush.snapshot_hit": "privacy check hit {len} place(s); snapshot not pushed",

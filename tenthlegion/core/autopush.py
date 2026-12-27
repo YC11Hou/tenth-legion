@@ -15,7 +15,9 @@ owned by the logged-in `gh` account (a repo without a remote is only listed, nev
  for its branch, since it carries the branch's commits). Patterns: dev/tools/secrets-check.sh (generic) and the
  git-ignored dev/tools/secrets-local.txt (personal), plus private paths and credentials. A public repo passes the
  public gate instead (publicgate.py: whole files, pictures, people, every commit);
-4. after the repos: publicgate.watch looks at what is online, then the public mirror is brought up to date when due
+4. the owner's website (<project>/*.github.io, a repo of its own one level down) goes through dev/public/website.py publish: its
+ checks count video frames, which only a launchd job of the interactive class passes; same rule, fast-forward only;
+5. after the repos: publicgate.watch looks at what is online, then the public mirror is brought up to date when due
 . Between rounds, every LOOK_MIN, its `check` compares the pictures online with the newest set.
 The service thread (`AutoPush`) only decides when: every `every_min` (default 120) and only while the governor says
 the Mac has room; the round itself is a detached, niced, utility-QoS process (`python3 -m tenthlegion.core.autopush round`),
@@ -47,6 +49,7 @@ from . import batchguard, i18n
 from .config import STATE_DIR, WORKSPACE, log, read_json, write_json
 
 HOME = STATE_DIR / "autopush"
+SITE_TOOL = WORKSPACE / "dev" / "public" / "website.py"
 # Kept checkouts of the repos whose pre-push hook runs tests: outside every folder an editor or agent watches
 WORK = Path(os.environ.get("TENTHLEGION_PUSH_WORK") or Path.home() / "Library/Caches/tenthlegion-push")
 STATE_FILE = HOME / "state.json"
@@ -151,12 +154,15 @@ def visibility(state, repo_slug):
 # ---------------------------------------------------------------- which repos
 
 def discover(conf, state):
-    """(covered, uncovered): covered = [{name, path, slug}] with tenthlegion-workspace first; uncovered = [{name, why}]."""
+    """(covered, uncovered): covered = [{name, path, slug}] with tenthlegion-workspace first, the website ("site": True) last;
+ uncovered = [{name, why}]."""
     root = Path(conf.get("root") or WORKSPACE.parent)
     me = account(state)
     covered, uncovered = [], []
     dirs = [WORKSPACE] + sorted((p for p in root.iterdir() if p.is_dir() and p.resolve() != WORKSPACE.resolve()
                                  and not p.name.startswith(".")), key=lambda p: p.name.lower())
+    site = next((p for p in sorted(root.glob("*/*.github.io")) if (p / ".git").exists()), None) if SITE_TOOL.is_file() else None
+    dirs += [site] if site else []
     for d in dirs:
         if d.name in (conf.get("exclude") or []):
             uncovered.append({"name": d.name, "why": i18n.t("server.autopush.excluded")})
@@ -174,7 +180,7 @@ def discover(conf, state):
         elif visibility(state, s) == "missing":
             uncovered.append({"name": d.name, "why": i18n.t("server.autopush.remote_gone", s=s)})
         else:
-            covered.append({"name": d.name, "path": str(d), "slug": s})
+            covered.append({"name": d.name, "path": str(d), "slug": s, **({"site": True} if d == site else {})})
     return covered, uncovered
 
 
@@ -807,6 +813,15 @@ def do_repo(r, conf, state, dry=False):
     return rec
 
 
+def do_site(r, conf, dry=False):
+    """The website's row of a round, made by its own tool in a process of its own."""
+    p = subprocess.run([sys.executable, str(SITE_TOOL), "publish", *(["--dry"] if dry else [])], capture_output=True, text=True, timeout=conf["push_timeout"])
+    try:
+        return json.loads(p.stdout.splitlines()[-1]) or {"name": r["name"], "slug": r["slug"], "pushed": [], "skipped": [], "failed": [], "hits": []}
+    except (IndexError, ValueError):
+        raise RuntimeError(tail(p.stderr or p.stdout) or f"website.py publish: exit {p.returncode}")
+
+
 TICK_KEYS = ("running", "last_start", "last_end", "last_hold", "told", "look")   # owned by the service thread (AutoPush.tick)
 
 
@@ -847,7 +862,7 @@ def run_round(conf, only=None, dry=False):
         t0 = time.time()
         print(f"autopush: {r['name']} ...", file=sys.stderr, flush=True)
         try:
-            rec = do_repo(r, conf, state, dry=dry)
+            rec = do_site(r, conf, dry) if r.get("site") else do_repo(r, conf, state, dry=dry)
         except Exception as e:                   # noqa: BLE001 one repo never stops the round
             rec = {"name": r["name"], "slug": r["slug"], "pushed": [], "skipped": [], "hits": [],
                    "failed": [{"ref": "*", "why": f"{type(e).__name__}: {str(e)[:200]}"}]}
@@ -881,6 +896,7 @@ def summary(rec) -> str:
     lines = [i18n.t("server.autopush.round_line", started=rec['started'], ended=rec['ended'], v4=i18n.t("server.autopush.dry") if rec.get('dry') else '')]
     for r in rec["repos"]:
         bits = [i18n.t("server.autopush.pushed", ref=p['ref'], head=p['head']) + (i18n.t("server.autopush.commits", commits=p['commits']) if "commits" in p else i18n.t("server.autopush.files", files=p.get('files', 0)))
+                + (i18n.t("server.autopush.site_live", n=len(p["live"]["read"])) if p.get("live") else "")
                 for p in r["pushed"]]
         bits += [i18n.t("server.autopush.skipped", ref=s['ref'], why=s['why']) for s in r["skipped"] if s["why"] != i18n.t("server.autopush.no_changes")]
         bits += [i18n.t("server.autopush.failed", ref=s['ref'], v3=s['why'].splitlines()[-1] if s['why'] else '') for s in r["failed"]]

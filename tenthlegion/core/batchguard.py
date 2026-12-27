@@ -70,6 +70,7 @@ BATCH = {name: re.compile(PY + w[0]) for name, w in WORKS.items()}
 # And the live check after it: stopped, it reports its own 27 s of standing still as the service's (22, a good batch taken back).
 RESTART = re.compile(r"/core/deploy\.py\b|/tools/smoke\.py\b|tenthlegionctl\s+(?:redeploy|restart)\b")      # stopped halfway it would leave the service down
 SELF = re.compile(PY + r"\S*/core/batchguard\.py watch\b")
+TESTED = re.compile(PY + r"(?:\S*/)?tests/(?:run|gate|\d+-[\w-]+/\S+)\.py\b")      # runs tests of ours
 CLAUDE = re.compile(r"^\S*(?:/|^)(?:claude|codex)\s")
 APP = re.compile(r"^/(?:System|usr/libexec)/|\.app/Contents/MacOS/(?!Python)")     # an app of his an agent happened to open
 LANE = "--input-format stream-json"
@@ -90,6 +91,7 @@ SLOW_S = 30.0                                # an episode longer than this is a 
 SHARE = 0.15                                 # of what all units made: less names no source
 THIRD = 0.3                                  # while memory has room: with less, pausing it changes nothing (15 %, the burst went on 10 s)
 PART = 0.1                                   # one that goes along with the source
+PAGE = os.sysconf("SC_PAGE_SIZE")
 MISREAD = 5                                  # a count this many times the Mac's own rate is a misread one (a bash at 99 %, 64 GB in 10 s)
 NAP_S = 2.0                                  # waking work that takes pages back over the line goes on and rests by turns (28 s without a rest)
 CRUMB = 0.03                                 # each of several that only together make a third (five agents, none with a tenth)
@@ -376,8 +378,12 @@ def folder(pid) -> str:
 
 HOME = str(Path.home())
 REPO = str(HERE.parents[2])
-TENTHLEGION = re.compile(rf"(?:{re.escape(REPO)}|{re.escape(HOME)}/Library/Caches/tenthlegion-[^/]+)(?=/|$)")
+PYC = r"/Library/Caches/com\.apple\.python"      # python keeps the compiled copy of /a/b.py under <home>PYC/a/, a test's home included
+TESTS = r"/private/var/folders/[^/]+/[^/]+/T/(?:jv[-_]|nameless-)[^/]+"      # the tests' throwaway folders
+THROWN = re.compile(TESTS + "(?=/|$)")
+TENTHLEGION = re.compile(rf"(?:(?:/.*{PYC})?{re.escape(REPO)}|{re.escape(HOME)}/Library/Caches/tenthlegion-[^/]+|{TESTS})(?=/|$)")
 HEARD_N = 20                                 # file events heard that are enough to name the place, a second or two of a slow storm
+HEARD_WELL = 100                             # enough to press one of ours for SHARE of them; with fewer it takes THIRD
 # Places that say nothing of whose they are
 WIDE = {"/", "/Users", "/private", "/private/tmp", "/private/var", HOME, *(f"{HOME}/{d}" for d in (
     "Desktop", "Desktop/Projects", "Library", "Library/Caches", "Library/Application Support"))}
@@ -387,6 +393,7 @@ def places(name, pids, procs, cwd) -> set:
     """The folders a unit works in: its processes' own, those its command lines name, and a work's known one."""
     out = {cwd(p) for p in pids} | {f"{HOME}/{FOLDERS[name]}" if name in FOLDERS else ""}
     for p in pids:
+        out |= {f"{cwd(p)}/{w}" for w in re.findall(r"(?<![\w/.~-])\.claude/worktrees/[\w.-]+", procs[p][1])}     # `git worktree remove` from the main checkout
         out |= {re.sub(r"^/(tmp|var)/", r"/private/\1/", w.rstrip("/")) for w in re.findall(r"(?<![\w.~-])/[^\s\"'`=:;,|&<>()]+", procs[p][1])}
     return {d for d in out if d and d not in WIDE and (not d.startswith(f"{HOME}/.claude"))}
 
@@ -463,6 +470,8 @@ def units(procs, service) -> dict:
             name, kind = (f"agent {job}" if job else "heartbeat"), "tool"
         elif pp == 1 and job and "/dispatch/" not in cmd[:300]:
             name, kind = f"agent {job}", "tool"
+        elif pp == 1 and TESTED.match(cmd):                  # left its runner on purpose or outlived it (50: named, nobody to pause, 19 s)
+            name, kind = f"tests {re.search(r'[^/ ]+[.]py', cmd)[0]}", "tool"
         elif pp == 1 and auto and not SHARED.search(cmd):
             name, kind = "browser", "child"
         elif HEARD.search(cmd[:400]):                        # started from the chat: nobody could pause it (143 s, 47 % of what was taken back)
@@ -712,6 +721,7 @@ class Guard:
         if count is not None:
             self.counted, self.counted_at = count, self.now
             count = count if seen is not None or not self.marks else None        # nothing to compare it with yet: the estimate, this once
+        most = MISREAD * max(self.values["decomp"], self.lines["decomp"]) if by == 2 else 0      # no process takes back more than the whole Mac did
         same = self.marks and self.by == by and (by != 2 or self.exact == (count is not None))      # pages and bytes do not add up
         was = self.made if same else {}          # the last few seconds count too: work comes in bursts
         if by == 3:                              # growth since the calm 15 to 30 s ago; a process born since counts whole
@@ -720,10 +730,10 @@ class Guard:
             made = {p: max(0, s[3] - base.get(p, 0)) for p, s in spent.items()}
         elif by == 2 and count is not None:      # the kernel's own count; it starts from nothing when a process turns into another program
             new = {p: n - (seen[p] if seen.get(p, n + 1) <= n else 0) if seen is not None else 0 for p, n in count.items()}
-            most = MISREAD * max(self.values["decomp"], self.lines["decomp"])        # no process takes back more than the whole Mac did
             made = {p: (n if n <= most else 0) + 0.7 * was.get(p, 0) for p, n in new.items()}
         elif by == 2:                            # out of the compressor: more in memory, not more of its own; faults also count fresh and shared pages
-            made = {p: (max(0, s[4] - old[p][4] - max(0, s[3] - old[p][3])) if p in old else 0) + 0.7 * was.get(p, 0) for p, s in spent.items()}
+            new = {p: max(0, s[4] - old[p][4] - max(0, s[3] - old[p][3])) if p in old else 0 for p, s in spent.items()}
+            made = {p: (n if n <= most * PAGE else 0) + 0.7 * was.get(p, 0) for p, n in new.items()}      # 15: a 2 MB shell at 98 % hid the rest, 46 s
         else:
             made = {p: ((s[by] - old[p][by]) & 0xffffffff if p in old else 0) + 0.7 * was.get(p, 0) for p, s in spent.items()}
         self.made, self.exact = made, count is not None
@@ -738,7 +748,7 @@ class Guard:
         fresh = self.writes(by == 0)
         self.last["fresh"] = fresh
         self.paths = {d: n for d, n in ((d, fresh.get(d, 0) + 0.7 * self.paths.get(d, 0)) for d in {*fresh, *self.paths}) if n >= 1} if by == 0 else {}
-        if sum(self.paths.values()) >= 100:      # heard enough to say who writes
+        if sum(self.paths.values()) >= HEARD_N:  # heard enough to say who writes (16: at 25 events a second 100 never came together, 22 s)
             self.writers(procs, found, rate, made)
 
     def standing(self, job) -> bool:
@@ -802,9 +812,10 @@ class Guard:
             for d in places(name, pids, procs, self.cwd):
                 where.setdefault(d, set()).add(r)
         where.setdefault(self.cwd(self.service), set()).add(None)           # the service itself: no unit
+        tests = {r for r, u in found.items() if any(TESTED.match(procs[p][1]) for p in u[1] if p in procs)}
         calls = {**rate, None: made.get(self.service, 0)}
         for d, n in self.paths.items():
-            who = max(owner(d, where), key=calls.get, default=None)
+            who = max(owner(d, where) or (tests if THROWN.match(d) else ()), key=calls.get, default=None)
             if who is not None:
                 by[who] += n
         most = max(self.paths, key=self.paths.get)
@@ -898,7 +909,8 @@ class Guard:
             return
         ep["kind"] = kind if ep["step"] < 0 else ep["kind"]
         mild = self.mild(ep["kind"])
-        src = self.source(THIRD if mild else SHARE)
+        faint = ep["kind"] == "files" and HEARD_N <= sum(self.paths.values()) < HEARD_WELL
+        src = self.source(THIRD if mild or faint else SHARE)
         srcs = self.together(src) if ep["kind"] == "mem" else [src] if src is not None else []
         src = srcs[0] if srcs else None
         if mild and ep["steps"] and self.values["decomp"] < 0.5 * ep["steps"][-1]["values"]["decomp"] and (src is None or now - ep["at"] < STEP_S):
@@ -920,7 +932,8 @@ class Guard:
             step = 1
         elif mild:                               # another one of ours goes on taking pages back: it is next, not everybody a little
             step = 1
-        elif step > 2 and self.last["units"][src][2] != "child":     # found late, never stopped yet: ending others leaves it running (41)
+        elif step > 2 and self.last["units"][src][2] != "child" and not (self.mild(kind) and self.last["rate"][src] < THIRD * self.last["all"]):
+            # found late, never stopped yet: ending others leaves it running (41); pages only coming back take a third, as ever (01:43:56)
             step = 1
         if mild and step > 2:                    # pages only coming back: ending work frees nothing that is short (the night run ended with 2.9 GB left)
             return
@@ -929,7 +942,7 @@ class Guard:
             return
         began = time.monotonic()
         ep["steps"].append({"at": self.stamp(), "s": after(), "step": STEPS[step], "on": self.do(STEPS[step], srcs or [None], now, mild),
-                            "took": round(time.monotonic() - began, 2), "values": self.values,
+                            "took": round(time.monotonic() - began, 2), "values": self.values, "heard": round(sum(self.paths.values())),
                             "share": round(sum(self.last["rate"][r] for r in srcs) / self.last["all"], 2), "top": self.last["top"][0]})
         h = self.held.get(src)
         if ep["stopped_s"] is None and h and not set(h["pids"]) <= set(h.get("keep", ())):

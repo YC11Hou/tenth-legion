@@ -18,6 +18,9 @@ digest, remindcheck's evidence):
 3. The agents' own progress (agent_lines): the main agent's narration in a job's stream-json log
  (<dispatch state>/<job>.log), read incrementally, also while the job is still running; passed is a sentence
  saying a login / authorization went through (authorized / login succeeded / status scanned-not-authorized -> authorized...).
+ The same words describing a place to do something in report nothing (placed;
+ 2026-12-27 that half sentence of an instruction closed a login nobody had done). agent_notes is the same
+ narration message by message: what a sentence is worth depends on the message it stands in (blocked rule 15).
 4. Bigram overlap (overlap) ties a free step text to a sentence when no stronger anchor exists.
 5. One sentence settles one question (answers; 2026-12-17 one done word about another matter closed four open
  questions: the line before it was another conversation's finished-video report, which shared "fixed" / "problem" / "went live" with
@@ -47,6 +50,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CHAT_FILE = Path(os.environ.get("BLOCKED_CHAT_FILE") or jvhome.own_state("web", "chat.jsonl"))
 CHAT_TAIL = 2_000_000
 LOG_KEEP = 400                        # narration sentences kept per job log
+NOTE_KEEP = 60                        # whole narration messages kept per job log
 _LOCK = threading.Lock()
 _CHAT, _LOGS = {}, {}                 # chat path -> (mtime, size, rows); log path -> {off, lines}
 
@@ -57,6 +61,8 @@ NOT_HIS = re.compile(i18n.pattern("patterns.livecheck.not_his"), re.I)
 QUESTION = re.compile(i18n.pattern("patterns.livecheck.question"))
 PASSED = re.compile(i18n.pattern("patterns.livecheck.passed"), re.I)
 NOT_YET = re.compile(i18n.pattern("patterns.livecheck.not_yet"))
+PLACE_AFTER = re.compile(i18n.pattern("patterns.livecheck.place_after"), re.I)     # signed in to Google "'s browser"
+PLACE_BEFORE = re.compile(i18n.pattern("patterns.livecheck.place_before"), re.I)   # "in your" signed-in ...
 SPLIT = re.compile(r"[\u3002\uff01!\uff1f?\uff1b;\uff0c,\n]+")
 CJK2 = re.compile(r"(?=([\u4e00-\u9fff]{2}))")
 FILLER = re.compile(i18n.pattern("patterns.livecheck.filler"), re.I)     # words of an answer that name no matter
@@ -146,6 +152,15 @@ def sentences(text) -> list:
 
 def agent_lines(state, jid) -> list:
     """The main agent's own narration in <STATE>/<JID>.log, as sentences, oldest first (read incrementally)."""
+    return _narration(state, jid, "lines")
+
+
+def agent_notes(state, jid) -> list:
+    """The same narration, each message whole, oldest first."""
+    return _narration(state, jid, "notes")
+
+
+def _narration(state, jid, kind) -> list:
     p = Path(state) / f"{jid}.log"
     try:
         size = p.stat().st_size
@@ -154,14 +169,14 @@ def agent_lines(state, jid) -> list:
     with _LOCK:
         c = _LOGS.get(str(p))
         if c is None or size < c["off"]:
-            c = _LOGS[str(p)] = {"off": 0, "lines": []}
+            c = _LOGS[str(p)] = {"off": 0, "lines": [], "notes": []}
         if size > c["off"]:
             try:
                 with open(p, "rb") as f:
                     f.seek(c["off"])
                     data = f.read(size - c["off"])
             except OSError:
-                return list(c["lines"])
+                return list(c[kind])
             end = data.rfind(b"\n") + 1
             c["off"] += end
             for line in data[:end].splitlines():
@@ -174,15 +189,21 @@ def agent_lines(state, jid) -> list:
                 for b in (d.get("message") or {}).get("content") or []:
                     if isinstance(b, dict) and b.get("type") == "text":
                         c["lines"] += sentences(b.get("text"))
-            del c["lines"][:-LOG_KEEP]
-        return list(c["lines"])
+                        c["notes"].append(str(b.get("text") or ""))
+            del c["lines"][:-LOG_KEEP], c["notes"][:-NOTE_KEEP]
+        return list(c[kind])
+
+
+def placed(s, m) -> bool:
+    """The done words M of sentence S only describe a place or a tool: nothing happened."""
+    return bool(PLACE_AFTER.search(s[m.end():]) or PLACE_BEFORE.search(s[:m.start()]))
 
 
 def passed(sentence) -> str:
     """The phrase in an agent's sentence saying a login / authorization went through ("" if none)."""
     s = str(sentence or "")
     for m in PASSED.finditer(s):
-        if not NOT_YET.search(s[max(0, m.start() - 4):m.start()]) and not QUESTION.search(s):
+        if not NOT_YET.search(s[max(0, m.start() - 4):m.start()]) and not QUESTION.search(s) and not placed(s, m):
             return m.group(0)
     return ""
 
@@ -275,7 +296,7 @@ def jobs_since(state, since, session=None) -> list:
 def _done_in(s) -> bool:
     if STILL.search(s) or QUESTION.search(s):
         return False
-    return any(not NOT_YET.search(s[max(0, m.start() - 4):m.start()]) for m in DONE.finditer(s))
+    return any(not NOT_YET.search(s[max(0, m.start() - 4):m.start()]) and not placed(s, m) for m in DONE.finditer(s))
 
 
 def settled(state, step, since, session="", chat=None, jobs=None, others=()) -> str:

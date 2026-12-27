@@ -43,6 +43,8 @@
   "server.autopush.round_line": "轮次 {started} → {ended}{v4}",
   "server.autopush.same_snapshot": "未提交改动与上次快照相同",
   "server.autopush.sep": "；",
+  "server.autopush.site_later": "稍后再推：{why}",
+  "server.autopush.site_live": "，线上已读回 {n} 个文件",
   "server.autopush.skipped": "跳过 {ref}：{why}",
   "server.autopush.snapshot_failed": "做快照失败：{v1}",
   "server.autopush.snapshot_hit": "隐私检查命中 {len} 处，快照未推",

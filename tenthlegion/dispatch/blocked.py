@@ -78,6 +78,12 @@ tried: a step on his own phone or face (scan a QR with his app, approve on his p
 14. Not his at all: a block asking him to open Safari / add
  the page to the home screen / allow Web Push is never opened, kept or reminded while a native phone app is paired
  (link/pushroute.py wrong_ask): that app's push is APNs, waiting on the developer account, an agent's continuation.
+15. A progress line is evidence only as a result (was
+ closed and its reminder deleted on "in the browser where you are signed in to Google", half a sentence of the agent's instruction in a
+ message that began "still not changed... no usable Google sign-in"). agent_said took any sentence of the log with a login-done word,
+ alone, whatever its message and the job's result said. Now the word must report the event, not describe a place
+ (livecheck.placed); the newest message that speaks of the matter decides, and one that says it is still open voids
+ itself and everything before it (still_open); an ended job whose result says so closes nothing.
 State: <dispatch state>/blocked/state.json. CLI: `blocked.py report|clear|list [--open]|tick`.
 Python 3.9 compatible (imported by the AI Legion service, pending.py, patrol.py, hb_doctor.py).
 """
@@ -463,6 +469,7 @@ VOID = re.compile(i18n.pattern("patterns.blocked.void"), re.I)
 NOT_YET = re.compile(i18n.pattern("patterns.blocked.not_yet"))
 FAILED = re.compile(r"^[^\uff0c,\uff1b;]{0,6}(" + i18n.pattern("patterns.blocked.failed") + ")")
 STILL = re.compile(i18n.pattern("patterns.blocked.still"))
+NO_LOGIN = re.compile(i18n.pattern("patterns.blocked.no_login"), re.I)
 SPLIT = re.compile(r"[\u3001\uff0c,\uff08\uff09()\u300c\u300d\u300a\u300b\s/|\uff1a:\u00b7\-\u2014]+")
 
 
@@ -703,6 +710,15 @@ def live_jobs(state, since) -> list:
     return livecheck.jobs_since(state, since)
 
 
+def still_open(rec, text) -> bool:
+    """TEXT (an agent's message or result) says REC's matter still waits: its BLOCKED line again, or a sentence naming it."""
+    if outcome(rec, {"result": text})[0] == "open":
+        return True
+    b = needs_him(LINE.sub("", text))
+    return bool(b and key_of(b["channel"]) == rec["key"]) or any(
+        names(rec, s) and (STILL.search(s) or livecheck.STILL.search(s) or NO_LOGIN.search(s)) for s in SENTENCE.findall(QUOTED.sub("", text)))
+
+
 def agent_said(state, rec, jobs, others=()) -> tuple:
     """(job id, sentence) in which an agent working on this matter (running or ended, started after the block) wrote
  that the login / authorization went through (rule 12), else None. A sentence not naming the matter counts only in
@@ -715,10 +731,15 @@ def agent_said(state, rec, jobs, others=()) -> tuple:
             continue
         tie = related(rec, job, sessions)
         shared = any(related(o, job, source_sessions(state, o)) for o in others)
-        for s in reversed(livecheck.agent_lines(state, job["id"])):
-            own = names(rec, s) or loose_names(rec, s)
-            if (own or (not shared and (tie == "strong" or job.get("session") in sessions))) and not (not own and any(names(o, s) for o in others)) and livecheck.passed(s):
-                return job["id"], " ".join(s.split())[:120]
+        if job.get("status") not in ("running", "queued") and still_open(rec, str(job.get("result") or "")):
+            continue                # rule 15: its result outranks its progress
+        for note in reversed(livecheck.agent_notes(state, job["id"])):
+            if still_open(rec, note):
+                break
+            for s in reversed(livecheck.sentences(note)):
+                own = names(rec, s) or loose_names(rec, s)
+                if (own or (not shared and (tie == "strong" or job.get("session") in sessions))) and not (not own and any(names(o, s) for o in others)) and livecheck.passed(s):
+                    return job["id"], " ".join(s.split())[:120]
     return None
 
 
