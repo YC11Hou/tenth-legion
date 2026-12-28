@@ -15,6 +15,8 @@ and lay there until he asked at 15:47. Here the program holds the word, not the 
 4. look_ahead: LEAD_S before the time the real state is read; what cannot make it is said then, with the new time and
  the reason. At the time itself something is always said: rule needs neither the model nor the network. Work left
  to a timed dispatch counts as work (timed): its start is the reason until it fires, then its job is bound.
+ What is no such thing is no piece: a wallpaper is never kept by a PDF (kinds_of, suits, covered), and nothing
+ a job leaves counts once its own report says it did not make the piece (unmade); that is said late instead.
 5. One piece once: its SHA-1 is compared with every file the chat already shows, and unsent takes a piece sent from
  here out of a report that attaches it again.
 6. An answer that only names a time settles nothing in the ledger: bind keeps the requirement open, paid meets it
@@ -70,6 +72,11 @@ QUIET_S = 3 * 3600                          # put to him and nothing said for th
 LONG_S = 27000                              # 7.5 h: at work this long without a stop, or nobody on it this long: how it stands is said too
 SHARE = 0.25                                # at work for less than this share of the time: no time can be worked out from it
 PICS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".heic")
+PAPER = {".pdf", ".md", ".txt", ".doc", ".docx", ".xls", ".xlsx", ".csv", ".ppt", ".pptx", ".html"}
+SEEN_AS = {*PICS, ".svg", ".tif", ".tiff", ".avif", ".mp4", ".mov", ".m4v", ".webm", ".gif"}      # how a page or an app is shown to him
+KINDS = {"picture": {*PICS, ".svg", ".tif", ".tiff", ".avif"}, "film": {".mp4", ".mov", ".m4v", ".webm", ".gif"}, "sound": {".mp3", ".m4a", ".wav", ".aac", ".flac"},
+         "page": {".html", *SEEN_AS}, "app": {".ipa", ".apk", ".dmg", ".pkg", *SEEN_AS}, "subtitle": {".srt", ".vtt", ".ass", ".txt", ".md", *SEEN_AS}, "pdf": {".pdf"},
+         "document": PAPER}                    # what a promise's words call it (patterns.promise.kind_*) -> the files that are one
 READ_MAX = 16000                            # characters of a file's own words compared with the promise
 NAME = re.compile(r"[^\s`'\"()<>\[\]|\u3000-\u303f\uff0c\uff1b\uff1a\uff08\uff09\u300c\u300d]+?\.(?:" + EXTS + r")(?![A-Za-z0-9])", re.I)
 _p = lambda name: re.compile(i18n.pattern("patterns.promise." + name), re.I)        # noqa: E731
@@ -83,6 +90,7 @@ HEARD = {"type": "object", "properties": {
 AHEAD = {"type": "object", "properties": {"on_time": {"type": "boolean"}, "ready_at": STR, "why": STR}, "required": ["on_time", "ready_at", "why"]}
 
 _busy, _steady, _shas, _tail, _reads = set(), {}, {}, {"at": 0, "ino": 0}, {}
+_spent = {}       # promise -> (job, state, end) its work's reports were last read at
 _looked = {}      # promise -> (job, size of the chat log) of the last look for its piece in that job's report
 _guard, _line = threading.Lock(), threading.Semaphore(2)
 
@@ -212,7 +220,7 @@ def names(row) -> list:
     return [str(m.get("name") or "") for m in row.get("rich") or [] if isinstance(m, dict)]
 
 
-def listen(now):
+def listen(now, d_=None):
     """New lines of the chat: pieces that arrived another way are ticked off, lines that name a time are put on the list."""
     got = fresh_lines()
     if not got:
@@ -229,7 +237,7 @@ def listen(now):
     waiting = open_rows()
     for r in rows:
         if r["role"] == "tenthlegion" and r.get("rich"):
-            arrived(r, waiting)
+            arrived(r, waiting, d_)
 
     def go(d):
         for r in rows:
@@ -244,13 +252,14 @@ def listen(now):
     edit(go)
 
 
-def arrived(line, rows):
+def arrived(line, rows, d=None):
     """LINE shows files: a promise whose piece is among them is kept, whoever sent it."""
-    got = " ".join(names(line))
+    got, by = " ".join(names(line)), (line.get("job") or {}).get("id")
     for r in rows:
         if ledger.ts_of(line["ts"]) < r["said"]:    # what he had before the word is not the piece promised (as in land)
             continue
-        hit = next((p for p in places(r) if sha(p) and sha(p) in got and sha(p) != r.get("held") and (p.parent == folder(r) or not mine(line["text"]))), None)
+        hits = [p for p in places(r) if sha(p) and sha(p) in got and sha(p) != r.get("held") and (p.parent == folder(r) or not mine(line["text"]))]
+        hit = hits[0] if hits and covered(r, hits) and not (by and d and unmade(r, record_of(d, by))) else None
         sent = next((x for x in r.get("shas") or [r.get("sha")] if x and x in got and x != r.get("held")), "")     # held: its look sent it back
         if hit or sent:
             close(r["id"], line["id"], sha(hit) if hit else sent, line["ts"])
@@ -469,7 +478,8 @@ def places(r, job=None) -> list:
     out = []
     for f in r["files"]:
         out += [p for p in expand(f, job or {}, told_files(job) if job else ()) if p.is_file()]
-    return list(dict.fromkeys(out + inbox(r)))
+    out = [p for p in dict.fromkeys(out + inbox(r)) if suits(r, p, job)]
+    return out if covered(r, out) else []
 
 
 def inbox(r) -> list:
@@ -487,8 +497,8 @@ def fresh(p, since) -> bool:
 def pieces(r, job) -> list:
     """The candidates, newest word first (sent the B-site film agreed long before, while the web page
  report and screenshots were being put into its folder): what is new in the folder wins over an agreed file."""
-    new = [p for p in inbox(r) if fresh(p, r["said"])]
-    return new or places(r, job)
+    new = [p for p in inbox(r) if fresh(p, r["said"]) and suits(r, p, job)]
+    return new if new and covered(r, new) else places(r, job)
 
 
 def agree(d, r, job, now=None):
@@ -556,6 +566,114 @@ def stage_of(what) -> str:
     return best if at[best] else ""
 
 
+def kinds_of(what) -> list:
+    """The kinds of file WHAT promises, [] when its words name none: one set for every thing it joins with "and", all of
+ them owed. The last kind named is the thing; a page or an app named
+ before it widens it, brackets narrow it or give the other form."""
+    what = base(what)
+    ends = lambda s: {k: max((m.end() for m in _p("kind_" + k).finditer(s)), default=0) for k in KINDS}       # noqa: E731
+
+    def one(s):
+        out = set()
+        for alt in _p("kind_or").split(s):
+            at = ends(alt)
+            k = max(at, key=at.get)
+            if at[k]:
+                out |= KINDS[k].union(*(KINDS[x] for x in ("page", "app") if at[x] and k in ("picture", "film", "sound")))
+                out |= PAPER if k not in ("pdf", "document") and _p("kind_maybe").search(alt[at[k]:]) else set()
+        return out
+    extra = [one(_p("kind_with").split(x)[0]) for x in re.findall(r"[(\uff08]([^()\uff08\uff09]*)", what)]
+    parts = _p("kind_and").split(re.sub(r"[(\uff08][^()\uff08\uff09]*[)\uff09]?", " ", what))
+    out = [one(x) for x in parts]
+    if len(parts) > 1 and out[-1] and _p("kind_of").search(parts[-1]) and out[-1] != out[-2]:       # "Report on wallpapers and icons": one report
+        out = out[-1:]
+    out = [x for x in out if x]
+    for x in filter(None, extra):
+        out = [(g & x) or (g | x) for g in out] or [x]
+    if stage_of(what) == "draft":                    # a storyboard of a film or a page is pictures or a PDF
+        out = [g | KINDS["picture"] | {".pdf"} if g & KINDS["film"] else g for g in out]
+    return out
+
+
+def holds(p) -> set:
+    """The kinds of file P is: an archive is what lies in it."""
+    p = Path(p)
+    if p.suffix.lower() != ".zip":
+        return {p.suffix.lower()}
+    try:
+        with zipfile.ZipFile(p) as z:
+            return {Path(n).suffix.lower() for n in z.namelist()} - {""}
+    except (OSError, zipfile.BadZipFile):
+        return set()
+
+
+def covered(r, files) -> bool:
+    """FILES hold every kind of thing R names: a report beside the wallpaper may go along, never instead of it."""
+    have = [holds(p) for p in files]
+    return bool(have) and all(any(g & h for h in have) for g in kinds_of(r["what"]))
+
+
+def suits(r, p, job=None) -> bool:
+    """P is the kind of thing R promises (a wallpaper was "ready" as the PDF on where a picture comes
+ from) and was not left by a round that says it made none (r["spent"]). In R's own folder a companion may lie beside
+ the piece; a note on sources or a checking record is none anywhere, unless a document is what was promised."""
+    p, what, kinds = Path(p), base(r["what"]), kinds_of(r["what"])
+    if r.get("spent") and p.exists() and not fresh(p, r["spent"]):
+        return False
+    own, paper = bool(r.get("id")) and p.parent == folder(r), bool(holds(p) & PAPER)
+    if kinds and not own and not any(g & holds(p) for g in kinds):
+        return False
+    if any(g & {".md", ".docx"} for g in kinds) or kinds and all(g <= {".pdf"} for g in kinds):
+        return True
+    if any(_p(k).search(p.stem) and not _p(k).search(what) for k in (("note", "inner") if paper else ("note",))):
+        return False
+    called = paper and _p("kind_document").search(p.stem)      # no kind named, but a stage: a made thing, not a report about it
+    return own or not called or not (kinds or stage_of(what)) or bool(job) and str(p) in told_files(job)
+
+
+def about(r, said) -> bool:
+    """The words SAID speak of R's piece: of its kind or its subject, or of "the finished product" with no other thing named."""
+    named = {k for k in KINDS if _p("kind_" + k).search(said)}
+    return bool(named & {k for k in KINDS if _p("kind_" + k).search(base(r["what"]))}) or like(subject(r["what"]), said) >= FIT or not named and bool(_p("kind_any").search(said))
+
+
+def unmade(r, job) -> bool:
+    """JOB has ended and the opening of its own report, or the line made of it for him, says R's piece was not made
+; not when the same words also say it was, or only more of it is missing."""
+    if not job or job.get("status") != "done":
+        return False
+    lead = next((x for x in re.split(r"\n\s*\n", job.get("result") or "") if x.strip(" *#\n")), "")
+    no = yes = False
+    for text in (lead, (job.get("told") or {}).get("result") or ""):
+        before = ""
+        for s in re.split(r"[\u3002\uff01\uff1f\uff1b\uff0c!?;,\n]|\.\s", text.replace("*", "")):
+            miss = _p("unmade").search(s)
+            whole_ = before + s if miss and not _p("filler").sub("", s[:miss.start()]).strip() else s       # "New wallpaper, not made this time"
+            if miss and not _p("part").search(s):
+                no = no or about(r, whole_)
+            elif not miss and _p("made").search(s):
+                yes = yes or about(r, s)
+            before = s
+    return no and not yes
+
+
+def record_of(d, job_id):
+    try:
+        return d.read_job(job_id)
+    except Exception:                               # noqa: BLE001 (a record that is gone says nothing)
+        return None
+
+
+def spent(d, r, job):
+    """R with the end of the last round of its work that says it made none: nothing older than that is its piece."""
+    key = (job["id"], job["status"], job.get("finished")) if job else None
+    if not job or _spent.get(r["id"]) == key:
+        return r
+    at = max([ledger.ts_of(j.get("finished") or "") for j in chain_of(d, job) if unmade(r, j)] or [0])
+    _spent[r["id"]] = key
+    return (put(r["id"], spent=at) or r) if at != (r.get("spent") or 0) else r
+
+
 def subject(what) -> str:
     """WHAT without its stage: two promises of one subject are versions of one piece."""
     what = base(what)
@@ -600,8 +718,10 @@ def aside(what, words, name="") -> bool:
 
 
 def ruled_out(d, r, job_id, files) -> bool:
-    """None of FILES ([caption, stored name]) can be R's piece, whatever they are called: each was sent back or never
- passed in this work's looks, or stands aside."""
+    """None of FILES ([caption, stored name]) can be R's piece, whatever they are called: they are not the kind of thing
+ promised, their job says it made none, or each was sent back or never passed in this work's looks, or stands aside."""
+    if files and (not covered(r, [n for _, n in files]) or job_id and unmade(r, record_of(d, job_id))):
+        return True
     try:
         seen = seen_by_look(d, chain_of(d, d.read_job(job_id)))[0] if job_id else {}
     except Exception:                               # noqa: BLE001
@@ -628,13 +748,16 @@ def proven(d, r, line, by, chain, others, old) -> dict | None:
     for p in re.findall(r"\]\(\s*<?(/[^)>\n]+?)>?\s*\)", by.get("result") or ""):
         paths.setdefault(sha(p), p)
     kinds = set(re.findall(EXTS, what.lower()))
-    files, why = [], []
+    files, why, along = [], [], []       # ALONG: of the kind promised, but nothing says whose; a report named like R speaks for them
     for m in [m for m in line["rich"] if isinstance(m, dict) and stored(m.get("name")) not in old]:
         key, ext = stored(m.get("name")), Path(str(m.get("name") or "")).suffix.lower()
         p = Path(paths.get(key) or m["name"])
         said = f"{m.get('caption') or ''} {p.stem if key in paths else ''}"
         near = lambda x: like(base(x["what"]), said)                         # noqa: E731
         if kinds and ext.lstrip(".") not in kinds:
+            continue
+        fit = suits(dict(r, id=""), p.with_suffix(ext))
+        if not fit and (ext not in PAPER or any(_p(k).search(said) for k in ("note", "inner"))):
             continue
         if key in seen:
             stage = seen[key]
@@ -656,8 +779,13 @@ def proven(d, r, line, by, chain, others, old) -> dict | None:
             elif alone and key in paths and ext in (*TEXT, ".pdf") and like(what, reads(p) or "") >= FIT:
                 why.append("content")
             else:
+                along += [m["name"]] if fit else []
                 continue
         files.append(m["name"])
+    if files and not covered(r, files):
+        files += along
+    if not covered(r, files):
+        return None
     return {"files": files, "proof": " ".join(dict.fromkeys(why)), "job": by["id"]} if files else None
 
 
@@ -666,7 +794,7 @@ def handed(d, r, job) -> bool:
  the piece: kept by that line, its message and files on the record (four pictures that had passed as
  C349, none named like the promise, and the finished work was started again). An own piece still waiting to go out is
  sent by land as ever."""
-    if r["kind"] != "file" or not job or any(fresh(p, r["said"]) for p in inbox(r)):
+    if r["kind"] != "file" or not job or any(fresh(p, r["said"]) for p in inbox(r) if suits(r, p, job)):
         return False
     log = ledger.state_dir() / "web" / "chat.jsonl"
     key = (job["id"], job["status"], log.stat().st_size if log.exists() else 0, d.checkpoint.mark())
@@ -674,7 +802,7 @@ def handed(d, r, job) -> bool:
         return False
     _looked[r["id"]] = key
     chain = chain_of(d, job)
-    ended_ = {j["id"]: j for j in chain if j["status"] == "done" and ledger.ts_of(j.get("finished") or "") >= r["said"]}
+    ended_ = {j["id"]: j for j in chain if j["status"] == "done" and ledger.ts_of(j.get("finished") or "") >= r["said"] and not unmade(r, j)}
     if not ended_ or not any(f"promised/{r['id']}/" in task(j) or like(base(r["what"]), task(j)) >= FIT for j in chain):
         return False
     lines, rest = ledger._lines(log), rivals(r)
@@ -733,8 +861,11 @@ def owns(r, f, job=None, others=None, now=None) -> bool:
  piece of the conversation better. A file that can be read is judged by its content
  took the 'settings-about' readback because both names start with 'front-end'): its own words must carry the promise's words,
  whatever its name says, unless R's own work was told to make that very path. One that cannot be read (a film, not made yet): its
- name says it is R, or R's own work was told to make it or made it after the word."""
+ name says it is R, or R's own work was told to make it or made it after the word. Before all that it must be the
+ kind of thing promised (suits)."""
     p, what = Path(str(f)), base(r["what"])
+    if not suits(r, p, job):
+        return False
     if r.get("id") and p.parent == folder(r):
         return True
     if p.name.lower() in LISTS:
@@ -921,7 +1052,8 @@ def more(d, r, tell, now):
  left to an agent's report."""
     since = ledger.ts_of(r["sent"]["at"])
     had = set(r.get("shas") or ()) | set(r["sent"].get("shas") or ()) | set(r.get("more") or ())
-    new = [p for p in inbox(r) if fresh(p, since) and sha(p) not in had]
+    new = [p for p in inbox(r) if fresh(p, since) and sha(p) not in had and suits(r, p)]
+    new = new if covered(r, new) else []
     new = [p for p in new if whole(p, now)]           # lsof only for what has not gone out yet
     if not new or unsettled(dict(r, said=since), None, new, now):
         return None
@@ -1293,6 +1425,11 @@ def late(d, r, job, tell, now):
         job, refused = resume(d, r, job)
         if job:
             a = dict(a, state="resumed", why=i18n.t("server.promise.why_bound" if job.get("bound") else "server.promise.why_resumed", project=job["project"], id=job["id"]))
+    none = r.get("spent") or 0
+    if none > (r.get("none_said") or 0) and now - none < 86400:       # said once: it was tried and not made
+        a = dict(a, why=i18n.t("server.promise.why_unmade", at=clock(none), why=a["why"]))
+        refused = refused and a["why"]
+        put(r["id"], none_said=none)
     if r.get("other"):
         a = dict(a, why=i18n.t("server.promise.why_other", files=i18n.t("server.promise.sep").join(r["other"]), why=a["why"]))
     if refused or r["slips"] >= SLIPS_MAX:
@@ -1369,10 +1506,11 @@ def one_step(d, r, tell, busy, ask, now):
     job = leaf(d, r)
     if r["state"] == "sending":                     # the service went down in the middle: what the chat shows decides
         r = put(r["id"], state="landed", landed=r.get("landed") or now) or r
+    r = spent(d, r, job)
     others = rivals(r, now)
     keep = [f for f in r["files"] if owns(r, f, job, others, now)]
     if keep != r["files"]:                          # bound to another piece's file: taken off, said in its late line
-        r = put(r["id"], files=keep, other=[Path(f).name for f in r["files"] if f not in keep][:3]) or r
+        r = put(r["id"], files=keep, other=[Path(f).name for f in r["files"] if f not in keep and suits(r, f, job)][:3]) or r
     r = agree(d, r, job, now) if not r["files"] else r
     lead = min(LEAD_S, max(60, (r["at"] - r["said"]) / 2))
     if not job and (now >= r["at"] - lead or r["slips"]) and timed(d, r).get("job"):      # the clock started it: its job is the work
@@ -1381,13 +1519,18 @@ def one_step(d, r, tell, busy, ask, now):
     if handed(d, r, job):
         return None
     if now >= r["at"] - lead and (not job or job["status"] not in d.LIVE) and not r["files"]:
-        r = found(d, r, now)
+        if not job and found(d, r, now)["job"]:       # just bound: its report is read before a file is taken from it
+            r = next((x for x in load()["rows"] if x["id"] == r["id"]), r)
+            r = spent(d, r, leaf(d, r))
+            r = put(r["id"], files=[f for f in r["files"] if owns(r, f, leaf(d, r), others, now)]) or r
+        else:
+            r = found(d, r, now)
         job = leaf(d, r)
     cands = [p for p in ready(r, job, now) if sha(p) != r.get("held")]
     files = [p for p in cands if owns(r, p, job, others, now)]
     if cands != files:
         r = put(r["id"], other=list(dict.fromkeys((r.get("other") or []) + [p.name for p in cands if p not in files]))[:3]) or r
-    if files and unsettled(r, job, files, now):
+    if files and (unsettled(r, job, files, now) or not covered(r, files)):
         files = []
     if files:
         land(d, r, job, files, tell, busy, now)
@@ -1432,7 +1575,7 @@ def tick(d, tell, busy=lambda chan: False, ask=None, now=None):
     """One beat. TELL(chan, text) sends a line, files in it as media, to the conversation it belongs to and raises when
  it could not; BUSY(chan) says a turn is going on there."""
     now, ask = now or time.time(), ask or ask_default(d)
-    listen(now)
+    listen(now, d)
     data = load()
     for t in data["todo"]:
         if t["next"] <= now:

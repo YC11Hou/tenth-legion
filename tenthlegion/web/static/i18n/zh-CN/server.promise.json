@@ -35,5 +35,6 @@
   "server.promise.why_spent": "{project} 的 agent 接回 {n} 次都结束了，没做出成品，从 {since} 起一共只做了 {min} 分钟",
   "server.promise.why_other": "{why}；现成的 {files} 是别件事的，不拿来顶",
   "server.promise.why_bound": "{project} 的 agent 正在做这件事（{id}），还没交到",
-  "server.promise.more": "📦 {what}又放进来新的成品，补发在这里，以这份为准。"
+  "server.promise.more": "📦 {what}又放进来新的成品，补发在这里，以这份为准。",
+  "server.promise.why_unmade": "{at} 交回时写明这一步没做出成品；{why}"
 }

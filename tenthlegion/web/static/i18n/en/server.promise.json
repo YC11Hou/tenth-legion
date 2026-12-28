@@ -35,5 +35,6 @@
   "server.promise.why_spent": "the {project} agent was taken up again {n} times and ended each time without the piece, {min} min of work in all since {since}",
   "server.promise.why_other": "{why}; {files} belongs to another piece and is not sent in its place",
   "server.promise.why_bound": "the {project} agent is on it ({id}) and has not delivered yet",
-  "server.promise.more": "📦 Newer pieces of {what} came in after; here they are, these are the ones to go by."
+  "server.promise.more": "📦 Newer pieces of {what} came in after; here they are, these are the ones to go by.",
+  "server.promise.why_unmade": "the work came back at {at} saying it had not made the piece; {why}"
 }

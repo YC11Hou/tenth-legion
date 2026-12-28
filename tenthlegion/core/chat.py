@@ -255,7 +255,7 @@ def at_once(b, reply, res):
     b.quick, q["cut"] = None, list(clock.cut.values()) if clock else []
     q["whole"] = reply or sent
     if sent is not None:
-        return q, timelimit.rest(secretgate.outbound(clean_reply(sent)), secretgate.outbound(reply))     # the reply comes masked already
+        return q, timelimit.rest(secretgate.outbound(clean_reply(sent)), secretgate.outbound(reply))    # the reply comes masked already
     log.info("time limit %g s: answer goes out %.1f s after his message", q["limit"], time.time() - q["at"])
     return q, reply
 
