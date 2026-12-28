@@ -423,6 +423,7 @@
   "server.remindcheck.verdict": "{strip} ({src} {fmt}: \"{strip2}\")",
   "server.replay.big": "(image or long content, {kb} KB)",
   "server.replay.head": "── drawn from this round's log ──",
+  "server.replay.helper_done": "reported back",
   "server.requirements.all_indexed": "(all retrievable)",
   "server.requirements.none": "(no requirements retrieved)",
   "server.runlock.holder": "{owner} running ({label}, since {strftime})",

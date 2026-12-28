@@ -26,6 +26,7 @@ KEEP, READ = 6, 8 << 20
 LINE_MAX = 600_000          # a longer log line is a picture or a file read whole: only said, never parsed
 DIFF_LINES, TEXT_MAX, SUB = 24, 6000, "  "
 DIM, OFF, BOLD, GREEN, RED, WHITE = "\x1b[38;5;246m", "\x1b[0m", "\x1b[1m", "\x1b[32m", "\x1b[31m", "\x1b[97m"
+UNNAMED = ("codex", "general-purpose", "Task")     # kinds of helper that say nothing: Claude Code prints Agent(...)
 BOX = ("\u2610", "\u2612")
 _drawn, _lock = {}, threading.Lock()
 
@@ -33,6 +34,7 @@ _drawn, _lock = {}, threading.Lock()
 class _Job:
     def __init__(self):
         self.off, self.out, self.mapper, self.sub = 0, bytearray(), StreamMapper(role="dispatch"), {}
+        self.helpers, self.last = {}, None        # helper step -> its heading; the step drawn last
         self.say(DIM + i18n.t("server.replay.head") + OFF)
 
     def say(self, text):
@@ -61,14 +63,23 @@ class _Job:
         if kind in ("step", "step_close") and ev.get("kind") == "text" and ev["text"]:
             text = clean(ev["text"])[:TEXT_MAX].replace("\n", "\n" + pad + "  ")
             self.say(f"\n{pad}{WHITE}\u23fa{OFF} {text}")
+            self.last = None
         elif kind == "tool":
             arg = f"({clean(ev['arg'])})" if ev.get("arg") else ""
-            self.say(f"\n{pad}{GREEN}\u23fa{OFF} {BOLD}{clean(ev['label'])}{OFF}{arg}")
+            label = "Agent" if ev.get("agent") and ev["label"] in UNNAMED else clean(ev["label"])
+            head, self.last = f"{BOLD}{label}{OFF}{arg}", ev.get("id")
+            if ev.get("agent"):
+                self.helpers[ev["id"]] = head
+            self.say(f"\n{pad}{GREEN}\u23fa{OFF} {head}")
             for state, text in ev.get("todos") or []:
                 self.say(f"{pad}  {DIM if state == 'completed' else ''}{BOX[state == 'completed']} {clean(text)}{OFF}")
         elif kind == "tool_done":
             shown = [clean(x) for x in (ev.get("pre") or ev.get("out") or "").splitlines()]
             colour = RED if ev.get("error") else DIM if ev.get("pre") else ""
+            if shown and ev.get("id") in self.helpers and ev["id"] != self.last:
+                # Helpers run beside other steps: their outcome names them, or it would read as the last step's.
+                self.say(f"\n{pad}{RED if ev.get('error') else GREEN}\u23fa{OFF} {self.helpers[ev['id']]} {DIM}{i18n.t('server.replay.helper_done')}{OFF}")
+                self.last = ev["id"]
             for i, x in enumerate(shown):
                 self.say(f"{pad}  {DIM}{chr(0x23bf) if not i else ' '}{OFF}  {colour}{x}{OFF}")
             self.diff(ev.get("diff"), pad)

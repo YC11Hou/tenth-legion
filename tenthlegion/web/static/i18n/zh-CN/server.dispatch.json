@@ -423,6 +423,7 @@
   "server.remindcheck.verdict": "{strip}（{src} {fmt}：「{strip2}」）",
   "server.replay.big": "（图片或长内容，{kb} KB）",
   "server.replay.head": "── 这一轮按运行记录显示 ──",
+  "server.replay.helper_done": "交回结果",
   "server.requirements.all_indexed": "（全部可检索）",
   "server.requirements.none": "（没有检索到要求）",
   "server.runlock.holder": "{owner} 在跑（{label}，自 {strftime}）",
