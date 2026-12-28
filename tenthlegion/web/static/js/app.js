@@ -59,8 +59,8 @@ async function attempt(path, opt, timeout, signal) {
 }
 
 // Reads retry by themselves; a POST only when its caller says it is safe to repeat (chat: the server drops repeats by cid).
-async function api(path, body, { timeout = body === undefined ? 30000 : 0, tries = body === undefined ? 3 : 1, onRetry, signal } = {}) {
-  const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" } };
+async function api(path, body, { timeout = body === undefined ? 30000 : 0, tries = body === undefined ? 3 : 1, onRetry, signal, keepalive = false } = {}) {
+  const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, keepalive };
   for (let n = 1; ; n++) {
     if (body !== undefined) opt.body = JSON.stringify(body.cid ? { ...body, try: n } : body);
     let got;

@@ -36,10 +36,11 @@ TALK_S, TALK_N = 6 * 3600, 14      # the chat read before planning
 OWN_LOST_S = 3600               # an own step not back after this counts as ended
 COOL_S = 1200                   # between noting a standstill and the first review of it
 DATA_H = 72                     # the longest wait for data that only days can bring
+RETRY_S = (600, 1800, 3600)     # a step that could not be given out is tried again as it was, this long after each time
 STOPPED_S = 3600                # a job ended on purpose: whoever ended it gets this long to say what comes instead
-RANK = {"open": 0, "him": 0, "claimed": 1, "met": 2, "void": 2}
+RANK = {"open": 0, "him": 0, "claimed": 1, "met": 2, "void": 2, "watch": 2}
 PLAN = {"type": "object", "properties": {
-    "action": {"type": "string", "enum": ["resume", "dispatch", "own", "wait", "him"]}, "reqs": {"type": "array", "items": {"type": "integer"}},
+    "action": {"type": "string", "enum": ["resume", "dispatch", "own", "wait", "him", "answered"]}, "reqs": {"type": "array", "items": {"type": "integer"}},
     "method": {"type": "string"}, "why": {"type": "string"}, "next": {"type": "string"}, "text": {"type": "string"},
     "job": {"type": "string"}, "project": {"type": "string"}, "hours": {"type": "number"},
     "options": {"type": "array", "items": {"type": "string"}}, "waits_on": {"type": "string"},
@@ -73,7 +74,7 @@ def idle(it, d=None, jobs=()) -> list:
     for p in reversed(it.get("plans") or []):
         if p["action"] == "him" or p["words"] < len(it["said"]) or moved(it, p):
             break
-        unborn = p["action"] in ("resume", "dispatch") and not p.get("job") and not p.get("failed")      # the service went down first: never tried
+        unborn = p["action"] in ("resume", "dispatch") and not p.get("job") and (not p.get("failed") or bool(p.get("again")))      # never begun: the service went down first, or it is tried again
         if d and p.get("job") in by and broke(d, by[p["job"]]):
             continue
         if p["action"] not in ("wait", "told") and not p.get("wake") and not unborn:    # waiting neither helps nor hides a standstill
@@ -142,6 +143,8 @@ def waiting(it, now, jobs=()) -> bool:
     if ledger.notyet(it, now):                      # not started, his own future plan: only keeper.wake ends it
         return True
     p = (it.get("plans") or [None])[-1]
+    if p and p.get("again") and not p.get("job") and p["words"] >= len(it["said"]):
+        return ledger.now_iso(now) < p["again"]
     if p and p["action"] == "wait" and any(j.get("result") and (j.get("finished") or "") > p["at"] for j in jobs):
         return False
     if ((it.get("next") or {}).get("until") or "") > ledger.now_iso(now):
@@ -195,7 +198,7 @@ def request(d, it, jobs, facts, now=None) -> str:
         f" | supplement: {ledger._clip(f['text'], 300)}" for f in (j.get("followups") or [])[-4:])
         for j in d.live_jobs() if j["project"] in active and not j.get("confine") and j["id"] not in {x["id"] for x in jobs})[:9000] or "(none)"
     plans = "\n".join(f"- {p['at'][5:16].replace('T', ' ')} {p['action']} · method \"{p['method']}\" · for {p['reqs']} · "
-                      + ("moved something" if moved(it, p) else "moved NOTHING") + (f" · came back: {p['back']}" if p.get("back") else "")
+                      + (f"never given out: {p['failed']}" if p.get("failed") and not p.get("job") else "moved something" if moved(it, p) else "moved NOTHING") + (f" · came back: {p['back']}" if p.get("back") else "")
                       for p in (it.get("plans") or [])) or "(none yet)"
     chain = "\n".join(f"- {j['id']} ({j['project']}, {view.job_state(d, j)}): {(j.get('result') or j.get('progress') or '')[-1800:]}" for j in sorted((j for j in jobs if j["project"] in active), key=ended)[-3:]) or "(none)"
     others = "\n".join(f"- {r['id']} {r['title']} ({r['status']})" for r in ((ledger.read_json(ledger.home() / "index.json") or {}).get("rows") or [])
@@ -245,7 +248,7 @@ def groundless(d, p) -> bool:
 def plan(d, it, jobs, ask, facts, now) -> dict:
     """Ask for the next step and write it down; returns the plan, {} when no usable answer came. A method already used
  without moving anything is refused once by name, then the plan is dropped until the next round."""
-    used = {ledger.norm(p["method"]) for p in idle(it)}
+    used = {ledger.norm(p["method"]) for p in idle(it) if p.get("job") or p["action"] not in ("resume", "dispatch")}      # one never given out was never tried
     body, p = request(d, it, jobs, facts, now), {}
     for again in ("", "refused"):
         p = ask(i18n.t("prompts.overseer.plan_system") +
@@ -262,6 +265,12 @@ def plan(d, it, jobs, ask, facts, now) -> dict:
                until=ledger.now_iso(now + 3600))
         return {}
     p["reqs"] = [n for n in p.get("reqs") or [] if str(n) in states(it)]
+    if p["action"] == "answered":                   # code finds the reply itself; none that answers: AI Legion answers him
+        if intake.settle_ask(it):
+            return {}
+        p["action"] = "own"
+    if it.get("ask") and p["action"] in ("resume", "dispatch"):     # a question in passing is never an agent's work (M0301,)
+        p["action"] = "own"
     if p["action"] in ("resume", "dispatch") and outward(d, p["text"]):      # rule 4: AI Legion decides, nothing goes out
         what = i18n.t("prompts.overseer.join").join(d.outward.gated(p["text"]))
         p.update(action="own", text=f"{p['text']}\n{i18n.t('prompts.overseer.outward_hold', what=what)}",
@@ -282,7 +291,7 @@ def plan(d, it, jobs, ask, facts, now) -> dict:
     days = p.get("observing") and all(r.get("measure") for r in it["reqs"] if r["state"] == "open")      # each has its finite standard
     extra = {"until": ledger.now_iso(now + 3600 * min(max(float(p.get("hours") or 6), 2), DATA_H if days else 24))} if p["action"] == "wait" else {}
     record(it, p["action"], p["method"], p["text"], p["reqs"], p["why"],
-           main or dict({"who": who, "what": ledger._clip(p["next"], 80)}, **extra), **extra)
+           main or dict({"who": who, "what": ledger._clip(p["next"], 80)}, **extra, **({"on": ledger._clip(p["waits_on"], 60)} if extra and p.get("waits_on") else {})), **extra)
     return p
 
 
@@ -320,6 +329,28 @@ def target(registry, it, p, jobs):
     raise registry.DispatchError("No matching active project. Replan with dispatch.py new (NEW:<slug>).")
 
 
+def undone(p):
+    """The step of plan P that could not be given out and is due to be tried again as it was, else None."""
+    return p["step"] if p and p.get("again") and p.get("step") and not p.get("job") else None
+
+
+def not_out(it, p, e, final=False):
+    """Step P was not given out: why goes into the matter, and when it is tried again. FINAL (no such project): planned
+ anew instead, the same try cannot end differently."""
+    n = int(p.get("tries") or 0)
+    more = not final and n < len(RETRY_S)
+    at = ledger.now_iso(time.time() + RETRY_S[n]) if more else ""
+    step = {k: p.get(k) for k in ("action", "method", "text", "next", "why", "project", "job", "reqs")}
+
+    def go(x):
+        x["plans"][-1].update(failed=ledger._clip(e, 120), again=at, tries=n + 1, **({"step": step} if more else {}))
+        if not more:
+            x["plans"][-1].pop("step", None)
+        ledger.note(x, f"next step not given out ({ledger._clip(e, 120)}): " + (f"tried again {at[5:16]}" if more else "planned anew"))
+    if it.get("plans") or (ledger.load(it["id"]).get("plans")):
+        ledger.update(it["id"], go)
+
+
 def carry_out(d, it, p, jobs, origin) -> str:
     """Start what was planned; returns the id of the job on it now, '' when no agent is involved."""
     if p["action"] == "him":
@@ -338,10 +369,12 @@ def carry_out(d, it, p, jobs, origin) -> str:
     if p["action"] not in ("resume", "dispatch"):
         return ""
     text = task(it, p, len(it.get("plans") or []) + 1)
+    name = ""
     try:
         name, job = target(d.registry, it, p, jobs)
         if d.pending.archived(name):            # M0102's guard, kept as a backstop to target
-            raise d.DispatchError(f"Archived project: {name}")
+            gone, name = name, ""
+            raise d.DispatchError(f"Archived project: {gone}")
         if job:
             r = d.follow(job["id"], text, **({"own": True} if job.get("status") == "done" else {}))    # his round is over: this step is AI Legion's
             new = (r.get("continued") or r["job"])["id"]
@@ -355,7 +388,7 @@ def carry_out(d, it, p, jobs, origin) -> str:
                 new = d.submit(name, text, origin=origin, new=why, also=f"next step of {it['id']}")["id"]
             ledger.add_job(it["id"], new)
     except d.DispatchError as e:
-        mark(it["id"], failed=ledger._clip(e, 80))
+        not_out(it, p, e, final=not name)
         raise
-    mark(it["id"], job=new)
+    mark(it["id"], job=new, again="")
     return new

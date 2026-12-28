@@ -12,5 +12,6 @@
   "patterns.overseer.pushes": "\\bpush",
   "patterns.overseer.push_guards": "\\b(check|privacy|test|notif)",
   "patterns.overseer.trusts": "\\b(?:you (?:just )?(?:handle|decide|sort|settle|deal with) (?:it|this|that)(?: out)?(?: on your own| yourself)|(?:do not|don't|no need to|stop) (?:ask|asking) me|(?:it(?:'s| is) )?(?:up to you|your call)|use your (?:own )?judg?ment)\\b(?![^.!\\n]{0,12}\\?)",
-  "patterns.overseer.trusts_not": "\\b(?:(?:ask|check with) me (?:first|before)|let me (?:decide|choose)|i(?:'ll| will) (?:decide|choose)|(?:do not|don't) decide (?:it )?(?:on your own|yourself|without me))\\b"
+  "patterns.overseer.trusts_not": "\\b(?:(?:ask|check with) me (?:first|before)|let me (?:decide|choose)|i(?:'ll| will) (?:decide|choose)|(?:do not|don't) decide (?:it )?(?:on your own|yourself|without me))\\b",
+  "patterns.overseer.days_run": "\\b\\w+ (?:days|nights|weeks|rounds) (?:in a row|running|without)\\b|\\bconsecutive (?:days|nights|weeks|rounds)\\b"
 }

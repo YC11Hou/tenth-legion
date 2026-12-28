@@ -9,7 +9,7 @@
   "patterns.quiet.dangling": "(?i:results? (?:are )?in|status file|log|see|each round's record|record|receipt|commit|branch)\\s*:?\\s*(?=[;,.)]|$)",
   "patterns.quiet.his_command": "run\\s+(?:this|a|one)\\s+(?:line|command)\\s+(?:yourself|in\\s+(?:the\\s+)?terminal)|in\\s+(?:the|a)\\s+terminal\\s+yourself|I(?:'ll| will)?\\s+run\\s+it\\s+myself",
   "patterns.backlog_audit.last_output": "Last output:",
-  "patterns.backlog_audit.net_back": "✅ The network",
+  "patterns.backlog_audit.net_back": "✅ The network|✅ Catching up on",
   "patterns.chat.again": "again|repeat",
   "patterns.chat.num_chars": "",
   "patterns.features.hey_jarvis": "\\b(hey|hi)[\\s,]*(?:tenth ?legion|ai ?legion|ai ?\u519b\u56e2)|wake word",

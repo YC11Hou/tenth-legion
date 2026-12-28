@@ -130,6 +130,8 @@ ANSWERS = {"type": "object", "properties": {"reqs": {"type": "array", "items": {
     "n": {"type": "integer"}, "kind": {"type": "string", "enum": ["answer", "no_send", "work"]}, "answered": {"type": "boolean"},
     "asked": {"type": "string"}, "reply": {"type": "string"}, "shown": {"type": "string"}},
     "required": ["n", "kind", "answered", "asked", "reply", "shown"]}}}, "required": ["reqs"]}
+TURN_S = 24 * 3600              # in line this long: first come first served from then on; a place held this long is given up between two steps
+WATCH_EVERY_S = 6 * 3600        # a watched requirement with a check of its own is read again
 INNER_WIDE = 2                  # AI Legion's own improvements worked on at once
 ANSWER_ROUND = 12               # matters whose new replies are compared in one round
 ANSWER_S, ANSWER_N, ANSWER_ROWS, ANSWER_CHARS, ANSWER_MIN = 7200, 8, 40, 2500, 4      # replies read after each message of his
@@ -348,7 +350,7 @@ def probe_reqs(it, now, force=False) -> bool:
     """Run the probes of IT's requirements; True when any answer changed the record."""
     changed = False
     for r in it["reqs"]:
-        if intake.chat_requirement(r) or not probes.usable(r.get("probe")) or r["state"] == "void" or (r["state"] == "met" and not force):
+        if intake.chat_requirement(r) or not probes.usable(r.get("probe")) or r["state"] in ("void", "watch") or (r["state"] == "met" and not force):
             continue
         ok, said, ref = probes.run(r["probe"])
         if ok is None:
@@ -849,6 +851,8 @@ def replan(d, it, jobs, ask, now, room) -> tuple:
     a = acts(it["id"])
     if any(view.uncompared(d, j, a) for j in jobs):
         return [], False
+    if it.get("ask") and intake.settle_ask(it):     # a question in passing, answered meanwhile: over
+        return [], False
     if verify(d, it, jobs, a, now):
         return [], False
     if now < a.get("plan_after", 0) or _round["plans"] >= PLAN_ROUND or not planner.due(d, it, jobs, set(a.get("judged") or []), now):
@@ -856,6 +860,12 @@ def replan(d, it, jobs, ask, now, room) -> tuple:
     if any(held(d, j) for j in jobs) or any(gated(d, it, j) and view.job_state(d, j) in ("broken", "him") for j in jobs):
         return [], False                            # patrol / pending ask him about these
     last = (it.get("plans") or [{}])[-1]
+    step = planner.undone(last)
+    if step and last["words"] >= len(it["said"]):   # not given out last time: the same step again, no new plan asked for
+        if not room:
+            return [], False
+        _round["plans"] += 1
+        return [], bool(planner.carry_out(d, it, dict(step, tries=last.get("tries")), jobs, origin_of(it, jobs) or WEB))
     looked = planner.review(last)
     if looked and (not last.get("ran") or (it.get("next") or {}).get("who") == "him"):
         return [], False                            # own_step runs the review; one that ended on his step is his
@@ -884,6 +894,8 @@ def replan(d, it, jobs, ask, now, room) -> tuple:
     if p.get("action") in ("resume", "dispatch", "own"):
         d.pending.hand_on(d.STATE, free, f"overseer {it['id']}")
     it = ledger.load(it["id"])
+    if it.get("closed"):
+        return [], False
     return [], bool(p) and bool(planner.carry_out(d, it, p, jobs, origin_of(it, jobs) or WEB))
 
 
@@ -1070,7 +1082,8 @@ def finish(d, it, jobs, now, ask=None) -> list:
             return []
         if view.late_back(d, it, jobs):             # its last report is not compared yet
             return []
-        it = ledger.close(it["id"], i18n.t("server.overseer.closed_by", n=len([r for r in it["reqs"] if r["state"] == "met"])))
+        it = ledger.close(it["id"], i18n.t("server.overseer.closed_by", n=len([r for r in it["reqs"] if r["state"] == "met"]))
+                          + (i18n.t("server.overseer.closed_watch", n=len(ledger.watched(it, now))) if ledger.watched(it, now) else ""))
     key = "done@" + it["closed"]["at"][:16]         # reopened and closed again: said again
     if not it["jobs"] or told(it["id"], key) or not speaking(now):
         return []
@@ -1079,7 +1092,7 @@ def finish(d, it, jobs, now, ask=None) -> list:
     bare = i18n.t("server.overseer.finished_bare", title=it["title"])
     if len(met) <= SHORT and not any(len(r["text"]) > REQ_SAID or outlet.faults(r["text"]) for r in met):
         line = i18n.t("server.overseer.finished", title=it["title"], n=len(met), what=i18n.t("server.overseer.brief_join").join(r["text"] for r in met)) \
-            + (i18n.t("server.overseer.finished_void", n=len(it["reqs"]) - len(met)) if len(met) < len(it["reqs"]) else "")
+            + (i18n.t("server.overseer.finished_void", n=gone) if (gone := sum(r["state"] == "void" and not r.get("into") for r in it["reqs"])) else "")
     else:
         import told as writer          # dispatch/, on sys.path once the service or the CLI runs
         said = writer.matter(ask, it, met)
@@ -1162,6 +1175,26 @@ def notyet_rows(items, now) -> dict:
     return planned(wants, now) if wants else {}
 
 
+def relapse(it, now) -> dict:
+    """Requirements watched in the background that name a check of their own: read every WATCH_EVERY_S, open again on the
+ first that fails. Without one, his words on it do that (intake.place, `again`)."""
+    for r in [r for r in ledger.watched(it, now) if r["watch"].get("script")]:
+        key = f"watch{r['n']}"
+        if now - float(acts(it["id"]).get(key) or 0) < WATCH_EVERY_S:
+            continue
+        act(it["id"], **{key: now})
+        ok, said, ref = probes.run({"kind": "check", "script": r["watch"]["script"]})
+        if ok is False:
+            it = ledger.recur(it["id"], [r["n"]], said, ref)
+    return it
+
+
+def idle_since(d, it) -> float:
+    """When the last job, plan or own step of IT ended, its creation when there was none."""
+    p = (it.get("plans") or [{}])[-1]
+    return max(ledger.ts_of(x) for x in [it["created"], p.get("ran") or p.get("at") or ""] + [planner.ended(j) for j in view.leaves(d, it)] if x)
+
+
 def gives_way(d, it, st, now) -> bool:
     """IT holds a place and moves nothing: its next review is hours off, or it still stands after the main session was woken."""
     if st not in view.STUCK + ("paused",):
@@ -1176,25 +1209,37 @@ def gives_way(d, it, st, now) -> bool:
 def inner_turn(d, every, now) -> set:
     """The one or two of AI Legion's own improvements worked on now.
  One keeps its place until it is closed, can only wait, or stands still (gives_way, 12/26: two that stood kept eight
- waiting); it then goes behind those that never gave way. The next is the one with an agent on it, then the nearest done."""
+ waiting); it then goes behind those that never gave way. The next is the one with an agent on it, then the nearest done.
+ Since when each stands in line is kept (`lined`) and noted; past TURN_S the one longest in line goes first, and a place
+ held that long is given up between two steps (12/28: M0157 stood six days, always behind one with less left). What he
+ says himself is no improvement to queue: his new words are taken up in this round, beside the two."""
     rows = {r["id"]: r for r in (ledger.read_json(ledger.home() / "index.json") or {}).get("rows") or []}
     able = {it["id"]: it for it in every if it.get("inner") and not it.get("closed") and not ledger.notyet(it, now)
             and (rows.get(it["id"]) or {}).get("status") not in ("wait", "him")}
     was = ledger.meta().get("inner_on")
     had = [i for i in was or [] if i in able][:INNER_WIDE]
-    left = [i for i in had if len(able) > len(had) and gives_way(d, able[i], (rows.get(i) or {}).get("status"), now)]
+    busy = lambda i: bool((rows.get(i) or {}).get("jobs"))          # noqa: E731
+    lined = {i: float(acts(i).get("lined") or 0) or idle_since(d, able[i]) for i in able if i not in had and not busy(i)}
+    aged = {i: t for i, t in lined.items() if now - t >= TURN_S}
+    held = lambda i: now - float(acts(i).get("entered") or 0) >= TURN_S and not busy(i)      # noqa: E731
+    left = [i for i in had if len(able) > len(had) and (aged and held(i) or gives_way(d, able[i], (rows.get(i) or {}).get("status"), now))]
     for i in left:
-        act(i, yielded=now)
+        act(i, yielded=now, lined=now)
         ledger.update(i, lambda x: ledger.note(x, "stands still: the next improvement goes first"))
     on = [i for i in had if i not in left]
-    near = lambda i: (float(acts(i).get("yielded") or 0), not (rows.get(i) or {}).get("jobs"), sum(r["state"] == "open" for r in able[i]["reqs"]), able[i]["created"])     # noqa: E731
+    near = lambda i: (i not in aged, aged.get(i, 0), float(acts(i).get("yielded") or 0), not (rows.get(i) or {}).get("jobs"), sum(r["state"] == "open" for r in able[i]["reqs"]), able[i]["created"])     # noqa: E731
     on += sorted((i for i in able if i not in on), key=near)[:INNER_WIDE - len(on)]
     for i in on:
         if i not in had:
-            act(i, entered=now, woke={})
+            act(i, entered=now, woke={}, lined=0)
+    for i, t in lined.items():
+        if i not in on and not acts(i).get("lined"):
+            act(i, lined=t)
+            ledger.update(i, lambda x, t=t: ledger.note(x, f"in line behind {', '.join(on)} since {ledger.now_iso(t)[5:16]}: "
+                                                           f"looked at again every round, first in line after {TURN_S // 3600} h"))
     if on != was:
         ledger.edit_meta(lambda m: m.update(inner_on=on))
-    return set(on)
+    return set(on) | {i for i, it in able.items() if ledger.fresh_words(it)}
 
 
 # ---------------------------------------------------------------- the round
@@ -1305,6 +1350,8 @@ def tick(d, ask=None, now=None) -> list:
         _round["mid"] = it["id"]
         try:
             jobs = view.leaves(d, it)
+            if ledger.watched(it, now):
+                it = relapse(it, now)
             if it.get("closed"):
                 it = settle(d, it, jobs, ask, now)
                 if any(j["status"] in d.LIVE or j["status"] == "done" and not j.get("notified") for j in jobs) or view.late_back(d, it, jobs):

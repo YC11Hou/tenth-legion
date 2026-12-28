@@ -13,6 +13,10 @@
  cli.py next ID tenthlegion|agent|him|none "WHAT"
  cli.py next ID notyet "WHAT" [--until "YYYY-MM-DD[ HH:MM]"] [--key WORD]... not started: his own future plan, waits
  until he schedules it (a Timeline row naming it), says to start, or UNTIL
+ cli.py watch ID N --fix COMMIT --sign RELAPSE --read WHAT [--days D] [--script NAME.py] the fix is live, only days are
+ missing: looked at in the background, holds nothing open, open again when it comes back
+ cli.py again ID N... --why WHAT a settled requirement came back: open again
+ cli.py same ID N INTO "WHY" requirement N asks what INTO asks: one of them is worked on
  cli.py close ID "WHY" | reopen ID "WHY" | merge ID INTO
  cli.py liked|disliked ID IMAGE --words HIS_WORDS the version he approved / turned down, held beside later drafts
  cli.py judged CID pass|back --why WHAT_YOU_SAW [--same PART...] your own verdict on a waiting picture (the day's looks are used up)
@@ -23,7 +27,8 @@
 
 REF is commit:HASH[@REPO] | msg:ID | file:PATH | url:https://... | cmd:COMMAND | job:ID; `met` is refused when code
 cannot find it. That a file, commit or page exists is `claimed` (produced, to be checked); for `met` open it, compare it
-with the way and form he asked for, and give both: --asked (his words, verbatim) and --shown (what you saw). A matter closes only when every requirement is met or void.
+with the way and form he asked for, and give both: --asked (his words, verbatim) and --shown (what you saw). A matter closes only when every requirement is met,
+void or watched.
 """
 from __future__ import annotations
 
@@ -92,7 +97,7 @@ def main(argv=None):
         for flag in ("--msg", "--req", "--job"):
             x.add_argument(flag, action="append", default=[])
     q = sub.add_parser("req"); q.add_argument("id"); q.add_argument("n", type=int)
-    q.add_argument("state", choices=ledger.STATES)
+    q.add_argument("state", choices=[s for s in ledger.STATES if s != "watch"])
     for flag in ("--how", "--result", "--ref", "--asked", "--shown"):
         q.add_argument(flag, default="")
     q = sub.add_parser("next"); q.add_argument("id"); q.add_argument("who", choices=("tenthlegion", "agent", "him", "none", ledger.NOTYET)); q.add_argument("what", nargs="?", default="")
@@ -101,6 +106,11 @@ def main(argv=None):
         q = sub.add_parser(name); q.add_argument("id"); q.add_argument("why")
     q = sub.add_parser("inner"); q.add_argument("id"); q.add_argument("on", choices=("on", "off")); q.add_argument("why")
     q = sub.add_parser("measure"); q.add_argument("id"); q.add_argument("n", type=int); q.add_argument("text")
+    q = sub.add_parser("watch"); q.add_argument("id"); q.add_argument("n", type=int); q.add_argument("--days", type=float, default=ledger.WATCH_D); q.add_argument("--script", default="")
+    for flag in ("--fix", "--sign", "--read"):
+        q.add_argument(flag, required=True)
+    q = sub.add_parser("again"); q.add_argument("id"); q.add_argument("n", type=int, nargs="+"); q.add_argument("--why", required=True)
+    q = sub.add_parser("same"); q.add_argument("id"); q.add_argument("n", type=int); q.add_argument("into", type=int); q.add_argument("why")
     q = sub.add_parser("unlink"); q.add_argument("id"); q.add_argument("job"); q.add_argument("why")
     q = sub.add_parser("merge"); q.add_argument("id"); q.add_argument("into")
     for name in ("liked", "disliked"):
@@ -154,6 +164,12 @@ def main(argv=None):
             it = ledger.inner(a.id, a.on == "on", a.why)
         elif a.cmd == "measure":
             it = ledger.measure(a.id, a.n, a.text)
+        elif a.cmd == "watch":
+            it = ledger.watch(a.id, a.n, a.fix, a.sign, a.read, a.days, a.script)
+        elif a.cmd == "again":
+            it = ledger.recur(a.id, a.n, a.why)
+        elif a.cmd == "same":
+            it = ledger.fold(a.id, a.n, a.into, a.why)
         elif a.cmd == "close":
             it = ledger.close(a.id, a.why)
             keeper.tell(a.id, "done@" + it["closed"]["at"][:16], None)      # AI Legion closed it in a turn: it says so itself

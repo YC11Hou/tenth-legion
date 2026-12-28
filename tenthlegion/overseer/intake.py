@@ -32,7 +32,8 @@ SCHEMA = {"type": "object", "properties": {"matters": {"type": "array", "items":
         "probe": {"type": "object", "properties": {"kind": {"type": "string", "enum": ["visibility", "http", "file", "check"]},
                   "repo": STR, "want": STR, "url": STR, "contains": STR, "path": STR, "script": STR}, "required": ["kind"]}},
         "required": ["text"]}},
-    "void": {"type": "array", "items": INT}, "jobs": {"type": "array", "items": STR}, "due": STR, "inner": {"type": "boolean"}},
+    "void": {"type": "array", "items": INT}, "jobs": {"type": "array", "items": STR}, "due": STR, "inner": {"type": "boolean"},
+    "ask": {"type": "boolean"}, "again": {"type": "array", "items": INT}},
     "required": ["item", "title", "said", "reqs", "jobs"]}},
     "ignored": {"type": "array", "items": STR}}, "required": ["matters", "ignored"]}
 
@@ -188,7 +189,7 @@ def run(d, ask, now, budget):
     answered = not mine or any(r["role"] == "tenthlegion" and r["ts"] > mine[-1]["ts"] for r in rows)
     if now - first < MAX_WAIT_S and (now - last < QUIET_S or not answered):
         return
-    opened = [it for it in matters if not it.get("closed") or now - ledger.ts_of(it["closed"]["at"]) < 86400]
+    opened = [it for it in matters if not it.get("closed") or ledger.watched(it, now) or now - ledger.ts_of(it["closed"]["at"]) < 86400]
     if not budget(now, "intake"):                   # nothing is marked as seen: placed as soon as there is a call again
         return
     ans = None
@@ -223,7 +224,7 @@ def run(d, ask, now, budget):
 
 def request(opened, rows, mine, new) -> str:
     items = "\n".join(f"{it['id']} {it['title']}" + (" (closed)" if it.get("closed") else "") + "\n" + "\n".join(
-        f"   {r['n']}. {r['text']}" for r in it["reqs"]) for it in opened) or "(none)"
+        f"   {r['n']}. {r['text']}" + (f" ({r['state']})" if r["state"] in ("met", "watch") else "") for r in it["reqs"] if not r.get("into")) for it in opened) or "(none)"
     keep = {r["id"] for r in mine}
     at = [i for i, r in enumerate(rows) if r["id"] in keep]
     near = {i + k for i in at for k in range(6)}        # each message with what was said right after it
@@ -286,6 +287,42 @@ def supports_answer(source, reply, words, requirement):
     return not titles or all(ledger.norm(t) in ledger.norm(answer) for t in titles)
 
 
+def chat_reply(said, rows):
+    """The reply of AI Legion that answered the question SAID in the same conversation, an honest "cannot be told" included;
+ None while the last thing said is his, or only "I will look" or a time was said."""
+    ids = {s["msg"] for s in said if s.get("msg")}
+    asked = [r for r in rows if r["id"] in ids and his(r)]
+    if not asked or len(asked) < len(ids):
+        return None
+    last = max(asked, key=lambda r: r["ts"])
+    for r in rows:
+        if r["role"] == "tenthlegion" and r["ts"] > last["ts"] and r.get("conv") == last.get("conv") and not r.get("job") \
+                and not r["text"].startswith(NOISE) and len(ledger.norm(r["text"])) >= 4 and not ACK_ONLY.fullmatch(r["text"].strip()) \
+                and not promises.only_time(r["id"], r["text"]):
+            return r
+    return None
+
+
+def settle_ask(it) -> bool:
+    """Close question IT when the chat answered it: nothing is looked up, planned or given out after that (M0301)."""
+    said = it.get("said") or []
+    if it.get("closed") or not said or any(ARTIFACT.search(s["words"]) for s in said):
+        return False
+    a = chat_reply(said, messages(ledger.now_iso(ledger.ts_of(min(s["at"] for s in said)) - 1)))
+    if not a:
+        return False
+    proof = {"at": a["ts"], "how": "answered in chat", "result": ledger._clip(a["text"], 120), "ref": f"msg:{a['id']}",
+             "asked": said[-1]["words"], "shown": ledger._clip(a["text"], 120), "by": "chat"}
+
+    def go(x):
+        for r in x["reqs"]:
+            if r["state"] not in ledger.SETTLED:
+                r.update(state="met", proof=dict(proof))
+    ledger.update(it["id"], go)
+    ledger.close(it["id"], i18n.t("server.overseer.ask_over", msg=a["id"]))
+    return True
+
+
 def place(ans, mine, rows, new, opened) -> set:
     """Carry out the model's sorting as far as it is sound; returns the ids of messages and jobs placed."""
     text = {r["id"]: r for r in mine}
@@ -304,6 +341,10 @@ def place(ans, mine, rows, new, opened) -> set:
             continue
         jobs = [j for j in dict.fromkeys(x.get("jobs") or []) if j in fresh and fits(fresh[j], old, said, on.get(j))]
         if not said and not jobs:
+            continue
+        ask = bool(x.get("ask")) and not old and not jobs and not any(ARTIFACT.search(s["words"]) for s in said)
+        if ask and chat_reply(said, rows):          # asked in passing and answered: no matter, nothing to go on with
+            done |= {s["msg"] for s in said}
             continue
         reqs, waits = [], []
         for q in x.get("reqs") or []:
@@ -327,13 +368,13 @@ def place(ans, mine, rows, new, opened) -> set:
             if old:
                 if x.get("title") and old["log"][0]["what"] == BY_RULE:     # its name was only the dispatch's first line
                     ledger.update(old["id"], lambda r: r.update(title=ledger._clip(x["title"], 40)))
-                ledger.add_said(x["item"], said, reqs, x.get("void") or ())
+                ledger.add_said(x["item"], said, reqs, x.get("void") or (), x.get("again") or ())
                 for j in jobs:
                     ledger.add_job(x["item"], j)
                 it = ledger.load(x["item"])
             else:
                 it = ledger.new(x.get("title") or said[0]["words"], said, reqs or [said[0]["words"]], jobs,
-                           due=x.get("due") if ledger.ts_of(x.get("due")) else None, inner=bool(x.get("inner")))
+                           due=x.get("due") if ledger.ts_of(x.get("due")) else None, inner=bool(x.get("inner")), ask=ask)
         except (ledger.LedgerError, IndexError):
             continue
         for want, ids, asked in waits:

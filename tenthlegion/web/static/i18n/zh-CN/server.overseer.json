@@ -96,5 +96,16 @@
   "server.overseer.woke_until": "到了 {at}",
   "server.overseer.wake_method": "主会话看停住的事",
   "server.overseer.still_held": "任务被挂起：{why}",
-  "server.overseer.still_step": "留下的一步没人在做，只写着「{why}」"
+  "server.overseer.still_step": "留下的一步没人在做，只写着「{why}」",
+  "server.overseer.req_watch": "已上线，后台观察",
+  "server.overseer.watch_how": "修复已上线，读过上线后的记录",
+  "server.overseer.recur_how": "又出现了，重开",
+  "server.overseer.folded": "和第 {n} 条是同一个要求",
+  "server.overseer.d_same": "并入第 {n} 条：{text}",
+  "server.overseer.d_watch": "修复 {fix} 已上线，后台看到 {until}；算复发：{sign}",
+  "server.overseer.inner_since": "，{at} 起排队，满 24 小时按先来后到",
+  "server.overseer.retry_line": "{at} 再派（上次没派出去：{why}）",
+  "server.overseer.wait_line": "{at} 再看：{on}",
+  "server.overseer.closed_watch": "；{n} 条修复已上线，转后台观察，复发自动重开",
+  "server.overseer.ask_over": "随口一问，聊天里已答（msg:{msg}）"
 }

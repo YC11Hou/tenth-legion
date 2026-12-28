@@ -1,6 +1,7 @@
 {
   "server.backlog.back": "✅ 网络已恢复{span}，开始按顺序补处理断网期间积压的 {n} 条消息{msgs}。",
   "server.backlog.back_kinds": "✅ 网络已恢复，开始按时间顺序补完断网期间积压的：{kinds}。",
+  "server.backlog.back_late": "✅ 补处理 {n} 条当时没得到回复的消息{msgs}。",
   "server.backlog.back_rest": "另有{rest}，同时补完。",
   "server.backlog.down": "⏸ 网络断了（{since}API 连不上），这条消息已记下（积压 {n} 条），网络一恢复我自动按顺序逐条处理。",
   "server.backlog.failed_steps": "失败步骤：{steps}",
@@ -15,6 +16,7 @@
   "server.backlog.msg_item": "{at}「{said}…」",
   "server.backlog.msgs_lead": "：",
   "server.backlog.msgs_sep": "；",
+  "server.backlog.old": "⏸ 有 {n} 条较早的消息当时没得到回复，隔得太久，没有自动补答：{msgs}。还要处理的话跟我说一声。",
   "server.backlog.since": "自 {at} 起 ",
   "server.backlog.span": "（断了 {mins} 分钟：{down}–{up}）",
   "server.backlog.stalled": "⚠️ 网络探测停了 {mins} 分钟（断网状态一直没人复查），已自动重启探测并立刻真实重试一次 Anthropic；连上后积压的消息自动按顺序补完。",

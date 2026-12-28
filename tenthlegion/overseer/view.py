@@ -161,7 +161,7 @@ def holds(d, jobs, now=None) -> str:
 def behind(it) -> bool:
     """IT is AI Legion's own improvement and not one of the one or two being worked on now (keeper.inner_turn)."""
     on = ledger.meta().get("inner_on") if it.get("inner") and not it.get("closed") else None
-    return on is not None and it["id"] not in on
+    return on is not None and it["id"] not in on and not ledger.fresh_words(it)
 
 
 def leaves(d, it) -> list:
@@ -233,7 +233,14 @@ def row(d, it, table=None) -> dict:
     elif nxt.get("who") == "him" and st != "him" and (it.get("plans") or [{}])[-1].get("action") == "told":
         nxt = dict(nxt, who="tenthlegion")
     if st == "paused" and behind(it) and not any(j["status"] in d.LIVE for j in jobs):
-        nxt = {"who": "tenthlegion", "what": i18n.t("server.overseer.inner_line", ids=", ".join(ledger.meta().get("inner_on") or []) or "-")}
+        since = float(((ledger.meta().get("acts") or {}).get(it["id"]) or {}).get("lined") or 0)
+        nxt = {"who": "tenthlegion", "what": i18n.t("server.overseer.inner_line", ids=", ".join(ledger.meta().get("inner_on") or []) or "-")
+               + (i18n.t("server.overseer.inner_since", at=ledger.now_iso(since)[5:16].replace("T", " ")) if since else "")}
+    last = (it.get("plans") or [{}])[-1]
+    if last.get("again") and not last.get("job") and st not in ("done", "doing"):        # not given out: why, and when it is tried again
+        nxt = {"who": nxt.get("who") or "agent", "what": i18n.t("server.overseer.retry_line", at=last["again"][11:16], why=ledger._clip(last.get("failed") or "", 60))}
+    elif st == "wait" and nxt.get("until"):
+        nxt = dict(nxt, what=i18n.t("server.overseer.wait_line", at=nxt["until"][5:16].replace("T", " "), on=nxt.get("on") or nxt.get("what") or "-"))
     return {"id": it["id"], "title": it["title"], "status": st, **({"inner": True} if it.get("inner") else {}),
             "met": sum(r["state"] in ledger.SETTLED for r in it["reqs"]), "total": len(it["reqs"]),
             **({} if it.get("closed") else {"open": sum(q["state"] == "open" for q in it["reqs"]),      # dispatch/lineup.py
@@ -242,6 +249,7 @@ def row(d, it, table=None) -> dict:
             "him": next((r["text"] for r in it["reqs"] if r["state"] == "him"), "") if not it.get("closed") else "",
             "next": nxt.get("what") or "", "who": nxt.get("who") or "", "due": it.get("due"), "asks": len(it["said"]),
             "created": it["created"], "updated": it["updated"], "closed": it.get("closed"),
+            **({"watch": n} if (n := len(ledger.watched(it))) else {}),
             **({"since": owed_since(it, jobs, st)} if st in OWED else {}),
             **({"back": b} if (b := unread_since(d, it, jobs)) else {}),
             "jobs": [{"id": j["id"], "project": j["project"], "seq": j.get("seq")} for j in jobs
@@ -294,6 +302,7 @@ def tally(rows, now=None) -> dict:
     n["open"] = n["backlog"] + n["doing"] + n["paused"] + n["wait"] + n["him"]
     n["inner"] = sum(bool(r.get("inner")) and t in ("backlog", "doing", "paused", "wait", "him") for r, t in zip(rows, tiers))
     n["his"] = n["open"] - n["inner"]
+    n["watch"] = sum(bool(r.get("watch")) for r in rows)        # done, looked at in the background: never in `open`
     return n
 
 
@@ -337,7 +346,7 @@ def line(r) -> str:
         s += i18n.t("server.overseer.on_it", who=", ".join(f"{j['project']} #{j.get('seq') or '?'}" for j in r["jobs"]))
     elif r["next"]:
         s += i18n.t("server.overseer.next", who=i18n.t(f"server.overseer.who_{r['who'] or 'tenthlegion'}"),
-                    what=ledger._clip(r["next"], 40))
+                    what=ledger._clip(r["next"], 64))
     return s
 
 
@@ -456,6 +465,11 @@ def detail(d, mid) -> str:
         out.append(f"{q['n']}. [{i18n.t('server.overseer.req_' + q['state'])}] {q['text']}")
         if q.get("measure"):
             out.append("   " + i18n.t("server.overseer.d_measure", text=q["measure"]))
+        for s in q.get("same") or []:
+            out.append("   " + i18n.t("server.overseer.d_same", n=s["n"], text=s["text"]))
+        w = q.get("watch")
+        if w:
+            out.append("   " + i18n.t("server.overseer.d_watch", fix=w["fix"][:8], until=w["until"][5:16].replace("T", " "), sign=w["sign"]))
         p = q.get("proof")
         if p:
             out.append(f"   {p['at'][5:16].replace('T', ' ')} {p['how']} → {p['result']} ({p['ref']})")

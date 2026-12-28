@@ -27,7 +27,8 @@ from .config import HEARTBEAT_FILE, HEARTBEAT_REPORT_FILE, LOG_DIR, STATE_DIR, r
 
 CHAT_LOG = STATE_DIR / "web" / "chat.jsonl"
 JOB_WINDOW_H = 48
-SLACK_S = 30 * 60               # a message up to this long before the first failure may have been in the failed turn
+SLACK_S = backlog.SLACK_S
+OLD_S = 24 * 3600               # unanswered this long after it was sent, or after its outage ended: told, not replayed
 NOTICE = ("⏸", *i18n.pattern("patterns.backlog_audit.net_back").split("|"), "▶️", "🔁", "⚠️", "➡️", "↪️", "API Error")
 ROUTED = ("➡️", "↪️")
 LOG_TS = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),\d+ ")
@@ -88,21 +89,29 @@ def windows(facts) -> list:
 
 def _known(kind) -> set:
     d = backlog.load()
-    return {i["key"] for i in d["items"] if i["kind"] == kind} | {x["key"] for x in d["done"] if x["kind"] == kind}
+    past = backlog.settled_ids() if kind == "chat" else {x["key"] for x in d["done"] if x["kind"] == kind}
+    return {i["key"] for i in d["items"] if i["kind"] == kind} | past
+
+
+def _status(at, now) -> str:
+    """How a message of AT found now is kept: waiting (replayed), or old. The length of the outage that held it never
+ counts, only the time since the network came back."""
+    held = backlog.outage_of({"at": at})
+    return "old" if now - max(at, (held.get("up") or now) if held else 0) > OLD_S else "waiting"
 
 
 def chat_intakes(busy=False, now=None) -> list:
     """Reader 1: intakes still open after INFLIGHT_S while no lane is mid-turn."""
     if busy:
         return []
-    now, d, out = now or time.time(), backlog.load(), []
+    now, d, known, out = now or time.time(), backlog.load(), _known("chat"), []
     for mid, e in d["inflight"].items():
-        if now - e.get("opened", now) < backlog.INFLIGHT_S:
+        if mid in known or now - e.get("opened", now) < backlog.INFLIGHT_S:
             continue
         e = {k: v for k, v in e.items() if k not in ("lane", "opened")}
         out.append(dict(kind="chat", key=mid, error=f"lane {d['inflight'][mid].get('lane')} never answered",
                         source="audit:intake", owner=e.pop("owner", None) or d.get("owner"), summary=e.get("said", ""),
-                        **e))
+                        status=_status(d["inflight"][mid].get("opened", now), now), **e))
     return out
 
 
@@ -141,7 +150,8 @@ def chat_log(facts, now=None) -> list:
             seen.add(mid)
             mine, chat = (owner, "web") if conv == "home" else (conv, conv)   # another conversation owns its backlog
             out.append(dict(kind="chat", key=mid, error="no reply in the outage window", source="audit:chat.jsonl",
-                            owner=mine, at=r["_t"], summary=said, said=r.get("text") or "", mid=mid,
+                            owner=mine, at=r["_t"], status=_status(r["_t"], now or time.time()), summary=said,
+                            said=r.get("text") or "", mid=mid,
                             channel="web", chat_id=chat, session_key=mine, prompt=_envelope(r, chat)))
     return out
 
@@ -203,6 +213,8 @@ def heartbeat_failed() -> list:
 
 def audit(busy=False, dry=False, now=None) -> list:
     """Every reader; candidates the store lacks are added (found_by audit, logged as audit catch-up) unless DRY. Returns them."""
+    if not dry:
+        backlog.settle_history()
     facts = log_facts()
     cands = chat_intakes(busy, now) + chat_log(facts, now) + dispatch_stopped(now) + heartbeat_failed()
     if dry:

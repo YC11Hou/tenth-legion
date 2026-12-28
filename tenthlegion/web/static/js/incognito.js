@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Incognito chat (web/incognito.py): the header's mask button opens a full-screen conversation that is never saved.
 // The room id lives only in this closure (no storage), so a refresh or a closed tab cannot find it again; closing ends
-// the room on the Mac at once (sendBeacon when the page goes away) and its messages are dropped there too.
+// the room on the Mac at once (also when the page goes away) and its messages are dropped there too.
 // Uses app.js globals: $, esc, md, api, toast.
 "use strict";
 
@@ -123,14 +123,16 @@ const Incognito = (() => {
     delete document.documentElement.dataset.incognito;
   }
 
-  // Ends the room on the Mac too; a beacon still gets out while the page is being closed or reloaded.
+  // Ends the room on the Mac too, also while the page is being closed or reloaded. A beacon is for http(s) pages only: on
+  // the iPhone app's tenthlegion:// it throws, and there only a keepalive request still leaves a closing page.
   function close() {
     const id = room;
     reset();
     if (!id) return;
-    const body = JSON.stringify({ id });
-    if (!(navigator.sendBeacon && navigator.sendBeacon("/api/incognito/end", new Blob([body], { type: "application/json" }))))
-      api("/api/incognito/end", { id }).catch(() => {});
+    let told = false;
+    try { told = navigator.sendBeacon("/api/incognito/end", new Blob([JSON.stringify({ id })], { type: "application/json" })); }
+    catch { /* no beacon here: the request below */ }
+    if (!told) api("/api/incognito/end", { id }, { keepalive: true, tries: 3 }).catch(() => {});   // ending twice is harmless
   }
 
   function wire() {

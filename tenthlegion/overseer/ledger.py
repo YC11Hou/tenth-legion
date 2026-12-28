@@ -9,7 +9,8 @@ A requirement is `met` only with a proof {at, how, result, ref} whose reference 
 (a file, a commit, a page) makes it `claimed`, "produced, to be checked": `met` also needs `asked`, his own words on it,
 and `shown`, what the opened result shows, so a README or a setup made another way than he said is never reported as
 done (11:23). Only a probe, a chat answer or a command's read-back stands without them. A matter
-closes only when every requirement is met or void. Python 3.9 compatible (imported by the AI Legion service).
+closes only when every requirement is met, void or watch: the fix is live and what is left is only that the fault stays
+away, looked at in the background and open again by itself when it comes back (watch, the user matters whose standard was "seven days in a row" never closed and held the places of the others). Python 3.9 compatible (imported by the AI Legion service).
 """
 from __future__ import annotations
 
@@ -36,8 +37,8 @@ from core import i18n, localtz  # noqa: E402 record clock
 
 ROOT = TENTHLEGION.parent
 VERSION = 1
-STATES = ("open", "claimed", "met", "him", "void")
-SETTLED = ("met", "void")
+STATES = ("open", "claimed", "met", "him", "void", "watch")
+SETTLED = ("met", "void", "watch")
 REF = re.compile(r"^(commit|msg|job|file|url|cmd):\S")
 WORDS_MAX, LOG_MAX, TITLE_MAX, REQ_MAX = 400, 40, 48, 160
 ARCHIVE_DAYS = 3
@@ -357,6 +358,9 @@ def check(it):
         if r["state"] == "met" and not opened(p):
             raise LedgerError(f"requirement {r.get('n')}: that it exists is only `claimed`; met needs his words (asked) and "
                               "what the opened result shows (shown)")
+        w = r.get("watch") or {}
+        if r["state"] == "watch" and not (all(w.get(k) for k in ("fix", "until", "sign")) and p.get("result")):
+            raise LedgerError(f"requirement {r.get('n')}: watch needs the live fix, what a relapse looks like, until when, and what was read")
     if it.get("closed") and any(r["state"] not in SETTLED for r in it["reqs"]):
         raise LedgerError(f"{it['id']}: cannot close, requirements still open")
 
@@ -452,8 +456,17 @@ def req(n, text, state="open", proof=None, probe=None) -> dict:
     return {"n": n, "text": _clip(text, REQ_MAX), "state": state, "proof": proof or None, "probe": probe or None}
 
 
+JOB_AT = re.compile(r"J(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)-")      # a job id carries its creation time
+RUN = re.compile(i18n.heard("patterns.overseer.days_run"), re.I)
+
+
 def measure(mid, n, text) -> dict:
-    """Say when requirement N counts as done, in something finite that can be measured; its words stay his."""
+    """Say when requirement N counts as done, in something finite that can be measured; its words stay his. A row of days
+ is no end of the work: the fix goes live, is tried once, and the days are watch's."""
+    if RUN.search(str(text or "")):
+        raise LedgerError("a standard of days in a row never lets a matter close: say what one trial after the fix is live shows, "
+                          "then `cli.py watch ID N --fix COMMIT --sign RELAPSE --read WHAT` keeps looking in the background")
+
     def go(it):
         r = next((r for r in it["reqs"] if r["n"] == n), None)
         if not r or not str(text or "").strip():
@@ -465,6 +478,82 @@ def measure(mid, n, text) -> dict:
 def asks(r) -> str:
     """Requirement R as a model reads it: his words and, where they have no end of their own, when they count as done."""
     return r["text"] + (f" [done when: {r['measure']}]" if r.get("measure") else "")
+
+
+WATCH_D, WATCH_MAX_D = 7, 30     # how long the fault has to stay away
+
+
+def live(sha, cwd=None) -> bool:
+    """Commit SHA is on HEAD of its repository and, for this one, in the version the service runs."""
+    h, _, repo = str(sha or "").partition("@")
+    if not ref_ok(f"commit:{sha}", cwd):
+        return False
+    here = os.path.expanduser(repo) or str(cwd or ROOT)
+    head = str((read_json(state_dir() / "service.json") or {}).get("head") or "")
+    if Path(here).resolve() != ROOT.resolve() or not head:
+        return True
+    return subprocess.run(["git", "-C", here, "merge-base", "--is-ancestor", h, head.split("-")[0]], capture_output=True, timeout=30).returncode == 0
+
+
+def watch(mid, n, fix, sign, read, days=WATCH_D, script="", now=None) -> dict:
+    """Requirement N is done but for time: FIX is live, READ is what the records show since, SIGN what a relapse looks like.
+ It holds the matter open no more; his words on it again, or SCRIPT (tenthlegion/tools/checks) no longer passing, open it
+ (recur)."""
+    fix = str(fix or "").replace("commit:", "", 1)
+    if not live(fix):
+        raise LedgerError(f"{mid} req {n}: {fix or 'no commit'} is not live, so there is nothing to watch yet")
+    if not str(sign or "").strip() or not str(read or "").strip():
+        raise LedgerError("say what a relapse looks like (sign) and what the records show since the fix (read)")
+    until = now_iso((now or time.time()) + min(max(float(days), 1), WATCH_MAX_D) * 86400)
+
+    def go(it):
+        r = next((r for r in it["reqs"] if r["n"] == int(n)), None)
+        if r is None or r["state"] == "void":
+            raise LedgerError(f"{mid} has no requirement {n} to watch")
+        r["state"] = "watch"
+        r["watch"] = dict({"fix": fix, "sign": _clip(sign, 160), "at": now_iso(now), "until": until}, **({"script": script} if script else {}))
+        r["proof"] = {"at": now_iso(now), "how": i18n.t("server.overseer.watch_how"), "result": _clip(read, 160), "ref": f"commit:{fix}"}
+    return update(mid, go, f"req {n} -> watched in the background until {until[5:16]}: {fix[:8]} is live; {read}")
+
+
+def fresh_words(it) -> bool:
+    """He spoke on IT after its last plan and after its last job began: what he said is not taken up yet."""
+    if not it.get("said") or it.get("closed"):
+        return False
+    begun = [ts_of(f"{m[1]}-{m[2]}-{m[3]}T{m[4]}:{m[5]}:{m[6]}") for j in it["jobs"] for m in [JOB_AT.match(j)] if m]
+    return ts_of(it["said"][-1]["at"]) > max([ts_of(p["at"]) for p in it.get("plans") or []] + begun + [0])
+
+
+def watched(it, now=None) -> list:
+    """The requirements of IT still being watched."""
+    return [r for r in it["reqs"] if r["state"] == "watch" and str((r.get("watch") or {}).get("until") or "") > now_iso(now)]
+
+
+def recur(mid, ns, why, ref="") -> dict:
+    """Requirements NS came back (his words, or a check that fails): open again, and the matter with them."""
+    def go(it):
+        for r in it["reqs"]:
+            if r["n"] in ns and r["state"] in ("watch", "met", "claimed"):
+                r.update(state="open", proof={"at": now_iso(), "how": i18n.t("server.overseer.recur_how"), "result": _clip(why, 160), "ref": ref}, again=int(r.get("again") or 0) + 1)
+                r.pop("watch", None)
+                it["closed"] = None
+    return update(_revive(mid), go, f"came back, req {', '.join(map(str, ns))} open again: {why}")
+
+
+def fold(mid, n, into, why) -> dict:
+    """Requirement N asks the same as INTO: one of them is worked on, N's words stay readable under it."""
+    def go(it):
+        by = {r["n"]: r for r in it["reqs"]}
+        a, b = by.get(int(n)), by.get(int(into))
+        if not a or not b or a is b or b["state"] == "void" or not str(why or "").strip():
+            raise LedgerError(f"{mid}: cannot fold {n} into {into}; both must stand, and say why they ask the same")
+        if a["state"] == "void":
+            raise LedgerError(f"{mid}: requirement {n} is void already")
+        if b["state"] in SETTLED and a["state"] not in SETTLED:
+            raise LedgerError(f"{mid}: {into} is settled and {n} is not: fold the other way")
+        b["same"] = (b.get("same") or []) + [{"n": a["n"], "text": a["text"]}]
+        a.update(state="void", into=b["n"], proof={"at": now_iso(), "how": i18n.t("server.overseer.folded", n=b["n"]), "result": _clip(why, 160), "ref": ""})
+    return update(mid, go, f"req {n} asks the same as {into}: {why}")
 
 
 def inner(mid, on, why) -> dict:
@@ -493,7 +582,7 @@ def _next_id() -> str:
     return f"M{n:04d}"
 
 
-def new(title, said, reqs, jobs=(), created=None, nxt=None, due=None, closed=None, why="", inner=False) -> dict:
+def new(title, said, reqs, jobs=(), created=None, nxt=None, due=None, closed=None, why="", inner=False, ask=False) -> dict:
     """Open a matter. REQS: texts or {text, state, proof, probe}; SAID: said_rows; JOBS: first job id of each chain."""
     with locked():
         rows = [r if isinstance(r, dict) else {"text": r} for r in reqs]
@@ -501,7 +590,7 @@ def new(title, said, reqs, jobs=(), created=None, nxt=None, due=None, closed=Non
               "created": created or (said[0]["at"] if said else now_iso()), "updated": now_iso(), "said": list(said),
               "reqs": [req(i, r.get("text"), r.get("state") or "open", r.get("proof"), r.get("probe"))
                        for i, r in enumerate(rows, 1)],
-              "jobs": list(dict.fromkeys(jobs)), "due": due, "next": nxt or None, "closed": closed, "log": [], **({"inner": True} if inner else {})}
+              "jobs": list(dict.fromkeys(jobs)), "due": due, "next": nxt or None, "closed": closed, "log": [], **({"inner": True} if inner else {}), **({"ask": True} if ask else {})}
         check(it)
         it["id"] = _next_id()
         note(it, why or "opened")
@@ -550,11 +639,13 @@ def set_req(mid, n, state, how="", result="", ref="", cwd=None, asked="", shown=
             r["proof"].update({k: _clip(v, 160) for k, v in (("asked", asked), ("shown", shown), ("by", by)) if v})
         elif state == "open":
             r["proof"] = None
+        r.pop("watch", None)
     return update(mid, go, f"req {n} -> {state}" + (f": {result}" if result else ""))
 
 
-def add_said(mid, rows, reqs=(), void=()) -> dict:
-    """Put a later supplement or correction into the matter it belongs to."""
+def add_said(mid, rows, reqs=(), void=(), again=()) -> dict:
+    """Put a later supplement or correction into the matter it belongs to. AGAIN: requirements his words raise once more;
+ no new line is written for them (M0102 held nine of one meaning), one that was settled is open again."""
     def go(it):
         have = {s["msg"] for s in it["said"] if s["msg"]}
         fresh = [s for s in rows if not s["msg"] or s["msg"] not in have]
@@ -568,6 +659,12 @@ def add_said(mid, rows, reqs=(), void=()) -> dict:
         for r in it["reqs"]:
             if r["n"] in void:
                 r["state"] = "void"
+            elif r["n"] in again and r["state"] != "void":
+                r["again"] = int(r.get("again") or 0) + 1
+                if r["state"] in ("met", "watch", "claimed"):
+                    r.update(state="open", proof={"at": now_iso(), "how": i18n.t("server.overseer.recur_how"), "result": _clip(rows[0]["words"] if rows else "", 160),
+                                                  "ref": f"msg:{rows[0]['msg']}" if rows and rows[0]["msg"] else ""})
+                    r.pop("watch", None)
         texts = {norm(r["text"]) for r in it["reqs"]}
         for x in reqs:
             x = x if isinstance(x, dict) else {"text": x}
@@ -685,7 +782,7 @@ def archive(now=None, days=ARCHIVE_DAYS, keep=()) -> list:
     out, now = [], now or time.time()
     with locked():
         for it in items():
-            if not it.get("closed") or it["id"] in keep or now - ts_of(it["closed"]["at"]) < days * 86400:
+            if not it.get("closed") or it["id"] in keep or watched(it, now) or now - ts_of(it["closed"]["at"]) < days * 86400:
                 continue
             dst = home() / "archive" / it["closed"]["at"][:7] / f"{it['id']}.json"
             dst.parent.mkdir(parents=True, exist_ok=True)

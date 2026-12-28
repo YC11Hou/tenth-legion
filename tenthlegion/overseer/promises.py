@@ -1215,12 +1215,13 @@ def round_up(ts) -> float:
 
 
 def timed(d, r) -> dict:
-    """The timed dispatch (dispatch/scheduled.py) made in this conversation that does an unbound promise, {} when none
-."""
+    """The timed dispatch (dispatch/scheduled.py) made in this conversation, or standing for the very minute promised, that
+ does an unbound promise, {} when none ("nobody can be sent" while stood for
+ 11:18 with that very work;: the same, the 10:00 job had been set from another conversation)."""
     chat, best, score = r["chan"].get("chat_id"), {}, FIT
     for s in d.scheduled.items(d.STATE, ("pending", "firing", "fired")):
         at = ledger.ts_of(s.get("at") or "")
-        if (s.get("origin") or {}).get("chat_id") != chat or not r["said"] - 60 <= at <= r["first"] + TIMED_S or s["status"] == "fired" and not s.get("job"):
+        if (s.get("origin") or {}).get("chat_id") != chat and abs(at - r["first"]) > 60 or not r["said"] - 60 <= at <= r["first"] + TIMED_S or s["status"] == "fired" and not s.get("job"):
             continue
         k = like(base(r["what"]), f"{s.get('title') or ''} {s.get('prompt') or ''}")
         if k >= score:

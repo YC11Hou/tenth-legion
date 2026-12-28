@@ -12,7 +12,8 @@ const Call = (() => {
   let wanted = location.hash === "#call";
   if (wanted) history.replaceState(null, "", "#chat");      // #call is not a page of its own
 
-  const supported = () => !!(navigator.mediaDevices?.getUserMedia && window.WebSocket && (window.AudioContext || window.webkitAudioContext));
+  // The iPhone app's tenthlegion:// page has no WebSocket to the Mac (link/PROTOCOL.md 5): no call there, hold to talk instead.
+  const supported = () => /^https?:$/.test(location.protocol) && !!(navigator.mediaDevices?.getUserMedia && window.WebSocket && (window.AudioContext || window.webkitAudioContext));
 
   function view() {
     if (box) return box;
@@ -207,5 +208,5 @@ const Call = (() => {
     if (wanted) { wanted = false; begin(); }
   }
 
-  return { wire, begin, hangup, active: () => open, _state: () => ({ open, playing: !!playing, queued: out.length }) };
+  return { wire, supported, begin, hangup, active: () => open, _state: () => ({ open, playing: !!playing, queued: out.length }) };
 })();

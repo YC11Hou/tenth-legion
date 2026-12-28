@@ -1019,6 +1019,7 @@ class ChatWorker(threading.Thread):
         if not hops:
             orig = {**msg, **{k: v for k, v in rec["msg"].items() if v is not None}, "text": rec["text"],
                     "attachments": [], "forced_duty": True}
+            backlog.reopen(orig.get("message_id"))      # his word: the same message is new again
             self.handle({**orig, "text": f"[{owner.ref()} rerouted this message to you: it is your own duty, not project "
                                          "work. Handle it yourself.]\n" + rec["text"]})
 

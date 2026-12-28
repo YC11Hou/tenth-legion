@@ -9,7 +9,7 @@
   "patterns.quiet.dangling": "(?:结果在|状态文件|日志|详见|每轮记录|记录|回执|合并单|提交号|分支)\\s*[：:]?\\s*(?=[；;，,。）)]|$)",
   "patterns.quiet.his_command": "(?:你|您)(?:自己)?[^。\\n]{0,10}(?:终端|命令行)[^。\\n]{0,10}(?:跑|运行|执行|敲)|我自己跑",
   "patterns.backlog_audit.last_output": "最后输出：",
-  "patterns.backlog_audit.net_back": "✅ 网络|✅ The network",
+  "patterns.backlog_audit.net_back": "✅ 网络|✅ The network|✅ 补处理|✅ Catching up on",
   "patterns.chat.again": "再说一遍|再说一次|再念|重复一下|重新说|没听清|again|repeat",
   "patterns.chat.num_chars": "零〇一二两三四五六七八九十百千万点负",
   "patterns.features.hey_jarvis": "(hey|hi|嘿|嗨|黑)[\\s,，、]*((?:tenth ?legion|ai ?legion|ai ?军团)|AI 军团)|语音唤醒",

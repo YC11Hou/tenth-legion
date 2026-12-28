@@ -40,7 +40,7 @@ const Phone = (() => {
     drawer = document.createElement("aside");
     drawer.className = "m-drawer"; drawer.id = "m-drawer"; drawer.setAttribute("aria-label", t("ui.phone.nav")); drawer.inert = true;
     const act = (a, ic, name) => `<button type="button" class="md-item" data-act="${a}">${ic}<span>${name}</span></button>`;
-    const canCall = typeof Call !== "undefined" && navigator.mediaDevices?.getUserMedia && window.WebSocket;
+    const canCall = typeof Call !== "undefined" && Call.supported();
     // The sidebar's groups, order and names (js/pages.js): actions | pages, then Recents; the running agents follow (a rail on the computer).
     drawer.innerHTML = `<div class="md-scroll" id="md-list">
         <div class="md-group" data-sec="do">${act("new", ICON.compose, t("ui.phone.newChat"))}${act("incognito", ICON.mask, t("ui.incognito.title"))}${act("search", ICON.search, t("ui.phone.searchChats"))}${canCall ? act("call", ICON.phone, t("ui.phone.voiceCall")) : ""}</div>

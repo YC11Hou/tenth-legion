@@ -96,5 +96,16 @@
   "server.overseer.woke_until": "{at} has come",
   "server.overseer.wake_method": "main session looks at a standstill",
   "server.overseer.still_held": "agent suspended: {why}",
-  "server.overseer.still_step": "a step left behind that nobody is on, saying only: {why}"
+  "server.overseer.still_step": "a step left behind that nobody is on, saying only: {why}",
+  "server.overseer.req_watch": "live, watched in the background",
+  "server.overseer.watch_how": "the fix is live, records since then read",
+  "server.overseer.recur_how": "it came back, open again",
+  "server.overseer.folded": "asks the same as requirement {n}",
+  "server.overseer.d_same": "holds requirement {n} too: {text}",
+  "server.overseer.d_watch": "fix {fix} is live, watched until {until}; a relapse is: {sign}",
+  "server.overseer.inner_since": ", in line since {at}, first come first served after 24 h",
+  "server.overseer.retry_line": "tried again at {at} (not given out last time: {why})",
+  "server.overseer.wait_line": "looked at again {at}: {on}",
+  "server.overseer.closed_watch": "; {n} live and watched in the background, open again if it comes back",
+  "server.overseer.ask_over": "asked in passing, answered in the chat (msg:{msg})"
 }

@@ -1,6 +1,7 @@
 {
   "server.backlog.back": "✅ The network is back{span}; now answering, in order, the {n} messages held during the outage{msgs}.",
   "server.backlog.back_kinds": "✅ The network is back; finishing, in time order, what was held during the outage: {kinds}.",
+  "server.backlog.back_late": "✅ Catching up on {n} message(s) that got no answer at the time{msgs}.",
   "server.backlog.back_rest": "Also {rest}, finished at the same time.",
   "server.backlog.down": "⏸ The network is down ({since}API unreachable). This message is saved (backlog: {n}); once the network is back I will handle them one by one in order.",
   "server.backlog.failed_steps": "failed steps: {steps}",
@@ -15,6 +16,7 @@
   "server.backlog.msg_item": "{at} \"{said}…\"",
   "server.backlog.msgs_lead": ": ",
   "server.backlog.msgs_sep": "; ",
+  "server.backlog.old": "⏸ {n} older message(s) got no answer at the time and, so long after, were not answered automatically: {msgs}. Say so if you still want them handled.",
   "server.backlog.since": "since {at} ",
   "server.backlog.span": " (down {mins} min: {down}–{up})",
   "server.backlog.stalled": "⚠️ The network check had stopped for {mins} minutes, so the outage was not rechecked. It is restarted and trying Anthropic again; once connected, held messages are handled in order.",

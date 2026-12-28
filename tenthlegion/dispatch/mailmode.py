@@ -40,6 +40,9 @@ send it, do not ask me": by default AI Legion sends mail the user asked for dire
 5. RULE: the agent-side sentence in every dispatched job's system note.
 6. order(text): what the user's words amount to for a mail: mode first, then "stop" ("don't send yet"), "send" ("you take care of the mail"),
  "go" ("OK to send now" / "move it to next week": an order only where the talk or the job is about a mail).
+7. A tag asking for his listener's assent is no question (was read as one and
+ the mail refused): untagged(sentence) takes "hao ba?", "hao ma?", "xing ba?", "OK?" (all meaning roughly "okay?") off an order or a hold, which is then read as if
+ it had been said without. Behind anything else ("Is the email you sent all right?" / "You know how to send email, right?") the tag stays and the sentence is a question.
 Any internal error refuses the mail (sendguard rule 10). Python 3.9 compatible.
 """
 from __future__ import annotations
@@ -76,6 +79,14 @@ SEND_VERB = re.compile(i18n.pattern("patterns.mailmode.send_verb"), re.I)
 DIRECT = re.compile(i18n.pattern("patterns.mailmode.direct"), re.I)
 REPORT = re.compile(i18n.pattern("patterns.mailmode.report"))
 QUESTION = re.compile(i18n.pattern("patterns.mailmode.question"))
+TAG = re.compile(i18n.pattern("patterns.mailmode.tag"))
+TAG_VERB = re.compile(i18n.pattern("patterns.mailmode.tag_verb"))
+TAG_DROP = re.compile(i18n.pattern("patterns.mailmode.tag_drop"))
+TAG_MARK = re.compile(i18n.pattern("patterns.mailmode.tag_mark"))
+TAG_MARK_TOLD = re.compile(i18n.pattern("patterns.mailmode.tag_mark_told"))
+TAG_MARK_ABLE = re.compile(i18n.pattern("patterns.mailmode.tag_mark_able"))
+TAG_NOT = re.compile(i18n.pattern("patterns.mailmode.tag_not"))
+TAG_OPEN = re.compile(i18n.pattern("patterns.mailmode.tag_open"))
 QUOTED = re.compile(r"\u300c[^\u300d]*\u300d|\u300e[^\u300f]*\u300f|\u201c[^\u201d]*\u201d|\"[^\"\n]*\"")
 OTHER = re.compile(i18n.pattern("patterns.mailmode.other"), re.I)
 STOP = re.compile(i18n.pattern("patterns.mailmode.stop"), re.I)
@@ -177,13 +188,39 @@ def _words(text) -> str:
     return POLICY.sub("", KEPT_FROM.sub(lambda m: " " if _whom(m) else m.group(0), t))
 
 
+def _sentences(text) -> list:
+    return [untagged(s) for s in SENTENCE.findall(text)]
+
+
+def untagged(s) -> str:
+    """Rule 7: sentence S without the tag at its end when an order or a hold stands before it, else S as it is."""
+    m = TAG.search(s)
+    rest = s[:m.start()].rstrip() if m else ""
+    if not rest:
+        return s
+    if any(rx.search(rest) for rx in (REVIEW, NOT_TO, STOP, DRAFT)):
+        return rest
+    if TAG_OPEN.search(rest):
+        return s
+    kind = m.lastgroup
+    paused = rest[-1] == "\u5427" or (kind != "able" and s[len(rest)] in COMMA + " ")
+    marks = {"told": (TAG_MARK, TAG_MARK_TOLD), "asked": (TAG_MARK,), "able": (TAG_MARK_ABLE,)}[kind]
+    for c in CLAUSE.findall(rest):
+        c = c.strip()
+        if TAG_NOT.search(c) or not TAG_VERB.search(TAG_DROP.sub("", c)):
+            continue
+        if paused or any(rx.search(TAG_DROP.sub("", c)) for rx in marks):
+            return rest
+    return s
+
+
 def mode(text) -> str:
     """Rule 1: "draft", "send" or "" for his words TEXT."""
     t = _words(text)
     if not t.strip():
         return ""
     send = False
-    for s in SENTENCE.findall(t):
+    for s in _sentences(t):
         if NO_REVIEW.search(s) and (MAIL.search(t) or re.search(i18n.pattern("patterns.mailmode.send_char"), s)):
             send = True
             continue
@@ -223,7 +260,7 @@ def release(text):
     if OTHER.search(t) or STOP.search(t) or UNLESS.search(t) or REVIEW.search(t):
         return None
     named, go = [], False
-    for s in SENTENCE.findall(t):
+    for s in _sentences(t):
         if not GO.search(s):
             continue
         if QUESTION.search(s) or ASKING.search(s):
@@ -246,9 +283,9 @@ def order(text) -> str:
     if STOP.search(t) and not OTHER.search(t):
         return "stop"
     asking = lambda s: QUESTION.search(s) or ASKING.search(s) or REPORT.search(s)
-    if any(MAIL.search(s) and HANDLE.search(s) and not HANDLE_NOT.search(s) and not asking(s) for s in SENTENCE.findall(t)):
+    if any(MAIL.search(s) and HANDLE.search(s) and not HANDLE_NOT.search(s) and not asking(s) for s in _sentences(t)):
         return "send"
-    if release(t) is not None or any(MOVE_DATE.search(s) and not asking(s) for s in SENTENCE.findall(t)):
+    if release(t) is not None or any(MOVE_DATE.search(s) and not asking(s) for s in _sentences(t)):
         return "go"
     return ""
 
@@ -510,7 +547,7 @@ def kept_out(items, texts) -> str:
     barred = {}
     for text in texts:
         rest, cut = parted(QUOTED.sub("", text))
-        if any(PART_IN.search(s) and not QUESTION.search(s) for s in SENTENCE.findall(rest)):
+        if any(PART_IN.search(s) and not QUESTION.search(s) for s in _sentences(rest)):
             barred = {}
         for c in cut:
             if not OTHER.search(c):
@@ -536,7 +573,7 @@ def kept_names(texts) -> dict:
     for text in texts:
         t = CAUTION.sub(" ", parted(QUOTED.sub("", text))[0])
         rest = KEPT_FROM.sub(" ", t)
-        barred = {n: w for n, w in barred.items() if not any(n in s and SEND_VERB.search(s) and not (QUESTION.search(s) or STOP.search(s)) for s in SENTENCE.findall(rest))}
+        barred = {n: w for n, w in barred.items() if not any(n in s and SEND_VERB.search(s) and not (QUESTION.search(s) or STOP.search(s)) for s in _sentences(rest))}
         barred.update({n: m.group(0).strip() for m in KEPT_FROM.finditer(t) for n in _whom(m)})
     return barred
 

@@ -129,7 +129,7 @@ const VoiceLog = (() => {
     $(".vl-x", box).onclick = close;
     $(".vl-merge", box).onclick = () => setSplit(!split());
     const call = $(".vl-call", box);
-    call.hidden = !(navigator.mediaDevices?.getUserMedia && window.WebSocket);
+    call.hidden = !Call.supported();
     call.onclick = () => Call.begin();
     const list = $(".vl-list", box);
     // Same reading aids as the main chat: trace folds remembered, steps open, images in the viewer.

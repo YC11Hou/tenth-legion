@@ -27,7 +27,10 @@ when that lane's claude exited without a result.
 4. Two layers against a leak: items registered where the failure is seen, and an independent audit (backlog_audit.py)
  at each recovery and every AUDIT_S that reads the raw records (chat intake ledger and chat.jsonl, dispatch job
  records, heartbeat report, tenthlegion.log) and adds what the store lacks, logged as a reconciliation pickup.
-5. CLI: `./tenthlegionctl backlog list | done | outages | audit [--dry] | status`.
+5. A message handled once is settled for good (`net_backlog_settled.jsonl`, one line per id, append-only): no path takes
+ it in again unless he hands it over anew. 12-14's 74e0f5c9e81a came back on 12-21 and 12-28, each time as its 7-day
+ history entry was cut while its intake still stood open.
+6. CLI: `./tenthlegionctl backlog list | done ID | replay ID | outages | history | audit [--dry] | status`.
 
 Python 3.9 compatible (imported by the AI Legion service).
 """
@@ -75,7 +78,9 @@ MAX_TRIES = 3                   # non-network failures before an item is stuck a
 AUDIT_S = 600                   # independent audit cadence (also at every recovery)
 INFLIGHT_S = 30 * 60
 RUNNING_S = 2 * 3600            # a non-chat item running longer than this is tried again # an intake older than this, with no lane busy, is unanswered
-KEEP_DONE_S = 7 * 86400
+KEEP_DONE_S = 7 * 86400         # history shown by `backlog history`; that a message is settled outlives it (settled)
+SLACK_S = 30 * 60               # a message up to this long before the first failure may have been in the failed turn
+LIVE = ("waiting", "running")   # what is being finished; stuck, old and held by an outside state are not
 PROBE_URL = "https://api.anthropic.com/v1/models"
 _LOCK = threading.RLock()
 PROBE_STUCK_S = 180             # a check holding the probe longer than this is dead: freed by force (watchdog)
@@ -174,6 +179,68 @@ def _write(d):
     write_json(FILE, d, again=True)
 
 
+_SETTLED = {}                   # {"file", "ino", "size", "ids"}: what was read of the ledger so far
+
+
+def _ledger() -> Path:
+    return FILE.with_name(FILE.stem + "_settled.jsonl")
+
+
+def settled_ids() -> set:
+    """Ids of the messages handled for good; only lines added since the last call are read (another process may append)."""
+    with _LOCK:
+        p = _ledger()
+        try:
+            st = p.stat()
+        except OSError:
+            st = None
+        c = _SETTLED
+        if c.get("file") != p or (st.st_ino if st else None) != c.get("ino") or (st and st.st_size < c["size"]):
+            c.clear()
+            c.update(file=p, ino=st.st_ino if st else None, size=0, ids=set())
+        if st and st.st_size > c["size"]:
+            with open(p, "rb") as fh:
+                fh.seek(c["size"])
+                new = fh.read()
+            for line in new[:new.rfind(b"\n") + 1].splitlines():
+                try:
+                    r = json.loads(line)
+                    (c["ids"].discard if r.get("open") else c["ids"].add)(r["mid"])
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    continue
+            c["size"] += new.rfind(b"\n") + 1
+        return c["ids"]
+
+
+def settled(mid) -> bool:
+    return mid in settled_ids()
+
+
+def _settle(mids, opened=False):
+    """MIDS are handled for good (or, OPENED, handed over anew). Called under _locked. A disk that refuses the line must
+ not cost him the turn: the id then stands for this process, and in the history for KEEP_DONE_S."""
+    ids = settled_ids()
+    new = [m for m in dict.fromkeys(mids) if m and (m in ids) == opened]
+    if not new:
+        return
+    rows = "".join(json.dumps({"mid": m, "at": round(time.time(), 1), **({"open": 1} if opened else {})}) + "\n" for m in new)
+    try:
+        with open(_ledger(), "ab+") as fh:
+            if fh.seek(0, os.SEEK_END):
+                fh.seek(-1, os.SEEK_END)
+                rows = rows if fh.read(1) == b"\n" else "\n" + rows     # a torn last line costs only itself
+            fh.write(rows.encode())
+    except OSError:
+        log.exception("net backlog: settled ids not written: %s", ", ".join(new))
+        (ids.difference_update if opened else ids.update)(new)
+
+
+def reopen(mid):
+    """He hands a message over anew (/reroute, a fresh intake): what was settled about it no longer holds."""
+    with _locked():
+        _settle([mid], opened=True)
+
+
 def _norm(e) -> dict:
     now = time.time()
     e.setdefault("id", uuid.uuid4().hex[:10])
@@ -201,9 +268,17 @@ def load() -> dict:
 def add_item(kind, key, error="", source="", owner=None, at=None, progress=None, found_by="live", summary="",
              **payload) -> dict:
     """Keep one item (KIND, KEY): a second failure of the same thing is merged into it (count, last error, progress),
- never a second item. A key already settled within KEEP_DONE_S is not taken again. Returns the item."""
+ never a second item. A message settled once is never taken again, by the audit or live; of the other kinds the audit
+ leaves alone what was settled within KEEP_DONE_S. Returns the item ({} when not taken)."""
     now = time.time()
     with _locked() as d:
+        if kind == "chat":
+            if settled(key):
+                log.info("net backlog: %s %s was handled before, not taken again (%s)", KINDS.get(kind, kind), key, source)
+                return {}
+            d["inflight"].pop(key, None)            # the item stands for it from here on
+            if found_by == "live":
+                payload.setdefault("kept", now)
         cur = next((i for i in d["items"] if i["kind"] == kind and i["key"] == key), None)
         if cur:
             cur.update(count=cur.get("count", 1) + 1, last_at=now, error=(error or cur.get("error") or "")[:300])
@@ -212,7 +287,7 @@ def add_item(kind, key, error="", source="", owner=None, at=None, progress=None,
             if cur.get("status") == "running":
                 cur["status"] = "waiting"
             return dict(cur)
-        if found_by == "audit" and any(x["kind"] == kind and x["key"] == key for x in d["done"]):
+        if found_by == "audit" and kind != "chat" and any(x["kind"] == kind and x["key"] == key for x in d["done"]):
             return {}
         it = _norm(dict(payload, kind=kind, key=key, owner=owner, source=source, at=at or now, found_by=found_by,
                         error=(error or "")[:300], progress=list(progress or []), summary=summary[:200]))
@@ -253,6 +328,10 @@ def resolve(item_id, how="") -> dict:
         if not it:
             return {}
         d["items"].remove(it)
+        if it["kind"] == "chat":
+            _settle([it["key"], _mid(it)])
+            for m in (it["key"], _mid(it)):
+                d["inflight"].pop(m, None)
         d["done"].append({k: it.get(k) for k in ("id", "kind", "key", "at", "count", "summary", "source", "found_by",
                                                  "said", "mid")} | {"done_at": time.time(), "how": how[:200]})
     log.info("net backlog: %s %s settled (%s)", KINDS.get(it["kind"], it["kind"]), it["key"], how[:80])
@@ -281,7 +360,7 @@ def waiting(owner=None) -> bool:
 
 
 def chat_items(owner=None) -> list:
-    return [i for i in items("chat") if i.get("status") != "stuck" and (owner is None or i.get("owner") in (owner, None))]
+    return [i for i in items("chat") if i.get("status") in LIVE and (owner is None or i.get("owner") in (owner, None))]
 
 
 def add(entries, error="", owner=None, progress=None, net=True):
@@ -298,7 +377,7 @@ def add(entries, error="", owner=None, progress=None, net=True):
         key = _mid(e) or e.get("id") or hashlib.sha1(f"{e.get('said')}{e.get('at')}".encode()).hexdigest()[:12]
         add_item("chat", key, error=error, source=e.pop("source", "chat"), owner=owner, at=e.pop("at", None),
                  progress=progress, summary=e.get("said", ""), **{k: v for k, v in e.items() if k != "id"})
-    answered([_mid(e) for e in entries], how="kept in net backlog")
+    answered([_mid(e) for e in entries], how="kept in net backlog", handled=False)
     return was_empty
 
 
@@ -322,19 +401,45 @@ def intake(entry, lane):
     if not mid:
         return
     with _locked() as d:
+        _settle([mid], opened=True)
         d["inflight"][mid] = dict(entry, lane=lane, opened=time.time())
         if len(d["inflight"]) > 300:
             for k in sorted(d["inflight"], key=lambda k: d["inflight"][k].get("opened", 0))[:-300]:
                 d["inflight"].pop(k)
 
 
-def answered(mids, how="answered"):
+def answered(mids, how="answered", handled=True):
+    """The intakes of MIDS are closed; HANDLED (not merely kept in the backlog) is for good."""
     mids = [m for m in mids or [] if m]
     if not mids:
         return
     with _locked() as d:
         for m in mids:
             d["inflight"].pop(m, None)
+        if handled:
+            _settle(mids)
+
+
+def settle_history():
+    """What the history says was settled is settled for good, and no intake stays open behind it (the store written before
+ 12-28 left ten open). An intake opened after that is him handing the message over anew."""
+    d = load()
+    past = {m: x.get("done_at", 0) for x in d["done"] if x.get("kind") == "chat" for m in (x.get("key"), _mid(x)) if m}
+    new = [m for m, t in past.items() if not settled(m) and d["inflight"].get(m, {}).get("opened", 0) <= t]
+    if new or any(settled(m) for m in d["inflight"]):
+        with _locked() as d:
+            _settle(new)
+            for m in [m for m in d["inflight"] if settled(m)]:
+                d["inflight"].pop(m)
+
+
+def outage_of(e, outages=None):
+    """The outage that kept message E from being answered, None when none did. A live item knows when it was kept; of one
+ the audit found only its time is known, within SLACK_S before the outage."""
+    at = e.get("at") or 0
+    last = max(e.get("kept") or 0, at) if e.get("kept") else at + SLACK_S
+    outages = load()["outages"] if outages is None else outages
+    return next((o for o in reversed(outages) if o["down"] <= last and (o.get("up") or time.time()) >= at), None)
 
 
 def replay_prompt(e, tz=None) -> str:
@@ -347,10 +452,12 @@ def replay_prompt(e, tz=None) -> str:
     did = ("\nBefore the connection dropped, the interrupted turn had already done these steps (do NOT repeat any "
            "action among them; verify their effect if needed and continue from there):\n- " + "\n- ".join(done)
            ) if done else ""
-    return (f"[Runtime: network backlog replay. This message arrived at {at} while the API "
-            f"was unreachable, so it got no answer then. The network is back: handle it now as if it just came, answer "
+    why, now, cause = (("while the API was unreachable, so it got no answer then", "The network is back: handle", "outage")
+                       if outage_of(e) else ("and its turn ended without an answer (a restart or a crash)", "Handle", "delay"))
+    return (f"[Runtime: network backlog replay. This message arrived at {at} {why}. "
+            f"{now} it now as if it just came, answer "
             f"it on its own (other waiting messages follow one by one), and check first whether anything it asks about "
-            f"has a time that is close or already passed. Do not mention the outage beyond one short clause.{did}]\n\n"
+            f"has a time that is close or already passed. Do not mention the {cause} beyond one short clause.{did}]\n\n"
             + e["prompt"])
 
 
@@ -366,11 +473,12 @@ def steps_of(res) -> list:
 
 
 def _clock(ts, tz):
-    """HH:MM with his zone's label (K-time-1), e.g."""
+    """HH:MM with his zone's label (K-time-1), e.g.; a time of another day carries its date."""
     from datetime import datetime
     from zoneinfo import ZoneInfo
     d = datetime.fromtimestamp(ts, ZoneInfo(tz))
-    return d.strftime("%H:%M ") + localtz.ABBR.get(tz, d.tzname() or tz)
+    today = d.date() == datetime.fromtimestamp(time.time(), d.tzinfo).date()
+    return d.strftime("%H:%M " if today else "%m-%d %H:%M ") + localtz.ABBR.get(tz, d.tzname() or tz)
 
 
 def down_notice(n, tz=None) -> str:
@@ -381,26 +489,28 @@ def down_notice(n, tz=None) -> str:
 
 def back_notice(n, tz=None, owner=None) -> str:
     """The first line after an outage: how long it was down,
- in his zone, and which messages are being answered now (time + first words)."""
+ in his zone, and which messages are being answered now (time + first words). The outage named is the one that held
+ these messages; when none did (a restart cut their turn) the line speaks of no network."""
     rest = [f"{kind_label(k)} {c}" for k, c in counts().items() if k != "chat" and c]
-    out = [o for o in load()["outages"] if o.get("up")]
-    span = ""
-    if out and tz:
-        o = out[-1]
+    mine, outs = chat_items(owner), load()["outages"]
+    held = [o for o in (outage_of(e, outs) for e in mine) if o]
+    span, o = "", max(held, key=lambda o: o["down"]) if held else None
+    if o and o.get("up") and tz:
         span = i18n.t("server.backlog.span", mins=max(1, round((o['up'] - o['down']) / 60)), down=_clock(o['down'], tz),
                       up=_clock(o['up'], tz))
     msgs = ""
     if tz:
         lines = [i18n.t("server.backlog.msg_item", at=_clock(e['at'], tz), said=' '.join((e.get('said') or '').split())[:24])
-                 for e in chat_items(owner) if e.get("at")]
+                 for e in mine if e.get("at")]
         msgs = i18n.t("server.backlog.msgs_lead") + i18n.t("server.backlog.msgs_sep").join(lines) if lines else ""
-    return (i18n.t("server.backlog.back", span=span, n=n, msgs=msgs)
+    return (i18n.t("server.backlog.back" if held or not mine else "server.backlog.back_late", span=span, n=n, msgs=msgs)
             + (i18n.t("server.backlog.back_rest", rest=i18n.t("server.backlog.list_sep").join(rest)) if rest else ""))
 
 
 def counts() -> dict:
+    """How many of each kind are being finished (LIVE)."""
     out = {k: 0 for k in KINDS}
-    for i in items():
+    for i in (i for i in items() if i.get("status") in LIVE):
         out[i["kind"]] = out.get(i["kind"], 0) + 1
     return out
 
@@ -691,7 +801,7 @@ class Keeper(threading.Thread):
     def tick(self, now=None):
         now = now or time.time()
         st = state()
-        waiting_now = items()
+        waiting_now = any(i.get("status") in LIVE for i in items())
         if waiting_now or not st.get("up", True):
             poll()
             st = state()
@@ -716,6 +826,7 @@ class Keeper(threading.Thread):
             if not is_up():
                 break
         self.tell_stuck()
+        self.tell_old()
 
     def heal(self, now, st):
         """Liveness of the probe chain: down with no check written for STALE_S means it died (a leaked probe lock). Logged,
@@ -782,6 +893,17 @@ class Keeper(threading.Thread):
         for i in stuck:
             update(i["id"], told=time.time())
 
+    def tell_old(self):
+        """A message found unanswered long after it was sent is his to call: told once, never replayed as if just sent."""
+        old = [i for i in items("chat", status="old") if not i.get("told")]
+        if not old or not self.notify:
+            return
+        tz = localtz.name()
+        self.notify(i18n.t("server.backlog.old", n=len(old), msgs=i18n.t("server.backlog.msgs_sep").join(
+            i18n.t("server.backlog.msg_item", at=_clock(i["at"], tz), said=" ".join((i.get("said") or "").split())[:24]) for i in old)))
+        for i in old:
+            update(i["id"], told=time.time())
+
 
 # ---- CLI ----------------------------------------------------------------------------------------------------------
 
@@ -822,11 +944,13 @@ def main(argv):
         return 0
     if cmd == "done" and len(argv) > 1:
         return 0 if resolve(argv[1], "settled by hand (CLI)") else 1
+    if cmd == "replay" and len(argv) > 1:           # an old message he wants answered after all, or a stuck one again
+        return 0 if update(argv[1], status="waiting", tries=0) else 1
     if cmd == "history":
         for x in d["done"][-30:]:
             print(f"{_fmt(x.get('done_at'))}  {x['kind']:<9} {(x.get('summary') or x['key'])[:60]}  -> {x.get('how', '')[:60]}")
         return 0
-    print("usage: backlog.py list | status | outages | history | done ID | audit [--dry]")
+    print("usage: backlog.py list | status | outages | history | done ID | replay ID | audit [--dry]")
     return 2
 
 
