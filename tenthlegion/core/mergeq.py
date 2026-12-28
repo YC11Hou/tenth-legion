@@ -15,7 +15,10 @@ failed or frozen agent held everybody. Now an agent hands its branch in and ends
 2. round: never beside the night run (it waits for the benchmarks going, the night run starts none meanwhile). main + every waiting branch, oldest first, merged into a candidate worktree; a branch that conflicts is sent
  back and the rest go on. The secrets check runs on the whole batch, every time.
 3. The cases the batch touches run once (tests/gate.py: chosen per changed function, cached by the content each case
- read, GATE_SEC in all). What does not fit the time goes to the night pass and is named in the record.
+ read, GATE_SEC in all). What does not fit the time goes to the night pass and is named in the record, but nothing goes
+ up untested (`untested`): a branch none of whose chosen cases finished, or with a directly affected one unfinished, stays
+ queued with its reason and is tried again once the Mac has room (- 19 rounds went live
+ without one case run). A branch that chose no case, as one of documents only, goes up as before.
 4. A red case: run again alone (a flake is noted); red on main too -> listed as main's own failure, not blamed on the
  batch; else the branch that selects it, or, with several, each tried alone. Only that branch is sent back, with the
  failing lines, and the candidate is rebuilt; unchanged cases are taken from the cache.
@@ -73,6 +76,9 @@ TRUNK = os.environ.get("TENTHLEGION_MERGEQ_TRUNK") or "main"
 SELF_SEC, GATE_SEC = 60, 180          # one agent's own check, one batch's gate
 LOCK_SEC = 1800                       # a round queues this long for the gate lock: after 300 s it used to run beside the other (load 15 -> 30)
 GATHER_SEC = 60                       # a round waits this long after the newest hand-in, so branches go together
+AGAIN_SEC = (120, 900)                # a branch held untested is tried again after this long, longer each time up to the second
+ROOM_SEC = 900                        # and without room after this long: a round then runs its cases one at a time
+STUCK_AT = 3                          # tried in vain this often it is told in chat, then at twice as many each time
 LOST_SEC = 45 * 60                    # merged this long ago with no round on record: its round died, nobody waits on it
 CODE = ("tenthlegion/", "skills/", "dev/")
 SERVED = re.compile(r"^(tenthlegion|skills)/.*\.py$")
@@ -455,6 +461,43 @@ def culprits(g, base, rows, uid, budget) -> tuple:
     return [], False
 
 
+def untested(picked, res) -> tuple:
+    """(cases PICKED (gate.select) that must still finish before the change may go up, how many of its cases did), by RES (gate.run).
+ A verdict counts, from the cache too, a red one was dealt with before. Not asked for: the build check every change gets,
+ and cases too long for the day."""
+    need = [s for s in picked if not s.get("slow") and not (s.get("why") or "").startswith("always:")]
+    late = [s for s in need if (res.get(s["uid"]) or {}).get("ok") is None]
+    done = len(need) - len(late)
+    return [s["uid"] for s in late if s.get("direct") or not done], done
+
+
+def hold(rec, row, late, done, short):
+    """ROW stays queued: LATE of its cases did not finish."""
+    tries = (row.get("wait") or {}).get("tries", 0) + 1
+    why = ((f"{len(late)} directly affected case(s) did not finish" if done else f"none of its {len(late)} chosen case(s) finished")
+           + f": {', '.join(late[:8])}{' ...' if len(late) > 8 else ''}" + (f"; {short}" if short else ""))
+    row["wait"] = {"tries": tries, "why": why[:600], "at": time.time(), "next": time.time() + min(AGAIN_SEC[0] * tries, AGAIN_SEC[1])}
+    rec["untested"][row["id"]] = why[:600]
+    rec["tries"][row["id"]] = tries
+    update(row["id"], wait=row["wait"])
+
+
+def holders(g, root, base, rows, picked, res) -> list:
+    """[(row, its unfinished cases, how many finished)] of the branches among ROWS that may not go up yet; with several, each is judged by what it chooses alone."""
+    late, done = untested(picked, res)
+    if not late:
+        return []
+    if len(rows) == 1:
+        return [(rows[0], late, done)]
+    out = []
+    for row in rows:
+        build(root, base, [row])
+        own, n = untested([s for s in g.select(root, base) if s["uid"] in res], res)
+        if own:
+            out.append((row, own, n))
+    return out or [(row, late, done) for row in rows]          # chosen only for them together
+
+
 def round_once(say=print, deploy=True) -> dict | None:
     """Take every waiting branch to TRUNK, or send it back. Returns the record, None when there is nothing to do."""
     with locked("round", wait=False) as mine:
@@ -462,7 +505,7 @@ def round_once(say=print, deploy=True) -> dict | None:
         if not mine or not rows:
             return None
         rec = {"id": f"R{time.strftime('%Y%m%d-%H%M%S')}", "at": time.time(), "in": [r["id"] for r in rows], "merged": [],
-               "back": {}, "main_red": {}, "flakes": [], "night": {}, "cases": 0, "cached": 0}
+               "back": {}, "untested": {}, "tries": {}, "main_red": {}, "flakes": [], "night": {}, "cases": 0, "cached": 0}
         g, gate_lock = gate(), []
         free = lambda: [gate_lock.pop().close() for _ in gate_lock[:]]
         if hasattr(g, "take_gate"):                            # ours until the tests are over: waiting is not testing time
@@ -501,7 +544,11 @@ def back(rec, row, why):
 
 def _round(rows, rec, say, deploy, free=lambda: None) -> bool:
     g, base = gate(), git("rev-parse", TRUNK)
-    rows = [r for r in rows if r["id"] not in rec["back"]]
+    rows, heard = [r for r in rows if r["id"] not in rec["back"] and r["id"] not in rec["untested"]], []
+
+    def listen(line):
+        heard.extend(re.findall(r"unit\(s\) wait[^:]*: (.+)", str(line)))
+        say(line)
     with checkout("batch", base) as root:
         good, bad = build(root, base, rows)
         for row in rows:
@@ -521,15 +568,13 @@ def _round(rows, rec, say, deploy, free=lambda: None) -> bool:
             good, _ = build(root, base, good)
             left = []
             picked = g.select(root, base, night=left)
-            res = g.run(root, [s["uid"] for s in picked], max(20, GATE_SEC - (time.time() - t_gate - idle)), say=say)
+            res = g.run(root, [s["uid"] for s in picked], max(20, GATE_SEC - (time.time() - t_gate - idle)), say=listen)
             idle += getattr(g, "HELD_FOR", {}).get("secs", 0.0)
             rec["cases"], rec["cached"] = len(res), sum(bool(r.get("cached")) for r in res.values())
             rec["night"] = {u: r.get("deferred") or "no time left" for u, r in res.items() if r["ok"] is None}
             rec["night"].update((u, "runs at night only") for u in left)
             red = {u: r for u, r in res.items() if r["ok"] is False and u not in rec["main_red"]}
             rec["gate_secs"], rec["held_secs"] = round(time.time() - t_gate, 1), round(idle, 1)
-            if not red:
-                break
             dropped = False
             for uid, r in red.items():
                 if uid not in rec["flakes"] and g.run(root, [uid], SELF_SEC)[uid]["ok"]:
@@ -545,7 +590,14 @@ def _round(rows, rec, say, deploy, free=lambda: None) -> bool:
                     good.remove(row)
                     dropped = True
             if not dropped:
-                break
+                held = holders(g, root, base, good, picked, res)
+                for row, late, done in held:
+                    hold(rec, row, late, done, heard[-1] if heard else "")
+                    good.remove(row)
+                if not held:
+                    break
+        if not good:
+            rec["night"] = {}                                  # nothing went up that the night would have to make good
         if rec["night"] or rec["flakes"]:
             g.defer([*rec["night"], *rec["flakes"]], f"merge round {rec['id']}")
         if not good:
@@ -563,7 +615,7 @@ def _round(rows, rec, say, deploy, free=lambda: None) -> bool:
         rec["base"], rec["head"] = base, new
         for row in good:
             rec["merged"].append(row["id"])
-            update(row["id"], status="merged", head=new, done=time.time())
+            update(row["id"], status="merged", head=new, done=time.time(), wait=None)
         free()                                                 # a restart waits for the service to fall idle (10 min on)
         if deploy:
             go_live(base, new, rec, good, root, say)
@@ -708,7 +760,9 @@ def outcome(row, now=None, rounds=None) -> dict:
     now, st = now or time.time(), row["status"]
     head = f"{row['id']} ({row['branch']}): "
     if st == "queued":
-        return {"open": True, "text": head + "waiting for its round or being tested"}
+        w = row.get("wait")
+        return {"open": True, "text": head + (f"not tested yet, so not live; tried {w['tries']} time(s), tried again by itself: {w['why']}" if w
+                                              else "waiting for its round or being tested")}
     if st != "merged":
         return {"open": False, "text": head + (f"came back, not live. {row.get('why') or ''}"[:1500] if st == "back" else st)}
     if rounds is None:
@@ -760,7 +814,26 @@ class Keeper(threading.Thread):
             if not free:
                 return False
         rows = [] if (STATE / "hold").exists() else [r for r in items() if r["status"] == "queued"]     # `touch hold`: pause it
-        return bool(rows) and (now or time.time()) - max(r["at"] for r in rows) >= GATHER_SEC
+        now, fresh = now or time.time(), [r for r in rows if not r.get("wait")]
+        if fresh:                                              # those held untested go along
+            return now - max(r["at"] for r in fresh) >= GATHER_SEC
+        return any(now >= r["wait"]["next"] and (now >= r["wait"]["at"] + ROOM_SEC or self.room()) for r in rows) and not self.lane()
+
+    def room(self) -> bool:
+        from core import batchguard
+        return batchguard.may_start("merge")[0]
+
+    def lane(self) -> bool:
+        """Is a whole test run going? A new branch may ask it to wait; one tried again does not, or the night run would never get through."""
+        sys.path.append(str(MAIN / "tenthlegion" / "dispatch"))
+        try:
+            import heavylock
+            import runlock
+            return bool(heavylock.holder(runlock.LOCK))
+        except Exception:                                      # noqa: BLE001 (no answer: the round itself waits for it)
+            return False
+        finally:
+            sys.path.pop()
 
     def tick(self):
         if self.proc is not None and self.proc.poll() is None:
@@ -804,6 +877,9 @@ def summary(rec, rows) -> str:
     parts = [i18n.t("server.mergeq.up", n=len(rec["merged"]), list=sep.join(map(name, rec["merged"])), secs=round(rec["secs"]))] if rec["merged"] else []
     if rec["back"]:
         parts.append(i18n.t("server.mergeq.back", n=len(rec["back"]), list=sep.join(map(name, rec["back"]))))
+    stuck = {q: n for q, n in (rec.get("tries") or {}).items() if n >= STUCK_AT and n % STUCK_AT == 0 and (n // STUCK_AT) & (n // STUCK_AT - 1) == 0}
+    if stuck:
+        parts.append(i18n.t("server.mergeq.stuck", n=len(stuck), tries=max(stuck.values()), list=sep.join(map(name, stuck))))
     for key, field in (("main_red", "main_red"), ("night", "night")):
         if rec.get(field):
             parts.append(i18n.t("server.mergeq." + key, list=sep.join(rec[field])))
@@ -847,7 +923,7 @@ def main(argv=None) -> int:
         update(a.id, status="dropped", done=time.time())
     else:
         for row in items()[-30:]:
-            print(f"{row['id']} {row['status']:<8} {row['branch']:<24} {row['title'][:60]}  {str(row.get('why') or '')[:100]!r}")
+            print(f"{row['id']} {row['status']:<8} {row['branch']:<24} {row['title'][:60]}  {str(row.get('why') or (row.get('wait') or {}).get('why') or '')[:100]!r}")
     return 0
 
 

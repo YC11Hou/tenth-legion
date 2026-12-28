@@ -81,6 +81,8 @@ def capability_view(route, lang=None, signed=None, tested=False):
             key = "ai.plan.key" if route.key else "ai.plan.login"
             states[name] = "api_key" if route.key else "authorization"
         notes.append(i18n.t(key, lang))
+    if route.runtime == "codex" and "subagents" in route.caps:
+        notes.append(i18n.t("ai.codex.helper_task", lang))      # Codex's own limit: no plain text of it exists on this Mac
     if route.runtime == "codex" and "usage" in route.caps:
         logged_in = signed is True
         states["usage"] = "checked_on_read" if logged_in else "authorization" if signed is False else "unverified"

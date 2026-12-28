@@ -518,6 +518,7 @@
   "server.usage.row": "  {LABEL} {mb} MB（{n} 进程）",
   "server.usage.sep": "、",
   "server.usage.system": "macOS 系统",
+  "server.usage.tests": "正在跑的测试（含夜跑）",
   "server.usage.top": "：{top}",
   "server.usage.wine": "CrossOver（Windows 程序）",
   "server.drills.mark": "演练",

@@ -82,6 +82,8 @@ HEARD = re.compile(r"/media\.py _whisper\b")
 AUTO = re.compile(r"/Chrome Auto\.app/|/ms-playwright/")                 # browsers only agents use
 SHARED = re.compile(r"/social-chrome\b|-jobhunt-comms\b")                      # one login many jobs or a standing line live on
 HIS_SIM = re.compile(r"/(?:Simulator|Xcode)\.app/Contents/MacOS/(?:Simulator|Xcode)\b")      # its window is open: the simulator is his
+HURT = re.compile(r"(?:macOS: |other: )?fseventsd$")                    # takes its own pages back whoever pushed them out: never a source by itself
+ASKED = re.compile(r"\s(?:-p|--print)(?:\s|$)")                         # `claude -p`, one question and its answer
 OURS = re.compile(r"(app|macOS|other): ")                              # what `whose` puts before everything that is not AI Legion's
 OPEN = {"fix/mergeq-fsevents", "fix/stopgap-storm"}
 MARK = "batchguard"
@@ -100,6 +102,8 @@ MISREAD = 5                                  # a count this many times the Mac's
 NAP_S = 2.0                                  # waking work that takes pages back over the line goes on and rests by turns (28 s without a rest)
 CRUMB = 0.03                                 # each of several that only together make a third (five agents, none with a tenth)
 CRUNCH_N, CRUNCH_S = 3, 300.0                 # this many memory episodes within this long are one shortage of the whole Mac, over only once none came for as long
+WATCHED, ASK_S, STUCK_S = "WeChat", 0.5, 3.0  # the app whose main thread is asked while it is in front, how often, and when it counts as stuck
+NAMED_N, KEPT_N = 24, 12                     # processes named one by one in a reading, owners kept of a finished episode
 KEEP_MB = 4                                  # of finished episodes on file
 DRAIN_S = 20                               # fseventsd goes on this long with what was written before its writer was paused (18 s)
 NOTE_S = 60.0                                # who asks for how much memory, on record this often
@@ -452,12 +456,43 @@ def batches(procs, service) -> dict:
     return out
 
 
+def nested(procs, kids) -> dict:
+    """{pid: (name, pids, kind)}, at most one: everything under a `claude -p` that another one asked, once a third stands below it. Told to hand each
+ picture to a `claude -p`, each of them did so itself (248 started, 84 at once, 8 GB, a burst of 336 s with nobody
+ to pause). A shell whose claude was taken from above it counts as one."""
+    def asks(p):
+        pp, cmd = procs[p]
+        return bool(CLAUDE.match(cmd)) and LANE not in cmd and bool(ASKED.search(cmd[:300])) or pp == 1 and bool(re.match(r"\S*sh\s", cmd)) and "claude -p" in cmd
+    ask, roots = {p for p in procs if asks(p)}, set()
+    for p in ask:
+        line, q = [p], procs[p][0]
+        while q in procs and q not in line:
+            line.append(q)
+            q = procs[q][0]
+        line = [q for q in line if q in ask]
+        if len(line) >= 3:
+            roots.add(line[-2])                  # the first one does what it was asked to and stays
+    pids = sorted({q for r in roots for q in tree(r, kids)})
+    return {min(roots): ("nested claude", pids, "tool")} if roots else {}
+
+
+def under(pid, top, procs) -> bool:
+    seen = set()
+    while pid in procs and pid not in seen and pid != top:
+        seen.add(pid)
+        pid = procs[pid][0]
+    return pid == top
+
+
 def units(procs, service) -> dict:
     """{root pid: (name, pids, kind)}: kind work (batches), tool (one command under an agent's or the heartbeat's claude, or
  left behind by an agent, with the claudes and browsers it started), session (an agent's own claude) or child (an unlisted
  python the service started, a browser of an agent's, a simulator: lowered at most)."""
     kids, works = family(procs), getattr(procs, "works", {})
     out = {r: (n, pids, "work") for r, (n, pids) in batches(procs, service).items()}
+    deep = nested(procs, kids)
+    out.update(deep)
+    deep = {p for _, pids, _ in deep.values() for p in pids}
     taken = {p for _, pids, _ in out.values() for p in pids}
     jobs = getattr(procs, "jobs", {})
     his = any(HIS_SIM.search(cmd) for _, cmd in procs.values())
@@ -471,7 +506,7 @@ def units(procs, service) -> dict:
             continue
         up, job = procs.get(pp, (0, ""))[1], jobs.get(p)
         if CLAUDE.match(up) and LANE not in up:
-            name, kind = (f"agent {job}" if job else "heartbeat"), "tool"
+            name, kind = (f"agent {job}" if job else "heartbeat" if under(pp, service, procs) else "terminal session"), "tool"
         elif pp == 1 and job and "/dispatch/" not in cmd[:300]:
             name, kind = f"agent {job}", "tool"
         elif pp == 1 and TESTED.match(cmd):                  # left its runner on purpose or outlived it (50: named, nobody to pause, 19 s)
@@ -484,7 +519,7 @@ def units(procs, service) -> dict:
             name, kind = "service child", "child"
         else:
             continue
-        pids = [q for q in tree(p, kids) if jobs.get(q, job) == job]
+        pids = [q for q in tree(p, kids) if jobs.get(q, job) == job and q not in deep]
         if service in pids or any(CLAUDE.match(procs[q][1]) and (not job or LANE in procs[q][1]) or RESTART.search(procs[q][1][:400]) for q in pids):
             continue
         out[p] = (f"{name}: {profile(cmd) if name == 'browser' else os.path.basename(cmd.split(None, 1)[0]) if cmd else '?'}", pids, kind)
@@ -571,28 +606,134 @@ def away() -> bool:
     return bool(cg.CGDisplayIsAsleep(cg.CGMainDisplayID()))
 
 
+class Screen:
+    """The system's own answers about the app in front, read only: which one it is, and how long its main thread takes to say what it is."""
+    def __init__(self):
+        ptr, frame = ctypes.c_void_p, "/System/Library/Frameworks/%s.framework/%s"
+        self.cf, self.ls, self.ax = (ctypes.CDLL(frame % (n, n)) for n in ("CoreFoundation", "CoreServices", "ApplicationServices"))
+        cf, ls, ax = self.cf, self.ls, self.ax
+        cf.CFStringCreateWithCString.restype = ls._LSCopyFrontApplication.restype = ls._LSCopyApplicationInformationItem.restype = ptr
+        cf.CFStringCreateWithCString.argtypes, cf.CFRelease.argtypes = [ptr, ctypes.c_char_p, ctypes.c_uint32], [ptr]
+        cf.CFStringGetCString.argtypes, cf.CFNumberGetValue.argtypes = [ptr, ctypes.c_char_p, ctypes.c_long, ctypes.c_uint32], [ptr, ctypes.c_long, ptr]
+        ls._LSCopyFrontApplication.argtypes, ls._LSCopyApplicationInformationItem.argtypes = [ctypes.c_int], [ctypes.c_int, ptr, ptr]
+        ax.AXUIElementCreateApplication.restype, ax.AXUIElementCreateApplication.argtypes = ptr, [ctypes.c_int]
+        ax.AXUIElementSetMessagingTimeout.argtypes, ax.AXUIElementCopyAttributeValue.argtypes = [ptr, ctypes.c_float], [ptr, ptr, ctypes.POINTER(ptr)]
+        ax.AXIsProcessTrusted.restype = ctypes.c_bool
+        self.pid_key, self.path_key, self.role = (cf.CFStringCreateWithCString(None, w, 0x08000100) for w in (b"pid", b"LSBundlePath", b"AXRole"))
+
+    def front(self) -> tuple:
+        """(pid, bundle path) of the app in front; (0, "") when the system says there is none."""
+        app = self.ls._LSCopyFrontApplication(-2)
+        if not app:
+            return 0, ""
+        n, buf = ctypes.c_int(0), ctypes.create_string_buffer(1024)
+        pid, path = (self.ls._LSCopyApplicationInformationItem(-2, app, k) for k in (self.pid_key, self.path_key))
+        if pid:
+            self.cf.CFNumberGetValue(pid, 3, ctypes.byref(n))
+        ok = path and self.cf.CFStringGetCString(path, buf, 1024, 0x08000100)
+        for x in (app, pid, path):
+            if x:
+                self.cf.CFRelease(x)
+        return max(0, n.value), buf.value.decode("utf-8", "replace") if ok else ""
+
+    def answer(self, pid) -> int:
+        """Ask PID's main thread for its role, nothing of what it shows: 0 answered, -25204 not within STUCK_S. Never prompts for the permission."""
+        if not self.ax.AXIsProcessTrusted():
+            return -25211
+        app, got = self.ax.AXUIElementCreateApplication(pid), ctypes.c_void_p()
+        try:
+            self.ax.AXUIElementSetMessagingTimeout(app, STUCK_S)
+            return self.ax.AXUIElementCopyAttributeValue(app, self.role, ctypes.byref(got))
+        finally:
+            for x in (app, got.value):
+                if x:
+                    self.cf.CFRelease(x)
+
+
 class Front:
-    """The app he has in front, by its bundle's name, "" when unknown. Asked for on a thread of its own: a reading never waits for it."""
-    def __init__(self, every=10.0):
-        self.name, self.every = "", every
-        threading.Thread(target=self.run, daemon=True).start()
+    """The app he has in front, by its bundle's name; when unknown the name is "" and `why` says which of three it was: none in front, not
+ readable, or an error. While it is WATCHED its main thread is asked every ASK_S. On a thread of its own: a reading never waits for it."""
+    def __init__(self, home=None, screen=None, clock=time.monotonic, wall=time.time, start=True):
+        self.name, self.why, self.home, self.clock, self.wall = "", "not asked yet", home, clock, wall
+        self.screen, self.make, self.since, self.took, self.stuck, self.cpu = screen, screen is None, None, [], [], 0.0
+        self.bad = {}
+        if start:
+            threading.Thread(target=self.run, daemon=True).start()
 
     def __call__(self) -> str:
         return self.name
 
     def run(self):
         while True:
-            self.name = self.ask()
-            time.sleep(self.every)
+            t = time.thread_time()
+            try:
+                self.turn()
+            except Exception as e:                # noqa: BLE001 (never the end of the thread)
+                self.name, self.why = "", f"error: {e!r}"[:120]
+            self.cpu += time.thread_time() - t
+            time.sleep(ASK_S)
 
-    @staticmethod
-    def ask() -> str:
+    def turn(self):
+        if self.make:
+            self.screen, self.make = Screen(), False
+        self.name, self.why, pid = self.ask()
+        if self.name == WATCHED:
+            self.probe(pid)
+        elif self.since is not None:             # he turned away while it was stuck: as long as it was seen
+            self.unstuck(self.clock())
+        if self.took and self.clock() - self.took[0][0] >= NOTE_S or self.took and self.name != WATCHED:
+            self.write()
+
+    def ask(self) -> tuple:
+        """(name, why there is none, pid)."""
         try:
-            one = lambda *a: subprocess.run(["/usr/bin/lsappinfo", *a], capture_output=True, text=True, timeout=5).stdout.strip()   # noqa: E731
-            m = re.search(r'"([^"]+)\.app/?"', one("info", "-only", "bundlepath", one("front")))
-            return os.path.basename(m[1]) if m else ""
-        except (OSError, subprocess.SubprocessError):
-            return ""
+            pid, path = self.screen.front()
+        except Exception as e:                    # noqa: BLE001
+            return "", f"error: {e!r}"[:120], 0
+        if not pid and not path:
+            return "", "no app in front", 0
+        name = os.path.basename(path.rstrip("/"))
+        name = name[:-4] if name.endswith(".app") else name or (brief(pid) or (0, 0, ""))[2]      # no bundle: by its program
+        return name, "" if name else f"not readable: pid {pid} without a path", pid
+
+    def probe(self, pid):
+        t = self.clock()
+        code = self.screen.answer(pid)
+        now = self.clock()
+        if code not in (0, -25204):              # -25211 no permission, others: it ended or refused. No reading, on record as such
+            self.bad[code] = self.bad.get(code, 0) + 1
+            self.took.append((t, None))
+            return
+        self.took.append((t, now - t))
+        if code or now - t >= STUCK_S:
+            self.since = t if self.since is None else self.since
+        if not code and self.since is not None:
+            self.unstuck(now)
+
+    def unstuck(self, now):
+        self.stuck.append({"at": time.strftime("%H:%M:%S", time.localtime(self.wall() - (now - self.since))), "s": round(now - self.since, 1)})
+        self.since = None
+
+    def write(self):
+        """A line for each minute it was in front: how many answers, how long they took, every stop over STUCK_S, and what asking cost."""
+        ms = sorted(1000 * s for _, s in self.took if s is not None)
+        row = {"at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self.wall())), "app": WATCHED, "asked": len(self.took), "answered": len(ms),
+               "ms": [round(ms[int(q * (len(ms) - 1))], 1) for q in (0.5, 0.95, 1)] if ms else [], "stuck": self.stuck, "cpu_ms": round(1000 * self.cpu, 1),
+               "span_s": round(self.clock() - self.took[0][0], 1), **({"no_answer": {str(k): n for k, n in self.bad.items()}} if self.bad else {})}
+        self.took, self.stuck, self.bad, self.cpu = [], [], {}, 0.0
+        if self.home:
+            keep(Path(self.home) / "batchguard.front.jsonl", row)
+
+
+def keep(f, row):
+    """ROW at the end of F, which starts anew at KEEP_MB with the last one beside it."""
+    try:
+        if f.exists() and f.stat().st_size > KEEP_MB << 20:
+            os.replace(f, f.with_suffix(".jsonl.1"))
+        with open(f, "a") as out:
+            out.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except OSError:
+        log.exception("batchguard: line not kept in %s", f.name)
 
 
 def health(port, timeout=0.8):
@@ -705,9 +846,13 @@ class Guard:
             side = OURS.match(whose(p, procs, found, self.service))
             sums[{"app": "his"}.get(side[1], side[1]) if side else "ours"] += self.use(p)[3]
         agents = {n for p, n in getattr(procs, "jobs", {}).items() if n and p in procs and CLAUDE.match(procs[p][1])}
-        self.keep({"at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self.wall())), "front": self.fore(), "agents": len(agents),
+        self.keep({"at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self.wall())), "front": self.fore(), **self.unseen(), "agents": len(agents),
                    "asked_mb": round(self.was[2][3]) if len(self.was[2]) > 3 else 0, **{f"{k}_mb": round(n / 2 ** 20) for k, n in sums.items()},
                    "back_mb": self.back(was[1]) if was else 0}, "batchguard.mem.jsonl")
+
+    def unseen(self) -> dict:
+        """Why no app in front is named (455 minutes of "" that could mean three things)."""
+        return {} if self.fore() else {"front_why": getattr(self.fore, "why", "") or "unknown"}
 
     def back(self, since) -> int:
         """MB taken out of the compressor on the whole Mac since the count SINCE."""
@@ -781,21 +926,33 @@ class Guard:
         return sorted(others, key=rate.get, reverse=True) or srcs
 
     def owners(self, procs, found, made) -> dict:
-        """{owner: what it made}, the biggest dozen processes by name, the rest as one."""
+        """{owner: what it made}, the biggest two dozen processes by name, the rest by whose they are."""
         out, most = {}, sorted((p for p in made if made[p] > 0), key=made.get, reverse=True)
-        for p in most[:12]:
+        for p in most[:NAMED_N]:
             name = whose(p, procs, found, self.service)
             out[name] = out.get(name, 0) + made[p]
-        rest = {p: made[p] for p in most[12:]}
+        rest = {p: made[p] for p in most[NAMED_N:]}
         for r, u in found.items():               # a unit of many small processes is one owner all the same
             small = sum(rest.pop(p, 0) for p in u[1])
             if small:
                 out[u[0]] = out.get(u[0], 0) + small
         for p, n in rest.items():
-            side = OURS.match(whose(p, procs, found, self.service)) if n >= 50 else None
-            name = "other: many small ones" if n < 50 else f"{side[1] if side else 'AI Legion'}: small ones"
+            side = OURS.match(whose(p, procs, found, self.service))
+            name = f"{side[1] if side else 'AI Legion'}: small ones"
             out[name] = out.get(name, 0) + n
         return out
+
+    def grew(self) -> dict:
+        """{owner: MB it holds more than in the calm 15 to 30 s before}: whoever pushed the others' pages out, who takes none back itself."""
+        if not self.sizes or not self.marks:
+            return {}
+        base, out = self.sizes[0][1], {}
+        for p, u in self.marks.items():
+            n = u[3] - base.get(p, 0)
+            if n >= 10 << 20:
+                name = whose(p, self.last["procs"], self.last["units"], self.service)
+                out[name] = out.get(name, 0) + n
+        return {k: n >> 20 for k, n in sorted(out.items(), key=lambda x: -x[1])[:5]}
 
     def readers(self, procs, found) -> dict:
         """{owner: bytes read from the disk since the last look}. Files read by the gigabyte push everybody's memory out, and the reader takes
@@ -852,9 +1009,10 @@ class Guard:
     def begin(self, now, kind):
         self.good = 0
         self.ep = {"kind": kind, "start": self.stamp(self.first), "t0": self.first, "values": self.values, "source": "", "steps": [], "seen_s": round(now - self.first, 1), "found_s": None, "stopped_s": None,
-                   "pressed_s": None, "recovered_s": None, "step": -1, "at": None, "owners": {}, "read_mb": {}, "wrote": {}, "clear": [], "front": self.fore(), "front_made": [0, 0]}
+                   "pressed_s": None, "recovered_s": None, "step": -1, "at": None, "owners": {}, "read_mb": {}, "wrote": {}, "clear": [], "front": self.fore(), **self.unseen(), "front_made": [0, 0]}
         log.warning("batchguard: %s over the line: %s", kind, self.values)
         if kind == "mem":
+            self.ep["grew_mb"] = self.grew()
             self.count()
 
     def count(self):
@@ -992,12 +1150,13 @@ class Guard:
     def others(self) -> str:
         """What is not ours and took most, in words: the place written to most once enough was heard, else the busiest process.
  In a file storm the busiest of all of it: that of the last second was the service itself (21)."""
+        top = "" if HURT.match(self.last["top"][0]) else self.last["top"][0]
         if self.ep["kind"] != "files":
-            return self.last["top"][0]
+            return top
         if sum(self.ep["wrote"].values()) >= HEARD_N:
             return written(self.places())[1]
-        calls = {k: n for k, n in self.ep["owners"].items() if OURS.match(k)}
-        return OURS.sub("", max(calls, key=calls.get), count=1) if calls else self.last["top"][0]
+        calls = {k: n for k, n in self.ep["owners"].items() if OURS.match(k) and not HURT.match(k)}
+        return OURS.sub("", max(calls, key=calls.get), count=1) if calls else top
 
     def effect(self, now, ended=False):
         """What the last step did, 2 s later: it worked when what was short went down by half."""
@@ -1118,8 +1277,10 @@ class Guard:
         if self.crunch and ep["kind"] == "mem":  # one burst of a shortage that goes on is no recovery
             self.crunch.update(last=self.wall(), over_s=self.crunch["over_s"] + ep["over_s"])
             ep["recovered_s"] = None
+        if ep["kind"] != "files":
+            ep["parts"] = parts(ep["owners"])
         whole = sum(ep["owners"].values()) or 1
-        ep["owners"] = {k: round(n / whole, 3) for k, n in sorted(ep["owners"].items(), key=lambda x: -x[1])[:8]}
+        ep["owners"] = {k: round(n / whole, 3) for k, n in sorted(ep["owners"].items(), key=lambda x: -x[1])[:KEPT_N]}
         ep["read_mb"] = {k: n >> 20 for k, n in sorted(ep["read_mb"].items(), key=lambda x: -x[1])[:5] if n >= 1 << 20}
         self.episodes = [*self.episodes, ep][-50:]
         self.keep(ep)
@@ -1130,14 +1291,7 @@ class Guard:
 
     def keep(self, ep, name="batchguard.episodes.jsonl"):
         """All episodes of the last days: 50 of them were gone within the hour (12/23), and with them what a repair is checked against."""
-        f = self.file.with_name(name)
-        try:
-            if f.exists() and f.stat().st_size > KEEP_MB << 20:
-                os.replace(f, f.with_suffix(".jsonl.1"))
-            with open(f, "a") as out:
-                out.write(json.dumps(ep, ensure_ascii=False) + "\n")
-        except OSError:
-            log.exception("batchguard: episode not kept")
+        keep(self.file.with_name(name), ep)
 
     # ---------------------------------------------------------------- letting go
 
@@ -1229,8 +1383,12 @@ class Guard:
 
 def named(owners, exact=True) -> tuple:
     """(source, outside) of a burst of memory or CPU by all that was taken in it, not by the one reading that found it: the biggest owner with
- a name of its own. When none has a fair share (a third, by the estimate) many take a little: whose they are together, and which took most."""
+ a name of its own. When none has a fair share (a third, by the estimate) many take a little: whose they are together, and which took most.
+ fseventsd is left out, and what it took: it is hit like everybody (12/27: 422 bursts were laid on it alone)."""
+    owners = {k: n for k, n in owners.items() if not HURT.match(k)}
     all_ = sum(owners.values())
+    if all_ <= 0:
+        return "", ""
     known = {k: n for k, n in owners.items() if not k.endswith("small ones")} or owners
     top = max(known, key=known.get)
     if known[top] < (SHARE if exact else THIRD) * all_:
@@ -1243,6 +1401,28 @@ def named(owners, exact=True) -> tuple:
         name = f"{side}: many together" + (f", {OURS.sub('', max(mine, key=mine.get), count=1)} most" if mine else "")
         return (name, "") if side == "AI Legion" else ("", name)
     return ("", OURS.sub("", top, count=1)) if OURS.match(top) else (top, "")
+
+
+def parts(owners) -> dict:
+    """{AI Legion, app, macOS, other, fseventsd: its share of all that was taken}, the largest first."""
+    all_, out = sum(owners.values()) or 1, {}
+    for k, n in owners.items():
+        side = OURS.match(k)
+        side = "fseventsd" if HURT.match(k) else side[1] if side else "AI Legion"
+        out[side] = out.get(side, 0) + n / all_
+    return {k: round(n, 3) for k, n in sorted(out.items(), key=lambda x: -x[1])}
+
+
+def sourced(e) -> bool:
+    """Is it known whom the finished episode E came from? fseventsd alone is nobody; many together count when half of what was
+ taken, fseventsd's own part aside, stands under a name or a side (his apps, macOS, AI Legion)."""
+    name, own = e.get("source") or e.get("outside") or "", e.get("owners") or {}
+    if not name or HURT.match(name) or name.endswith("fseventsd most"):
+        return False
+    if "many together" not in name and not name.endswith("small ones"):
+        return True
+    rest = 1 - sum(n for k, n in own.items() if HURT.match(k))
+    return sum(n for k, n in own.items() if not HURT.match(k) and k != "other: many small ones") >= 0.5 * rest
 
 
 def written(places) -> tuple:
@@ -1276,7 +1456,7 @@ def drill_lines(home) -> dict:
 def watch(service, home, port):
     """The guard's own process: ends with the service and lets everything paused go on; ended itself, the next one does that."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    g, last = Guard(home, service, front=lambda: health(port), writes=Writes(), meter=Meter(), fore=Front(), disk=loaded), time.monotonic()
+    g, last = Guard(home, service, front=lambda: health(port), writes=Writes(), meter=Meter(), fore=Front(home), disk=loaded), time.monotonic()
     while os.getppid() == service:
         now = time.monotonic()
         if now - last > 30:                      # the Mac slept: what was read before says nothing
@@ -1456,6 +1636,8 @@ def told(home) -> str:
         out.append(f"paused: {h['name']}")
     one = lambda e: (f"{e['start']} {e['kind']}: source {e['source'] or 'outside AI Legion, most by ' + (e.get('outside') or '?')}; found {e['found_s']} s, pressed "
                      f"{e['pressed_s']} s, {'recovered %s s' % e['recovered_s'] if e['recovered_s'] is not None else 'over the line %s s, not recovered' % e.get('over_s')}; " + ("; ".join(f"{s['step']} {', '.join(s['on'])} at {s['s']} s" for s in e["steps"]) or "no step")
+                     + ("; taken back by " + ", ".join(f"{k} {100 * n:.0f}%" for k, n in e["parts"].items()) if e.get("parts") else "")
+                     + "".join(f"; {k} had grown by {n} MB just before" for k, n in list((e.get("grew_mb") or {}).items())[:1] if n >= 100)
                      + "".join(f"; {k} read {n} MB from the disk" for k, n in list((e.get("read_mb") or {}).items())[:1] if n >= 500)
                      + (f"; {e['events']} file events, {100 * e['tenthlegion_wrote']:.0f}% of them AI Legion's" if "tenthlegion_wrote" in e else "")
                      + ("  ** over 30 s: a defect **" if e.get("slow") else ""))
@@ -1500,9 +1682,19 @@ def hours(home, start, end, app="WeChat") -> str:
            f"bursts: {len(eps)}, {len(eps) / span:.1f} an hour, {sum(secs) / span:.0f} s an hour",
            f"over 10 s: {sum(s > 10 for s in secs)}, {sum(s > 10 for s in secs) / span:.1f} an hour; longest {max(secs, default=0):.1f} s",
            f"MB held, mean: ours {mean('ours_mb')}, his apps {mean('his_mb')}; the whole Mac asked for {mean('asked_mb')}; agents {'no record' if not notes else round(sum(n['agents'] for n in notes) / len(notes), 1)}",
+           f"source known: {sum(map(sourced, eps))} of {len(eps)}",
            f"{app} in front: {sum(n.get('front') == app for n in notes)} min; bursts {len(mine)}, longest {max(over(mine), default=0):.1f} s, "
            f"{sum(e.get('front_mb') or 0 for e in mine)} MB taken back by {app}, {sum(e.get('back_mb') or 0 for e in mine)} MB by the whole Mac"
            + (f" ({len(eps) - len(known)} bursts from before the app in front was kept)" if len(known) < len(eps) else "")]
+    asked = [r for r in rows("batchguard.front", "at") if r.get("app") == app]
+    stuck = [s["s"] for r in asked for s in r["stuck"] if s["s"] > STUCK_S]
+    out.append(f"{app}'s main thread: asked {sum(r['asked'] for r in asked)} times, answered {sum(r['answered'] for r in asked)}, slowest answer "
+               f"{max((r['ms'][2] for r in asked if r['ms']), default=0):.0f} ms; stuck over {STUCK_S:g} s: {len(stuck)}, longest {max(stuck, default=0):.1f} s; "
+               f"asking took {sum(r['cpu_ms'] for r in asked):.0f} ms of CPU in {sum(r['span_s'] for r in asked) / 60:.0f} min" if asked
+               else f"{app}'s main thread: not asked, it was not in front")
+    blank = [n.get("front_why") or "no reason kept" for n in notes if not n.get("front")]
+    if blank:
+        out.append("no app in front named: " + ", ".join(f"{blank.count(w)} min {w}" for w in sorted(set(blank))))
     return "\n".join(out)
 
 

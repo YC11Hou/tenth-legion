@@ -79,7 +79,7 @@
   "server.overseer.reread": "the result changed, opened and compared again",
   "server.overseer.by_words": "his own words decide it",
   "server.overseer.check_method": "Open what is produced and check it",
-  "server.overseer.main_review": "main session reads diff {sha}, approves, hands in",
+  "server.overseer.main_review": "main session reads diff {sha}, approves, hands in; what has to be installed is installed and read back",
   "server.overseer.check_text": "Open the result of each of requirements {reqs} and compare it with his words; record met where it fits, open with what differs where it does not.",
   "server.overseer.brief_read": " (read back at {at})",
   "server.overseer.brief_unread": "⚠️ Not read back {n}: {names}",

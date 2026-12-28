@@ -469,7 +469,32 @@ def status(e: dict):
     info = e.get("codexErrorInfo")
     return next((v.get("httpStatusCode") for v in info.values() if isinstance(v, dict)), None) if isinstance(info, dict) else None
 
+PAGE_S, PAGE_CHARS = 3.0, 6000      # how long an opened page's step waits for its text in the thread's record, how much of it is shown
 OFFLINE_S = min(30, SILENT_S)        # out of reach this long after its own retries: it would wait for the network for ever
+
+
+def page_text(path: Path, start: int, ref: str) -> str:
+    """The text of the page Codex knows as REF, from the tool outputs its record gained after START; "" when not there."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(start)
+            lines = f.read().split(b"\n")
+    except OSError:
+        return ""
+    for line in lines:
+        if b"_call_output" not in line or ref.encode() not in line:
+            continue
+        try:
+            out = (json.loads(line).get("payload") or {}).get("output")
+        except (ValueError, AttributeError):
+            continue
+        whole = out if isinstance(out, str) else "\n".join(str(o.get("text") or "") for o in out or [] if isinstance(o, dict))
+        body = re.split("\n[^\n]*\n\ue200cite", whole.partition(f"\ue202{ref}\ue201")[2])[0].partition("\nL")[2]      # up to the next page's title
+        rows = [re.sub(r"\u3010\d+\u2020([^\u3011\u2020]*)[^\u3011]*\u3011", r"\1", re.sub(r"^L?\d+: ?", "", r)) for r in body.splitlines()]
+        text = re.sub(r"\n{3,}", "\n\n", "\n".join(rows)).strip()
+        if text:
+            return text[:PAGE_CHARS] + ("\n..." if len(text) > PAGE_CHARS else "")
+    return ""
 
 
 class Codex:
@@ -478,6 +503,7 @@ class Codex:
     def __init__(self, route, req, emit, sid, history, cwd):
         self.route, self.req, self.emit, self.sid, self.cwd = route, req, emit, sid, cwd
         self.steps, self.kid_steps, self.kid_said = {}, {}, {}       # shown web steps; child thread -> its Agent step, -> its last words
+        self.marks, self.pages = {}, []         # web call -> (its thread's record, size before it ran); opened pages whose text is awaited
         self.told = self.read_to = 0            # rows and bytes of the gate's record already looked at for refusals
         self.thread = history.get("thread") or ""
         self.inherited = history.get("connectors") or []
@@ -496,6 +522,7 @@ class Codex:
     _warm = _folder = log = groups = None
     bg: dict = {}               # background commands of this server: item id -> its unified exec process id (approved only)
     reaped: dict = {}
+    marks, pages = {}, ()
     last_input = size = 0
     recovery = None
 
@@ -588,6 +615,7 @@ class Codex:
         self._warm = None
         self.told = self.read_to = 0
         self.steps, self.kid_steps, self.kid_said = {}, {}, {}
+        self.marks, self.pages = {}, []
         try:
             state, rec = Path(tmp) / "state.json", Path(tmp) / "record.jsonl"
             tools = gate.limits({"gates"} if proven else set(), self.req.tools)
@@ -673,7 +701,10 @@ class Codex:
         while True:
             self._submitted = True
             turn = app.ask("turn/start", {"threadId": self.thread, "input": said, **more})["turn"]["id"]
-            text, error, missed = self.follow(turn, rec, usage)
+            try:
+                text, error, missed = self.follow(turn, rec, usage)
+            finally:
+                self.show_pages(last=True)
             if error or not missed:
                 return text, error, usage
             # A late message starts another turn. Do not inherit the previous task's exception.
@@ -697,6 +728,7 @@ class Codex:
                 sent[app.send("turn/steer", {"threadId": self.thread, "expectedTurnId": turn, "input": [{"type": "text", "text": m}]})] = m
             ev = app.next(BEAT_S)
             self.refused(rec)
+            self.show_pages()
             if self.groups and time.monotonic() - self._scanned >= 5:
                 self.track(app)
             if ev is None:
@@ -832,6 +864,8 @@ class Codex:
                             or gated in BY_ID and not self.approved(rec, raw, gated)):
                         self.stop()
                         return text, i18n.t("ai.error.own_tool", name="Codex"), []
+                    if gated == "webrun":
+                        self.marks = {**self.marks, raw: self.record(where or self.thread)}
                     self.show(item, rec, parent)
                 if gated == "helper" and item.get("tool") == "spawnAgent":
                     for kid in item.get("receiverThreadIds") or []:
@@ -1005,8 +1039,19 @@ class Codex:
         if kind == "webSearch":
             found = [" ".join(str(r.get(k) or "") for k in ("title", "url", "snippet")).strip()[:600] for r in item.get("results") or [] if isinstance(r, dict)]
             sure = bool(item.get("action") or found)            # a finished item alone does not say that it ran
-            for step, _, _ in self.steps.pop(tid, []):
-                self.emit.tool_result(step, "\n".join(found[:10]) or i18n.t("ai.codex.web_read" if sure else "ai.error.web_unverified"), not sure, **more)
+            steps, (path, size) = self.steps.pop(tid, []), self.marks.pop(tid, (None, 0))
+            kept = [r for r in item.get("results") or [] if isinstance(r, dict)]
+            views = [(r["ref_id"], line) for r, line in zip(kept, found) if re.fullmatch(r"turn\d+view\d+", str(r.get("ref_id")))]
+            opened = [step for step, name, _ in steps if name == "WebFetch"]
+            awaited = dict(zip(opened, views)) if path and len(opened) == len(views) else {}
+            for step, _, _ in steps:
+                said = "\n".join(found[:10]) or i18n.t("ai.codex.web_read" if sure else "ai.error.web_unverified")
+                if step in awaited:
+                    ref, own = awaited[step]
+                    self.pages.append((step, ref, path, size, own, more, time.monotonic() + PAGE_S))
+                else:
+                    self.emit.tool_result(step, said, not sure, **more)
+            self.show_pages()
             return
         bad = item.get("status") in ("failed", "declined")
         if kind == "commandExecution":
@@ -1029,6 +1074,27 @@ class Codex:
         else:
             for n, _ in enumerate(item.get("changes") or []):
                 self.emit.tool_result(f"{tid}-{n}", "Done" if not bad else "Failed", bad, **more)
+
+    def record(self, thread) -> tuple:
+        """(a kept thread's own record, its size now); (None, 0) when Codex keeps none."""
+        home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+        hits = sorted(home.glob(f"sessions/*/*/*/rollout-*-{thread}.jsonl")) if self.kept() and thread else []
+        try:
+            return (hits[-1], hits[-1].stat().st_size) if hits else (None, 0)
+        except OSError:
+            return None, 0
+
+    def show_pages(self, last=False):
+        """Closes the steps of opened pages with the page's text. Codex's finished item names only title, address and length;
+ the text is written to the thread's record a moment later. Without it the step closes with what the item said."""
+        waiting, self.pages = self.pages, []
+        for page in waiting:
+            step, ref, path, size, said, more, until = page
+            text = page_text(path, size, ref)
+            if text or last or time.monotonic() >= until:
+                self.emit.tool_result(step, f"{said}\n{text}" if text else said, False, **more)
+            else:
+                self.pages.append(page)
 
     @staticmethod
     def usage(u: dict) -> dict:

@@ -92,18 +92,19 @@ def hold_silent(b, texts, resubmit):
 
 def hold_handoff(b, reply, resubmit):
     """Self-do check before a reply is sent: a reply that hands the user work AI Legion or an agent can do (a login,
- a code, a lookup, "look it up yourself") is held once and the same session is told to do it; so is one that puts
+ a code, a lookup, "look it up yourself"), or keeps work back for his nod, is held once and the same session is told to do it; so is one that puts
  an interview / test inside a travel window to the user as a decision. The second reply of the
  turn is sent as it is. True when held."""
     if getattr(b, "selfdo_held", False):
         b.selfdo_held = False
         return False
-    hits, trip = selfdo.handoffs(reply), tripjob.asks(reply)
+    said = str(getattr(b, "said", "") or "")
+    hits, trip = selfdo.handoffs(reply, said), tripjob.asks(reply)
     if not hits and not trip:
         return False
     b.selfdo_held = True
     log.info("self-do check: reply held: %s", (hits or trip)[0][:80])
-    resubmit("\n".join(([selfdo.chat_nudge(hits)] if hits else []) + ([tripjob.nudge(trip)] if trip else [])))
+    resubmit("\n".join(([selfdo.chat_nudge(hits, said)] if hits else []) + ([tripjob.nudge(trip)] if trip else [])))
     return True
 
 

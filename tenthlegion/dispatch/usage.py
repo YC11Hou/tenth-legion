@@ -10,6 +10,7 @@ per-job view, and freezing agents cannot win it back. Groups, first match wins:
  frozen the same for a job the governor froze (SIGSTOP keeps its memory)
  tenthlegion the service, its chat lanes / router / voice, everything under them (governor.guarded)
  automation automation browsers outside any job (Chrome Auto, Playwright, agent-browser) and stray MCP servers
+ tests a run of the benchmarks at work (tests/run.py: the night run, a gate) with all it started
  orphan claude / dispatch / test processes outside every live tree (a job that ended and left them)
  wine CrossOver / Wine programs (Windows-only clients an errand needed)
  apps the user's own apps (/Applications, ~/Applications), grouped by app
@@ -34,11 +35,12 @@ if str(Path(__file__).resolve().parents[1]) not in sys.path:
 from core import i18n  # noqa: E402 interface language (core/i18n.py)
 
 LABEL = i18n.Words({"agent": "server.usage.agent", "frozen": "server.usage.frozen", "tenthlegion": "server.usage.tenthlegion",
-         "automation": "server.usage.automation", "orphan": "server.usage.orphan",
+         "automation": "server.usage.automation", "tests": "server.usage.tests", "orphan": "server.usage.orphan",
          "wine": "server.usage.wine", "apps": "server.usage.apps", "system": "server.usage.system", "other": "server.usage.other"})
 ORDER = list(LABEL)
 AUTOMATION_RE = re.compile(r"Chrome Auto\.app|/ms-playwright/|agent-browser|patchright|/mcps/|mcp-proxy", re.I)
 ORPHAN_RE = re.compile(r"tenthlegion/bin/claude\b|dispatch/dispatch\.py|tests/run\.py|tests/\d+-[\w-]+/|pytest", re.I)
+TESTS_RE = re.compile(r"\S*[Pp]ython\S* \S*tests/run\.py")
 WINE_RE = re.compile(r"CrossOver|wineserver|winedevice|^[A-Z]:\\", re.I)
 APP_RE = re.compile(r"(?:^|/)([^/]+)\.app/")
 SYSTEM_RE = re.compile(r"^(/System/|/usr/|/sbin/|/bin/|/Library/Apple/|/Library/SystemExtensions/|kernel_task|"
@@ -130,7 +132,7 @@ def breakdown(procs=None, jobs=None, guard=None, exes=None) -> dict:
             continue                                         # not a root: classified with its ancestor
         cmd = _exe(procs[root][2], exes.get(root))
         grp = ("wine" if WINE_RE.search(cmd) else "automation" if AUTOMATION_RE.search(cmd) else
-               "orphan" if ORPHAN_RE.search(cmd) else "system" if SYSTEM_RE.search(cmd) and not app_name(cmd) else
+               "tests" if TESTS_RE.match(cmd) else "orphan" if ORPHAN_RE.search(cmd) else "system" if SYSTEM_RE.search(cmd) and not app_name(cmd) else
                "apps" if app_name(cmd) else "other")
         name = _name(procs[root][2], exes.get(root))
         for p in _tree(root, kids):

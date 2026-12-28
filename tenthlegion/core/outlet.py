@@ -80,8 +80,9 @@ def wrote(text: str, *keys) -> bool:
 
 def queue_lines(text: str) -> list:
     """A merge-queue round (core/mergeq.py summary) line by line: what went live is a result; what came back, was red
- already, waits for the night or broke off is the queue's own work."""
-    return [result(l, i18n.t("server.mergeq.up_bare")) if wrote(l, "server.mergeq.up") else process(l) for l in text.splitlines() if l.strip()]
+ already, waits for the night or broke off is the queue's own work; what still cannot be tested after several tries is told."""
+    return [result(l, i18n.t("server.mergeq.up_bare")) if wrote(l, "server.mergeq.up") else result(l) if wrote(l, "server.mergeq.stuck") else process(l)
+            for l in text.splitlines() if l.strip()]
 
 
 def faults(text: str, source: str = "") -> list:

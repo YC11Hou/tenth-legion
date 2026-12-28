@@ -58,6 +58,14 @@ requires of him personally goes to him: face verification, a payment, signing.
  and pending.main_review gives it to AI Legion's main session, which reads the diff and approves and hands it in
  outside the fence. His stay a payment, a face check, a signature, a login only he passes, and what he said he reads
  first (HIS_REVIEW). fence.py's approval rule is untouched: a fenced agent still cannot approve.
+14. Nothing AI Legion can finish waits for his nod (2026-12-28: passed
+ own_code, which knew no "install", and came back as AI Legion's own `decided` verdict; 11:00 / 11:30 two reminders gave
+ him a whole online errand of which one approval was his; ended a reply).
+ offers(text, said): work that can be ready now but waits for "just say the word" / "do you want me to…", in replies and job results; whether
+ our own code goes live, and a mail he already ordered put to him again, in replies only (SAID given: a fenced agent
+ cannot approve). errand(text): a reminder that gives him online clerical work must name his own step in its notes,
+ "waiting only on you: <step>", and that step must be his by his_part; `plan` refuses it otherwise (exit 4), and an own_code
+ question too. `--judged`: pending.py weighed the step already, these two are skipped.
 Python 3.9 compatible (imported by the AI Legion service and by dispatch.py).
 """
 from __future__ import annotations
@@ -150,6 +158,7 @@ HIS_DEVICE = re.compile(i18n.pattern("patterns.selfdo.his_device"), re.I)   # hi
 HIS_VALUE = re.compile(i18n.pattern("patterns.selfdo.his_value"), re.I)   # a value about him only he can give
 OWN_CODE = [re.compile(i18n.heard("patterns.selfdo." + k), re.I) for k in ("code_ship", "code_piece", "code_yes")]     # rule 13
 HIS_REVIEW = re.compile(i18n.heard("patterns.selfdo.his_review"), re.I)
+CODE_WAIT = re.compile(i18n.heard("patterns.selfdo.code_wait"), re.I)
 OPTIONAL = re.compile(i18n.pattern("patterns.selfdo.optional"), re.I)   # whether to do an optional step at all is AI Legion's
 
 
@@ -167,6 +176,18 @@ AT_HAND_SEC = 2 * 3600
 # Saying a screenshot cannot be taken (rule 9): only after naming what was tried, never because the lid is closed.
 CAPTURE_CLAIM = re.compile(i18n.pattern("patterns.selfdo.capture_claim"), re.I)
 CAPTURE_OK = re.compile(i18n.pattern("patterns.selfdo.capture_ok"), re.I)
+
+# Rule 14: work held back for his nod, a mail he ordered put to him again, and online errands in a reminder.
+_does = lambda *kinds: re.compile(i18n.heard("patterns.selfdo.offer").replace(
+    "{DOES}", "|".join(i18n.heard("patterns.selfdo." + k) for k in kinds)), re.I)
+OFFER, OFFER_SHIP = _does("prepare"), _does("ship")
+OFFER_DONE = re.compile(i18n.heard("patterns.selfdo.offer_done"), re.I)
+RESEND = re.compile(i18n.heard("patterns.selfdo.resend"), re.I)
+ERRAND = re.compile(i18n.heard("patterns.selfdo.errand"), re.I)
+ERRAND_NOT = re.compile(i18n.heard("patterns.selfdo.errand_not"), re.I)
+HIS_LINE = re.compile(i18n.heard("patterns.selfdo.his_line"), re.I)
+ASKED = re.compile(r"[^\u3002\uff01!\uff1f?\uff1b;\n]+[\uff1f?]?")
+DRAFT_BLOCK = re.compile(r"```.*?(?:```|\Z)|^[ \t]*>.*$", re.S | re.M)
 
 
 def capture_claim(s) -> bool:
@@ -208,18 +229,57 @@ def test_wait(x) -> bool:
     return any(not NEGATED.search(text[:m.start()]) for m in TEST_WAIT.finditer(text))
 
 
-def handoffs(text) -> list:
-    """The sentences of TEXT that hand the user work an agent could do itself (at most MAX_HITS)."""
-    out = []
+def _asked(text) -> list:
+    """The sentences of TEXT with their question marks, without quotes, code and drafts laid out for him."""
+    return [s.strip() for s in ASKED.findall(QUOTED.sub("", DRAFT_BLOCK.sub("", str(text or "")))) if s.strip()]
+
+
+def resends(text) -> list:
+    """Rule 14: the sentences of TEXT that put a mail to him again before it goes; wrong once he ordered it."""
+    return [s[:160] for s in _asked(text) if RESEND.search(s)][:MAX_HITS]
+
+
+def offers(text, said=None) -> list:
+    """Rule 14: the sentences of TEXT that hold work back for his nod (at most MAX_HITS). SAID: his words this turn, given
+ for a chat reply only."""
+    out, ordered, reads = [], False, bool(HIS_REVIEW.search(str(said or "")))
+    if said:
+        import mailmode                              # mailmode imports outward, which nothing here needs at import
+        ordered = mailmode.order(said) == "send"
+    for s in _asked(text):
+        if PERSONAL.search(s) or blocked.needs_him(s) or live_login(s) or OFFER_DONE.search(s):
+            continue
+        ours = said is not None and not reads and (OFFER_SHIP.search(s) or (s[-1] in "\uff1f?" or CODE_WAIT.search(s))
+                                                   and own_code({"question": s}))
+        if OFFER.search(s) or ours or ordered and RESEND.search(s):
+            out.append(s[:160])
+        if len(out) >= MAX_HITS:
+            break
+    return out
+
+
+def errand(text) -> bool:
+    """Rule 14: a reminder TEXT that gives him online clerical work without naming the one step that is his. Its first line is
+ the title, which alone says what it is about; the notes explain."""
+    t = str(text or "")
+    if HIS_STEP.search(t.split("\n")[0]) or ERRAND_NOT.search(t) or not ERRAND.search(t):
+        return False
+    step = " ".join(g for m in HIS_LINE.finditer(t) for g in m.groups() if g)
+    return not (step and his_part({"step": step}))
+
+
+def handoffs(text, said=None) -> list:
+    """The sentences of TEXT that hand the user work an agent could do itself (at most MAX_HITS); SAID as in offers."""
+    out = offers(text, said)
     for s in _sentences(blocked.LINE.sub("", str(text or ""))):
         if PERSONAL.search(s) or blocked.needs_him(s) or live_login(s):
             continue
         if any(not NEGATED.search(s[:m.start()]) for m in HANDOFF.finditer(s)) or perm_claim(s) or test_ask(s) \
                 or capture_claim(s) or blocked.pushroute.wrong_ask(s):
-            out.append(s[:160])
+            out += [s[:160]] if not any(s[:160] in h for h in out) else []
         if len(out) >= MAX_HITS:
             break
-    return out
+    return out[:MAX_HITS]
 
 
 def _step_text(x) -> str:
@@ -319,13 +379,15 @@ def missing_line(hits) -> str:
     push = (i18n.t("prompts.selfdo.sep") + blocked.pushroute.WHY + i18n.t("prompts.selfdo.push_tail")) \
         if any(blocked.pushroute.wrong_ask(h) for h in hits) else ""
     shot = (i18n.t("prompts.selfdo.shot_line")) if any(capture_claim(h) for h in hits) else ""
-    return (i18n.t("prompts.selfdo.missing_head") + i18n.t("prompts.selfdo.sep").join(i18n.t("prompts.selfdo.quote", h=h[:60]) for h in hits[:3]) + i18n.t("prompts.selfdo.missing_tail") + perm + test + push + shot)
+    offer = i18n.t("prompts.selfdo.offer_line") if any(offers(h) or resends(h) for h in hits) else ""
+    return (i18n.t("prompts.selfdo.missing_head") + i18n.t("prompts.selfdo.sep").join(i18n.t("prompts.selfdo.quote", h=h[:60]) for h in hits[:3]) + i18n.t("prompts.selfdo.missing_tail") + perm + test + push + shot + offer)
 
 
-def chat_nudge(hits) -> str:
+def chat_nudge(hits, said=None) -> str:
     """The note the chat session gets instead of its reply being sent, once per turn."""
     return (f"[Runtime self-do check: your reply was NOT sent. It hands {owner.ref()} work you or an agent can do yourselves: "
             + " / ".join(i18n.t("prompts.selfdo.quote", h=h[:80]) for h in hits[:3]) + ". " + RULE + i18n.t("prompts.selfdo.nudge_tail")
+            + (i18n.t("prompts.selfdo.offer_line") if any(offers(h, said or "") for h in hits) else "")
             + (" A screenshot is never 'impossible' because the lid is closed: run `python3 tenthlegion/tools/wincap.py <App>` "
                "(one window by ScreenCaptureKit, lid closed too, never takes the front; --view / --find / --ocr read its "
                "text) or your browser instance, and show the picture." if any(capture_claim(h) for h in hits) else "")
@@ -334,21 +396,30 @@ def chat_nudge(hits) -> str:
 
 def main(argv) -> int:
     if not argv or argv[0] != "plan":
-        print("usage: selfdo.py plan [--due 'YYYY-MM-DD HH:MM'] [--tz ZONE] TEXT...   exit 4 = not a row / reminder "
-              f"for {owner.ref()} (agent paperwork, or a job event inside a travel window)")
+        print("usage: selfdo.py plan [--due 'YYYY-MM-DD HH:MM'] [--tz ZONE] [--judged] TEXT...   exit 4 = not a "
+              f"row / reminder for {owner.ref()} (agent paperwork, an errand or approval that is AI Legion's, or a job event inside a travel window)")
         return 2
     due = tz = None
     rest = argv[1:]
     while len(rest) >= 2 and rest[0] in ("--due", "--tz"):
         due, tz = (rest[1], tz) if rest[0] == "--due" else (due, rest[1])
         rest = rest[2:]
-    text = " ".join(rest)
+    judged = "--judged" in rest[:1]
+    text = " ".join(rest[judged:])
     if agent_paperwork(text):
         print(f"AGENT {text[:80]}: application follow-up paperwork is the agent's; hand it to jobhunt or drop it")
         return 4
     why = blocked.pushroute.wrong_ask(text)
     if why:
         print(f"NATIVE {text[:80]}: {why} (selfdo rule 10)")
+        return 4
+    if not judged and not HIS_STEP.search(text.split("\n")[0]) and own_code({"question": text.split("\n")[0]}):
+        print(f"OURS {text[:80]}: approving, shipping or installing our own change is AI Legion's: review it, install it, read it back")
+        return 4
+    if not judged and errand(text):
+        print(f"ERRAND {text[:80]}: online clerical work is AI Legion's or an agent's: do it up to the one step only he can take "
+              "(payment, face check, signature, a login he approves, a value only he knows), then remind him of that step alone, "
+              "with a notes line \u300c\u53ea\u7b49\u4f60\uff1a<that step>\u300d")
         return 4
     import tripjob      #: the reminder gate add_reminder.swift and a project's reminder_add.swift already call
     w = tripjob.refuse(text, due, tz)

@@ -518,6 +518,7 @@
   "server.usage.row": "  {LABEL} {mb} MB ({n} processes)",
   "server.usage.sep": ", ",
   "server.usage.system": "macOS system",
+  "server.usage.tests": "Tests running (the nightly run included)",
   "server.usage.top": ": {top}",
   "server.usage.wine": "CrossOver (Windows programs)",
   "server.drills.mark": "drill",

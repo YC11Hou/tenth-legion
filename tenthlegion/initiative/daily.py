@@ -94,33 +94,60 @@ def receipt(room, marker, attachment=False):
 
 
 def deliver(room, row, day, now):
-    """Recover even if the service exited after the home append but before backlog.save."""
-    ready = bool(row.get("completed"))
-    key = "receipt" if ready else "notice"
-    if row.get(key):
+    """Only a finished report reaches the chat, once, also after an exit between the append and backlog.save."""
+    if not row.get("completed"):
+        if not row.get("notice"):       # late is AI Legion's own work (M0191): one held record a day, tick keeps retrying
+            why = words("retry", reason=row.get("reason") or words("running"))
+            outlet.gate(outlet.process(words("delay", day=day) + " " + why), "initiative")
+            row["notice"] = now.isoformat(timespec="seconds")
         return
-    marker = words("report" if ready else "delay", day=day)
-    mid = receipt(room, marker, ready)
+    if row.get("receipt"):
+        return
+    marker = words("report", day=day)
+    mid = receipt(room, marker, True)
     if not mid:
-        if ready:
-            path = Path(row["pdf"])
-            reply = rich.compose(f"![PDF](<{path}>)", path.parent)
-            if len(reply.media) != 1 or reply.media[0].path.suffix != ".pdf":
-                raise ValueError(words("files"))
-            text = outlet.check(f"{row['conclusion']}\n\n{marker} · {row['value']}\n{reply.text}", "initiative", asked=True)
-            from channels.web_page import Web
-            media = [Web.item(reply.media[0])]
-        else:
-            text = outlet.check(marker, "initiative", asked=True)
-            media = []
-        item = room.chat.add("tenthlegion", text, rich=media)
+        path = Path(row["pdf"])
+        reply = rich.compose(f"![PDF](<{path}>)", path.parent)
+        if len(reply.media) != 1 or reply.media[0].path.suffix != ".pdf":
+            raise ValueError(words("files"))
+        text = outlet.check(f"{row['conclusion']}\n\n{marker} · {row['value']}\n{reply.text}", "initiative", asked=True)
+        from channels.web_page import Web
+        item = room.chat.add("tenthlegion", text, rich=[Web.item(reply.media[0])])
         room.publish({"type": "chat", "item": item})
-        mid = receipt(room, marker, ready)
+        mid = receipt(room, marker, True)
     if not mid:
         raise RuntimeError(words("unconfirmed"))
-    row[key] = mid
-    if ready:
-        row["delivered"] = now.isoformat(timespec="seconds")
+    row.update(receipt=mid, delivered=now.isoformat(timespec="seconds"))
+
+
+def carried_on(it, b, row, day, dispatch):
+    """Take a report finished by a job that continued one of DAY's ended attempts; True while such a job is still at work."""
+    tries = {t["id"]: t for t in b.tasks if t.get("daily") == day}
+    own = {t.get("job") for t in tries.values()}
+    jobs = [j for j in dispatch.job_index() if (j.get("origin") or {}).get("daily") in tries and j["id"] not in own]
+    if any(j["status"] in dispatch.LIVE for j in jobs):
+        return True
+    for j in jobs:
+        if j["status"] != "done":
+            continue
+        t = tries[j["origin"]["daily"]]
+        folder = home.root(it.c) / t["topic"]
+        try:
+            got = explore.accepted(folder)
+            if not got["ok"]:
+                raise ValueError(got["why"])
+            found = validate(folder, explore.history(b.having("done")))
+        except (OSError, ValueError, KeyError, AttributeError, TypeError) as exc:
+            row["reason"] = str(exc)[:180]
+            return False
+        t.update(found, status="done", job=j["id"], finished=j["finished"], prototype_path=got["prototype"], run_command=got["run_command"])
+        t.pop("missing", None)
+        row.setdefault("usage", {})[j["id"]] = job_tokens(dispatch.STATE / (j["id"] + ".log"))
+        row.update(completed=j["finished"], job=j["id"], task=t["id"], pdf=found["report_path"],
+                   conclusion=found["conclusion"], value=found["why"])
+        b.save()
+        return False
+    return False
 
 
 def tick(it, b, now, q, mode, dispatch):
@@ -168,9 +195,10 @@ def tick(it, b, now, q, mode, dispatch):
             row["reason"] = words("interrupted")
         if day < today.isoformat():
             row.setdefault("reason", words("missed"))
-        if not row.get("completed") and not row.get("task") and stamp >= row.get("retry", ""):
+        working = not row.get("completed") and not row.get("task") and carried_on(it, b, row, day, dispatch)
+        if not working and not row.get("completed") and not row.get("task") and stamp >= row.get("retry", ""):
             due.append(day)
-        if day < today.isoformat() or (now.hour, now.minute) >= MORNING:
+        if (now.hour, now.minute) >= MORNING:       # a make-up for an earlier day waits for the morning too
             try:
                 deliver(it.web.room("home"), row, day, now)
             except Exception as exc:

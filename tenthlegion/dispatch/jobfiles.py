@@ -43,11 +43,13 @@ EXTS = ("log", "tty")
 ENDED = ("done", "failed", "aborted")
 MAX_BYTES = 4e9                 # originals archived in one run at most: the first run is spread over a few days
 CACHE_BYTES = 128 << 20
+CACHE_IDLE_S = 600.0         # an unpacked log nobody read again for this long is let go: the service kept the last 128 MB for good
 JOB_RE = re.compile(r"J(\d{4})(\d{2})\d{2}-\d{6}-[0-9A-Za-z]{2,8}")
 NAME_RE = re.compile(r"^(J\d{8}-\d{6}-[0-9A-Za-z]{2,8})\.(%s)$" % "|".join(EXTS))
 REFS = ("pending", "longrun", "blocked", "patrol", "scheduled.json", "standing.json", "later.json")
 _cache: "OrderedDict[str, tuple]" = OrderedDict()
 _lock = threading.Lock()
+_timer, _used = None, 0.0
 
 
 def default_state() -> Path:
@@ -68,6 +70,29 @@ def where(path) -> Path | None:
 
 # ---------------------------------------------------------------- reading
 
+def _forget():
+    """The one timer: empties the cache CACHE_IDLE_S after its last use, looks again later when it was used meanwhile."""
+    global _timer
+    with _lock:
+        left = _used + CACHE_IDLE_S - time.monotonic()
+        if left <= 0:
+            _cache.clear()
+        _timer = _arm(left) if left > 0 else None
+
+
+def _arm(after):
+    t = threading.Timer(after, _forget)
+    t.daemon = True
+    t.start()
+    return t
+
+
+def _later():
+    global _timer, _used
+    _used = time.monotonic()
+    _timer = _timer or _arm(CACHE_IDLE_S)
+
+
 def _unpacked(gz: Path) -> bytes:
     st = gz.stat()
     key, sig = str(gz), (st.st_mtime_ns, st.st_size)
@@ -75,6 +100,7 @@ def _unpacked(gz: Path) -> bytes:
         hit = _cache.get(key)
         if hit and hit[0] == sig:
             _cache.move_to_end(key)
+            _later()
             return hit[1]
     with gzip.open(gz, "rb") as f:
         data = f.read()
@@ -82,6 +108,7 @@ def _unpacked(gz: Path) -> bytes:
         _cache[key] = (sig, data)
         while sum(len(v[1]) for v in _cache.values()) > CACHE_BYTES and len(_cache) > 1:
             _cache.popitem(last=False)
+        _later()
     return data
 
 

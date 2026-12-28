@@ -454,6 +454,9 @@ def update_job(job_id, **fields) -> dict:
 
 
 _JOBS_CACHE: dict = {}      # path -> ((mtime_ns, size), marshal bytes); the panel once re-parsed ~2000 records every 2 s
+JOBS_IDLE_S = 300.0         # a record nobody asked for in this long leaves _JOBS_CACHE: one reading of all ~3200 (the patrol's, every
+                            # 20 min) kept 91 MB of the service's memory for good (M0007, 2026-12-29)
+_ASKED = [set(), 0.0]       # [records asked for since, when idle ones were last let go]
 _INDEX: dict = {}           # path -> ((mtime_ns, size), slim row), see job_index
 _INDEX_LIST = [None, []]    # [signature of every file, rows newest first, (folder, its mtime), when scanned]
 INDEX_RESCAN_S = 5.0        # an unchanged folder is trusted this long (an in-place patch, e.g. a veil sweep, shows after)
@@ -465,10 +468,21 @@ _ONCE = threading.local()   #.memo of the running one_read block: path -> (sig, 
 _Seen = collections.namedtuple("_Seen", "st_mtime_ns st_size")     # what the index saw of a file, for _cached
 
 
+def _let_go(now=None):
+    """Drops the records nobody asked for since the last look, at most once in JOBS_IDLE_S."""
+    now = time.monotonic() if now is None else now
+    if now - _ASKED[1] < JOBS_IDLE_S:
+        return
+    asked, _ASKED[0], _ASKED[1] = _ASKED[0], set(), now
+    for k in [k for k in list(_JOBS_CACHE) if k not in asked]:
+        _JOBS_CACHE.pop(k, None)
+
+
 def _cached(p, st=None):
     """A fresh copy of record P (listing form: coded, no sealed blob) through the stat-keyed cache; None if unreadable."""
     import marshal
     key = str(p)
+    _ASKED[0].add(key)
     try:
         st = st or os.stat(p)
         sig = (st.st_mtime_ns, st.st_size)
@@ -515,6 +529,7 @@ def recent_jobs(hours=48, also=()) -> list:
     """all_jobs without the history: live jobs, records written in the last HOURS, ALSO by id, and what those continue
  or make way for, newest first. The watcher's round every 15 s needs no more, and decoding all 2,909 records took
  195 MB each time, out of the compressor again on a full Mac."""
+    _let_go()
     memo, cut = getattr(_ONCE, "memo", None), time.time() - hours * 3600
     rows = {r["id"]: r for r in job_index()}
     want = [i for i, r in rows.items() if r["status"] in LIVE or r["mtime"] >= cut] + [i for i in also if i in rows]

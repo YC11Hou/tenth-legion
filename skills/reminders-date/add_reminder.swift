@@ -29,6 +29,7 @@
 // --allow-abandoned skip the abandoned-company gate.
 // --allow-agent skip the selfdo gate: agent paperwork and trip job events (only when the user himself asked
 // for this reminder).
+// --judged for dispatch/pending.py only: it weighed whether the step is his, skip the gate below.
 //
 // GATES: ../../tenthlegion/dispatch/selfdo.py `plan` decides, before anything is written, whether a step is the agent's own
 // paperwork or a job event inside a travel window (config `travel`); both are never reminders.
@@ -70,12 +71,14 @@ var opts: [String: String] = [:]
 var dryRun = false
 var allowAbandoned = false
 var allowAgent = false
+var judged = false
 var i = 0
 while i < args.count {
     let a = args[i]
     if a == "--dry-run" { dryRun = true; i += 1; continue }
     if a == "--allow-abandoned" { allowAbandoned = true; i += 1; continue }
     if a == "--allow-agent" { allowAgent = true; i += 1; continue }
+    if a == "--judged" { judged = true; i += 1; continue }
     guard a.hasPrefix("--"), i + 1 < args.count else {
         FileHandle.standardError.write("ERROR: bad argument \(a)\n".data(using: .utf8)!)
         exit(1)
@@ -163,7 +166,7 @@ if !allowAgent {
     if FileManager.default.fileExists(atPath: gate.path) {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        p.arguments = ["python3", gate.path, "plan", "--due", due, "--tz", tzName, title + " " + (notes ?? "")]
+        p.arguments = ["python3", gate.path, "plan", "--due", due, "--tz", tzName] + (judged ? ["--judged"] : []) + [title + "\n" + (notes ?? "")]
         let out = Pipe(); p.standardOutput = out
         try? p.run(); p.waitUntilExit()
         if p.terminationStatus == 4 {

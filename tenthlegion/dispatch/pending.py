@@ -715,6 +715,15 @@ def main_review(job, x) -> bool:
     return True
 
 
+def ours_again(it, ans, job=None) -> bool:
+    """AI Legion put approving / installing our own change back to him: no answer. The duty runs again, unless he reads
+ it first or main_review has a matter to keep it on."""
+    job = job or {"id": it.get("job"), "project": it.get("project")}
+    x = {"step": it.get("step"), "question": ans.get("question"), "options": ans.get("options")}
+    return ans.get("outcome") == "needs_him" and selfdo.own_code(x) and not reads_first(job) and not asked_back(job) \
+        and not (_matter_of(job) and job.get("project") in OWN_PROJECTS)
+
+
 def takeover(state, job, x) -> str:
     """Rule 24: the chat line when step X does not go to the user (carried on, dropped, or decided by AI Legion); '' when it is his."""
     text, what = _text(x), (x.get("question") or x.get("step") or "")[:120]
@@ -731,7 +740,7 @@ def takeover(state, job, x) -> str:
         return decide(state, job, x, release=places)
     if x.get("decided"):
         return i18n.t("server.pending.decide_held", mark=TRUST_MARK, what=what, why=(x.get("blocked_on") or "")[:80]) \
-            if outward.gated(text) else ""
+            if outward.gated(text) or selfdo.own_code(x) else ""
     return entrust(state, job, x) or decide(state, job, x)
 
 
@@ -739,7 +748,7 @@ def his_record(r) -> bool:
     """Rule 24: whether ask record R may become a reminder (his own part, or AI Legion's own verdict that is no outward choice)."""
     if r.get("his") or selfdo.his_part(r):              # "his" = what ask judged when it stored R
         return True
-    return bool(r.get("decided")) and not outward.gated(_text(r)) and not outward.promo_never(_text(r))
+    return bool(r.get("decided")) and not selfdo.own_code(r) and not outward.gated(_text(r)) and not outward.promo_never(_text(r))
 
 
 def lead(lines) -> tuple:
@@ -1296,7 +1305,8 @@ def finish_duty(state, it, ans, job=None):
         told = quiet.whole(" ".join(str(ans.get("told") or "").split()), 200) if "told" in ans else res or it["step"]
         it.update(status="done", closed=now_iso(), closed_by="tenthlegion", result=res, inside=not told and it.get("kind") != "authorized",
                   notice=i18n.t("server.pending.duty_done", project=it['project'], result=told or res or it['step']))
-    elif it.get("kind") in ("entrusted", "decide") and ans.get("outcome") == "failed" and it.get("tries", 0) < MAX_TRIES:
+    elif it.get("kind") in ("entrusted", "decide") and it.get("tries", 0) < MAX_TRIES \
+            and (ans.get("outcome") == "failed" or ours_again(it, ans, job)):
         it.update(status="doing", started=now_iso(), result=res)        # claim_duties runs it again after DUTY_STALE_SEC
     elif ans.get("outcome") == "needs_him":
         it.update(status="asked", who="user", closed=now_iso(), closed_by="tenthlegion", result=res, notice="")
@@ -1504,7 +1514,7 @@ def ask(state, job, x, schedule=True) -> str:
                  "options": list(x.get("options") or []), "created": now_iso(), "since": job.get("created") or "",
                  "asked": "", "gate": bool(x.get("gate")),
                  "approve": list(x.get("approve") or []), "remind": True, "decided": bool(x.get("decided")),
-                 "his": selfdo.his_part(x) or ("asked_back" if not x.get("decided") else "")})
+                 "his": selfdo.his_part(x) or ("asked_back" if not x.get("decided") or selfdo.own_code(x) else "")})
     _save_asks(state, recs)
     return outlet.ask(i18n.t("server.pending.ask_you", step=x['step']))
 
@@ -1559,7 +1569,7 @@ def reminder_command(recs) -> list:
     notes = "\n".join(rows + [i18n.t("server.pending.remind_from", project=recs[0].get("project"), job=recs[0].get("job"))])
     many = i18n.t("server.pending.remind_more", n=len(recs)) if len(recs) > 1 else ""
     return ["--title", blocked.no_code(f"{BRACKET.sub('', head)[:60]}{many} \u2014 {label}"), "--due", f"{due:%Y-%m-%d %H:%M}", "--notes",
-            blocked.no_code(notes), "--list", REMIND_LIST, "--tz", localtz.name()]
+            blocked.no_code(notes), "--list", REMIND_LIST, "--tz", localtz.name(), "--judged"]
 
 
 def remind_him(recs, group) -> None:

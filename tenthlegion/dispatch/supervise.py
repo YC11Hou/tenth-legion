@@ -91,6 +91,7 @@ from pathlib import Path
 import deliver
 import joblog
 import donecheck
+import mailmode
 import outward
 import checkpoint
 import probability
@@ -559,7 +560,7 @@ def check(job, final_text, log: Path, claude, can_wait=True, transcript=None, si
     if pending and out.get("verdict") == "done":
         out.update(verdict="continue", missing=(out.get("missing") or []) + [i18n.t("prompts.supervise.bg_unreported", join=', '.join(pending))])
     body = deliver.substantive(final_text, log)
-    out = self_prob(job, self_report(job, self_deploy(job, self_do(out, final_text), final_text), files, body), files, body)
+    out = self_prob(job, self_report(job, self_deploy(job, self_do(out, final_text, job), final_text), files, body), files, body)
     out = self_reqs(job, self_done(job, self_proof(job, out, final_text, body, log), final_text, body, log), log)
     out = self_look(job, out)
     return {**out, "at": time.time()}
@@ -782,12 +783,16 @@ def self_done(job, out, final_text, body, log=None) -> dict:
     return out
 
 
-def self_do(out, final_text) -> dict:
+def self_do(out, final_text, job=None) -> dict:
     """Rule 4: a verdict whose evidence hands the user work an agent can do becomes continue (missing names it); such
  leftovers become the agent's."""
     left = out.get("leftover") or []
     mine = [x for x in left if isinstance(x, dict) and x.get("who") == "user" and selfdo.agent_can(x)]
-    hits = selfdo.handoffs(final_text) + selfdo.handoffs(out.get("need")) + [x.get("step") or "" for x in mine]
+    texts = [(job or {}).get("prompt") or ""] + [f.get("text") or "" for f in (job or {}).get("followups") or []]
+    told = [t for t in texts if mailmode.MARK_SEND in t or mailmode.MARK_DRAFT in t]
+    ordered = bool(told) and mailmode.MARK_DRAFT not in told[-1]                # he ordered the mail sent, his last word counts
+    again = selfdo.resends(f"{final_text or ''}\n{out.get('need') or ''}") if ordered else []
+    hits = selfdo.handoffs(final_text) + selfdo.handoffs(out.get("need")) + again + [x.get("step") or "" for x in mine]
     if not hits:
         return out
     for x in mine:
