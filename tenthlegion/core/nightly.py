@@ -12,6 +12,8 @@ once, after quiet hours end; a green pass only logs a line. A failed night is fo
 search for the commit that broke each benchmark and one repair job per such commit (core/nightfix.py); the report waits for it.
 Dispatched work goes first: a pass neither starts nor goes on while a job waits for room (`yields`);
 one that runs is ended, not paused, and what it had not finished is run again once there is room, inside its window.
+The simulators (33) go first and alone, when there is room for them (`order`): beside the others there never was. A pass the
+guard took away (batchguard.ended) did not fail: what it left is run again and costs no try.
 """
 import fcntl
 import os
@@ -65,6 +67,7 @@ SILENT_S = 1800                 # no line from any of its benchmarks this long: 
 LATE_S = 1800                   # and a pass still running this long after its window is ended: he is up
 END_S = 10                      # a pass told to end sweeps its own benchmarks within this, else it is killed
 WAITED_S = 60                   # a job in the line this long ends a pass that runs
+NATIVE_WAIT_S = 10 * 60          # the night begins with them alone: this long is waited for their room, then the others go (12/28: 0.05 GB short)
 NATIVE_LEFT_S = 45 * 60         # a re-run with the simulators (33) starts only this long before the window ends: never into his morning
 
 
@@ -114,6 +117,18 @@ class Nightly(threading.Thread):
             return runlock.native_hold()
         except Exception:                        # noqa: BLE001 (no judge: try, tests/run.py still defers)
             return ""
+
+    def order(self, name, keys, now, start):
+        """(benchmarks pass NAME starts with, why the simulators are not among them): the simulators alone while there is room
+ for them, none at all while that is waited for, else all the others; what is left follows at once."""
+        native = [k for k in keys if k in NATIVE]
+        if name != "night" or not native or len(native) == len(keys):
+            return keys, ""
+        hold = self.native_hold()
+        if not hold:
+            return native, ""
+        opened = now.replace(hour=int(start[:2]), minute=int(start[3:]), second=0, microsecond=0)
+        return [] if (now - opened).total_seconds() < NATIVE_WAIT_S else [k for k in keys if k not in NATIVE], hold
 
     def room(self):
         return batchguard.may_start("nightly", 3 * 3600)[0]
@@ -200,9 +215,15 @@ class Nightly(threading.Thread):
             today = now.strftime("%Y-%m-%d")
             if window and keys and st.get("date") != today \
                     and (st.get("finished") or not st.get("pid")) and self.room() and not self.yields(name):
-                st = self.start_run(name, keys, today, now)
-                state[name] = st
-                write_json(STATE_FILE, state)
+                go, hold = self.order(name, keys, now, start)
+                if go:
+                    st = self.start_run(name, go, today, now)
+                    if len(go) < len(keys):
+                        st["missing"] = keys
+                    if hold:
+                        st["held"] = hold
+                    state[name] = st
+                    write_json(STATE_FILE, state)
             state[name] = st
         write_json(STATE_FILE, state)
 
@@ -239,7 +260,11 @@ class Nightly(threading.Thread):
             run.update(closed=stamp, missing=missing)
             if not rows and set(re.findall(r"^run: (\d+)-\S+ DEFERRED: ", text, re.M)) >= set(run.get("keys") or ["?"]):
                 run["deferred"] = True           # the room was gone again by the time it started: no try was made
-            if run.get("yielded"):               # made way: what it had not finished is no failure and costs no try
+            cut = "" if res or not run.get("started") else batchguard.ended("nightly", datetime.fromisoformat(run["started"]).timestamp(), STATE_FILE.parent)
+            if cut:
+                run["cut"] = cut
+                st["held"] = f"the guard ended it at {cut[11:]}: memory was short"
+            if run.get("yielded") or cut:        # made way: what it had not finished is no failure and costs no try
                 run["deferred"] = True
                 failed = [k for k in failed if k in nightfix.results(text) or k in dict(nightfix.DONE_RE.findall(text))]
             st.update(missing=missing, incomplete=bool(missing), ok=False,
@@ -247,17 +272,19 @@ class Nightly(threading.Thread):
                       lines=(st.get("lines", []) + (res[2] if res else []))[:8])
             if missing:
                 log.warning("nightly tests incomplete: %s missing %s", run["log"], missing)
-                st["retry_at"] = now.timestamp() + 300     # a group just deferred (he is at the Mac) is not tried again at once
-            until = now.replace(hour=int(end[:2]), minute=int(end[3:]), second=0, microsecond=0)
-            try:
-                nightfix.closed(state, run, text, WORKSPACE, until.timestamp())
-            except Exception:
-                log.exception("nightly tests: the search for the breaking commit did not start")
+                left = run.get("keys") and not set(run["keys"]) & set(missing)       # all it was started with is done: the others' turn, no second try
+                st["planned"] = bool(left)
+                st["retry_at"] = now.timestamp() + (0 if left else 300)     # a group just deferred (he is at the Mac) is not tried again at once
+            if st.get("planned") and missing:
+                run["search"] = True             # half an hour a look for the simulators: not before the others had their turn
+            else:
+                self.search(state, run, text, now, end)
         if st.get("closed") and not st.get("finished"):
             pending = [k for k in st["missing"] if k in allowed]
             left = (now.replace(hour=int(end[:2]), minute=int(end[3:]), second=0, microsecond=0) - now).total_seconds()
-            if pending and window and st["date"] == now.date().isoformat() and len([r for r in st.get("retries", []) if not r.get("deferred")]) < RETRIES \
-                    and ("33" not in pending or left >= NATIVE_LEFT_S):
+            if left < NATIVE_LEFT_S:             # too late for the simulators only (49 other groups were given up with them)
+                pending = [k for k in pending if k not in NATIVE]
+            if pending and window and st["date"] == now.date().isoformat() and len([r for r in st.get("retries", []) if not r.get("deferred") and not r.get("planned")]) < RETRIES:
                 if now.timestamp() >= st["retry_at"] and self.room() and not self.yields(st["pass"]):
                     hold = self.native_hold() if NATIVE & set(pending) else ""
                     if hold:                     # no room for the simulators yet: never burn a retry on a sure deferral
@@ -276,12 +303,17 @@ class Nightly(threading.Thread):
                         log.exception("nightly retry could not start: %s", pending)
                         return st
                     retry["keys"] = pending
+                    if st.pop("planned", False):
+                        retry["planned"] = True
                     if not hold:
                         st.pop("held", None)
                     st.setdefault("retries", []).append(retry)
                     state[st["pass"]] = st
                     write_json(STATE_FILE, state)
                 return st
+            for r in [r for r in attempts if r.pop("search", None)]:
+                path = WORKSPACE / r["log"]
+                self.search(state, r, path.read_text(errors="replace") if path.exists() else "", now, end)
             st.update(finished=stamp, ok=not st["failed"] and not st["incomplete"])
             log.info("nightly tests %s %s: failed=%s missing=%s", st.get("pass"), st["date"], st["failed"], st["missing"])
         if any(nightfix.collect(state, r, WORKSPACE, alive) for r in attempts):
@@ -301,6 +333,14 @@ class Nightly(threading.Thread):
                 broadcast([c for c in self.channels if c.name != "web"] or self.channels, text)
             st["reported"] = now.isoformat(timespec="seconds")
         return st
+
+    def search(self, state, run, text, now, end):
+        """Look for the commit behind what failed in RUN (core/nightfix.py), while the window is open."""
+        until = now.replace(hour=int(end[:2]), minute=int(end[3:]), second=0, microsecond=0)
+        try:
+            nightfix.closed(state, run, text, WORKSPACE, until.timestamp())
+        except Exception:                        # noqa: BLE001 (the report goes out without it)
+            log.exception("nightly tests: the search for the breaking commit did not start")
 
     def start_run(self, name, keys, today, now):
         LOG_DIR.mkdir(parents=True, exist_ok=True)

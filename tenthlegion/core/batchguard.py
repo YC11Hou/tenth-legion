@@ -18,6 +18,10 @@ source itself. WORKS is the one register of the service's heavy background work.
  GAP_S apart while still over a line, so that one of ours stands within 10 s of the first reading over it, a wrong first guess
  included (M0007); files and memory start at pause, a lower priority hardly helps there. What he handed over in chat comes a step after
  everything else of ours that takes a tenth. A process with a lock file open goes on.
+ Work is ended only while memory itself is short (short): a paused writer writes nothing, ending it calms no storm. In the nights of
+ 12/27 and 12/28 the night run was ended seven times for file storms with 3 GB and more left, mostly of somebody else's writing.
+ Work stands a minute at most in a storm of files and wakes branch by branch, also while the storm goes on: that it did shows that
+ work was not the writer, and it is not taken for it again in that storm (`clear`).
  Each step keeps what it did to the readings 2 s later (then, worked): standing still counts only when the paging went down.
 5. calm paused units go on one at a time after CALM_S, twice as long each time the same one comes back.
 Never touched: his apps, macOS, the service, chat lanes, the standing lines, the shared browsers, a restart of the service in progress.
@@ -823,7 +827,7 @@ class Guard:
 
     def source(self, part=SHARE):
         """The unheld unit that made most, when it made a fair part of what all processes did; None otherwise."""
-        rate = {r: n for r, n in self.last["rate"].items() if r not in self.held}
+        rate = {r: n for r, n in self.last["rate"].items() if r not in self.held and r not in self.ep["clear"]}
         top = max(rate, key=rate.get, default=None)
         return top if top is not None and rate[top] >= part * self.last["all"] and rate[top] > 0 else None
 
@@ -848,7 +852,7 @@ class Guard:
     def begin(self, now, kind):
         self.good = 0
         self.ep = {"kind": kind, "start": self.stamp(self.first), "t0": self.first, "values": self.values, "source": "", "steps": [], "seen_s": round(now - self.first, 1), "found_s": None, "stopped_s": None,
-                   "pressed_s": None, "recovered_s": None, "step": -1, "at": None, "owners": {}, "read_mb": {}, "wrote": {}, "front": self.fore(), "front_made": [0, 0]}
+                   "pressed_s": None, "recovered_s": None, "step": -1, "at": None, "owners": {}, "read_mb": {}, "wrote": {}, "clear": [], "front": self.fore(), "front_made": [0, 0]}
         log.warning("batchguard: %s over the line: %s", kind, self.values)
         if kind == "mem":
             self.count()
@@ -935,7 +939,7 @@ class Guard:
         elif step > 2 and self.last["units"][src][2] != "child" and not (self.mild(kind) and self.last["rate"][src] < THIRD * self.last["all"]):
             # found late, never stopped yet: ending others leaves it running (41); pages only coming back take a third, as ever (01:43:56)
             step = 1
-        if mild and step > 2:                    # pages only coming back: ending work frees nothing that is short (the night run ended with 2.9 GB left)
+        if step > 2 and (mild or ep["kind"] == "files" and not self.short()):      # nothing is short that ending gives back (2.9 and 3.6 GB left)
             return
         ep["at"], ep["step"] = now, min(step, len(STEPS))
         if step >= len(STEPS):
@@ -949,6 +953,10 @@ class Guard:
             ep["stopped_s"] = round(after() + ep["steps"][-1]["took"], 1)
         log.warning("batchguard: %s %s after %.1f s: %s", STEPS[step], ep["steps"][-1]["on"], after(), self.values)
         self.save(now)
+
+    def short(self) -> bool:
+        """Memory itself is short, the one thing that ending paused work gives back."""
+        return self.values["avail"] < self.lines["avail"] or self.values["swap"] >= self.lines["swap"]
 
     def mild(self, kind) -> bool:
         """Room left: pages only come back."""
@@ -1024,7 +1032,8 @@ class Guard:
             if mild:
                 return [self.slow(r) for r in sorted(us) if r not in self.held and rate[r] >= SHARE * self.last["all"]]
             busy = {r for r, u in us.items() if r not in self.held and (u[2] == "work" or rate[r] >= 0.05 * self.last["all"])}
-            return [self.stop(r, now) if us[r][2] == "work" or r in srcs and us[r][2] in ("tool", "session") else self.slow(r) for r in sorted(busy)]
+            beside = self.ep["kind"] == "files" and not self.short()      # a storm that is not theirs: a short stop, never doubled
+            return [self.stop(r, now, beside and r not in srcs) if us[r][2] == "work" or r in srcs and us[r][2] in ("tool", "session") else self.slow(r) for r in sorted(busy)]
         out = []
         for r, h in list(self.held.items()):
             if h["kind"] == "work" and WORKS.get(h["name"], (0, 0, 0, False))[3]:
@@ -1070,7 +1079,7 @@ class Guard:
         procs = self.last["procs"]
         for r, h in list(self.held.items()):
             if "left" in h:                      # waking: in a real shortage it is a unit like any other again, judged by what it makes
-                if kind and not self.mild(kind):
+                if kind and not self.mild(kind) and (kind != "files" or self.short() or r not in self.ep["clear"] and self.last["rate"].get(r, 0) >= SHARE * self.last["all"]):
                     self.send([*h.get("up", ()), *(p for g in h["left"] for p in g)], signal.SIGCONT)
                     del self.held[r]
                 continue
@@ -1093,7 +1102,7 @@ class Guard:
             self.ep["outside"] = "" if self.ep["source"] else self.others()
         elif self.ep["kind"] != "files" and not self.ep.get("unit") and sum(self.ep["owners"].values()) > 0:
             self.ep["source"], self.ep["outside"] = named(self.ep["owners"], self.exact)
-        ep = {k: v for k, v in self.ep.items() if k not in ("t0", "at", "step", "front_made", "unit", "blind")}
+        ep = {k: v for k, v in self.ep.items() if k not in ("t0", "at", "step", "front_made", "unit", "blind", "clear")}
         wrote = ep.pop("wrote")
         if ep["kind"] == "files":                # few events and a busy fseventsd: each one costs it much, not their number
             ep["events"], sums = sum(wrote.values()), self.places()
@@ -1139,12 +1148,15 @@ class Guard:
                 continue
             h["at"] = now if h["at"] is None else h["at"]
             quiet = self.calm_at is not None and now - self.calm_at >= h["for"]
-            if not quiet and now - h["at"] < (MILD_MAX_S if h.get("mild") else AGENT_MAX_S if h["kind"] in ("tool", "session") else HOLD_MAX_S):
+            stands = h["kind"] == "work" and self.ep and self.ep["kind"] == "files" and not self.short()      # and the storm goes on: it is not the one that writes
+            if not quiet and now - h["at"] < (MILD_MAX_S if h.get("mild") or stands else AGENT_MAX_S if h["kind"] in ("tool", "session") else HOLD_MAX_S):
                 continue
             procs = self.procs()
             same = {int(p) for p, cmd in h.get("who", {}).items() if procs.get(int(p), (0, ""))[1][:200] == cmd}     # never a reused pid
             if procs.get(r, (0, ""))[1][:200] == h["cmd"]:
                 same |= {p for p in {*tree(r, family(procs)), *h["pids"]} if p in procs}
+            if stands and not quiet:
+                self.ep["clear"].append(r)
             h.update(left=self.branches(r, same, procs), woke=None, on=now, up=[], nap=None)
             self.calm_at = now if quiet else self.calm_at
             log.warning("batchguard: resumed %s (pid %s): %s", h["name"], r, self.values)
@@ -1289,6 +1301,16 @@ def state_dir() -> Path:
         sys.path.insert(0, str(HERE.parent.parent))
     from core.config import STATE_DIR
     return STATE_DIR
+
+
+def ended(name, since, state=None) -> str:
+    """When the guard ended NAME after SINCE (epoch), '' when it did not: such a run did not fail, it was taken away."""
+    d = read(Path(state or state_dir()) / "batchguard.json")
+    for e in [*(d.get("episodes") or []), d.get("episode") or {}]:
+        for s in e.get("steps") or []:
+            if s.get("step") == "end" and name in (s.get("on") or []) and time.mktime(time.strptime(s["at"], "%Y-%m-%d %H:%M:%S")) >= since - 1:
+                return s["at"]
+    return ""
 
 
 _since = {}

@@ -4,6 +4,7 @@
 // Edges.rows(el, SELECTOR) a list of rows: sets --edge-top / --edge-bot, design.css "a cut row" masks by them
 // Edges.under(line, root) px below LINE that the text line, chip or card part LINE runs through still needs to be covered
 // Edges.over(line, root) the same above LINE
+// A block too tall to hide (a long card, bubble, code block, a picture) is closed at the edge with its own corners and line (lips)
 // Edges.page wires the page: its covers are the.edge in.top and in #dock (design.css "page edges")
 "use strict";
 
@@ -64,18 +65,59 @@ const Edges = (() => {
     return Math.ceil(y - line);
   }
 
+  // Tall blocks the page's edge runs through. PAD: room between a closed edge and the words inside; GAP: under the header; SLIVER: a card's rest too low to be told as one, gone whole; a picture stays to its last px.
+  const TALL = ".msg.user > .tx, .job, .tbox, .codeblk, .rich-img img, .atts img, .rich-av video, .rich-page", PAD = 8, GAP = 8, SLIVER = 48;
+  const crossing = (y, root) => [...root.querySelectorAll(TALL)].map((e) => [e, e.getBoundingClientRect()]).filter(([, r]) => r.width && r.top < y - 0.5 && r.bottom > y + 0.5);
+  const bare = (e) => e.matches("img, video, .rich-page");
+  // Where a page edge at LINE lets the page show again (COVER px past it) and the block closed there, if one is still cut.
+  function close(line, root, way) {
+    const shown = (r, y) => (way > 0 ? r.bottom - y : y - r.top), gap = way > 0 ? GAP : 0;
+    let cover = cut(line, root, way);
+    for (let n = 0; n < 4; n++) {
+      const y = line + way * cover, hit = crossing(y, root);
+      if (!hit.length) return { cover };
+      const low = hit.find(([e, r]) => !bare(e) && shown(r, y) < SLIVER);
+      if (low) { cover = Math.ceil(way * ((way > 0 ? low[1].bottom : low[1].top) - line)); cover += cut(line + way * cover, root, way); continue; }
+      const [e, r] = hit[0];
+      if (bare(e)) {   // the room under the header is given up before the picture is
+        const deep = Math.max(cover, Math.min(gap, Math.floor(shown(r, line) / 4)));
+        return { cover: deep, e, r, pad: 0, rest: shown(r, line + way * deep) };
+      }
+      const pad = PAD, from = gap + pad;
+      const deep = from + cut(line + way * from, root, way), rest = shown(r, line + way * deep);
+      if (rest < SLIVER) { cover = Math.ceil(way * ((way > 0 ? r.bottom : r.top) - line)); continue; }
+      return { cover: deep, e, r, pad, rest };
+    }
+    return { cover };
+  }
+  // The closed edge itself: a strip as wide as the block with its corners, line and ground; page ground outside the corners.
+  function lip(edge, at) {
+    let el = edge.querySelector(".lip");
+    if (!at.e) { if (el) el.remove(); return; }
+    if (!el) el = edge.appendChild(Object.assign(document.createElement("i"), { className: "lip" }));
+    const c = getComputedStyle(at.e), box = edge.getBoundingClientRect(), put = (k, v) => el.style.setProperty(k, v);
+    put("left", `${at.r.left - box.left}px`); put("width", `${at.r.width}px`);
+    put("--at", `${at.cover - at.pad}px`); put("--pad", `${at.pad}px`); put("--r", `${Math.min(parseFloat(c.borderTopLeftRadius) || 0, at.rest / 2)}px`);
+    put("--line", `${c.borderTopWidth} ${c.borderTopStyle} ${c.borderTopColor}`);
+    put("--ink", at.pad ? c.backgroundColor : "transparent");
+    put("--own", c.boxShadow === "none" ? "0 0 0 0 transparent" : c.boxShadow);
+  }
+
   // On the move the page fades out at both edges; at rest (data-rest) the line each edge cuts is covered whole. While the
   // back-to-bottom arrow shows, the band under the page is taller by its place (data-jump), so no words ever run behind it.
   function page() {
     const top = document.querySelector(".top"), dock = document.getElementById("dock"), jump = document.getElementById("to-bottom"), body = document.body;
-    const cover = (bar) => bar.appendChild(Object.assign(document.createElement("i"), { className: "edge" })), low = cover(dock);
-    cover(top);
+    const cover = (bar) => bar.appendChild(Object.assign(document.createElement("i"), { className: "edge" })), low = cover(dock), high = cover(top);
     let rest = 0;
     const settle = () => {
       const now = document.querySelector(".page:not([hidden])");
       if (!now) return;
-      top.style.setProperty("--cut", `${body.scrollTop > 4 ? under(top.getBoundingClientRect().bottom, now) : 0}px`);
-      dock.style.setProperty("--cut", `${dock.hidden ? 0 : over(low.getBoundingClientRect().top, now)}px`);
+      const none = { cover: 0 };
+      const upper = body.scrollTop > 4 && high.getClientRects().length ? close(top.getBoundingClientRect().bottom, now, 1) : none;
+      const lower = !dock.hidden && low.getClientRects().length ? close(low.getBoundingClientRect().top, now, -1) : none;
+      top.style.setProperty("--cut", `${upper.cover}px`);
+      dock.style.setProperty("--cut", `${lower.cover}px`);
+      lip(high, upper); lip(low, lower);
       [top, dock].forEach((bar) => bar.toggleAttribute("data-rest", true));
     };
     const later = () => { clearTimeout(rest); rest = setTimeout(settle, 120); };

@@ -269,6 +269,14 @@
 :root:not([data-form="phone"]) .dock > .edge { left: calc(-1 * var(--gutter)); right: calc(-1 * var(--gutter)); }
 .edge::before { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: var(--cut, 0px); background: inherit; opacity: 0; }
 .dock > .edge::before { top: auto; bottom: 100%; }
+/* a tall card, picture or bubble the edge runs through is closed there: --at = where (px past the edge), --pad = its own ground above the
+ first words, --r --line --own = its corners, line and shadow; what lies outside the corners is page ground */
+.lip { position: absolute; top: calc(100% + var(--at)); height: max(var(--r), var(--pad)); overflow: hidden; opacity: 0; }
+.dock > .edge > .lip { top: auto; bottom: calc(100% + var(--at)); }
+[data-rest] > .edge > .lip { opacity: 1; }
+.lip::before { content: ""; position: absolute; inset: 0 0 calc(-2 * var(--r) - var(--pad)); box-sizing: border-box; border: var(--line); border-radius: var(--r);
+  background: linear-gradient(var(--ink), var(--ink)) border-box 0 0 / 100% var(--pad) no-repeat; box-shadow: var(--own), 0 0 0 var(--r) var(--bg); }
+.dock > .edge > .lip::before { inset: calc(-2 * var(--r) - var(--pad)) 0 0; background-position: 0 100%; }
 /* a page nobody sees (js/shell.js): every state stands at once, so what is picked is what shows, on return and in TenthLegion.app behind another window */
 :root[data-away], :root[data-away] *, :root[data-away] *::before, :root[data-away] *::after { transition: none !important; }
 [data-rest] > .edge::before { opacity: 1; }   /* at once: a window behind another runs no transition, the cover would stay clear */

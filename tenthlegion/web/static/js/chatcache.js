@@ -71,19 +71,19 @@ const ChatCache = (() => {
     S.chatReady = true;
     S.shownAt = performance.now();   // ms from page start until the stored chat is on screen (chat-open metric)
     shown = true;
-    if (document.readyState !== "complete") settleAfterLoad();
     return true;
   }
 
-  // Loading a URL ending in #chat scrolls to the #chat element once the page has loaded, which would leave the cached
-  // list near its top: back to its end then, or to the message a reload
-  // put him back on (S.placed), unless he has touched the page since.
+  // Loading a URL ending in #chat scrolls to the #chat element once the page has loaded, which would leave a list already
+  // drawn, kept here or just answered (no kept list: 2026-12-28), near its top: back to its end then, or to the message a
+  // reload put him back on (S.placed), unless he has touched the page since.
   function settleAfterLoad() {
     let touched = false;
     const mark = () => (touched = true);
     ["pointerdown", "touchstart", "wheel", "keydown"].forEach((t) => addEventListener(t, mark, { passive: true, capture: true, once: true }));
     addEventListener("load", () => setTimeout(() => { if (!touched && S.page === "chat" && !placeBack(S.placed)) scrollChat(); }), { once: true });
   }
+  if (document.readyState !== "complete") settleAfterLoad();
 
   // A server answer is in (loadChat): the stored list is merged into it by id there, nothing to drop here.
   function fresh() { shown = false; }

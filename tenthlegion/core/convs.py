@@ -74,12 +74,42 @@ def shown_title(c):
     return t
 
 
+# What Markdown writes for the eye of a renderer only: fences, table rules, rulers, heading and quote marks.
+_MARKS = re.compile(r"```[^\n]*|(?m:^\s*\|?(?:\s*:?-{3,}:?\s*\|)+.*$)|(?m:^[ \t]*(?:[-*_][ \t]*){3,}$)|(?m:^\s{0,3}(?:#{1,6}|(?:>\s?)+)[ \t]+)")
+_ITEM = re.compile(r"(?m)^[ \t]*(?:[-*+\u2022]|\d{1,3}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?")
+_PAIRS = re.compile(r"(\*\*|~~)(?=\S)(.+?)(?<=\S)\1|(?<![\w*])\*(?=[^\s*])([^*\n]+?)(?<=[^\s*])\*(?![\w*])", re.S)
+
+
 def plain(text):
-    """A message as one line of words for a search hit: Markdown marks, table bars and rules dropped."""
-    t = re.sub(r"```\w*|(?m:^\s*\|?(?:\s*:?-{3,}:?\s*\|)+.*$)|(?m:^\s{0,3}(?:#{1,6}|>)\s+)", " ", str(text or ""))
-    t = re.sub(r"!?\[([^\]]*)\]\((?:https?:|/)[^)\s]*\)", r"\1", t)
+    """A message as one line of words for a search hit: no Markdown mark left; list items and table cells parted by a middle dot."""
+    t = _MARKS.sub(" ", str(text or ""))
+    t = re.sub(r"!?\[([^\]]*)\]\((?:<[^>\n]*>|(?:https?:|rich:|file:|/)[^)\s]*)\)", r"\1", t)
     t = re.sub(r"(?m)^\s*\|(.*)\|\s*$", lambda m: " \u00b7 ".join(c.strip() for c in m[1].split("|") if c.strip()), t)
-    return " ".join(re.sub(r"\*\*|`", "", t).split())
+    t = _PAIRS.sub(lambda m: m[2] or m[3], _ITEM.sub(" \u00b7 ", t))
+    t = " ".join(re.sub(r"\*\*|`", "", t).split())
+    t = re.sub(r"(?<=[\uff1a\u3002\uff1b\uff0c]) \u00b7 ?|(?<=[:;,.]) \u00b7(?= )|^\u00b7 | \u00b7(?= \u00b7 |$)", "", t)
+    return t
+
+
+LEAD, TAIL = 24, 80             # how much of the message stands before and after the words searched for
+
+
+def snippet(text, at, n):
+    """(the part of TEXT around TEXT[at:at+n], where the hit is in it): an ellipsis wherever it was cut, never through a Latin word or number."""
+    start, end = max(0, at - LEAD), min(len(text), at + n + TAIL)
+    word = re.compile(r"[A-Za-z0-9_'-]")
+    if start:
+        while start < at and word.match(text[start - 1]) and word.match(text[start]):
+            start += 1
+        start += len(text[start:at]) - len(text[start:at].lstrip(" .\u2026\u00b7,\uff0c\u3002\u3001;\uff1b:\uff1a"))
+    if end < len(text):
+        back = end
+        while back > at + n and word.match(text[back - 1]) and word.match(text[back]):
+            back -= 1
+        end = back if back > at + n else end    # one word longer than the room (a link): cut in it
+        end = max(at + n, len(text[:end].rstrip(" .\u2026\u00b7,\uff0c\u3001;\uff1b:\uff1a")))
+    head, tail = "\u2026" if start else "", "\u2026" if end < len(text) else ""
+    return head + text[start:end] + tail, at - start + len(head)
 
 
 def fallback_title(said, reply=""):
@@ -500,10 +530,10 @@ class Store:
                 at = text.lower().find(k)
                 if at < 0:
                     continue
-                start = max(0, at - 24)
+                shown, pos = snippet(text, at, len(k))
                 out.append({"conv": c["id"], "title": shown_title(c), "archived": bool(c.get("archived_at")),
                             "id": m.get("id"), "role": m.get("role"), "ts": m.get("ts") or "",
-                            "snippet": ("…" if start else "") + text[start:at + len(k) + 80], "at": at - start + (1 if start else 0)})
+                            "snippet": shown, "at": pos})
         out.sort(key=lambda r: r["ts"], reverse=True)
         return out[:limit]
 
