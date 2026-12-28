@@ -82,19 +82,20 @@ class Emitter:
     def delta(self, i: int, kind: str, text: str):
         self._event({"type": "content_block_delta", "index": i, "delta": {"type": f"{kind}_delta", kind: text}})
 
-    def assistant(self, blocks: list, usage=None):
+    def assistant(self, blocks: list, usage=None, parent=None):
         self.n += 1
-        self.line({"type": "assistant", "parent_tool_use_id": None,
+        self.line({"type": "assistant", "parent_tool_use_id": parent,
                    "message": {"id": f"msg_{uuid.uuid4().hex[:16]}", "role": "assistant", "model": self.model,
                                "content": blocks, "usage": usage or {}}})
 
     def text(self, text: str, usage=None):
         self.assistant([{"type": "text", "text": text}], usage)
 
-    def tool(self, tid: str, name: str, inp: dict):
-        self.assistant([{"type": "tool_use", "id": tid, "name": name, "input": inp}])
+    def tool(self, tid: str, name: str, inp: dict, parent=None):
+        """PARENT: the step of the parallel helper that made this call, None for the main agent."""
+        self.assistant([{"type": "tool_use", "id": tid, "name": name, "input": inp}], parent=parent)
 
-    def tool_result(self, tid: str, text: str, error=False, detail=None):
+    def tool_result(self, tid: str, text: str, error=False, detail=None, parent=None):
         visible = display_result(text)
         if isinstance(detail, dict):
             detail = detail.copy()
@@ -102,7 +103,7 @@ class Emitter:
                 value = detail.get(key)
                 if isinstance(value, str):
                     detail[key] = visible if value == text else display_result(value)
-        self.line({"type": "user", "parent_tool_use_id": None, "tool_use_result": detail,
+        self.line({"type": "user", "parent_tool_use_id": parent, "tool_use_result": detail,
                    "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tid,
                                                             "content": visible, "is_error": bool(error)}]}})
 

@@ -102,6 +102,7 @@ import argparse
 import atexit
 import collections
 import contextlib
+import functools
 import fcntl
 import json
 import os
@@ -823,7 +824,7 @@ def run_duty(it) -> dict:
     if it.get("kind") == "authorized":
         env["TENTHLEGION_WECHAT_DUTY"] = it["id"]
     # A step he handed to AI Legion (pending rule 16, e.g. a WeChat send) gets the MCP servers it needs; others get none.
-    mcp = toolset.flags(WORKSPACE, toolset.servers(WORKSPACE, it.get("step") or "")) if it.get("kind") == "authorized" else []
+    mcp = toolset.flags(WORKSPACE, toolset.servers(WORKSPACE, it.get("tools_for") or it.get("step") or "")) if it.get("kind") == "authorized" else []
     cmd = [os.environ.get("DISPATCH_DUTY_BIN") or claude_bin("dispatch"), "-p", pending.duty_request(it, job) + i18n.t("prompts.told.duty"), "--effort", "medium", "--model", "opus",
            "--permission-mode", "bypassPermissions", "--settings", json.dumps(settings), "--no-session-persistence",
            "--output-format", "json", "--json-schema", json.dumps(pending.DUTY_SCHEMA)] + (mcp or ["--strict-mcp-config"])

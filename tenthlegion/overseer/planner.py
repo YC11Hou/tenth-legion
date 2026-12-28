@@ -250,9 +250,9 @@ def plan(d, it, jobs, ask, facts, now) -> dict:
  without moving anything is refused once by name, then the plan is dropped until the next round."""
     used = {ledger.norm(p["method"]) for p in idle(it) if p.get("job") or p["action"] not in ("resume", "dispatch")}      # one never given out was never tried
     body, p = request(d, it, jobs, facts, now), {}
+    system = i18n.t("prompts.overseer.plan_system") + "\nOnly dispatch or resume within a listed project's purpose. If none fits, dispatch to NEW:<slug>."
     for again in ("", "refused"):
-        p = ask(i18n.t("prompts.overseer.plan_system") +
-                "\nOnly dispatch or resume within a listed project's purpose. If none fits, dispatch to NEW:<slug>.", body + ((i18n.t("prompts.overseer.plan_nowait") if groundless(d, p) else i18n.t("prompts.overseer.plan_again", method=p["method"])) if again else ""), PLAN)
+        p = ask(system, body + ((i18n.t("prompts.overseer.plan_nowait") if groundless(d, p) else i18n.t("prompts.overseer.plan_again", method=p["method"])) if again else ""), PLAN)
         if groundless(d, p):                        # nothing outside is waited for: a step to do, not a wait
             if again:
                 p.update(action="own")

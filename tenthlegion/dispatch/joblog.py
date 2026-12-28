@@ -23,13 +23,34 @@ _lock = threading.Lock()
 
 def _new() -> dict:
     return {"off": 0, "count": {}, "edited": {}, "cmds": [], "texts": [], "mail": [], "mail_named": False,
-            "writes": [], "shells": [], "tool_seen": False}
+            "writes": [], "shells": [], "tool_seen": False, "web": [], "asked": {}}
+
+
+def _answers(d, raw):
+    """Puts what a web search, a page or a refused command gave back beside it: a judge who sees only that a page was
+ opened three times sends the answer back as unproven."""
+    if not any(tid.encode() in raw for tid in d["asked"]):
+        return
+    try:
+        body = (json.loads(raw).get("message") or {}).get("content")
+    except (ValueError, AttributeError):
+        return
+    for c in body if isinstance(body, list) else []:
+        what = d["asked"].pop(c.get("tool_use_id"), None) if isinstance(c, dict) and c.get("type") == "tool_result" else None
+        if what is None:
+            continue
+        got, bad = c.get("content"), bool(c.get("is_error"))
+        text = got if isinstance(got, str) else " ".join(str(x.get("text") or "") for x in got or [] if isinstance(x, dict))
+        if what[0] != "Bash" or bad and "Blocked by AI Legion" in text:
+            d["web"] = (d["web"] + [(*what, bad, " ".join(text.split())[:600])])[-10:]
 
 
 def _fold(d, raw):
     """One line of the log into D."""
     if b"mcp__mail__" in raw:
         d["mail_named"] = True
+    if d["asked"] and b'"tool_result"' in raw:
+        _answers(d, raw)
     if b'"tool_use"' not in raw and b'"assistant"' not in raw:
         return                  # a tool's answer, up to 1 MB with a picture in it
     try:
@@ -54,6 +75,10 @@ def _fold(d, raw):
             d["writes"].append(json.dumps(inp, ensure_ascii=False))
         elif isinstance(inp.get("command"), str):
             d["shells"].append(inp["command"])
+        if name in ("WebSearch", "WebFetch", "Bash") and c.get("id"):
+            d["asked"][str(c["id"])] = (name, " ".join(str(inp.get("query") or inp.get("url") or inp.get("command") or "").split())[:160])
+            while len(d["asked"]) > 50:
+                d["asked"].pop(next(iter(d["asked"])))
         if not main:
             continue
         d["count"][name] = d["count"].get(name, 0) + 1
@@ -89,4 +114,4 @@ def read(path) -> dict:
         while len(_seen) > KEEP:
             _seen.popitem(last=False)
         return dict(d, texts=list(d["texts"]), mail=list(d["mail"]), writes=list(d["writes"]), shells=list(d["shells"]),
-                    count=dict(d["count"]), edited=list(d["edited"]))
+                    web=list(d["web"]), count=dict(d["count"]), edited=list(d["edited"]))

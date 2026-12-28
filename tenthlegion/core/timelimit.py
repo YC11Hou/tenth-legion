@@ -197,16 +197,26 @@ class Clock:
         return self.sent
 
 
+FENCE = re.compile(r"^[ \t]*```", re.M)
+
+
+def torn(text):
+    """TEXT ends inside a block to copy."""
+    return len(FENCE.findall(text or "")) % 2 == 1
+
+
 def rest(sent, reply):
-    """What of REPLY is still to be told once SENT, its beginning, went out; the whole of it when it was written anew."""
-    left = reply.strip()[len(sent):] if sent and reply.strip().startswith(sent) else reply
+    """What of REPLY is still to be told once SENT, its beginning, went out; the whole of it when it was written anew or SENT
+ broke off inside a block he copies as one."""
+    left = reply if torn(sent) else reply.strip()[len(sent):] if sent and reply.strip().startswith(sent) else reply
     left = left.strip()
+    left = "\n" + left if left.startswith("```") else left        # a block to copy opens on a line of its own
     return i18n.t("server.timelimit.more", text=left) if left else ""
 
 
 def at_line(text):
     """What goes out at the line: the complete sentences written so far, or that nothing is certain yet."""
-    return i18n.t("server.timelimit.part", text=text) if text else i18n.t("server.timelimit.nothing")
+    return i18n.t("server.timelimit.part", text=text + "\n```" * torn(text)) if text else i18n.t("server.timelimit.nothing")
 
 
 def note(q):

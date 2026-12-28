@@ -74,7 +74,7 @@ def capability_view(route, lang=None, signed=None, tested=False):
         key = "ai.lose." + name
         if route.runtime == "codex" and name in ("terminal", "search"):
             key = "ai.codex." + name
-            states[name] = "policy" if name == "search" else "unconnected"
+            states[name] = "policy"         # AI Legion keeps both off for safety; Codex itself could
         elif name == "background" and "tools" in route.caps and route.runtime in ("builtin", "acp"):
             key = "ai.foreground"
         elif route.runtime == "codex" and name == "usage":

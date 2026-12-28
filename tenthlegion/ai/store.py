@@ -175,7 +175,7 @@ def resolve(provider: str, model: str = "", own=None, secret=None) -> Route:
     credential = key(provider) if secret is None else secret
     caps = catalog.capabilities(provider, runtime)
     if provider == "codex" and program and not credential:
-        caps = caps | {"usage"}
+        caps = caps | {"usage", "search"}      # with an API key the search may run outside the gate: never shown to pass it
     return Route(provider, runtime, model or own.get("model") or spec.get("model", ""),
                  own.get("small_model") or spec.get("small_model", ""), url.rstrip("/"), program, credential, caps)
 

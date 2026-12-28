@@ -21,6 +21,7 @@ import sys
 import time
 from fnmatch import fnmatchcase
 from pathlib import Path
+from urllib.parse import urlsplit
 
 READ_ONLY = frozenset({"Read"})
 CODEX_READ = frozenset({"view_image", "update_plan", "list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource",
@@ -30,15 +31,24 @@ NO_GATE = "AI Legion's safety checks cannot run on this AI, so it may only read:
 # Codex's own parallel helpers (multi-agent tools): refused, and the model is told plainly so it stops asking again
 # (12/19-12/21: 1049 refused spawn_agent calls in 54 sessions, up to 202 in one).
 HELPER = re.compile(r"spawn_agent|wait_agent|send_input|close_agent|interrupt_agent|followup_task|list_agents|collaboration", re.I)
-# With helpers on (state "helpers", multi_agent v1 only): a new child is Claude Code's Agent call (deny rules, load gate),
-# the rest only manage children whose every own call comes back through this gate.
+# With helpers on (state "helpers"): a new child is Claude Code's Agent call (deny rules, load gate), the rest only manage
+# children whose every own call comes back through this gate. Real models of 12/28 use v2 ("collaboration" + name).
 SPAWN, MANAGE = "spawn_agent", ("wait_agent", "send_input", "close_agent", "resume_agent")
+MANAGE_V2 = ("wait_agent", "send_message", "followup_task", "interrupt_agent", "list_agents")
+SEALED = "(written by Codex in encrypted form: only the helper reads it; each of its own calls is checked here)"
+# Codex's built-in web tool (one webrun call holds several operations), under Claude Code's names.
+WEB_ASK = {"search_query": "q", "image_query": "q", "literature_search_query": "q", "finance": "ticker", "weather": "location",
+           "sports": "league", "time": "utc_offset"}
+WEB_OPEN, WEB_PLAIN = ("open", "click", "find", "screenshot"), ("response_length",)
+WEB_REF = re.compile(r"turn\d+[a-z]+\d+")          # a result of an earlier call of this conversation, already checked
 # What a dispatched or chat agent on Codex is told in place of Claude Code's Agent-tool paragraph.
 HELPERS_ON = ("Parallel subagents: when the task holds independent pieces of work (several files, documents, form sections, "
               "searches, modules, checks), do not do them one after another. Load spawn_agent with tool_search if it is not "
               "listed, then start up to 3 helpers with spawn_agent, each with a self-contained message (goal, files, what to "
               "return); keep working on your own part, then call wait_agent on them and integrate and verify their results "
-              "before your final answer, and close_agent the ones you no longer need. Their commands, edits and connector "
+              "before your final answer (then close_agent them, where that tool exists). They are the only helpers here: where a text "
+              "names other helpers or subagents of another model, spawn_agent is meant; never start another AI's program (claude, "
+              "codex) as a helper. Their commands, edits and connector "
               "calls pass the same safety checks as yours; your turn ends only after all of them have finished. Do small or "
               "strictly sequential work yourself.")
 HELPERS_OFF = (". Parallel helpers are not available in AI Legion on this AI; every such call is refused. Do not call it again: "
@@ -99,6 +109,12 @@ class Gate:
             return False
         if tool == "Bash":
             return said(words(arg[:-2] if arg.endswith(":*") else arg.rstrip("*")), words(inp.get("command") or ""))
+        if tool == "WebFetch":
+            host, want = web_host(inp.get("url")), arg[7:].strip().casefold() if arg.startswith("domain:") else ""
+            want = want[2:] if want.startswith("*.") else want
+            return not host or not want or "*" in want or host == want or host.endswith("." + want)
+        if tool == "WebSearch":
+            return True
         real = true_path(inp.get("file_path") or inp.get("notebook_path") or "", self.cwd).casefold()
         want = (arg[1:] if arg.startswith("//") else arg).casefold()
         base = want[:-3] if want.endswith("/**") else None
@@ -178,9 +194,61 @@ def patch_calls(patch: str, cwd: str) -> list:
             ("Edit", {"file_path": f["path"], "old_string": "\n".join(f["old"]), "new_string": "\n".join(f["new"])}) for f in out]
 
 
+def web_host(url) -> str:
+    """The host of a web address, "" when it is none (a reference to an earlier result, a file, a malformed address)."""
+    try:
+        parts = urlsplit(url if isinstance(url, str) else "")
+        return (parts.hostname or "").rstrip(".").casefold() if parts.scheme in ("http", "https") else ""
+    except ValueError:
+        return ""
+
+
+def web_calls(inp: dict):
+    """A webrun call as Claude Code's WebSearch / WebFetch, one per operation; None when any part of it is not understood."""
+    out = []
+    for kind, rows in inp.items():
+        if kind in WEB_PLAIN:
+            continue
+        if kind not in WEB_ASK and kind not in WEB_OPEN or not isinstance(rows, list) or not rows:
+            return None
+        for row in rows:
+            if not isinstance(row, dict):
+                return None
+            if kind in WEB_ASK:
+                asked = row.get(WEB_ASK[kind])
+                if not isinstance(asked, str) or not asked.strip():
+                    return None
+                out.append(("WebSearch", {"query": asked if kind.endswith("query") else f"{kind}: {asked}"}))
+            else:
+                ref = row.get("ref_id")
+                if not isinstance(ref, str) or not (web_host(ref) or WEB_REF.fullmatch(ref)):
+                    return None
+                out.append(("WebFetch", {"url": ref}))
+    return out or None
+
+
+def fenced_web(name: str, inp: dict) -> str:
+    """Why the agents' fence refuses this address: Codex reads pages on OpenAI's side, past the fence's own web proxy."""
+    host = web_host(inp.get("url")) if name == "WebFetch" else ""
+    if not host or not os.environ.get("TENTHLEGION_EGRESS_PROXY"):
+        return ""
+    sys.path.append(str(Path(__file__).resolve().parents[1] / "dispatch"))
+    import egress
+    ok, why = egress.decide(host, urlsplit(inp["url"]).port or (443 if inp["url"].lower().startswith("https") else 80))
+    return "" if ok else why
+
+
 def codex_name(server: str) -> str:
     """How Codex spells a connector's name in its tool names."""
     return re.sub(r"[^A-Za-z0-9_]", "_", server)
+
+
+def spawned(inp: dict) -> tuple:
+    """A new Codex helper as Claude Code's Agent call; v2 hands its task over encrypted, so only its name can be shown."""
+    told = str(inp.get("message") or "") or "\n".join(str(i.get("text") or i.get("path") or "") for i in inp.get("items") or [] if isinstance(i, dict))
+    sealed = re.fullmatch(r"gAAAA[\w=-]{40,}", told)
+    return "Agent", {"description": str(inp.get("task_name") or told)[:80], "prompt": SEALED if sealed else told,
+                     "subagent_type": "codex", **({"model": inp["model"]} if inp.get("model") else {})}
 
 
 def codex_calls(d: dict, cwd: str, servers=(), helpers=False) -> list:
@@ -188,9 +256,12 @@ def codex_calls(d: dict, cwd: str, servers=(), helpers=False) -> list:
     name, inp = d.get("tool_name") or "", d.get("tool_input")
     inp = inp if isinstance(inp, dict) else {"input": inp}
     if helpers and re.fullmatch(r"(?:multi_agent_v1)?" + SPAWN, name):
-        told = str(inp.get("message") or "") or "\n".join(str(i.get("text") or i.get("path") or "") for i in inp.get("items") or [] if isinstance(i, dict))
-        return [("Agent", {"description": told[:80], "prompt": told,
-                           "subagent_type": "codex", **({"model": inp["model"]} if inp.get("model") else {})})]
+        return [spawned(inp)]
+    v2 = re.fullmatch(r"collaboration(" + "|".join((SPAWN, *MANAGE_V2)) + ")", name) if helpers else None
+    if v2:
+        return [spawned(inp)] if v2.group(1) == SPAWN else [(v2.group(1), inp)]
+    if name == "webrun":
+        return web_calls(inp)
     if helpers and re.fullmatch(r"(?:multi_agent_v1)?(" + "|".join(MANAGE) + ")", name):
         return [(re.sub(r"^multi_agent_v1", "", name), inp)]
     if name == "apply_patch":
@@ -248,12 +319,12 @@ def codex_hook(state: Path) -> int:
             reason = "the AI Legion run this belongs to has ended"     # Codex left over after its adapter was killed
         else:
             allowed = conf.get("tools")
-            off = [n for n, _ in calls if allowed is not None and n not in allowed and n not in MANAGE]
+            off = [n for n, _ in calls if allowed is not None and n not in allowed and n not in (*MANAGE, *MANAGE_V2)]
             reason = NO_GATE.format(tool=off[0]) if off else next(
-                (w for w in (gate.before(n, i, d.get("tool_use_id") or "") for n, i in calls) if w), "")
+                (w for w in (fenced_web(n, i) or gate.before(n, i, d.get("tool_use_id") or "") for n, i in calls) if w), "")
         if event == "PreToolUse":
             record(Path(conf["record"]), {"at": time.time(), "tool": d.get("tool_name"), "input": d.get("tool_input"),
-                                          "id": d.get("tool_use_id"), "denied": reason})
+                                          "id": d.get("tool_use_id"), "agent": d.get("agent_id"), "denied": reason})
     except Exception as e:                      # noqa: BLE001 (fail closed)
         reason = f"the safety gate failed ({type(e).__name__})"
     if event == "PreToolUse" and reason:

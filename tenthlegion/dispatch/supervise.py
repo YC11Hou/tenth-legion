@@ -101,6 +101,7 @@ import testskip
 import sys
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
+import ai                                             # noqa: E402
 from core import i18n, owner, rich, tokens  # noqa: E402 interface language (core/i18n.py), token use (core/tokens.py)
 from core.home import desk  # noqa: E402
 
@@ -478,13 +479,16 @@ def _tools(log: Path, limit=40) -> str:
     try:
         d = joblog.read(log)
     except OSError:
-        d = {"edited": [], "cmds": [], "count": {}}
+        d = {"edited": [], "cmds": [], "count": {}, "web": []}
     edited, cmds, count = d["edited"], d["cmds"], d["count"]
     out = [i18n.t("prompts.supervise.tool_counts") + (", ".join(f"{k}×{v}" for k, v in count.items()) or i18n.t("prompts.supervise.none"))]
     if edited:
         out.append(i18n.t("prompts.supervise.edited") + "\n".join(edited[-limit:]))
     if cmds:
         out.append(i18n.t("prompts.supervise.recent_cmds") + "\n".join(cmds[-15:]))
+    if d["web"]:
+        out.append(i18n.t("prompts.supervise.web_and_refused") + "\n".join(
+            f"{name}({what}) -> {i18n.t('prompts.supervise.refused') if bad else ''}{text}" for name, what, bad, text in d["web"]))
     return "\n".join(out)
 
 
@@ -518,6 +522,17 @@ def evidence(job, final_text, log: Path, pending, files=()) -> str:
     return "\n\n".join(out)
 
 
+CLAUDE_FAN = re.compile(r"with Opus subagents\s+\(Agent tool, model opus, up to 3\)")
+
+
+def verdict_system(job) -> str:
+    """The judge's rules in the terms of the AI that runs JOB: Codex told to use Claude Code's Agent tool with Opus
+ started `claude -p` by itself to obey."""
+    if ai.runtime_of("dispatch", job.get("resume")) != "codex":
+        return VERDICT_SYSTEM
+    return CLAUDE_FAN.sub("with its own parallel helpers (spawn_agent, up to 3)", VERDICT_SYSTEM) + i18n.t("prompts.supervise.codex_agent")
+
+
 def check(job, final_text, log: Path, claude, can_wait=True, transcript=None, since=None) -> dict:
     """Verdict on the turn the main agent ended at SINCE: {verdict: wait | done | continue | need_user | unchecked,...}."""
     base = (job.get("supervise") or {}).get("base") or {}
@@ -533,7 +548,7 @@ def check(job, final_text, log: Path, claude, can_wait=True, transcript=None, si
         [r for r in sup.get("rounds") or [] if r.get("verdict") == "continue"], 1)) or i18n.t("prompts.supervise.no_rounds")
     request = (i18n.t("prompts.supervise.request", crit=crit, project=job['project'], prompt=job['prompt'][:6000], fu=fu, rounds=rounds, req_text=req_text(job) or i18n.t("prompts.supervise.no_reqs"), evidence=evidence(job, final_text, log, pending, files)))
     try:
-        out = _ask(claude, VERDICT_SYSTEM, request, VERDICT_SCHEMA)
+        out = _ask(claude, verdict_system(job), request, VERDICT_SCHEMA)
     except Exception as e:                       # noqa: BLE001
         return {"verdict": "unchecked", "why": i18n.t("prompts.supervise.check_err", e=e)[:300], "at": time.time()}
     held = still_going(job, out, request, claude, path, since) if can_wait else None

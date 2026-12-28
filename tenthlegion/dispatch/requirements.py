@@ -111,6 +111,11 @@ def _read_json(path, default):
         return default
 
 
+def by_loop(r) -> bool:
+    """The learning loop wrote or changed rule R; one a session wrote and the loop only tied to his words does not count."""
+    return any(h.get("what") != "adopted" for h in r.get("history") or [])
+
+
 def rules() -> list:
     """Kind rules (base) and library rules (added from corrections): {id, kinds, keywords, rule, source}."""
     out = []
@@ -118,7 +123,7 @@ def rules() -> list:
         if r.get("status", "active") == "active" and r.get("rule"):
             out.append({"id": r["id"], "kinds": list(r.get("kinds") or []), "keywords": list(r.get("keywords") or []),
                         "rule": r["rule"], "source": owner.fill(r.get("source", "")), "scope": r.get("scope") or {},
-                        "learned": bool(r.get("history"))})
+                        "learned": by_loop(r)})
     return out
 
 

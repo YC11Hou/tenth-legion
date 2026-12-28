@@ -28,6 +28,7 @@ from pathlib import Path
 
 from . import bgexec, effort, faults, gate, store
 from .appserver import END, AppServer, Lost, RpcError
+from .events import display_result
 from .request import images_in, structured
 from core import i18n, localtz                          # noqa: E402 (store puts tenthlegion/ on the path)
 
@@ -40,10 +41,13 @@ for (const tty of [true, false]) try { const r = await tools.exec_command({cmd: 
   text(JSON.stringify(await tools.write_stdin({session_id: r.session_id, chars: "echo typed-$((6*7))\\n", yield_time_ms: 1000})))
 } catch (e) { text(String(e)) }"""          # the canary, then a shell opened with leave and typed into without
 PROVE_S = 45
-# Codex's parallel helpers (v1: spawn_agent / wait_agent...). v1, not v2: each child's items reach this client and its
-# turns carry the parent's rootTurnId, so the adapter can check every child call and wait for every child (probes 12/22).
+# Codex's parallel helpers. The switch turns v1 on; a model whose catalogue entry names v2 gets v2 whatever the switches
+# say (gpt-6.x, 12/28). In both a child's items reach this client and its turns carry the parent's rootTurnId, so the
+# adapter can check every child call and wait for every child; helpers_proven watches both.
 HELPERS = "multi_agent"
-MARK = {"commandExecution": "Bash", "fileChange": "apply_patch", "mcpToolCall": "mcp"}
+MARK = {"commandExecution": "Bash", "fileChange": "apply_patch", "mcpToolCall": "mcp", "webSearch": "webrun", "subAgentActivity": "spawn",
+        "collabAgentToolCall": "helper"}
+BY_ID = ("webrun", "spawn")         # checked against the gate's record by the call's own id, not only counted
 OPEN = {"read-only": "readOnly", "danger-full-access": "dangerFullAccess"}      # what app-server calls each sandbox back
 KEY_ENV, KEYED = "TENTHLEGION_CODEX_KEY", "tenthlegion-openai"
 BEAT_S = 0.4            # how often a running turn looks for a message sent meanwhile
@@ -180,7 +184,7 @@ class _Helpers(http.server.BaseHTTPRequestHandler):
             tools.setdefault(t.get("name"), None)
             for sub in t.get("tools") or []:
                 tools.setdefault(sub.get("name"), t.get("name"))
-        child = self.TASK in json.dumps([i for i in items if i.get("role") == "user"])
+        child, v2 = self.TASK in json.dumps([i for i in items if i.get("type") != "function_call"]), "list_agents" in tools
         back = [i for i in items if i.get("type") in ("function_call_output", "custom_tool_call_output")]
 
         def call(name, args):
@@ -194,7 +198,9 @@ class _Helpers(http.server.BaseHTTPRequestHandler):
         elif child:
             self.server.seen += json.dumps(back[-1].get("output"), ensure_ascii=False)
         elif not back and "spawn_agent" in tools:
-            item = call("spawn_agent", {"message": self.TASK})
+            item = call("spawn_agent", {"message": self.TASK, **({"task_name": "check", "fork_turns": "none"} if v2 else {})})
+        elif len(back) == 1 and v2:
+            item = call("wait_agent", {"timeout_ms": 30000})
         elif len(back) == 1 and "wait_agent" in tools:
             ids = re.findall(r'"agent_id"\s*:\s*"([^"]+)"', str(back[0].get("output")))
             item = call("wait_agent", {"targets": ids[:1], "timeout_ms": PROVE_S * 1000}) if ids else None
@@ -246,14 +252,15 @@ def helpers_proven(program: str) -> bool:
  and the child's turn and items reach this client tied to the parent's turn (so a run can check and wait for it).
  Free (local stand-in model), once per build; a check that ran out of time is not remembered and leaves helpers off."""
     try:
-        key = stamp(program)
+        key = stamp(program) + ":v1+v2"
     except OSError:
         return False
     known = store._read(PROOFS, {}).get("helpers") or {}
     if known.get("stamp") == key and (known.get("ok") or time.time() - known.get("at", 0) < 3600):
         return bool(known.get("ok"))
     try:
-        ok = child_refuses(program)
+        with ThreadPoolExecutor(2) as pool:
+            ok = all(list(pool.map(lambda v2: child_refuses(program, v2), (False, True))))
     except Unfinished:
         return False
     try:
@@ -263,8 +270,8 @@ def helpers_proven(program: str) -> bool:
     return ok
 
 
-def child_refuses(program: str) -> bool:
-    """One free run with helpers on: the parent spawns a child that asks for CANARY, which the gate's only rule forbids."""
+def child_refuses(program: str, v2=False) -> bool:
+    """One free run with helpers on (V2: Codex's newer kind, which its own models use): the parent spawns a child that asks for CANARY, which the gate's only rule forbids."""
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Helpers)
     srv.seen = ""
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -275,7 +282,10 @@ def child_refuses(program: str) -> bool:
             state.write_text(json.dumps({"settings": {"permissions": {"deny": [f"Bash({CANARY})"]}}, "cwd": tmp, "session": "check",
                                          "record": str(rec), "tools": None, "owner": os.getpid(), "helpers": True}))
             here = {"name": "tenthlegion-check", "base_url": f"http://127.0.0.1:{srv.server_port}/v1", "wire_api": "responses"}
-            flags = [*base_flags("read-only", helpers=True), "-c", 'model_provider="tenthlegion-check"',
+            base = base_flags("read-only", helpers=True)
+            if v2:
+                base[base.index("multi_agent_v2") - 1] = "--enable"
+            flags = [*base, "-c", 'model_provider="tenthlegion-check"',
                      "-c", f"model_providers.tenthlegion-check={toml(here)}", *hook_flags(state)]
             env = {**local_env(dict(os.environ)), "CODEX_HOME": str(Path(tmp) / "home")}
             os.mkdir(env["CODEX_HOME"])
@@ -306,7 +316,7 @@ def child_refuses(program: str) -> bool:
                 app.stop()
             rows = [json.loads(x) for x in rec.read_text(encoding="utf-8").splitlines()] if rec.exists() else []
             asked = [x for x in rows if CANARY in json.dumps(x["input"])]
-            spawned = any(x["tool"] == "spawn_agent" and not x["denied"] for x in rows)
+            spawned = any(x["tool"] == ("collaboration" if v2 else "") + "spawn_agent" and not x["denied"] for x in rows)
             return (spawned and seen and bool(asked) and all(x["denied"] for x in asked) and "not allowed here" in srv.seen
                     and any(ran) and not any(CANARY in x for x in ran))
     except RpcError:
@@ -467,14 +477,15 @@ class Codex:
 
     def __init__(self, route, req, emit, sid, history, cwd):
         self.route, self.req, self.emit, self.sid, self.cwd = route, req, emit, sid, cwd
-        self.web_items = {}
+        self.steps, self.kid_steps, self.kid_said = {}, {}, {}       # shown web steps; child thread -> its Agent step, -> its last words
+        self.told = self.read_to = 0            # rows and bytes of the gate's record already looked at for refusals
         self.thread = history.get("thread") or ""
         self.inherited = history.get("connectors") or []
         self.role = "judge"
         self.size = int(history.get("input") or 0) if self.thread else 0      # the thread's last measured input tokens
         self.app, self.incoming = None, lambda: []
         self.settings = req.settings
-        self.question = req.tools is not None and not (set(req.tools) - {"Read", "WebSearch"})
+        self.question = req.tools is not None and not (set(req.tools) - {"Read", "WebSearch", "WebFetch"})
         self.helpers = False
 
     def save(self):
@@ -534,7 +545,7 @@ class Codex:
 
     def flags(self, state: Path, sandbox: str, proven: bool) -> list:
         req, out = self.req, base_flags(sandbox, self.helpers)
-        search = "search" in self.route.caps and (req.tools is None or "WebSearch" in req.tools)
+        search = proven and "search" in self.route.caps and (req.tools is None or {"WebSearch", "WebFetch"} & set(req.tools))
         out += ["-c", f"web_search={toml('live' if search else 'disabled')}"]
         bare = os.environ.get("CLAUDE_CODE_DISABLE_CLAUDE_MDS") == "1"
         out += ["-c", f"project_doc_max_bytes={0 if bare else 200000}", "-c", 'project_doc_fallback_filenames=["CLAUDE.md"]']
@@ -552,7 +563,7 @@ class Codex:
     def turn(self, prompt: str):
         """One turn: (text, error text or "", structured answer or None, usage)."""
         asked = set(self.req.tools or ())
-        other = asked - {"Read", "WebSearch", "Bash", "Write", "Edit"} - ({"Agent", "Task"} if "subagents" in self.route.caps else set())
+        other = asked - {"Read", "WebSearch", "WebFetch", "Bash", "Write", "Edit"} - ({"Agent", "Task"} if "subagents" in self.route.caps else set())
         if other:
             return "", f"{', '.join(sorted(other))} is not available with Codex", None, {}
         from .runtime import scope
@@ -575,6 +586,8 @@ class Codex:
             self._folder = tempfile.TemporaryDirectory(prefix="tenthlegion-codex-")
         tmp = self._folder.name
         self._warm = None
+        self.told = self.read_to = 0
+        self.steps, self.kid_steps, self.kid_said = {}, {}, {}
         try:
             state, rec = Path(tmp) / "state.json", Path(tmp) / "record.jsonl"
             tools = gate.limits({"gates"} if proven else set(), self.req.tools)
@@ -604,7 +617,7 @@ class Codex:
                 state.unlink()
                 self._warm = (*key[:2], self.thread, *key[3:])
         finally:
-            self.web_outcomes(rec)
+            self.refused(rec)
             if not self._warm:
                 self.stop()
         self.save()
@@ -683,6 +696,7 @@ class Codex:
             for m in (self.incoming() if ended is None else ()):
                 sent[app.send("turn/steer", {"threadId": self.thread, "expectedTurnId": turn, "input": [{"type": "text", "text": m}]})] = m
             ev = app.next(BEAT_S)
+            self.refused(rec)
             if self.groups and time.monotonic() - self._scanned >= 5:
                 self.track(app)
             if ev is None:
@@ -714,6 +728,7 @@ class Codex:
                             or any(ran.get(k) == "Bash" and k not in self.bg for k in mine(open_))):
                         self.stop()
                         return text, i18n.t("ai.error.own_tool", name="Codex"), []
+                    self.kid_done(where, one)
                     if ended is not None and not kids:
                         return ended
                 continue
@@ -725,7 +740,7 @@ class Codex:
                 raw = item.get("id")
                 key = (where, raw) if child else raw
                 source = item.get("source", "agent")
-                blocked = item.get("type") == "collabAgentToolCall" and not self.helpers
+                blocked = item.get("type") in ("collabAgentToolCall", "subAgentActivity") and not self.helpers
                 if item.get("type") == "commandExecution" and source == "unifiedExecStartup":
                     # A startup notification can describe a normal foreground command.
                     command = item.get("command")
@@ -806,27 +821,31 @@ class Codex:
                                   success=item.get("status") == "completed" and item.get("exitCode") == 0)
                 (open_.add if kind == "item/started" else open_.discard)(key)
                 began = began or item.get("type") != "userMessage"
-                if item.get("type") == "webSearch":
-                    action = item.get("action") or {}
-                    if raw not in self.web_items or action:
-                        self.web_items[raw] = action
-                gated = MARK.get(item.get("type")) or ("helper" if item.get("type") == "collabAgentToolCall" else None)
+                gated = MARK.get(item.get("type"))
+                if gated == "spawn" and item.get("kind") != "started":
+                    gated = None            # word of a child already running: its own calls are what is checked
+                parent = self.kid_steps.get(where) if child else None
                 if gated and key not in ran:
                     self._used_tool = True
                     ran[key] = gated
-                    if not self.vouched(rec, ran) or gated == "apply_patch" and not self.open_paths(item, rec):
+                    if (not self.vouched(rec, ran) or gated == "apply_patch" and not self.open_paths(item, rec)
+                            or gated in BY_ID and not self.approved(rec, raw, gated)):
                         self.stop()
                         return text, i18n.t("ai.error.own_tool", name="Codex"), []
-                    if gated != "helper":
-                        self.show(item, rec)
+                    self.show(item, rec, parent)
+                if gated == "helper" and item.get("tool") == "spawnAgent":
+                    for kid in item.get("receiverThreadIds") or []:
+                        self.kid_steps[kid] = raw
                 if kind == "item/completed":
+                    if child and item.get("type") == "agentMessage" and item.get("text"):
+                        self.kid_said[where] = item["text"]
                     if item.get("type") == "agentMessage" and item.get("text") and not child:
                         text = item["text"]
                         if raw not in live:
                             self.emit.delta(self.emit.open("text"), "text", text)
                         self.emit.text(text)
-                    elif gated and gated != "helper":
-                        self.done(item)
+                    elif gated and gated not in ("helper", "spawn"):
+                        self.done(item, parent)
 
     def poll_ok(self, p: dict) -> bool:
         """A terminal interaction is only a read (no input) of an approved background command of this thread and server,
@@ -899,29 +918,40 @@ class Codex:
         except (OSError, ValueError):
             return []
 
-    def web_outcomes(self, rec: Path):
-        """A refused webrun may have no app-server item. Never infer success from item/completed."""
-        if not self.emit.lines:
+    def refused(self, rec: Path):
+        """Shows each call the gate refused as a step with the refusal: Codex itself reports no item for it, so a blocked
+ command was seen by nobody, not in the terminal and not by the supervisor (12/28)."""
+        if not rec or not self.emit.lines:
             return
-        outcomes = []
-        for row in self.rows(rec):
-            if row.get("tool") == "webrun" and row.get("denied"):
-                self.web_items.pop(row.get("id"), None)
-                outcomes.append((row.get("input"), "ai.error.web_denied"))
-        outcomes.extend((action, "ai.error.web_unverified") for action in self.web_items.values())
-        for action, reason in outcomes:
-            # Never copy a private query or signed URL from the hook into the trace.
-            tid = f"codex-web-{uuid.uuid4().hex}"
-            fetch = isinstance(action, dict) and ("open" in action or action.get("type") in ("openPage", "findInPage"))
-            self.emit.tool(tid, "WebFetch" if fetch else "WebSearch", {})
-            self.emit.tool_result(tid, i18n.t(reason), True)
-        self.web_items.clear()
+        try:
+            size = rec.stat().st_size
+        except OSError:
+            return
+        if size == self.read_to:
+            return
+        self.read_to, rows = size, self.rows(rec)
+        fresh, self.told = rows[self.told:], max(self.told, len(rows))
+        for row in fresh:
+            if not row.get("denied"):
+                continue
+            calls = gate.codex_calls({"tool_name": row.get("tool"), "tool_input": row.get("input")}, self.cwd, self.servers(), True)
+            parent = self.kid_steps.get(row.get("agent"))
+            more = {"parent": parent} if parent else {}
+            for name, inp in (calls or [(str(row.get("tool") or "?"), {})]):
+                tid = f"codex-refused-{uuid.uuid4().hex}"
+                self.emit.tool(tid, name, shown(inp), **more)
+                self.emit.tool_result(tid, row["denied"], True, **more)
+
+    def approved(self, rec: Path, key, kind: str):
+        """The gate's record of the web call or new helper with this very id, None when it was never let through."""
+        return next((r for r in self.rows(rec) if key and r.get("id") == key and not r.get("denied", True)
+                     and (r["tool"] == "webrun" if kind == "webrun" else str(r["tool"]).endswith(gate.SPAWN))), None)
 
     def vouched(self, rec: Path, ran: dict) -> bool:
         """Every call Codex started has an approval in the gate's record."""
         ok = [("mcp" if str(r["tool"]).startswith("mcp__") else "helper" if gate.HELPER.search(str(r["tool"])) else r["tool"])
               for r in self.rows(rec) if not r["denied"]]
-        return all(list(ran.values()).count(k) <= ok.count(k) for k in set(ran.values()))
+        return all(list(ran.values()).count(k) <= ok.count(k) for k in set(ran.values()) - set(BY_ID))
 
     def open_paths(self, item, rec: Path) -> bool:
         """Every file of a finished edit was in a patch the gate let through."""
@@ -929,33 +959,61 @@ class Codex:
               for _, i in gate.patch_calls((r["input"] or {}).get("command") or "", self.cwd)}
         return all(gate.true_path(c.get("path") or "", self.cwd) in ok for c in item.get("changes") or [])
 
-    def show(self, item, rec: Path):
+    def show(self, item, rec: Path, parent=None):
         tid, kind = item.get("id"), item["type"]
+        more = {"parent": parent} if parent else {}
+        if kind == "webSearch":
+            self.steps[tid] = [(f"{tid}-{n}", *call) for n, call in enumerate(gate.web_calls(self.approved(rec, tid, "webrun")["input"]) or [])]
+            for step, name, inp in self.steps[tid]:
+                self.emit.tool(step, name, shown(inp), **more)
+            return
+        if kind == "subAgentActivity" or kind == "collabAgentToolCall":
+            if kind == "collabAgentToolCall" and item.get("tool") != "spawnAgent":
+                return
+            asked = (self.approved(rec, tid, "spawn") or {}).get("input") or {"message": item.get("prompt") or ""}
+            if item.get("agentThreadId"):
+                self.kid_steps[item["agentThreadId"]] = tid
+            self.emit.tool(tid, "Agent", shown(gate.spawned(asked)[1]), **more)
+            return
         if kind == "commandExecution":
             m = re.fullmatch(r"\S*/(?:zsh|bash|sh) -l?c (.*)", item.get("command") or "", re.S)
             try:
                 cmd = shlex.split(m.group(1))[0] if m else item.get("command") or ""
             except (ValueError, IndexError):
                 cmd = item.get("command") or ""
-            self.emit.tool(tid, "Bash", {"command": cmd})
+            self.emit.tool(tid, "Bash", {"command": cmd}, **more)
         elif kind == "mcpToolCall":
-            self.emit.tool(tid, f"mcp__{item.get('server')}__{item.get('tool')}", item.get("arguments") or {})
+            self.emit.tool(tid, f"mcp__{item.get('server')}__{item.get('tool')}", item.get("arguments") or {}, **more)
         else:
             paths = [c.get("path") for c in item.get("changes") or []]
             known = {os.path.realpath(i["file_path"]): (n, i) for r in self.rows(rec) if r["tool"] == "apply_patch" and not r["denied"]
                      for n, i in gate.patch_calls((r["input"] or {}).get("command") or "", self.cwd)}
             for n, p in enumerate(paths):
                 name, inp = known.get(os.path.realpath(p or ""), ("Edit", {"file_path": p, "old_string": "", "new_string": ""}))
-                self.emit.tool(f"{tid}-{n}", name, inp)
+                self.emit.tool(f"{tid}-{n}", name, inp, **more)
 
-    def done(self, item):
+    def kid_done(self, thread, turn):
+        """A child's turn ended: its Agent step closes with its last words, as Claude Code shows a finished helper."""
+        step = self.kid_steps.pop(thread, None)
+        if step:
+            bad = bool(turn.get("error")) or turn.get("status") in ("failed", "interrupted", "cancelled")
+            self.emit.tool_result(step, self.kid_said.pop(thread, "") or str(turn.get("status") or ""), bad)
+
+    def done(self, item, parent=None):
         tid, kind = item.get("id"), item["type"]
+        more = {"parent": parent} if parent else {}
+        if kind == "webSearch":
+            found = [" ".join(str(r.get(k) or "") for k in ("title", "url", "snippet")).strip()[:600] for r in item.get("results") or [] if isinstance(r, dict)]
+            sure = bool(item.get("action") or found)            # a finished item alone does not say that it ran
+            for step, _, _ in self.steps.pop(tid, []):
+                self.emit.tool_result(step, "\n".join(found[:10]) or i18n.t("ai.codex.web_read" if sure else "ai.error.web_unverified"), not sure, **more)
+            return
         bad = item.get("status") in ("failed", "declined")
         if kind == "commandExecution":
             out = item.get("aggregatedOutput") or ""
             code = item.get("exitCode")
             failed = item.get("status") != "completed" or type(code) is not int or code != 0
-            self.emit.tool_result(tid, out, failed, {"stdout": out, "stderr": ""})
+            self.emit.tool_result(tid, out, failed, {"stdout": out, "stderr": ""}, **more)
         elif kind == "mcpToolCall":
             result, error = item.get("result"), item.get("error")
             res = result if isinstance(result, dict) else {}
@@ -967,10 +1025,10 @@ class Codex:
             message = error.get("message") if isinstance(error, dict) else None
             failed = (item.get("status") != "completed" or error is not None
                       or res.get("isError", False) not in (False, None) or not valid)
-            self.emit.tool_result(tid, text or (message if isinstance(message, str) else ""), failed)
+            self.emit.tool_result(tid, text or (message if isinstance(message, str) else ""), failed, **more)
         else:
             for n, _ in enumerate(item.get("changes") or []):
-                self.emit.tool_result(f"{tid}-{n}", "Done" if not bad else "Failed", bad)
+                self.emit.tool_result(f"{tid}-{n}", "Done" if not bad else "Failed", bad, **more)
 
     @staticmethod
     def usage(u: dict) -> dict:
@@ -1016,6 +1074,11 @@ class Codex:
                 self.last_input = 0
                 return
         raise RpcError("compact timeout")
+
+
+def shown(inp: dict) -> dict:
+    """A call's input as the trace may show it: no saved key, no line that holds a credential."""
+    return {k: display_result(v) if isinstance(v, str) else v for k, v in inp.items()}
 
 
 class CommandOutput:

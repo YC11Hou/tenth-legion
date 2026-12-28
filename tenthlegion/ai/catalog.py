@@ -25,8 +25,8 @@ CAPABILITIES = {
 _FULL = frozenset(CAPABILITIES)
 RUNTIMES = {
     "claude-code": _FULL,
-    # Codex exposes webrun, but AI Legion's PreToolUse gate rejects it even for a read-only open.
-    # Parallel helpers: Codex's own (multi_agent v1), each child's calls behind the same gate, the turn waiting for them.
+    # Web search (webrun, behind the gate) is added by store.resolve for a ChatGPT sign-in, the only way it was proven.
+    # Parallel helpers: Codex's own (v1 or v2, the model decides), each child's calls behind the same gate, the turn waiting for them.
     "codex": frozenset({"tools", "gates", "resume", "stream", "steer", "mcp", "images", "background", "subagents"}),
     "builtin": frozenset({"tools", "gates", "resume", "stream", "steer", "mcp"}),
     "acp": frozenset({"tools", "gates", "resume", "stream", "mcp"}),     # connectors only behind the gated tenthlegion connector (acp.py)
