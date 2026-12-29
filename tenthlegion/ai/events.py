@@ -18,6 +18,14 @@ _PRIVATE_BLOCKS = frozenset(("thinking", "redacted_thinking", "reasoning", "thin
                              "reasoning_delta", "signature_delta"))
 
 
+SUMMARY = "tenthlegion_summary"
+
+
+def _private(block):
+    """A thought is shown only when AI Legion's own adapter marked it as the summary the provider writes for the reader."""
+    return isinstance(block, dict) and block.get("type") in _PRIVATE_BLOCKS and block.get(SUMMARY) is not True
+
+
 def public_event(data):
     """Remove provider-private blocks from a public copy, never from the CLI's resume history."""
     if not isinstance(data, dict):
@@ -25,13 +33,12 @@ def public_event(data):
     event = data.get("event")
     if isinstance(event, dict):
         for key in ("content_block", "delta"):
-            block = event.get(key)
-            if isinstance(block, dict) and block.get("type") in _PRIVATE_BLOCKS:
+            if _private(event.get(key)):
                 return None
     message = data.get("message")
     content = message.get("content") if isinstance(message, dict) else None
     if isinstance(content, list):
-        kept = [b for b in content if not isinstance(b, dict) or b.get("type") not in _PRIVATE_BLOCKS]
+        kept = [b for b in content if not _private(b)]
         if len(kept) != len(content):
             return {**data, "message": {**message, "content": kept}}
     return data
@@ -88,8 +95,12 @@ class Emitter:
                    "message": {"id": f"msg_{uuid.uuid4().hex[:16]}", "role": "assistant", "model": self.model,
                                "content": blocks, "usage": usage or {}}})
 
-    def text(self, text: str, usage=None):
-        self.assistant([{"type": "text", "text": text}], usage)
+    def text(self, text: str, usage=None, parent=None):
+        self.assistant([{"type": "text", "text": text}], usage, parent)
+
+    def summary(self, text: str, parent=None):
+        """The provider's own summary of its reasoning, written to be read; the reasoning itself never comes here."""
+        self.assistant([{"type": "thinking", "thinking": display_result(text), SUMMARY: True}], parent=parent)
 
     def tool(self, tid: str, name: str, inp: dict, parent=None):
         """PARENT: the step of the parallel helper that made this call, None for the main agent."""

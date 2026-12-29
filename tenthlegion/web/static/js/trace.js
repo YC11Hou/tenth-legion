@@ -91,26 +91,26 @@ const Trace = (() => {
     TodoWrite: "ui.trace.toolTodoWrite", Skill: "ui.trace.toolSkill", ToolSearch: "ui.trace.toolToolSearch", "Task Output": "ui.trace.toolTaskOutput",
     TaskOutput: "ui.trace.toolTaskOutput2", BashOutput: "ui.trace.toolBashOutput", "Kill Shell": "ui.trace.toolKillShell", KillShell: "ui.trace.toolKillShell2" };
   // ⎿ texts arrive in Claude Code's English; only a Chinese interface rewrites them (the English one shows them as they are).
-  const ZH_OUT = [[/^(\d+) lines?$/, "ui.trace.outLines"], [/^Read (\d+) lines?$/, "ui.trace.outReadLines"], [/^\(No content\)$/, "ui.trace.outNoContent"], [/^Read image$/, "ui.trace.outReadImage"],
+  const ZH_OUT = [[/^(\d+) lines?$/, "ui.trace.outLines"], [/^(\d+) results?$/, "ui.trace.outResults"], [/^Read (\d+) lines?$/, "ui.trace.outReadLines"], [/^\(No content\)$/, "ui.trace.outNoContent"], [/^Read image$/, "ui.trace.outReadImage"],
     [/^Read file$/, "ui.trace.outReadFile"], [/^Wrote (\d+) lines? to .*$/s, "ui.trace.outWrote"], [/^Done$/, "ui.trace.outDone"], [/^Found (\d+) files?$/, "ui.trace.outFound"],
-    [/^Done \((\d+) tool uses?\)$/, "ui.trace.outDoneSteps"], [/^Interrupted( by user)?$/, "ui.trace.outInterrupted"], [/^Error$/, "ui.trace.outError"], [/^Error: (.*)$/s, "ui.trace.outErrorWhy"], [/^Running in background$/, "ui.trace.outBackground"]];
+    [/^Done \((\d+) tool uses?\)$/, "ui.trace.outDoneSteps"], [/^Done \((\d+) tool uses? · (.*)\)$/, "ui.trace.outDoneIn"], [/^Interrupted( by user)?$/, "ui.trace.outInterrupted"], [/^Error$/, "ui.trace.outError"], [/^Error: (.*)$/s, "ui.trace.outErrorWhy"], [/^Running in background$/, "ui.trace.outBackground"]];
   const zhOut = () => !window.I18N || window.I18N.lang !== "en";
   function zh(v) {
     let { label, arg, out } = v, m;
     label = (ZH_TOOL[label] && t(ZH_TOOL[label])) || label.replace(/^(\S+) - (\S+) \(MCP\)$/, "$1 · $2").replace(/^mcp__([^_]+)__(.+)$/, "$1 · $2");
     if (!zhOut()) { /* English interface: Claude Code's own ⎿ text */ }
     else if ((m = /^Updated .* with (.*)$/s.exec(out))) out = m[1].replace(/(\d+) additions?/, (_, n) => t("ui.trace.outAdded", { n })).replace(/(\d+) removals?/, (_, n) => t("ui.trace.outRemoved", { n })).replace(" and ", " · ");
-    else { const hit = ZH_OUT.find(([re]) => re.test(out)); if (hit) out = out.replace(hit[0], (_, n) => t(hit[1], { n })); }
+    else { const hit = ZH_OUT.find(([re]) => re.test(out)); if (hit) out = out.replace(hit[0], (_, n, d) => t(hit[1], { n, d })); }
     if (zhOut() && (m = /^pattern: (".*?")(?:, path: "(.*)")?$/s.exec(arg))) arg = m[2] ? t("ui.trace.argWhere", { what: m[1], where: m[2] }) : m[1];
     return { label, arg: arg === label ? "" : arg, out };   // a word with a duplicated parenthesized echo says it once
   }
 
   // The ⎿ line as Claude Code prints it: a command shows its first output lines, then "… +N lines".
   function outcome(s, out) {
-    const m = new RegExp(`^(\\d+) (?:${OLD.lineUnit || "(?!)"}|lines?)$`).exec(out);
+    const found = /^(\d+) results?$/.exec(s.out || ""), m = found || new RegExp(`^(\\d+) (?:${OLD.lineUnit || "(?!)"}|lines?)$`).exec(out);
     if (!s.pre || s.state === "err" || !m) return `<div class="out" title="${esc(out)}"><span class="el">⎿</span>${esc(out)}</div>`;
     const shown = s.pre.split("\n"), total = +m[1];
-    const more = total > shown.length ? `<span class="more">${t("ui.trace.moreLines", { n: total - shown.length })}</span>` : "";
+    const more = total > shown.length ? `<span class="more">${t(found ? "ui.trace.moreResults" : "ui.trace.moreLines", { n: total - shown.length })}</span>` : "";
     return `<div class="out pre"><span class="el">⎿</span><span class="ln">${shown.map((x) => `<span>${esc(x) || " "}</span>`).join("")}${more}</span></div>`;
   }
 
@@ -165,7 +165,7 @@ const Trace = (() => {
         const sub = k.length ? `<ol class="steps nested sub">${gone ? `<li class="st more"><i class="dot"></i><div class="body"><span class="lb">+${goneCalls ? t(goneCalls === 1 ? "ui.trace.moreCallOne" : "ui.trace.moreCalls", { n: goneCalls }) : t(gone === 1 ? "ui.trace.moreStepOne" : "ui.trace.moreSteps", { n: gone })}</span></div></li>` : ""}${few.map((x) => li(x, as)).join("")}</ol>` : "";
         onPath.delete(s.id);
         return `<li class="st agent ${s.state}" ${sid} data-by="${who}" data-as="${esc(as)}"><i class="dot"></i><div class="body"><div class="hd">${head(v.label, v.arg)}${chip(as, "sub")}</div>
-          ${sub}${out}</div></li>`;
+          ${s.task ? `<div class="task" title="${esc(s.task)}">${esc(s.task)}</div>` : ""}${sub}${out}</div></li>`;
       }
       const jobs = (s.jobs || []).filter(o.row || ((id) => !holder.has(id))).map((id) => job(S.jobs[id] || { id, status: "queued", project: "", t0: 0 }, "line")).join("");
       return `<li class="st ${s.kind} ${s.state}${s.dispatch || jobs ? " dispatch" : ""}" ${sid} data-by="${who}"><i class="dot"></i><div class="body"><div class="hd">${head(v.label, v.arg)}</div>

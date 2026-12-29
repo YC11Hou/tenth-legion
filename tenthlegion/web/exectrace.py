@@ -41,6 +41,8 @@ def _agent_meta(turn, st, ev):
     st["model"] = ev.get("model") or st.get("model") or "opus"
     if ev.get("desc"):
         st["desc"] = str(ev["desc"])[:120]
+    if ev.get("task"):
+        st["task"] = str(ev["task"])[:400]
     st["as"] = i18n.t("server.exectrace.sub_actor", v0=st.get('by') or turn.get('actor') or TENTHLEGION, sub=st['sub'], model=st['model'])
 
 
@@ -58,7 +60,7 @@ def fold(turn, ev, now=None):
             if ev.get("diff"):
                 st["diff"] = ev["diff"]
             if ev.get("pre"):
-                st["pre"] = str(ev["pre"])[:600]
+                st["pre"] = str(ev["pre"])[:900]
         return st
     if kind == "tool_bg":
         if st:

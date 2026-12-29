@@ -28,7 +28,7 @@ const Jobs = (() => {
   const save = (k, v) => { try { localStorage.setItem("jv.jobs." + k, v ? "1" : "0"); } catch (e) { /* private mode */ } };
   // Phone: the agent strip starts as one row, his own fold remembered apart from the desktop's.
   const phoneForm = window.tenthlegionShell === "ios" || matchMedia("(max-width: 600px)").matches, OPEN_KEY = phoneForm ? "openPhone" : "open";
-  let rows = [], held = [], standing = [], offline = [], sched = [], open = pref(OPEN_KEY, !phoneForm), cur = null, refetch = 0, infoOpen = false, chainOpen = pref("chain", false);
+  let rows = [], held = [], standing = [], offline = [], sched = [], open = pref(OPEN_KEY, !phoneForm), cur = null, refetch = 0, infoOpen = false, chainOpen = pref("chain", false), stepsOpen = pref("steps", false), stepsTop = null;
   let listAt = 0;               // when a list last came from the server (ms); 0 = none yet, so an empty panel is not "no agents"
   // The list cannot be had since lostAt (event stream dropped, /api/jobs failed), no list since: after LOST_MS the one shown is old.
   const LOST_MS = 4000;
@@ -338,12 +338,20 @@ const Jobs = (() => {
     const nf = (j.followups || []).length, stats = [used(j), eta(j), j.cost ? `$${(+j.cost).toFixed(2)}` : ""].filter(Boolean).join(" · ");
     return `<div class="jsheet tty" data-sheet-job="${esc(j.id)}" data-t0="${t0(j)}">
       <div class="job-hd">${Trace.chip(label(j), "")}<span class="jst ${j.status}">${STATUS[j.status] || j.status}</span><span class="dur">${stats}</span>
-        <button type="button" class="jt-more" aria-expanded="${infoOpen}">${t("ui.jobs.details")}${nf ? t("ui.jobs.followupsSuffix", { n: nf }) : ""}</button>${j.brief ? `<button type="button" class="jt-more jt-chainbtn" aria-expanded="${chainOpen}">${t("ui.jobs.chain")}${(j.brief.chain || []).length ? ` · ${j.brief.chain.length}` : ""}</button>` : ""}</div>
+        <button type="button" class="jt-more" aria-expanded="${infoOpen}">${t("ui.jobs.details")}${nf ? t("ui.jobs.followupsSuffix", { n: nf }) : ""}</button>${j.brief ? `<button type="button" class="jt-more jt-chainbtn" aria-expanded="${chainOpen}">${t("ui.jobs.chain")}${(j.brief.chain || []).length ? ` · ${j.brief.chain.length}` : ""}</button>` : ""}${(j.steps || []).length ? `<button type="button" class="jt-more jt-stepsbtn" aria-expanded="${stepsOpen}">${t("ui.jobs.steps")}</button>` : ""}</div>
       <div class="jt-task">${esc((j.title || j.task).split("\n")[0])}</div>
       <div class="jt-info"${infoOpen ? "" : " hidden"}><div class="js-pre">${esc(j.task)}</div>${followups(j)}
         <div class="jid">${esc(j.id)}${j.session ? t("ui.jobs.sessionSuffix", { id: esc(j.session.slice(0, 8)) }) : ""}${j.model ? ` · ${esc(j.model)}` : ""}</div></div>
-      ${chainHtml(j)}${askHtml(j)}
+      ${chainHtml(j)}${stepsHtml(j)}${askHtml(j)}
       <div class="jterm-slot"></div></div>`;
+  }
+
+  // Every step the agent and its parallel helpers took, drawn as in a reply's trace: the same for every AI, also where the
+  // recorded terminal folds a helper's work away. Drawn only while it is open.
+  function stepsHtml(j) {
+    const more = j.omitted ? `<li class="st more"><i class="dot"></i><div class="body"><span class="lb">${t("ui.trace.earlierSteps", { n: j.omitted })}</span></div></li>` : "";
+    if (!stepsOpen || !(j.steps || []).length) return `<div class="jt-info jt-steps" hidden></div>`;
+    return `<div class="jt-info jt-steps"><ol class="steps tbox">${more}${Trace.steps(j.steps, { ended: !live(j), root: label(j), job: j.id })}</ol></div>`;
   }
 
   // Supplements merged into this job (dispatch.py follow), oldest first, with whether its agent has them yet.
@@ -365,9 +373,10 @@ const Jobs = (() => {
     const body = $("#sheet-body"), same = !$("#sheet").hidden && $(`[data-sheet-job="${CSS.escape(j.id)}"]`, body);
     const back = same ? holdPlace(body, same, body.getBoundingClientRect().top, true) : null, top = body.scrollTop;
     sheet(sheetHtml(j), (el) => {
-      const more = $(".jt-more:not(.jt-chainbtn)", el);
-      more.onclick = () => { infoOpen = !infoOpen; $(".jt-info:not(.jt-chain)", el).hidden = !infoOpen; more.setAttribute("aria-expanded", infoOpen); fit(); };
+      const more = $(".jt-more:not(.jt-chainbtn, .jt-stepsbtn)", el);
+      more.onclick = () => { infoOpen = !infoOpen; $(".jt-info:not(.jt-chain, .jt-steps)", el).hidden = !infoOpen; more.setAttribute("aria-expanded", infoOpen); fit(); };
       wireChain(el);
+      wireSteps(el, j);
       el.querySelectorAll("[data-answer]").forEach((b) => (b.onclick = () => answer(j.id, b.dataset.answer, b)));
       Term.attach($(".jterm-slot", el), j);
     });
@@ -388,6 +397,16 @@ const Jobs = (() => {
     };
     if (box) box.onscroll = () => { chainTop = box.scrollHeight - box.scrollTop - box.clientHeight < 8 ? null : box.scrollTop; };
     if (chainOpen) place();
+  }
+
+  // Newest step in view until he scrolls up; a tap on a long text opens it.
+  function wireSteps(el, j) {
+    const btn = $(".jt-stepsbtn", el), pane = $(".jt-steps", el);
+    if (!btn || !pane) return;
+    btn.onclick = () => { stepsOpen = !stepsOpen; stepsTop = null; save("steps", stepsOpen); paint(j); fit(); };
+    pane.onclick = (e) => { const st = e.target.closest(".st.text"); if (st && pane.contains(st)) Trace.toggle(st); };
+    pane.scrollTop = stepsTop == null ? (live(j) ? 1e9 : 0) : stepsTop;
+    pane.onscroll = () => { stepsTop = live(j) && pane.scrollHeight - pane.scrollTop - pane.clientHeight < 8 ? null : pane.scrollTop; };
   }
 
   async function show(id) {
@@ -416,7 +435,7 @@ const Jobs = (() => {
   }
 
   function close() { closeSheet(); }
-  function closed() { cur = null; infoOpen = false; chainTop = null; Term.stop(); }   // every way of closing the sheet ends here, so a late fetch cannot reopen it
+  function closed() { cur = null; infoOpen = false; chainTop = stepsTop = null; Term.stop(); }   // every way of closing the sheet ends here, so a late fetch cannot reopen it
 
   // ------------------------------------------------------------ mentions in replies → links
 

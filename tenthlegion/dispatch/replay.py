@@ -64,6 +64,10 @@ class _Job:
             text = clean(ev["text"])[:TEXT_MAX].replace("\n", "\n" + pad + "  ")
             self.say(f"\n{pad}{WHITE}\u23fa{OFF} {text}")
             self.last = None
+        elif kind in ("step", "step_close") and ev.get("kind") == "thinking" and ev["text"]:
+            text = clean(ev["text"])[:TEXT_MAX].replace("\n", "\n" + pad + "  ")
+            self.say(f"\n{pad}{DIM}\u2234 {text}{OFF}")
+            self.last = None
         elif kind == "tool":
             arg = f"({clean(ev['arg'])})" if ev.get("arg") else ""
             label = "Agent" if ev.get("agent") and ev["label"] in UNNAMED else clean(ev["label"])
@@ -71,6 +75,8 @@ class _Job:
             if ev.get("agent"):
                 self.helpers[ev["id"]] = head
             self.say(f"\n{pad}{GREEN}\u23fa{OFF} {head}")
+            if ev.get("task"):
+                self.say(f"{pad}  {DIM}{clean(' '.join(ev['task'].split()))}{OFF}")
             for state, text in ev.get("todos") or []:
                 self.say(f"{pad}  {DIM if state == 'completed' else ''}{BOX[state == 'completed']} {clean(text)}{OFF}")
         elif kind == "tool_done":

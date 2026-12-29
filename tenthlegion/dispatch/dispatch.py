@@ -1708,7 +1708,7 @@ def work(job_id):
                     update_job(job_id, model=model, session=ev.get("session_id") or job["session"])
                 elif ev.get("type") == "assistant":
                     texts = [c.get("text", "") for c in ev.get("message", {}).get("content", []) if c.get("type") == "text"]
-                    if any(texts):
+                    if any(texts) and not ev.get("parent_tool_use_id"):
                         last_text = "\n".join(t for t in texts if t)
                         update_job(job_id, progress=progress_text(ev, last_text, job))
                 elif ev.get("type") == "result":
@@ -1884,13 +1884,17 @@ def work_terminal(job_id, job, note, env, deadline, timed_out, live, switch=Fals
             st.update(stuck=False, text="", n=0, model=None)
             live["text"], copied = "", None
             update_job(job_id, session=session)
-        evs = tr.events()
+        evs, own = tr.events(), False
         for ev in evs:
             if not summaries:
                 ev = ai.public_event(ev)
                 if ev is None:
                     continue
-            m = ev["message"]
+            if ev["type"] == "system" or ev.get("parent_tool_use_id"):      # a helper's own step: shown, never the main agent's state
+                watch.last = time.time()
+                print(veil.text(json.dumps(ev, ensure_ascii=False)))
+                continue
+            m, own = ev["message"], True
             watch.saw(ev)
             if ev["type"] == "user" and not isinstance(m.get("content"), list):
                 continue        # a prompt typed into the terminal: stream-json never echoes those either
@@ -1913,7 +1917,7 @@ def work_terminal(job_id, job, note, env, deadline, timed_out, live, switch=Fals
                     st["stuck"], st["real"] = False, time.time()
             print(veil.text(json.dumps(ev, ensure_ascii=False)))   # the job's stream log holds codes
         sys.stdout.flush()
-        return bool(evs)
+        return own
 
     began = bool(job.get("began"))
     size_seen, waiting = None, None     # waiting = (since, background ids) while the session waits on them

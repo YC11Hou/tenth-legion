@@ -7,6 +7,7 @@
   "ai.need.custom": "The address of any OpenAI-compatible service, a model name, and a key if it needs one.",
   "ai.codex.earlier_output": "Earlier output received when the command finished",
   "ai.codex.helper_task": "For Codex's parallel helpers you see each one's name, its own commands and its result, but not the task it was given. With the gpt-6 models Codex encrypts that text for the helper alone and keeps no readable copy on this Mac. This limit is Codex's own; AI Legion did not turn it off.",
+  "ai.codex.sealed_task": "Codex encrypts this task; only the helper can read it.",
   "ai.codex.search": "With an API key, Codex's web search is kept off by AI Legion: it has not been shown that every search made this way passes AI Legion's safety checks first. Codex itself can do it, and signed in with a ChatGPT account it is on.",
   "ai.codex.terminal": "The project terminal shows Codex command output live, but you cannot type into a running command. AI Legion keeps this off for safety: typed text would not pass its safety checks. Codex itself can do it.",
   "ai.codex.web_read": "Page read",

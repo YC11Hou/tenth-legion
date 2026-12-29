@@ -12,6 +12,7 @@ from .diffs import EDIT_TOOLS, diff
 AGENT_TOOLS = ("Agent", "Task")
 JOB_ID = r"J\d{8}-\d{6}-[0-9a-f]{4}"
 PREVIEW_LINES, PREVIEW_COLS, TODO_KEEP = 3, 160, 20
+TASK_KEEP = 400             # how much of the task given to a parallel helper its step shows
 
 
 def without_pictures(line: bytes) -> bytes:
@@ -54,7 +55,8 @@ def tool_label(name, inp, subagent_model="opus"):
     """The tool name exactly as Claude Code's transcript prints it before the parentheses: Bash, Read, Update, Search…"""
     inp = inp if isinstance(inp, dict) else {}
     if name in AGENT_TOOLS:
-        return str(inp.get("subagent_type") or "Task")
+        kind = str(inp.get("subagent_type") or "Task")
+        return "general-purpose" if kind == "codex" else kind       # Codex's one kind of helper says nothing about its work
     if name.startswith("mcp__"):
         parts = name.split("__")
         return f"{parts[1] if len(parts) > 1 else ''} - {parts[2] if len(parts) > 2 else ''} (MCP)"
@@ -95,12 +97,21 @@ def tool_arg(name, inp):
 
 
 def output_preview(name, result, content, is_error, n=PREVIEW_LINES):
-    """The first lines of a command's output, shown under its ⎿ line the way Claude Code previews Bash output."""
+    """The first lines of a command's output, or a web search's first results, shown under its ⎿ line."""
+    if name == "WebSearch" and not is_error:
+        return "\n".join(f"{t[:80]} · {u}"[:PREVIEW_COLS * 2] for t, u in web_rows(result)[:n])
     if name != "Bash" or is_error:
         return ""
     r = result if isinstance(result, dict) else {}
     lines = [x.rstrip()[:PREVIEW_COLS] for x in (r.get("stdout") or result_text(content) or "").strip("\n").splitlines()]
     return "\n".join(lines[:n])
+
+
+def web_rows(result):
+    """A web search's results as (title, address): every runtime hands them over in Claude Code's own result shape."""
+    blocks = result.get("results") if isinstance(result, dict) else None
+    return [(" ".join(str(r.get("title") or "").split()), str(r["url"])) for b in blocks or [] if isinstance(b, dict)
+            for r in (b.get("content") if isinstance(b.get("content"), list) else []) if isinstance(r, dict) and r.get("url")]
 
 
 def plural(n, word):
@@ -146,6 +157,8 @@ def tool_outcome(name, result, content, is_error):
     if name in ("Glob", "Grep") and r.get("numFiles") is not None:
         n = r.get("numLines") if r.get("mode") == "content" and r.get("numLines") is not None else r["numFiles"]
         return f"Found {plural(n, 'line' if r.get('mode') == 'content' else 'file')}"
+    if name == "WebSearch" and web_rows(r):
+        return plural(len(web_rows(r)), "result")
     if name in AGENT_TOOLS and r.get("totalToolUseCount") is not None:
         secs = round((r.get("totalDurationMs") or 0) / 1000)
         took = f" · {secs // 60}m {secs % 60}s" if secs >= 60 else f" · {secs}s" if secs else ""
@@ -168,11 +181,20 @@ class StreamMapper:
         self.open = {}          # (parent, block index) -> step id, for the message being streamed
         self.unclosed = []      # [(parent, kind, step id)] streamed blocks waiting for their complete message
         self.tools = {}         # tool_use id -> tool name, for summarizing results
+        self.said = {}          # parallel helper's tool_use id -> the last words its own steps showed
         self.inputs = {}        # tool_use id -> input of a file-editing call, for its diff when the result lacks a patch
 
     def _id(self):
         self.seq += 1
         return f"b{self.seq}"
+
+    def _report(self, tid, text):
+        """What a finished helper handed back, as its own last words, unless its steps already showed them."""
+        text, flat = text.strip(), lambda x: "".join(x.split())     # noqa: E731
+        said = self.said.pop(tid, "")
+        if not text or said and flat(said)[-600:] in flat(text):
+            return []
+        return [{"type": "step", "id": self._id(), "kind": "text", "parent": tid, "text": text}]
 
     def map(self, data):
         kind, parent = data.get("type"), data.get("parent_tool_use_id")
@@ -181,6 +203,9 @@ class StreamMapper:
         content = (data.get("message") or {}).get("content")
         out = []
         if kind == "assistant" and isinstance(content, list):
+            own = str(data["message"].get("model") or "")
+            if own and own != "<synthetic>" and "claude" not in own:    # another model's helpers run on it unless told otherwise
+                self.model = own
             for b in content:
                 t = b.get("type")
                 if t in ("thinking", "text"):
@@ -190,6 +215,8 @@ class StreamMapper:
                     if t == "text" and self.role and data["message"].get("model") == "<synthetic>":     # Claude Code's own line for a failed call
                         import ai                       # only a failure needs it
                         full = ai.step(self.role, full, data.get("session_id") or data.get("sessionId"))
+                    if t == "text" and parent:
+                        self.said[parent] = full
                     sid = next((x for x in self.unclosed if x[0] == parent and x[1] == t), None)
                     if sid:
                         self.unclosed.remove(sid)
@@ -206,6 +233,8 @@ class StreamMapper:
                         # background subagent: its steps and task_notification come later (often after the result)
                         out.append({"type": "tool_bg", "id": b.get("tool_use_id")})
                         continue
+                    if name in AGENT_TOOLS and isinstance(r, dict) and r.get("totalToolUseCount") is not None and not b.get("is_error"):
+                        out += self._report(b.get("tool_use_id"), result_text(r.get("content") or b.get("content")))
                     ev = {"type": "tool_done", "id": b.get("tool_use_id"), "error": bool(b.get("is_error")),
                           "out": tool_outcome(name, data.get("tool_use_result"), b.get("content"), b.get("is_error"))}
                     jobs = dispatched_jobs(result_text(b.get("content"))) if name == "Bash" else []
@@ -216,8 +245,12 @@ class StreamMapper:
                     pre = output_preview(name, data.get("tool_use_result"), b.get("content"), b.get("is_error"))
                     out.append(dict(ev, **({"jobs": jobs} if jobs else {}), **({"diff": d} if d else {}), **({"pre": pre} if pre else {})))
         elif kind == "system" and data.get("subtype") == "task_notification" and data.get("tool_use_id"):
-            out.append({"type": "tool_done", "id": data["tool_use_id"], "error": data.get("status") not in (None, "completed"),
-                        "out": str(data.get("summary") or "")[:160]})
+            bad, r = data.get("status") not in (None, "completed"), data.get("result")
+            helper = self.tools.get(data["tool_use_id"]) in AGENT_TOOLS and isinstance(r, dict) and r.get("totalToolUseCount") is not None
+            if helper:
+                out += self._report(data["tool_use_id"], result_text(r.get("content")))
+            out.append({"type": "tool_done", "id": data["tool_use_id"], "error": bad,
+                        "out": tool_outcome("Agent", r, "", False) if helper and not bad else str(data.get("summary") or "")[:160]})
         return out
 
     def _tool(self, b, parent):
@@ -229,6 +262,8 @@ class StreamMapper:
               "label": tool_label(name, inp, self.model), "arg": tool_arg(name, inp)}
         if name in AGENT_TOOLS:
             ev.update(model=str(inp.get("model") or self.model), desc=str(inp.get("description") or "")[:120])
+            if inp.get("prompt"):
+                ev["task"] = str(inp["prompt"]).strip()[:TASK_KEEP]
         if is_dispatch(name, inp):
             ev["dispatch"] = True
         if name == "TodoWrite" and inp.get("todos"):

@@ -16,6 +16,11 @@
 .jt-info > * + * { margin-top: var(--sp-3); }
 .jt-info .js-pre { margin: 0; max-height: none; }
 .jt-chain { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
+.jt-steps { padding: 0; max-height: 46vh; }
+.jt-steps .st.text { cursor: pointer; }
+.jt-steps .out:not(.pre) { white-space: normal; overflow-wrap: anywhere; }
+.jt-steps .out.pre .ln > span { white-space: pre-wrap; overflow-wrap: anywhere; }   /* an address is read whole */
+.jt-steps .st.full .tx { -webkit-line-clamp: unset; display: block; }
 .jt-chain .jb-chainbox { padding-bottom: var(--sp-3); }
 
 /* close button centred on the info row, same scale as its pills */

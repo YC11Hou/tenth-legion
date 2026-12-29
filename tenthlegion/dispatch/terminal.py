@@ -444,13 +444,32 @@ class Pty:
         self.out.close()
 
 
+NOTICE = re.compile(r"\s*<task-notification>.*?<tool-use-id>([\w-]+)</tool-use-id>.*?<status>(\w+)</status>", re.S)
+
+
+def notification(text, helpers):
+    """Claude Code's word that a background helper stopped, as the event its -p stream uses; None for anything else."""
+    m = NOTICE.match(text) if isinstance(text, str) else None
+    if not m or m.group(1) not in helpers:
+        return None
+    part = lambda tag: (re.search(rf"<{tag}>(.*)</{tag}>", text, re.S) or [None, ""])[1].strip()     # noqa: E731
+    count, took = (re.fullmatch(r"\d+", part(tag)) for tag in ("tool_uses", "duration_ms"))
+    result = {"content": [{"type": "text", "text": part("result")}], "totalToolUseCount": int(count[0]) if count else 0,
+              **({"totalDurationMs": int(took[0])} if took else {})}
+    return {"type": "system", "subtype": "task_notification", "tool_use_id": m.group(1), "status": m.group(2),
+            "summary": part("summary"), "result": result}
+
+
 class Transcript:
-    """Tails the session transcript from OFFSET; yields main-agent user / assistant lines as stream-json events."""
+    """Tails the session transcript from OFFSET; yields its user / assistant lines as stream-json events, and those of the
+ parallel helpers it started, which Claude Code writes to files of their own (<session>/subagents/agent-*.jsonl, the
+ Agent call named in agent-*.meta.json): those carry that call's id as their parent."""
 
     def __init__(self, path: Path, session):
         self.path, self.session = Path(path), session
         self.off = self.path.stat().st_size if self.path.exists() else 0    # a resumed session: only what is new
         self.seen, self.since = False, ""
+        self.agents, self.helpers = set(), {}       # Agent calls seen; helper file -> [the call it answers, bytes read]
 
     def follow(self, path, since=""):
         """Claude Code named another file than the guessed one: read that from its start instead. SINCE (UTC, as the
@@ -458,29 +477,71 @@ class Transcript:
         if path and Path(path) != self.path:
             self.path, self.off, self.since = Path(path), 0, since
 
-    def events(self) -> list:
+    @staticmethod
+    def _grown(path, off, want=None) -> tuple:
+        """The whole JSON lines PATH gained after OFF (only those holding WANT are parsed), and where they end."""
         try:
-            with open(self.path, "rb") as f:
-                f.seek(self.off)
+            with open(path, "rb") as f:
+                f.seek(off)
                 chunk = f.read()
         except OSError:
-            return []
-        end = chunk.rfind(b"\n") + 1
-        self.off += end
-        out = []
-        for line in ai.store.hide(chunk[:end]).splitlines():
+            return [], off
+        end, out = chunk.rfind(b"\n") + 1, []
+        for line in chunk[:end].splitlines():
             try:
-                d = json.loads(line)
+                d = json.loads(ai.store.hide(line)) if want is None or want in line else None
             except ValueError:
                 continue
-            if not isinstance(d, dict) or d.get("type") not in ("user", "assistant") or d.get("isSidechain") \
-                    or (self.since and str(d.get("timestamp") or "") < self.since):
+            if isinstance(d, dict):
+                out.append(d)
+        return out, off + end
+
+    def _event(self, d, parent=None) -> dict:
+        body = (d.get("message") or {}).get("content")
+        if d["type"] == "assistant" and isinstance(body, list):
+            self.agents.update(b.get("id") for b in body if isinstance(b, dict) and b.get("type") == "tool_use"
+                               and b.get("name") in ("Agent", "Task"))
+        return {"type": d["type"], "message": d.get("message") or {}, "session_id": self.session,
+                "parent_tool_use_id": parent, "tool_use_result": d.get("toolUseResult"), "uuid": d.get("uuid"),
+                **({"is_error": True} if d.get("isApiErrorMessage") else {})}
+
+    def _helped(self) -> list:
+        """What the helpers of this run's own Agent calls did since the last look, as (time, event)."""
+        out = []
+        try:
+            files = sorted((self.path.parent / self.path.stem / "subagents").glob("agent-*.meta.json")) if self.agents else []
+        except OSError:
+            files = []
+        for meta in files:
+            if meta not in self.helpers:
+                try:
+                    self.helpers[meta] = [json.loads(meta.read_text(encoding="utf-8")).get("toolUseId"), 0]
+                except (OSError, ValueError, AttributeError):
+                    continue            # still being written: read at the next look
+            own = self.helpers[meta]
+            if own[0] not in self.agents:
                 continue
-            self.seen = True
-            out.append({"type": d["type"], "message": d.get("message") or {}, "session_id": self.session,
-                        "parent_tool_use_id": None, "tool_use_result": d.get("toolUseResult"), "uuid": d.get("uuid"),
-                        **({"is_error": True} if d.get("isApiErrorMessage") else {})})
+            rows, own[1] = self._grown(meta.with_name(meta.name[:-len(".meta.json")] + ".jsonl"), own[1], b'"isSidechain":true')
+            out += [(str(d.get("timestamp") or ""), self._event(d, own[0])) for d in rows
+                    if d.get("type") in ("user", "assistant") and isinstance((d.get("message") or {}).get("content"), list)]
         return out
+
+    def events(self) -> list:
+        rows, self.off = self._grown(self.path, self.off)
+        out, at = [], ""
+        for d in rows:
+            if d.get("isSidechain") or (self.since and str(d.get("timestamp") or "") < self.since):
+                continue
+            at = str(d.get("timestamp") or "") or at
+            if d.get("type") in ("user", "assistant"):
+                self.seen = True
+                out.append((at, self._event(d)))
+            elif d.get("type") == "queue-operation" and d.get("operation") == "enqueue":
+                told = notification(d.get("content"), self.agents)
+                if told:
+                    out.append((at, {**told, "session_id": self.session, "parent_tool_use_id": None}))
+        helped = self._helped()
+        return [ev for _, ev in (sorted(out + helped, key=lambda x: x[0]) if helped else out)]
 
 
 def _hook_lines(path: Path) -> list:

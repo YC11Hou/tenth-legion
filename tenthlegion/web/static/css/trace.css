@@ -46,3 +46,4 @@ details.trace summary .tail::after { margin-left: var(--sp-2); }
 .steps .todos .completed .bx::after { content: ""; position: absolute; left: calc((var(--sp-3) - 3 * var(--line-icon) - var(--line-2)) / 2); top: var(--line-icon); width: var(--line-2); height: var(--line-2);
   border: solid var(--surface); border-width: 0 var(--line-icon) var(--line-icon) 0; transform: rotate(45deg); }
 .steps .todos .completed { color: var(--text-3); text-decoration: line-through; }
+.steps .task { color: var(--text-3); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }

@@ -497,12 +497,32 @@ def page_text(path: Path, start: int, ref: str) -> str:
     return ""
 
 
+def cited(path: Path, ref: str) -> str:
+    """The web address of the search result Codex numbered REF, from the thread's own record; "" when it holds none."""
+    try:
+        with open(path, "rb") as f:
+            for line in f:
+                if b'"results"' not in line or ref.encode() not in line:
+                    continue
+                try:
+                    rows = ((json.loads(line).get("payload") or {}).get("item") or {}).get("results") or []
+                except (ValueError, AttributeError):
+                    continue
+                url = next((r.get("url") for r in rows if isinstance(r, dict) and r.get("ref_id") == ref and gate.web_host(r.get("url"))), "")
+                if url:
+                    return url
+    except OSError:
+        pass
+    return ""
+
+
 class Codex:
     """One conversation. Keep a clean chat server briefly between adjacent messages."""
 
     def __init__(self, route, req, emit, sid, history, cwd):
         self.route, self.req, self.emit, self.sid, self.cwd = route, req, emit, sid, cwd
         self.steps, self.kid_steps, self.kid_said = {}, {}, {}       # shown web steps; child thread -> its Agent step, -> its last words
+        self.links = {}                         # (thread, Codex's number of a search result) -> its web address
         self.marks, self.pages = {}, []         # web call -> (its thread's record, size before it ran); opened pages whose text is awaited
         self.told = self.read_to = 0            # rows and bytes of the gate's record already looked at for refusals
         self.thread = history.get("thread") or ""
@@ -522,7 +542,7 @@ class Codex:
     _warm = _folder = log = groups = None
     bg: dict = {}               # background commands of this server: item id -> its unified exec process id (approved only)
     reaped: dict = {}
-    marks, pages = {}, ()
+    marks, links, kid_calls, kid_names, pages = {}, {}, {}, {}, ()
     last_input = size = 0
     recovery = None
 
@@ -614,7 +634,7 @@ class Codex:
         tmp = self._folder.name
         self._warm = None
         self.told = self.read_to = 0
-        self.steps, self.kid_steps, self.kid_said = {}, {}, {}
+        self.steps, self.kid_steps, self.kid_said, self.kid_calls, self.kid_names = {}, {}, {}, {}, {}
         self.marks, self.pages = {}, []
         try:
             state, rec = Path(tmp) / "state.json", Path(tmp) / "record.jsonl"
@@ -696,6 +716,7 @@ class Codex:
             levels = [v.get("reasoningEffort") for v in selected.get("supportedReasoningEfforts") or []]
             level = effort.supported(wanted, levels or ["medium", "high"])
         more = {"effort": level,
+                **({"summary": "auto"} if self.emit.lines else {}),        # its own account of its reasoning: Codex sends none unasked
                 **({"outputSchema": strict(req.schema)} if req.schema else {})}
         usage, said = {}, [{"type": "text", "text": prompt}, *given]
         while True:
@@ -808,7 +829,7 @@ class Codex:
             elif kind == "item/agentMessage/delta":
                 say, key = "text", p.get("itemId")
                 if child:
-                    continue            # a child's words reach the parent through wait_agent, never the reply
+                    continue            # shown whole under its own step once said, never in the reply
                 if key not in live:
                     live[key] = self.emit.open(say)
                 self.emit.delta(live[key], say, p.get("delta") or "")
@@ -856,7 +877,10 @@ class Codex:
                 gated = MARK.get(item.get("type"))
                 if gated == "spawn" and item.get("kind") != "started":
                     gated = None            # word of a child already running: its own calls are what is checked
-                parent = self.kid_steps.get(where) if child else None
+                if item.get("type") == "subAgentActivity" and item.get("agentPath") and item.get("agentThreadId") != self.thread:
+                    self.kid_names = {**self.kid_names, item["agentThreadId"]: item["agentPath"].rsplit("/", 1)[-1]}
+                shows = gated or kind == "item/completed" and item.get("type") in ("agentMessage", "reasoning")
+                parent = (self.under(where, where in kids.values()) if shows else self.kid_steps.get(where)) if child else None
                 if gated and key not in ran:
                     self._used_tool = True
                     ran[key] = gated
@@ -864,22 +888,28 @@ class Codex:
                             or gated in BY_ID and not self.approved(rec, raw, gated)):
                         self.stop()
                         return text, i18n.t("ai.error.own_tool", name="Codex"), []
+                    if child:
+                        self.kid_calls = {**self.kid_calls, where: self.kid_calls.get(where, 0) + 1}
                     if gated == "webrun":
                         self.marks = {**self.marks, raw: self.record(where or self.thread)}
-                    self.show(item, rec, parent)
+                    self.show(item, rec, parent, where or self.thread)
                 if gated == "helper" and item.get("tool") == "spawnAgent":
                     for kid in item.get("receiverThreadIds") or []:
                         self.kid_steps[kid] = raw
                 if kind == "item/completed":
                     if child and item.get("type") == "agentMessage" and item.get("text"):
                         self.kid_said[where] = item["text"]
+                        if parent:
+                            self.emit.text(item["text"], parent=parent)
+                    if item.get("type") == "reasoning" and (parent or not child):
+                        self.thought(item, parent)
                     if item.get("type") == "agentMessage" and item.get("text") and not child:
                         text = item["text"]
                         if raw not in live:
                             self.emit.delta(self.emit.open("text"), "text", text)
                         self.emit.text(text)
                     elif gated and gated not in ("helper", "spawn"):
-                        self.done(item, parent)
+                        self.done(item, parent, where or self.thread)
 
     def poll_ok(self, p: dict) -> bool:
         """A terminal interaction is only a read (no input) of an approved background command of this thread and server,
@@ -993,12 +1023,35 @@ class Codex:
               for _, i in gate.patch_calls((r["input"] or {}).get("command") or "", self.cwd)}
         return all(gate.true_path(c.get("path") or "", self.cwd) in ok for c in item.get("changes") or [])
 
-    def show(self, item, rec: Path, parent=None):
+    def thought(self, item, parent=None):
+        """A finished reasoning item's summary, as a thinking step. Its `content` is the raw reasoning and is never read."""
+        said = "\n\n".join(str(x).strip() for x in item.get("summary") or [] if isinstance(x, str) and x.strip())
+        if said:
+            self.emit.summary(said, parent)
+
+    def address(self, ref: str, thread) -> str:
+        """The web address behind Codex's number of an earlier result (turn0search0): from the results this run saw, else
+ from the thread's own record (a resumed thread); the number itself when neither knows it."""
+        if not gate.WEB_REF.fullmatch(ref):
+            return ref
+        for where in dict.fromkeys((thread, self.thread)):
+            url = self.links.get((where, ref))
+            if not url:
+                path, _ = self.record(where)
+                url = cited(path, ref) if path else ""
+            if url:
+                self.links = {**self.links, (where, ref): url}
+                return url
+        return ref
+
+    def show(self, item, rec: Path, parent=None, thread=None):
         tid, kind = item.get("id"), item["type"]
         more = {"parent": parent} if parent else {}
         if kind == "webSearch":
             self.steps[tid] = [(f"{tid}-{n}", *call) for n, call in enumerate(gate.web_calls(self.approved(rec, tid, "webrun")["input"]) or [])]
             for step, name, inp in self.steps[tid]:
+                if name == "WebFetch":
+                    inp = {**inp, "url": self.address(inp["url"], thread)}
                 self.emit.tool(step, name, shown(inp), **more)
             return
         if kind == "subAgentActivity" or kind == "collabAgentToolCall":
@@ -1007,7 +1060,10 @@ class Codex:
             asked = (self.approved(rec, tid, "spawn") or {}).get("input") or {"message": item.get("prompt") or ""}
             if item.get("agentThreadId"):
                 self.kid_steps[item["agentThreadId"]] = tid
-            self.emit.tool(tid, "Agent", shown(gate.spawned(asked)[1]), **more)
+            call = gate.spawned(asked)[1]
+            if call["prompt"] == gate.SEALED:
+                call["prompt"] = i18n.t("ai.codex.sealed_task")
+            self.emit.tool(tid, "Agent", shown(call), **more)
             return
         if kind == "commandExecution":
             m = re.fullmatch(r"\S*/(?:zsh|bash|sh) -l?c (.*)", item.get("command") or "", re.S)
@@ -1026,14 +1082,25 @@ class Codex:
                 name, inp = known.get(os.path.realpath(p or ""), ("Edit", {"file_path": p, "old_string": "", "new_string": ""}))
                 self.emit.tool(f"{tid}-{n}", name, inp, **more)
 
+    def under(self, thread, running: bool):
+        """The Agent step a child's item belongs to. A helper given more work after it had ended gets a step of its own again."""
+        if thread not in self.kid_steps and running and self.kid_names.get(thread):
+            step = f"codex-again-{uuid.uuid4().hex}"
+            self.kid_steps[thread] = step
+            self.emit.tool(step, "Agent", {"description": self.kid_names[thread], "prompt": i18n.t("ai.codex.sealed_task"), "subagent_type": "codex"})
+        return self.kid_steps.get(thread)
+
     def kid_done(self, thread, turn):
         """A child's turn ended: its Agent step closes with its last words, as Claude Code shows a finished helper."""
         step = self.kid_steps.pop(thread, None)
         if step:
             bad = bool(turn.get("error")) or turn.get("status") in ("failed", "interrupted", "cancelled")
-            self.emit.tool_result(step, self.kid_said.pop(thread, "") or str(turn.get("status") or ""), bad)
+            took = turn.get("durationMs")
+            detail = {"totalToolUseCount": self.kid_calls.get(thread, 0), **({"totalDurationMs": took} if took else {})}
+            self.kid_calls = {k: n for k, n in self.kid_calls.items() if k != thread}
+            self.emit.tool_result(step, self.kid_said.pop(thread, "") or str(turn.get("status") or ""), bad, detail)
 
-    def done(self, item, parent=None):
+    def done(self, item, parent=None, thread=None):
         tid, kind = item.get("id"), item["type"]
         more = {"parent": parent} if parent else {}
         if kind == "webSearch":
@@ -1041,16 +1108,19 @@ class Codex:
             sure = bool(item.get("action") or found)            # a finished item alone does not say that it ran
             steps, (path, size) = self.steps.pop(tid, []), self.marks.pop(tid, (None, 0))
             kept = [r for r in item.get("results") or [] if isinstance(r, dict)]
+            self.links = {**self.links, **{(thread, r["ref_id"]): r["url"] for r in kept if r.get("ref_id") and gate.web_host(r.get("url"))}}
+            rows = [{"title": str(r.get("title") or ""), "url": r["url"]} for r in kept if gate.web_host(r.get("url"))]
             views = [(r["ref_id"], line) for r, line in zip(kept, found) if re.fullmatch(r"turn\d+view\d+", str(r.get("ref_id")))]
             opened = [step for step, name, _ in steps if name == "WebFetch"]
             awaited = dict(zip(opened, views)) if path and len(opened) == len(views) else {}
-            for step, _, _ in steps:
+            for step, name, inp in steps:
                 said = "\n".join(found[:10]) or i18n.t("ai.codex.web_read" if sure else "ai.error.web_unverified")
                 if step in awaited:
                     ref, own = awaited[step]
                     self.pages.append((step, ref, path, size, own, more, time.monotonic() + PAGE_S))
                 else:
-                    self.emit.tool_result(step, said, not sure, **more)
+                    detail = {"query": inp.get("query"), "results": [{"content": rows}]} if name == "WebSearch" and rows else None
+                    self.emit.tool_result(step, said, not sure, detail, **more)
             self.show_pages()
             return
         bad = item.get("status") in ("failed", "declined")

@@ -100,7 +100,10 @@ FIGURES_MIN = 1500                             # chars: a shorter transcript is 
 FIGURES_PROMPT = """A machine speech-to-text transcript, lines starting with [mm:ss]. Context from the caller: {hint}
 List every place where a product model, version, quantity, unit, amount or date does not fit another one in the transcript or a well-known
 fact (a model against the memory, price or speed given for it, parts against their total). First go through all models named and
-all figures given for them, one by one. Leave out what fits, what is only vague or rounded, and mere spelling or wrong characters. Nothing is corrected here. Name each conflict once,
+all figures given for them, one by one. Leave out what fits, what is only vague or rounded, and mere spelling or wrong characters.
+One product name is often sold in several versions (memory sizes, generations, regions): a figure that any version of it has is no conflict,
+nor is one that only differs from the usual or best-known version; against a well-known fact list only what
+certainly no version has (if you only half remember that such a version exists, take it that it does). Nothing is corrected here. Name each conflict once,
 at the line where it shows best: not every line that says the same model again.
 Answer with ONE JSON object and nothing else, the reason in {lang}, short:
 {{"doubts": [{{"at": "<mm:ss of the line>", "word": "<the doubtful model or figure exactly as written in that line>", "why": "<what does not fit>"}}]}}
