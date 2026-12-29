@@ -22,6 +22,9 @@ locks lived in each checkout's own tests/private/deps, so a worktree never saw t
 7. A transcription he waits for (batchguard.waits_for, ten minutes in this queue with 3.0 GB available, then it
  ran at 2.2 GB and the Mac did not stick) stands before the others and starts by what it really takes (speech_busy). While memory is
  short the service makes room for it (make_room). A real shortage holds it; everything else keeps rules 2 and 3.
+8. It does not wait for a holder nobody waits for either ("pause something, let the quick one finish first"): the batch guard
+ stops that one (batchguard.make_way), it keeps the lock, and the transcription starts in the slot beside it (aside). Such a holder is
+ not frozen in the sense of rule 6; it goes on by itself once the transcription is over or gone. A lease does not hold it up either.
 Python 3.9 compatible (service python and the hooks).
 """
 from __future__ import annotations
@@ -250,6 +253,40 @@ def wanting() -> dict:
                  if t.get("first") and t.get("short") and now - t.get("looked", 0) <= SPEECH_FRESH and not stopped(t.get("pid"))), {})
 
 
+def aside(lock) -> Path:
+    """The slot beside LOCK, for a transcription he waits for alone: its holder stands meanwhile and keeps LOCK (batchguard.make_way)."""
+    lock = Path(lock)
+    return lock.with_name(lock.stem + "-aside.lock")
+
+
+def in_line() -> dict:
+    """{"waits": [pid], "holds": [pid]}: transcriptions he waits for in a queue, and who holds the slot before them. Asked by the guard
+ every few seconds, so no process is started for it."""
+    out = {"waits": [], "holds": []}
+    for lock, queue in ((LOCK, QUEUE), (DIR / "slot-whisper-0.lock", DIR / "whisper-queue")):
+        first = []
+        for p in queue.glob("*.json") if queue.is_dir() else ():
+            try:
+                t = json.loads(p.read_text())
+                if t.get("first"):
+                    os.kill(int(t["pid"]), 0)
+                    first.append(int(t["pid"]))
+            except (OSError, ValueError, TypeError, KeyError, AttributeError):
+                continue
+        if first:
+            out["waits"] += first
+            out["holds"] += [int(h["pid"]) for h in [holder(lock) or {}] if h.get("pid")]
+    return out
+
+
+def _makes_way(pid) -> bool:
+    try:
+        from core import batchguard
+        return bool(pid) and batchguard.makes_way(int(pid))
+    except Exception:                        # noqa: BLE001 (not known: the rules without it)
+        return False
+
+
 def make_room(d, table=None, _last=[0.0]) -> list:
     """Memory for the transcription he waits for: idle browsers of ended sessions are closed, frozen agents ended, then one agent at
  work every ROOM_GAP_SEC, the largest first, until it has what it lacks. Sessions are kept and go on by themselves (governor.park).
@@ -362,6 +399,23 @@ def _slim_sims():
         pass
 
 
+def _beside(lock, h, say):
+    """The slot beside LOCK, open and locked, when its holder H stands for this one or is a lease (it keeps the slot between commands; what
+ runs under it is judged by itself), else None."""
+    if not (h.get("lease") or _makes_way(h.get("pid"))):
+        return None
+    fh = open(aside(lock), "a+")
+    try:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        fh.close()
+        return None
+    fh.seek(0)
+    fh.truncate(0)
+    say(f"heavylock: {h.get('owner') or h.get('pid')} ({h.get('label', '')[:60]}) keeps the slot and makes way; this one starts beside it")
+    return fh
+
+
 def acquire(label, owner=None, pid=None, wait=None, say=None, lock=None, queue=None, gate=None, clear=None, stay=None,
             est=None, first=None):
     """Queue and take LOCK (default the heavy lock; GATE = the governor check, CLEAR = what to tidy after another
@@ -405,8 +459,14 @@ def acquire(label, owner=None, pid=None, wait=None, say=None, lock=None, queue=N
                     fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError:
                     fh.close()
-                    h = (holder(lock) if lock == LOCK else None) or {}      # the test lane is the governor's alone
-                    ice = h.get("pid") if h and stopped(h.get("pid")) else 0
+                    h = (holder(lock) if lock == LOCK or ahead else None) or {}      # the test lane is the governor's alone
+                    side = _beside(lock, h, once) if ahead else None
+                    if side:
+                        side.write(json.dumps({"pid": pid, "owner": owner, "label": label, "since": time.time()}))
+                        side.flush()
+                        ticket.unlink(missing_ok=True)
+                        return side
+                    ice = h.get("pid") if h and lock == LOCK and stopped(h.get("pid")) and not _makes_way(h.get("pid")) else 0
                     still = (ice, still[1] + 1 if ice and ice == still[0] else int(bool(ice)))
                     if still[1] >= FROZEN_LOOKS:             # it cannot let go by itself
                         once(f"heavylock: the holder {h.get('owner') or h.get('pid')} is frozen; its run is ended, the slot is yours")

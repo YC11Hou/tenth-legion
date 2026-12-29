@@ -111,7 +111,7 @@ for a while instead of dispatching less, and when the computer gets bigger the l
  No agent at work is ended for the budget; give_way and relieve stay the only ones that do that.
  b. A job a transcription he waits for runs in (speaking) is neither lowered, frozen nor ended while the Mac is only under the
  reserve; the others are. A real shortage (speech_fits) stops it like any other. 2.2 of 2.4 GB, only his left,
- frozen after two minutes and ended with its 2.5 GB, the transcription gone.
+ frozen after two minutes and ended with its 2.5 GB, the transcription gone; 22:12:47: ended at 5.4 GB, before proofreading.
  3. A job about to start while the machine is tight does not launch its claude yet (admit, called by the worker):
  it waits as a held start and is released like a paused one. A new agent is the costliest moment (claude plus
  its MCP servers), so holding it frees real memory where freezing a running one cannot.
@@ -1907,6 +1907,8 @@ def relieve(d, table=None, _seen={}) -> list:
     if len(up) > 1 and (_seen.get("at"), _seen.get("n")) != (c["at"], c["n"]):
         _seen.update(at=c["at"], n=c["n"])
         held = {j["id"]: footprint(j["claude_pid"], tbl, j["id"])["rss"] for j in up}
+        if any(j.get("_speech") for j in up) and speech_fits(snapshot()):    # 20 b; 22:12:47: the other one had just been let in, so it was the only choice
+            up = [j for j in up if not j.get("_speech")]
         up = settled(up, held, now)
         if up:
             due.append(pause(d, max(up, key=lambda j: (lower(j), not at_hand(j), not quick(j), held[j["id"]])), why, tbl))
@@ -2759,6 +2761,15 @@ def lock_name(name) -> str:
     return i18n.t("server.gov.lock." + name)
 
 
+def making_way(pid) -> bool:
+    """The batch guard keeps PID standing for a transcription he waits for (batchguard.make_way) and lets it go on afterwards."""
+    try:
+        from core import batchguard
+        return batchguard.makes_way(pid)
+    except Exception:                                 # noqa: BLE001 (not known: a frozen holder like any other)
+        return False
+
+
 def frozen_holds(jobs, table, verdict, now) -> list:
     """Locks whose holder is frozen while others queue: [(action, job, why)]. With room and the holder frozen by the
  governor itself, its session still there, it is resumed (heavy) and finishes; otherwise the holder's run is ended (revoke: the lock goes to
@@ -2772,6 +2783,8 @@ def frozen_holds(jobs, table, verdict, now) -> list:
         p = (j or {}).get("paused") or {}
         if not (p.get("kind") in FROZEN or stopped(pid, table) or j is not None and stopped_ext(j, table)):
             continue
+        if p.get("kind") not in FROZEN and making_way(pid):
+            continue                                  # it stands for a transcription he waits for and goes on by itself (batchguard.make_way)
         why = i18n.t("server.gov.lock_frozen", lock=lock_name(name), n=queued)
         if j and p.get("kind") == "run" and not manual(j) and verdict == "room" and not lane:
             out.append(("heavy", j, why))

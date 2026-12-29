@@ -27,6 +27,9 @@ source itself. WORKS is the one register of the service's heavy background work.
  took 2 GB back, which was the next burst). With memory left it stands only once a burst outlasts AWAIT_S, in a real shortage with
  the step after the others; REST_S at most each time, let go at the first calm, and it works AWAIT_RUN_S in between.
  Each step keeps what it did to the readings 2 s later (then, worked): standing still counts only when the paging went down.
+ way While such a transcription runs or is queued, heavy work nobody waits for stands (`make_way`: the holder of the slot it needs, or a
+ command over WAY_AGE_S old with WAY_CPU cores or WAY_MB), and goes on once it is over, crashed or did not get to start in
+ WAY_WAIT_S. Not his, not awaited, no merge, no live step, nothing that sends (WAY_NEVER). Record: state/batchguard.way.jsonl.
 5. calm paused units go on one at a time after CALM_S, twice as long each time the same one comes back.
 Never touched: his apps, macOS, the service, chat lanes, the standing lines, the shared browsers, a restart of the service in progress.
 Read only: `batchguard.py` (now, source, steps, last episodes), `batchguard.py works`, `batchguard.py hours START END [app]` (how often it
@@ -104,6 +107,16 @@ WAKE_S, WAKE_LATE_S, SETTLE_S, MILD_MAX_S = 2.0, 5.0, 6.0, 60.0     # paused wor
 AWAIT_S, AWAIT_RUN_S = 12.0, 12.0             # a transcription he waits for: how long a burst with memory left may last before it rests, how long it works between rests
 REST_S = {"mild": 3.0, "short": 10.0}        # and rests at most: too short for its pages to be compressed; longer when memory itself is short
 REST_CALM_S = 2.0                            # it goes on after this much calm
+# Work nobody waits for makes way while such a transcription runs or stands in the queue ("pause something, let the quick one finish first").
+WAY_LOOK_S, WAY_IDLE_S = 2.0, 5.0            # between looks, with and without one
+WAY_CPU, WAY_MB = 1.0, 1000                  # heavy: this many cores, or this much memory while it is at work
+WAY_AGE_S = 125.0                            # an agent's foreground command ends within 120 s: stopped it would be cut off by its own limit, its result lost
+WAY_SHORT_S = 10.0                           # a voice message is over before anything else would have stood
+WAY_GONE_S = 20.0                            # between two parts of one transcription; after it the others go on
+WAY_WAIT_S, WAY_MAX_S = 150.0, 1800.0        # it stands no longer than this for one that does not get to start (heavylock SPEECH_WAIT_SEC), or in all
+# Stopped halfway these lose or hold up something: what leaves this Mac, what goes live, a question to a model.
+WAY_NEVER = re.compile(r"\bgit\b[^|;&]*\s(?:push|fetch|pull|clone|commit|merge|rebase)\b|/(?:mergeq|autopush|publicgate|sync|website|deploy|smoke|release|autoupdate)\.py\b|tenthlegionctl\b|/release/"
+                       r"|(?:^|[\s/])(?:gh|curl|wget|scp|rsync|ssh|sftp|wrangler|altool|notarytool|twine|npm publish|claude|codex)\s|exportArchive|\bupload|\bsubmit|\bpublish")
 IDLE_CPU = 0.05                              # of a core: a browser of ours using less is not being driven
 SLOW_S = 30.0                                # an episode longer than this is a defect to repair
 SHARE = 0.15                                 # of what all units made: less names no source
@@ -172,6 +185,14 @@ def used(pid) -> tuple:
     q, r = ctypes.cast(b, ctypes.POINTER(ctypes.c_uint64)), (ctypes.c_uint64 * 12)()
     _lib().proc_pid_rusage(pid, 0, ctypes.byref(r))
     return b[19], q[2] + q[3], b[13], r[9], q[1]
+
+
+def born(pid) -> float:
+    """When PID was started (epoch), now when unreadable."""
+    b = (ctypes.c_uint32 * 34)()
+    if _lib().proc_pidinfo(pid, 3, ctypes.c_uint64(0), b, 136) != 136:
+        return time.time()
+    return float(ctypes.cast(b, ctypes.POINTER(ctypes.c_uint64))[15])
 
 
 def tick_rate(_c=[0.0]) -> float:
@@ -505,6 +526,9 @@ def under(pid, top, procs) -> bool:
     return pid == top
 
 
+QUEUED = re.compile(r"/heavylock\.py run\b")      # an agent's command in the heavy slot, not the dispatcher (left behind, it was nobody's, nothing could pause it)
+
+
 def units(procs, service) -> dict:
     """{root pid: (name, pids, kind)}: kind work (batches), tool (one command under an agent's or the heartbeat's claude, or
  left behind by an agent, with the claudes and browsers it started), session (an agent's own claude) or child (an unlisted
@@ -528,7 +552,7 @@ def units(procs, service) -> dict:
         up, job = procs.get(pp, (0, ""))[1], jobs.get(p)
         if CLAUDE.match(up) and LANE not in up:
             name, kind = (f"agent {job}" if job else "heartbeat" if under(pp, service, procs) else "terminal session"), "tool"
-        elif pp == 1 and job and "/dispatch/" not in cmd[:300]:
+        elif pp == 1 and job and ("/dispatch/" not in cmd[:300] or QUEUED.search(cmd[:300])):
             name, kind = f"agent {job}", "tool"
         elif pp == 1 and TESTED.match(cmd):                  # left its runner on purpose or outlived it (50: named, nobody to pause, 19 s)
             name, kind = f"tests {re.search(r'[^/ ]+[.]py', cmd)[0]}", "tool"
@@ -819,11 +843,27 @@ def waits_for(job="", state=None, pid=None, procs=None) -> bool:
     return ranks(job, state or state_dir()) if job else from_chat(pid or os.getpid(), table() if procs is None else procs)
 
 
+def queued() -> dict:
+    """heavylock.in_line: the transcriptions he waits for in its queues, and who holds a slot before them."""
+    dispatch = str(HERE.parent.parent / "dispatch")
+    if dispatch not in sys.path:
+        sys.path.append(dispatch)
+    import heavylock
+    return heavylock.in_line()
+
+
+def makes_way(pid, state=None, now=None) -> bool:
+    """The guard keeps PID, or what it runs, standing for a transcription he waits for: it goes on by itself, so it is no frozen holder
+ whose run is to be ended (heavylock.acquire, governor.frozen_holds)."""
+    d = read(Path(state or state_dir()) / "batchguard.json")
+    return (now or time.time()) - (d.get("at") or 0) <= STALE_S and any(h.get("way") and pid in h.get("pids", ()) for h in (d.get("held") or {}).values())
+
+
 class Guard:
     """One reading a tick(now). Everything it measures or does is passed in, so a test plays a storm in a second."""
 
     def __init__(self, home, service, *, fsev=None, cpu=ticks, vm=pages, procs=table, use=used, kill=os.kill, low=lower, busy=locked,
-                 front=None, wall=time.time, writes=None, cwd=folder, meter=None, fore=None, disk=None):
+                 front=None, wall=time.time, writes=None, cwd=folder, meter=None, fore=None, disk=None, queue=None, since=born):
         self.file, self.service = Path(home) / "batchguard.json", service
         self.fsev, self.cpu, self.vm, self.procs, self.use = fsev or Fsevents(), cpu, vm, procs, use
         self.kill, self.low, self.busy, self.front, self.wall = kill, low, busy, front or (lambda: 0.0), wall
@@ -837,6 +877,7 @@ class Guard:
         self.meter, self.exact, self.lines_of, self.asked = meter or (lambda: None), False, {}, {}
         self.counted, self.counted_at, self.now, self.hits = None, -1e9, 0.0, {}
         self.speaks, self.ranks, self.rested = {}, {}, -1e9
+        self.queue, self.since, self.way, self.way_at, self.way_cpu = queue or dict, since, None, -1e9, None
         old = read(self.file)
         self.episodes = (old.get("episodes") or [])[-50:]
         self.crunch, self.bursts = old.get("crunch") or None, []
@@ -895,6 +936,7 @@ class Guard:
         elif self.crunch and self.wall() - self.crunch["last"] >= CRUNCH_S:
             self.eased(now)
         self.calm_at = None if bad or self.ep else now if self.calm_at is None else self.calm_at
+        self.make_way(now)
         self.release(now)
         if self.noted is None or now - self.noted[0] >= NOTE_S:
             self.note(now)
@@ -1418,11 +1460,92 @@ class Guard:
         """All episodes of the last days: 50 of them were gone within the hour (12/23), and with them what a repair is checked against."""
         keep(self.file.with_name(name), ep)
 
+    # ---------------------------------------------------------------- making way
+
+    def make_way(self, now):
+        """Heavy work nobody waits for stands while a transcription he waits for runs, or stands in the queue and may start any moment.
+ The same stop, the same record and the same waking as in a burst; only what ends it differs (release)."""
+        if now - self.way_at < (WAY_LOOK_S if self.way else WAY_IDLE_S):
+            return
+        self.way_at = now
+        try:
+            line = self.queue()
+        except Exception as e:                   # noqa: BLE001 (the queue cannot be read: what runs still counts)
+            log.warning("batchguard: heavy queue not read: %r", e)
+            line = {}
+        procs = self.procs()
+        found = {r: u for r, u in units(procs, self.service).items() if not self.standing(getattr(procs, "jobs", {}).get(r))}
+        runs = [p for r, (name, pids, _) in found.items() if self.awaited(name, pids, procs) for p in pids if p in procs
+                and self.speech(p, procs[p][1]) and not re.search(r"/media\.py (?!_whisper)", procs[p][1]) and self.age(p) >= WAY_SHORT_S]
+        waits = [p for p in line.get("waits", ()) if p in procs]
+        if runs or waits:
+            if not self.way or runs and not self.way["ran"]:
+                self.way = {"for": (runs or waits)[0], "ran": bool(runs), "since": now}
+                self.say_way("transcription he waits for " + ("runs" if runs else "is queued"), self.way["for"], procs)
+            self.way["last"] = now
+        elif not self.way:
+            self.way_cpu = None
+            return
+        elif now - self.way["last"] >= WAY_GONE_S:
+            self.say_way("transcription he waits for is over", self.way["for"], {})
+            self.way, self.way_cpu = None, None
+            return
+        spent = {p: self.use(p) for p in procs}
+        was, self.way_cpu = self.way_cpu, (now, spent)
+        if not self.stands(now) or not (runs or waits):
+            return
+        jobs, ahead = getattr(procs, "jobs", {}), set(line.get("holds", ()))
+        for r, (name, pids, kind) in found.items():
+            h = self.held.get(r)
+            if h and h.get("way") and not self.yields(name, pids, kind, procs, jobs):
+                h["his"] = True                  # `dispatch.py prio` came for it meanwhile
+            elif h and h.get("way"):             # let go by somebody else, or with children of its own by now
+                h["pids"] = pids
+                h["who"] = {**h.get("who", {}), **{str(p): procs[p][1][:200] for p in pids if p in procs}}
+                self.send([p for p in pids if p not in getattr(procs, "stopped", ()) and p not in h.get("keep", ())], signal.SIGSTOP)
+            before = bool(ahead & set(pids))
+            if h or not self.yields(name, pids, kind, procs, jobs):
+                if h and before and "left" not in h and not h.get("await") and self.yields(name, pids, kind, procs, jobs):
+                    h["way"] = True              # standing for a burst already: the slot it holds may be passed now
+                continue
+            if not before and (self.age(r) < WAY_AGE_S or not self.heavy(pids, spent, was, now)):
+                continue
+            self.last = {**(self.last or {}), "units": {**(self.last or {}).get("units", {}), r: (name, pids, kind)}, "procs": procs}
+            self.stop(r, now)
+            self.held[r]["way"] = True
+            self.held[r].pop("rest", None)
+            self.say_way("paused " + name + (", it holds the slot" if before else ""), r, procs)
+            self.save(now)
+
+    def age(self, pid) -> float:
+        return self.wall() - self.since(pid)
+
+    def stands(self, now) -> bool:
+        return now - self.way["since"] < (WAY_MAX_S if self.way["ran"] else WAY_WAIT_S)
+
+    def yields(self, name, pids, kind, procs, jobs) -> bool:
+        """The unit may stand for it: no work of his, none he waits for, nothing that is lost or felt outside when it stops."""
+        if kind == "work" and not WORKS.get(name, (0, 0, 0, False))[3] or kind not in ("work", "tool") or name.startswith(("terminal session", "transcription")):
+            return False
+        return not any(self.ranked(jobs[p]) for p in pids if jobs.get(p)) and not any(WAY_NEVER.search(procs[p][1]) for p in pids if p in procs)
+
+    def heavy(self, pids, spent, was, now) -> bool:
+        if not was or now <= was[0]:
+            return False
+        cores = sum(max(0, spent[p][1] - (was[1][p][1] if p in was[1] else 0)) for p in pids if p in spent) / tick_rate() / (now - was[0])
+        return cores >= WAY_CPU or cores >= IDLE_CPU and sum(spent[p][3] for p in pids if p in spent) >= WAY_MB << 20
+
+    def say_way(self, what, pid, procs):
+        row = {"at": self.stamp(), "what": what, "pid": pid, "cmd": procs.get(pid, (0, ""))[1][:200], "avail_mb": self.values.get("avail"), "idle": self.values.get("idle")}
+        log.warning("batchguard: making way: %s (pid %s): %s", what, pid, self.values)
+        self.keep(row, "batchguard.way.jsonl")
+
     # ---------------------------------------------------------------- letting go
 
     def is_awaited(self, h, now) -> bool:
         """What stands or is lowered is a transcription he waits for, by now: priority may have come after the step."""
         if not h.get("await") and now - h.get("asked", -1e9) >= 5:
+            self.ranks.clear()                   # asked anew: two waits of 5 s would add up
             h.update({"asked": now, "await": self.awaited(h["name"], h["pids"], self.last["procs"] if self.last else self.procs())})
         return bool(h.get("await"))
 
@@ -1444,6 +1567,12 @@ class Guard:
                 self.next_up(r, h, now)
                 continue
             h["at"] = now if h["at"] is None else h["at"]
+            if h.get("way"):
+                if self.way and self.stands(now) and not h.get("await") and not h.get("his"):
+                    continue
+                del h["way"]                     # from here like any other: branch by branch, once the Mac is calm
+                h.update({"at": now, "for": 0.0, "mild": True})
+                self.say_way("resumed " + h["name"], r, self.procs())
             quiet = self.calm_at is not None and now - self.calm_at >= h["for"]
             stands = h["kind"] == "work" and self.ep and self.ep["kind"] == "files" and not self.short()      # and the storm goes on: it is not the one that writes
             if not quiet and now - h["at"] < (h["rest"] if "rest" in h else MILD_MAX_S if h.get("mild") or stands else AGENT_MAX_S if h["kind"] in ("tool", "session") else HOLD_MAX_S):
@@ -1611,7 +1740,7 @@ def drill_lines(home) -> dict:
 def watch(service, home, port):
     """The guard's own process: ends with the service and lets everything paused go on; ended itself, the next one does that."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    g, last = Guard(home, service, front=lambda: health(port), writes=Writes(), meter=Meter(), fore=Front(home), disk=loaded), time.monotonic()
+    g, last = Guard(home, service, front=lambda: health(port), writes=Writes(), meter=Meter(), fore=Front(home), disk=loaded, queue=queued), time.monotonic()
     while os.getppid() == service:
         now = time.monotonic()
         if now - last > 30:                      # the Mac slept: what was read before says nothing

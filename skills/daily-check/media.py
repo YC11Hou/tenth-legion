@@ -28,7 +28,8 @@ run nears its timeout) -> whisper_chunks (one Whisper run per chunk, segments wi
 (known subtitle-credit phrases, a unit looping many times, Whisper's own compression / no-speech scores, a long
 window with only a few words) -> fix_hallucinations (each flagged span re-run once without the prompt; else drop it,
 collapse the loop, or [inaudible] if the span held speech) -> proofread (one model call per PROOF_BLOCK chars, with the
-caller's hint) -> archive (whisper.json / whisper.txt / result.json / final.txt). A failed proofread leaves the
+caller's hint; a passage it left out is put back, `restored`; a long one's figures are checked against each other in a call of their
+own beside it, `conflicts`) -> archive (whisper.json / whisper.txt / result.json / final.txt). A failed proofread leaves the
 cleaned Whisper text, never an error.
 
 Local files (mail attachments, anything handed over by path) are cached in state/media_files.sqlite by content md5;
@@ -39,6 +40,7 @@ Voice needs: ffmpeg + mlx_whisper on PATH or in /opt/homebrew/bin, and.venv/ nex
 """
 import array
 import contextlib
+import difflib
 import fcntl
 import hashlib
 import json
@@ -52,6 +54,7 @@ import sys
 import tempfile
 import time
 import wave
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 if str(Path(__file__).resolve().parents[2] / "tenthlegion") not in sys.path:
@@ -79,6 +82,7 @@ LOOP = re.compile(r"(.{1,12}?)\1{3,}")         # a unit said 4+ times in a row
 PROOF_BLOCK = 4000                             # transcript chars per proofreading call
 PROOF_MIN = 6                                  # shorter clips (a bare acknowledgement) are not worth a model call
 UNCLEAR = i18n.t("prompts.media.unclear")
+DOUBTFUL = i18n.t("prompts.media.doubtful")
 LONG_S = 300                                   # from here on one recording is transcribed once, whatever file of it is given
 HALT_S = 20                                    # longer than the guard rests a transcription he waits for
 CLI_BUDGET = 540                               # `media.py audio` returns within this (agents' foreground cap is 600 s);
@@ -92,6 +96,18 @@ ASK_PROMPT = i18n.t("prompts.media.ask_prompt")
 ASK_SYSTEM = "You examine one image closely for a personal assistant and answer a specific question about it."
 PROOF_PROMPT = i18n.t("prompts.media.proof_prompt")
 PROOF_BEFORE = "The corrected text just before this part (context only, do not repeat it):\n{tail}\n\n"
+FIGURES_MIN = 1500                             # chars: a shorter transcript is one proofreading call, which sees them all
+FIGURES_PROMPT = """A machine speech-to-text transcript, lines starting with [mm:ss]. Context from the caller: {hint}
+List every place where a product model, version, quantity, unit, amount or date does not fit another one in the transcript or a well-known
+fact (a model against the memory, price or speed given for it, parts against their total). First go through all models named and
+all figures given for them, one by one. Leave out what fits, what is only vague or rounded, and mere spelling or wrong characters. Nothing is corrected here. Name each conflict once,
+at the line where it shows best: not every line that says the same model again.
+Answer with ONE JSON object and nothing else, the reason in {lang}, short:
+{{"doubts": [{{"at": "<mm:ss of the line>", "word": "<the doubtful model or figure exactly as written in that line>", "why": "<what does not fit>"}}]}}
+
+Transcript:
+{lines}"""
+LOST = 20                                      # letters in a row the proofread text has nothing of: left out, not corrected
 PROOF_SYSTEM = "You correct speech-recognition errors in a transcript for a personal assistant. Output only the JSON object."
 
 
@@ -293,7 +309,8 @@ def whisper_run(wav, out, prompt=True, timeout=600):
 def _seg(s, offset):
     return {"start": round(s["start"] + offset, 2), "end": round(s["end"] + offset, 2), "text": s["text"].strip(),
             "compression_ratio": round(s.get("compression_ratio") or 0, 2),
-            "no_speech_prob": round(s.get("no_speech_prob") or 0, 2), "avg_logprob": round(s.get("avg_logprob") or 0, 2)}
+            "no_speech_prob": round(s.get("no_speech_prob") or 0, 2), "avg_logprob": round(s.get("avg_logprob") or 0, 2),
+            **({"voice": s["voice"]} if "voice" in s else {})}
 
 
 class Unfinished(RuntimeError):
@@ -312,6 +329,51 @@ def _load_segments(path):
         return None
 
 
+VOICED, VOICE_FRAMES, VOICE_PAD, VOICE_GAP = 0.55, 8, 1.0, 4.0
+
+
+def voice_spans(wav):
+    """[[start, end]] of WAV where somebody speaks, None when that cannot be told: a stretch of 4 s and more without a voice is left out.
+ Whisper given silence writes credits or loops, other ones each time, and words beside it in the same 30 s are lost with them
+ (2026-12-29: the greeting of an interview in one run of two). Told by pitch, not loudness: a room's noise, levelled up, was as loud as
+ the talk. A second counts with 8 of its 50 frames voiced; on 41 min that left out six silences and no word."""
+    try:
+        import numpy as np
+        pcm, rate = read_wav(wav)
+    except (ImportError, OSError, ValueError, RuntimeError, wave.Error):
+        return None
+    x, size, hop = np.asarray(pcm, dtype=np.float32) / 32768, rate // 25, rate // 50
+    if len(x) <= size:
+        return None
+    x -= np.convolve(x, np.ones(rate // 200, np.float32) * 200 / rate, "same")          # what is under a voice: hum, rumble
+    at, peaks = np.arange(0, len(x) - size + 1, hop), []
+    for i in range(0, len(at), 4096):
+        f = np.fft.rfft(x[at[i:i + 4096, None] + np.arange(size)] * np.hanning(size), 2 * size)
+        auto = np.fft.irfft(np.abs(f) ** 2)
+        peaks.append(auto[:, rate // 400:rate // 80].max(1) / (auto[:, 0] + 1e-9))
+    near = np.convolve(np.concatenate(peaks) > VOICED, np.ones(50, int), "same")
+    out, end = [], len(x) / rate
+    for t in np.flatnonzero(near >= VOICE_FRAMES) / 50:
+        a, b = max(0.0, float(t) - VOICE_PAD), min(end, float(t) + VOICE_PAD)
+        if out and a - out[-1][1] < VOICE_GAP:
+            out[-1][1] = max(b, out[-1][1])
+        else:
+            out.append([a if a >= VOICE_GAP else 0.0, b])
+    if out and end - out[-1][1] < VOICE_GAP:
+        out[-1][1] = end
+    return [[round(a, 2), round(b, 2)] for a, b in out] or None
+
+
+def in_voice(segs, spans):
+    """SEGS of a run over SPANS: each inside the clip, with the seconds of voice it stands on."""
+    out = []
+    for s in segs:
+        a, b = s["start"], min(s["end"], spans[-1][1])
+        if b > a:
+            out.append(dict(s, end=b, voice=round(sum(max(0.0, min(b, y) - max(a, x)) for x, y in spans), 2)))
+    return out
+
+
 def whisper_worker():
     """`media.py _whisper` under mlx_whisper's own interpreter: [[wav, prompt?, out_json],...] on stdin, one model
  load for all of them, each result written (atomically) the moment it is done. Exit 9 = mlx_whisper not importable."""
@@ -321,8 +383,12 @@ def whisper_worker():
         return 9
     for wav, prompt, out in json.load(sys.stdin):
         try:
+            spans = voice_spans(wav)
             r = mlx_whisper.transcribe(wav, path_or_hf_repo=WHISPER_MODEL, language="zh", verbose=None,
-                                       initial_prompt=WHISPER_PROMPT if prompt else None, condition_on_previous_text=False)
+                                       initial_prompt=WHISPER_PROMPT if prompt else None, condition_on_previous_text=False,
+                                       **({"clip_timestamps": [t for s in spans for t in s]} if spans else {}))
+            if spans:
+                r["segments"] = in_voice(r.get("segments") or [], spans)
         except Exception:
             continue
         part = Path(out).with_suffix(".part")
@@ -441,8 +507,8 @@ def hallucination(seg, prev=None):
         return "loop"
     if seg.get("compression_ratio", 0) > 2.4:
         return "loop"
-    if seg.get("no_speech_prob", 0) > 0.6 and seg.get("avg_logprob", 0) < -1.0:
-        return "silence"
+    if seg.get("no_speech_prob", 0) > 0.6 and seg.get("avg_logprob", 0) < -1.0 or seg.get("avg_logprob", 0) < -3.0:
+        return "silence"      # words of real speech, however unsure, stay above -2; no_speech_prob is always 0 with the turbo model
     if prev and prev.get("text") == text and len(text) >= 4:
         return "repeat"
     span = seg.get("end", 0) - seg.get("start", 0)
@@ -463,7 +529,9 @@ def scrub(text):
 
 
 def speechy(energy, seg, level):
-    """Did SEG's span hold speech: about as loud as the clip's typical frame, and Whisper heard a voice there."""
+    """Did SEG's span hold speech: a voice was heard there, or where nobody listened for one, about as loud as the clip's typical frame."""
+    if "voice" in seg:
+        return seg["voice"] >= 1.0
     frames = energy[int(seg["start"] / FRAME_S):int(seg["end"] / FRAME_S) + 1]
     return bool(frames) and sorted(frames)[len(frames) // 2] >= 0.5 * level and seg.get("no_speech_prob", 0) < 0.6
 
@@ -535,6 +603,14 @@ def proofread(lines, hint="", model="opus", claude_bin=None, work=None, deadline
         cur.append(ln)
     blocks += [cur] if cur else []
     parts, changes, cost = [], [], 0.0
+
+    def ask(lines, tail):
+        prompt = PROOF_PROMPT.format(hint=hint or "none given", before=PROOF_BEFORE.format(tail=tail) if tail else "", lines="\n".join(lines))
+        limit, left = 120 + len(prompt) // 20, _left(deadline)
+        result, c = _claude(prompt, PROOF_SYSTEM, model, claude_bin, tmp, limit if left is None else max(1, min(limit, left)), ["--tools", "", "--max-turns", "1"])
+        m = re.search(r"\{.*\}", result, re.S)
+        return json.loads(m.group(0)) if m else {}, c
+
     with tempfile.TemporaryDirectory(prefix="media-proof-") as tmp:
         for block in blocks:
             before = PROOF_BEFORE.format(tail=parts[-1][-300:]) if parts else ""
@@ -545,25 +621,140 @@ def proofread(lines, hint="", model="opus", claude_bin=None, work=None, deadline
                 parts.append(fields["text"])
                 changes += fields["changes"]
                 continue
-            limit, left = 120 + len(prompt) // 20, _left(deadline)
+            left = _left(deadline)
             if left is not None and left < 45:
                 raise Unfinished(f"unfinished: proofreading block {len(parts) + 1}/{len(blocks)} did not fit in the time "
                                  f"budget, progress saved in {work}; run the same command again to continue")
-            result, c = _claude(prompt, PROOF_SYSTEM, model, claude_bin, tmp, limit if left is None else min(limit, left),
-                                ["--tools", "", "--max-turns", "1"])
+            fields, c = ask(block, parts[-1][-300:] if parts else "")
             cost += c
-            m = re.search(r"\{.*\}", result, re.S)
-            fields = json.loads(m.group(0)) if m else {}
             text = str(fields.get("text") or "").strip()
             raw = len(re.sub(r"\[\d+:\d+\] ", "", "".join(block)))
             if not text or not 0.5 * raw <= len(text) <= 1.6 * raw + 20:
                 raise RuntimeError(f"proofread returned {len(text)} chars for {raw}")
             got = [c for c in fields.get("changes") or [] if isinstance(c, list) and len(c) == 2]
+            text, more, c = restored(block, text, ask)
+            got, cost = got + more, cost + c
+            text = marked(text, got)
             parts.append(text)
             changes += got
             if done:
                 done.write_text(json.dumps({"text": text, "changes": got}, ensure_ascii=False))
     return "\n\n".join(parts), changes, cost
+
+
+def letters(text):
+    """TEXT without punctuation, spaces and marks, in small letters, and where each of them stands in TEXT."""
+    skip = {i for mark in (DOUBTFUL, UNCLEAR) for m in re.finditer(re.escape(mark), text) for i in range(*m.span())}
+    at = [i for i, ch in enumerate(text) if ch.isalnum() and i not in skip]
+    return "".join(text[i].lower()[0] for i in at), at
+
+
+def pairs(raw, text):
+    """[(from, to, length)] of what the letters RAW and TEXT have in common, in order; single hits are chance."""
+    return [m for m in difflib.SequenceMatcher(None, raw, text, autojunk=False).get_matching_blocks() if m[2] >= 2]
+
+
+def restored(block, text, ask):
+    """TEXT with what the proofreader left out of BLOCK in its place again, proofread by itself or else as heard: (text, changes, cost).
+ 2026-12-29: a whole sentence of 110 characters was gone from an interview, no change listed. Gibberish given up for UNCLEAR stays out."""
+    lines = [re.sub(r"^\[\d+:\d+\] ?", "", ln) for ln in block]
+    owner = [i for i, ln in enumerate(lines) for _ in letters(ln)[0]]
+    raw, (new, at) = "".join(letters(ln)[0] for ln in lines), letters(text)
+    hit, same = bytearray(len(raw)), pairs(raw, new)
+    for a, _, n in same:
+        hit[a:a + n] = b"\1" * n
+    gone, i = [], 0
+    while i <= len(raw) - LOST:
+        if sum(hit[i:i + LOST]) > LOST // 4:
+            i += 1
+            continue
+        j = i + LOST
+        while j < len(raw) and sum(hit[j - 10:j]) <= 4:
+            j += 1
+        gone.append((i, j))
+        i = j
+    changes, cost = [], 0.0
+    for i, j in reversed(gone):                 # from the end, so that places before it stay true
+        whole = [k for k in range(owner[i], owner[j - 1] + 1) if sum(hit[q] for q in range(len(raw)) if owner[q] == k) <= owner.count(k) // 2]
+        before = [m for m in same if m[0] + m[2] <= i + 5]
+        after = [m for m in same if m[0] >= j - 10 and (not before or m[1] > before[-1][1])]
+        start, end = at[before[-1][1] + before[-1][2] - 1] + 1 if before else 0, at[after[0][1]] if after else len(text)
+        if not whole or UNCLEAR in text[start:end]:
+            continue
+        piece = " ".join(lines[k] for k in whole)
+        try:
+            fields, c = ask([block[k] for k in whole], text[:start][-300:])
+            cost += c
+            again = str(fields.get("text") or "").strip()
+            if 0.5 * len(piece) <= len(again) <= 1.6 * len(piece) + 20:
+                piece = marked(again, [x for x in fields.get("changes") or [] if isinstance(x, list) and len(x) == 2])
+        except Exception as e:                  # noqa: BLE001 (as heard is better than not at all)
+            print(f"media: a passage put back as heard ({e!r})", file=sys.stderr)
+        stop = re.match(r"(?:" + re.escape(DOUBTFUL) + r")?[^\w\s\[]*", text[start:]).end() + start
+        text = text[:stop].rstrip() + "\n\n" + piece + "\n\n" + text[stop:].lstrip()
+        text = text.strip()
+        changes.append(["", f"left out by the proofreader, put back: {piece[:80]}"])
+    return text, changes, cost
+
+
+def conflicts(lines, hint, model, claude_bin, deadline):
+    """[{at, word, why}]: figures of a long transcript that do not fit each other, asked on their own: as one rule of five in the
+ proofreading the same conflict was marked in five runs and passed over in the sixth (2026-12-29). ([], 0.0) when it fails."""
+    prompt, left = FIGURES_PROMPT.format(hint=hint or "none given", lang=i18n.NAMES[i18n.lang()], lines="\n".join(lines)), _left(deadline)
+    try:
+        with tempfile.TemporaryDirectory(prefix="media-figures-") as tmp:
+            result, cost = _claude(prompt, PROOF_SYSTEM, model, claude_bin, tmp, 240 if left is None else max(1, min(240, left)), ["--tools", "", "--max-turns", "1"])
+        got = json.loads(re.search(r"\{.*\}", result, re.S).group(0))["doubts"]
+        return [d for d in got if isinstance(d, dict) and d.get("word") and d.get("at")], cost
+    except Exception as e:                      # noqa: BLE001 (the proofreader's own marks remain)
+        print(f"media: figures not checked ({e!r})", file=sys.stderr)
+        return [], 0.0
+
+
+def flagged(lines, text, doubts):
+    """TEXT with each of DOUBTS marked at its word nearest to where its line went: (text, changes). A word that is no longer there is
+ only listed."""
+    raw, start = "", {}
+    for ln in lines:
+        m = re.match(r"\[(\d+:\d+)\] ?(.*)", ln, re.S)
+        start.setdefault(m[1], len(raw))
+        raw += letters(m[2])[0]
+    changes, (new, at) = [], letters(text)
+    same, put = pairs(raw, new), []
+    for d in doubts:
+        word, i = str(d["word"]).strip(), start.get(str(d["at"]).strip("[] "))
+        want = letters(word)[0]
+        if i is None or not want:
+            continue
+        near = min(same, key=lambda m: abs(m[0] - i), default=(0, 0, 0))
+        here = near[1] + i - near[0]
+        spots = [m.start() for m in re.finditer(re.escape(want), new) if not (want[0].isdigit() and new[m.start() - 1:m.start()].isdigit()) and -60 <= m.start() - here <= 200]
+        changes.append([word, f"{DOUBTFUL} {d.get('why', '')}"])
+        if spots:
+            put.append((at[min(spots, key=lambda q: (q < here - 5, abs(q - here))) + len(want) - 1] + 1))
+    for end in sorted(set(put), reverse=True):
+        if DOUBTFUL not in text[max(0, end - 40):end + 40]:
+            text = text[:end] + DOUBTFUL + text[end:]
+    return text, changes
+
+
+def corrected(lines, hint, model, claude_bin, work, deadline):
+    """The proofread text of LINES with the figures of a long one checked meanwhile: (text, changes, cost); raises as proofread does."""
+    with ThreadPoolExecutor(1) as side:
+        asked = side.submit(conflicts, lines, hint, model, claude_bin, deadline) if sum(map(len, lines)) >= FIGURES_MIN else None
+        text, changes, cost = proofread(lines, hint, model, claude_bin, work, deadline)
+        doubts, c = asked.result() if asked else ([], 0.0)
+    text, more = flagged(lines, text, doubts)
+    return text, changes + more, cost + c
+
+
+def marked(text, changes):
+    """TEXT with DOUBTFUL behind every word CHANGES calls doubtful: one named there only would be read as certain."""
+    for words, why in changes:
+        words = str(words).replace(DOUBTFUL, "").strip()
+        if words and str(why).startswith(DOUBTFUL) and words in text and not re.search(re.escape(words) + r"[^\n]{0,12}?" + re.escape(DOUBTFUL), text):
+            text = text.replace(words, words + DOUBTFUL, 1)
+    return text
 
 
 class Elsewhere(RuntimeError):
@@ -672,7 +863,7 @@ def transcribe(path, hint="", model="opus", claude_bin=None, budget=None):
     text, changes, cost, proof = plain, [], 0.0, "skipped"
     if len(plain) >= PROOF_MIN:
         try:
-            text, changes, cost = proofread(lines, hint, model, claude_bin, work, deadline)
+            text, changes, cost = corrected(lines, hint, model, claude_bin, work, deadline)
             proof = "ok"
         except Unfinished:
             raise
