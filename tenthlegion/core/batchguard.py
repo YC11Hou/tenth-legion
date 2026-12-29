@@ -70,6 +70,8 @@ WORKS = {
     "drill": (r"\S*/core/batchguard\.py drill", "a drill by hand", "none", True),
 }
 FOLDERS = {"autopush": "Library/Caches/tenthlegion-push", "merge": "Library/Caches/tenthlegion-mergeq"}      # under the home folder; not in their command lines
+TIMED = {"nightly", "nightfix", "merge"}          # run tests with second limits: lowered for a storm they come back; the other works start in the background themselves
+GIT = re.compile(r"^(?:\S*/)?git\s")
 BATCH = {name: re.compile(PY + w[0]) for name, w in WORKS.items()}
 # And the live check after it: stopped, it reports its own 27 s of standing still as the service's (22, a good batch taken back).
 RESTART = re.compile(r"/core/deploy\.py\b|/tools/smoke\.py\b|tenthlegionctl\s+(?:redeploy|restart)\b")      # stopped halfway it would leave the service down
@@ -1222,6 +1224,8 @@ class Guard:
                 self.low(p)
             except OSError:
                 pass
+        if keep:                                 # these went on, lowered: they come back like any other
+            self.lowered.setdefault(r, {"name": name, "pids": sorted(keep), "cmd": self.last["procs"][r][1][:200]})
         n, at = self.times.get(name, (0, 0))
         n = n + 1 if now - at < 900 else 1
         self.times[name] = (n, now)
@@ -1320,8 +1324,8 @@ class Guard:
         if self.lowered and not self.held and self.calm_at is not None and now - self.calm_at >= 3 * CALM_S:
             procs = self.procs()
             for r, h in self.lowered.items():
-                if procs.get(r, (0, ""))[1][:200] == h["cmd"] and not h["name"].split(":")[0] in WORKS:     # works are background anyway
-                    for p in tree(r, family(procs)):
+                if procs.get(r, (0, ""))[1][:200] == h["cmd"] and (h["name"].split(":")[0] not in WORKS or h["name"] in TIMED):      # the night run crawled on till its end
+                    for p in [p for p in tree(r, family(procs)) if not GIT.match(procs.get(p, (0, ""))[1])]:       # the queue's own git runs lowered on purpose
                         try:
                             self.low(p, False)
                         except OSError:

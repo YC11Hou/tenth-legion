@@ -20,3 +20,5 @@ Icon.marks = (html) => {
     return code ? part : part.replace(any, (m) => of.get([...m][0]));
   }).join("");
 };
+// A middle dot stays with the words after it, so no line that wraps ends on one; HTML is escaped text, a <mark> may stand between.
+Icon.dots = (html) => String(html).replace(/·((?:<\/?mark>)*)( ?)/g, (m, tag, gap) => "·" + tag + (gap ? "\u00a0" : "\u2060"));

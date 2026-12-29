@@ -600,10 +600,13 @@ def verdict(rec, jobs, sessions=(), others=()) -> tuple:
     return None
 
 
-def job_records(state) -> list:
+def job_records(state, since=None) -> list:
+    """Ended jobs with a result, those that ended from SINCE on when given: verdict looks at no older one. Every
+ recheck (5 min) read all ~3200, which kept them in the service's memory for good (M0007, 2026-12-29)."""
     d = livecheck._shared_jobs(state)
     if d:
-        ended = d.jobs_named([r["id"] for r in d.job_index() if r["status"] not in ("queued", "running")])
+        ended = d.jobs_named([r["id"] for r in d.job_index() if r["status"] not in ("queued", "running")
+                              and (since is None or (ts_of(r) or since) >= since)])
         return [j for j in ended if j.get("status") not in ("queued", "running") and j.get("result")]
     out = []
     for p in Path(state).glob("J*.json"):
@@ -852,9 +855,10 @@ def settle_by_him(state, now=None, probes=True, chat=None, jobs=None) -> list:
 def reconcile(state, now=None, probes=False) -> list:
     """Re-check every open record against all ended jobs in STATE (newest related first; see settle_with), then
  against his own words and, when PROBES, its check command (settle_by_him)."""
-    if not any(r["status"] == "open" for r in load(state)["records"]):
+    live = [r for r in load(state)["records"] if r["status"] == "open"]
+    if not live:
         return []
-    out = settle_with(state, job_records(state), now=now)
+    out = settle_with(state, job_records(state, min(r["since"] for r in live)), now=now)
     return out + settle_by_him(state, now=now, probes=probes)
 
 

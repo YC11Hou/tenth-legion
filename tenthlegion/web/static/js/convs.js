@@ -532,8 +532,8 @@ const Convs = (() => {
 
   function snip(s, at, len) {
     s = String(s || "");
-    if (!(at >= 0) || at >= s.length) return esc(s);
-    return Icon.marks(esc(s.slice(0, at)) + "<mark>" + esc(s.slice(at, at + len)) + "</mark>" + esc(s.slice(at + len)));
+    if (!(at >= 0) || at >= s.length) return Icon.dots(esc(s));
+    return Icon.dots(Icon.marks(esc(s.slice(0, at)) + "<mark>" + esc(s.slice(at, at + len)) + "</mark>" + esc(s.slice(at + len))));
   }
   function grouped(list, key, rowOpts, pinHome) {
     const groups = [[], [], [], []];

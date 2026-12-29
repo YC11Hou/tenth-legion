@@ -478,11 +478,13 @@ def _let_go(now=None):
         _JOBS_CACHE.pop(k, None)
 
 
-def _cached(p, st=None):
-    """A fresh copy of record P (listing form: coded, no sealed blob) through the stat-keyed cache; None if unreadable."""
+def _cached(p, st=None, asked=True):
+    """A fresh copy of record P (listing form: coded, no sealed blob) through the stat-keyed cache; None if unreadable.
+ ASKED=False: read in passing by a look at all of them, which keeps none in the cache."""
     import marshal
     key = str(p)
-    _ASKED[0].add(key)
+    if asked:
+        _ASKED[0].add(key)
     try:
         st = st or os.stat(p)
         sig = (st.st_mtime_ns, st.st_size)
@@ -519,7 +521,7 @@ def _all_once(memo) -> list:
         p = f"{STATE}/{row['id']}.json"
         sig, hit = (_INDEX.get(p) or (None,))[0], memo.get(p)
         if hit is None or sig is None or hit[0] != sig:
-            hit = memo[p] = (sig, _cached(p, sig and _Seen(*sig)))      # the index has just looked at the file
+            hit = memo[p] = (sig, _cached(p, sig and _Seen(*sig), asked=False))      # the index has just looked at the file
         if hit[1] is not None:
             out.append(dict(hit[1]))
     return out
@@ -564,7 +566,7 @@ def all_jobs() -> list:
         return _all_once(_ONCE.memo)
     out, seen = [], set()
     for p in STATE.glob("J*.json"):
-        rec = _cached(p)
+        rec = _cached(p, asked=False)
         if rec is not None:
             out.append(rec)
             seen.add(str(p))
