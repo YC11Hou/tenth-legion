@@ -89,6 +89,8 @@ def tool_arg(name, inp):
         return f'"{first(inp.get("query"))}"' if inp.get("query") else ""
     if name in AGENT_TOOLS:
         return first(inp.get("description") or inp.get("prompt"), 120)
+    if name == "SendMessage":
+        return ": ".join(x for x in (first(inp.get("to"), 40), first(inp.get("summary") or inp.get("message"), 120)) if x)
     if name == "Skill":
         return first(inp.get("skill") or inp.get("name"))
     if name.startswith("mcp__") and inp:

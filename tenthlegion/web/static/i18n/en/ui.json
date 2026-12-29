@@ -808,6 +808,7 @@
   "ui.trace.toolPlan": "Plan",
   "ui.trace.toolRead": "Read",
   "ui.trace.toolSearch": "Search",
+  "ui.trace.toolSendMessage": "SendMessage",
   "ui.trace.toolSkill": "Skill",
   "ui.trace.toolTask": "Task",
   "ui.trace.toolTaskOutput": "Task Output",

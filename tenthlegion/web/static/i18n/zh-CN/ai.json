@@ -8,6 +8,7 @@
   "ai.codex.earlier_output": "命令结束时补回的前段输出",
   "ai.codex.helper_task": "Codex 的并行助手，能看到名字、它自己跑的命令和交回的结果，看不到派给它的任务文字。用 gpt-6 各型号时，Codex 把这段文字加密，只有助手能读，本机也不留能读的原文。这是 Codex 自己的限制，不是 AI 军团关的。",
   "ai.codex.sealed_task": "任务文字由 Codex 加密，只有这个助手能读。",
+  "ai.codex.sealed_word": "内容由 Codex 加密",
   "ai.codex.search": "用 API 密钥连接 Codex 时，网页搜索由 AI 军团关着：还没验证过这种方式下每次搜索都先过 AI 军团的安全检查。不是 Codex 做不到，用 ChatGPT 账号登录就能搜。",
   "ai.codex.terminal": "项目终端能看 Codex 命令的实时输出，但不能往运行中的命令里打字。这是 AI 军团为安全关的：打进去的内容不会经过安全检查。不是 Codex 做不到。",
   "ai.codex.web_read": "已读取网页",

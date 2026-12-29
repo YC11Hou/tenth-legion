@@ -879,7 +879,8 @@ class Codex:
                     gated = None            # word of a child already running: its own calls are what is checked
                 if item.get("type") == "subAgentActivity" and item.get("agentPath") and item.get("agentThreadId") != self.thread:
                     self.kid_names = {**self.kid_names, item["agentThreadId"]: item["agentPath"].rsplit("/", 1)[-1]}
-                shows = gated or kind == "item/completed" and item.get("type") in ("agentMessage", "reasoning")
+                word = kind == "item/completed" and item.get("type") == "subAgentActivity" and item.get("kind") == "interacted"
+                shows = gated or word or kind == "item/completed" and item.get("type") in ("agentMessage", "reasoning")
                 parent = (self.under(where, where in kids.values()) if shows else self.kid_steps.get(where)) if child else None
                 if gated and key not in ran:
                     self._used_tool = True
@@ -896,6 +897,8 @@ class Codex:
                 if gated == "helper" and item.get("tool") == "spawnAgent":
                     for kid in item.get("receiverThreadIds") or []:
                         self.kid_steps[kid] = raw
+                if word and (parent or not child):
+                    self.word(item, parent)
                 if kind == "item/completed":
                     if child and item.get("type") == "agentMessage" and item.get("text"):
                         self.kid_said[where] = item["text"]
@@ -1081,6 +1084,13 @@ class Codex:
             for n, p in enumerate(paths):
                 name, inp = known.get(os.path.realpath(p or ""), ("Edit", {"file_path": p, "old_string": "", "new_string": ""}))
                 self.emit.tool(f"{tid}-{n}", name, inp, **more)
+
+    def word(self, item, parent=None):
+        """A message between this run's agents, as Claude Code's SendMessage. Codex tells who it went to and seals what it says."""
+        step, more = f"codex-word-{uuid.uuid4().hex}", {"parent": parent} if parent else {}
+        to = str(item.get("agentPath") or "").rstrip("/").rsplit("/", 1)[-1]
+        self.emit.tool(step, "SendMessage", {"to": "main" if to in ("", "root") else to, "message": i18n.t("ai.codex.sealed_word")}, **more)
+        self.emit.tool_result(step, "", False, **more)
 
     def under(self, thread, running: bool):
         """The Agent step a child's item belongs to. A helper given more work after it had ended gets a step of its own again."""

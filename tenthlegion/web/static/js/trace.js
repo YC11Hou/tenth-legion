@@ -88,7 +88,7 @@ const Trace = (() => {
     Grep: "ui.trace.toolGrep", Glob: "ui.trace.toolGlob", Search: "ui.trace.toolSearch", WebFetch: "ui.trace.toolWebFetch",
     Fetch: "ui.trace.toolFetch", WebSearch: "ui.trace.toolWebSearch", "Web Search": "ui.trace.toolWebSearch2", Agent: "ui.trace.toolAgent",
     Task: "ui.trace.toolTask", "general-purpose": "ui.trace.toolGeneralPurpose", Plan: "ui.trace.toolPlan", "Update Todos": "ui.trace.toolUpdateTodos",
-    TodoWrite: "ui.trace.toolTodoWrite", Skill: "ui.trace.toolSkill", ToolSearch: "ui.trace.toolToolSearch", "Task Output": "ui.trace.toolTaskOutput",
+    TodoWrite: "ui.trace.toolTodoWrite", Skill: "ui.trace.toolSkill", ToolSearch: "ui.trace.toolToolSearch", SendMessage: "ui.trace.toolSendMessage", "Task Output": "ui.trace.toolTaskOutput",
     TaskOutput: "ui.trace.toolTaskOutput2", BashOutput: "ui.trace.toolBashOutput", "Kill Shell": "ui.trace.toolKillShell", KillShell: "ui.trace.toolKillShell2" };
   // ⎿ texts arrive in Claude Code's English; only a Chinese interface rewrites them (the English one shows them as they are).
   const ZH_OUT = [[/^(\d+) lines?$/, "ui.trace.outLines"], [/^(\d+) results?$/, "ui.trace.outResults"], [/^Read (\d+) lines?$/, "ui.trace.outReadLines"], [/^\(No content\)$/, "ui.trace.outNoContent"], [/^Read image$/, "ui.trace.outReadImage"],

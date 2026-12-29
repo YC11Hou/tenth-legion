@@ -808,6 +808,7 @@
   "ui.trace.toolPlan": "规划",
   "ui.trace.toolRead": "读文件",
   "ui.trace.toolSearch": "搜索",
+  "ui.trace.toolSendMessage": "发消息",
   "ui.trace.toolSkill": "调用技能",
   "ui.trace.toolTask": "子任务",
   "ui.trace.toolTaskOutput": "查看子任务输出",
