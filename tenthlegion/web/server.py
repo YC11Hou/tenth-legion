@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import asyncio
 import atexit
+import hashlib
 import json
 import logging
 import mimetypes
@@ -39,6 +40,7 @@ import sys
 import threading
 import time
 import uuid
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -177,6 +179,14 @@ _CHAT_IO = ThreadPoolExecutor(1, thread_name_prefix="web-chat-disk")
 SECRET_SWEEP_S = 300            # chat records checked for known secrets this often (core.secretgate)
 
 
+def _mark(raw) -> bytes:
+    return hashlib.blake2b(raw.encode("utf-8", "surrogatepass"), digest_size=16).digest()
+
+
+def _pack(line) -> bytes:
+    return zlib.compress(line.encode("utf-8", "surrogatepass"), 1)
+
+
 class ChatLog:
     """One conversation's messages (state/web/conv/<id>.jsonl): what was typed, replies to it, dispatch reports. New ones
  are appended; the file is rewritten only when an item changed in place (save) or past KEEP + KEEP / 4 (trimmed to
@@ -187,7 +197,7 @@ class ChatLog:
         self.path, self.keep, self.mirror, self.conv, self.on_add = path, keep, mirror, conv, on_add
         self.lock = threading.Lock()        # self.items
         self.added = self.written = 0
-        self.lines = {}
+        self.lines = {}     # id -> (version, mark of the item, its disk line packed): whole texts here were 73 MB (M0007, 2026-12-29)
         self.pending = None
         self.rewriting = False
         self.repair = False
@@ -198,7 +208,7 @@ class ChatLog:
         self.items = [json.loads(l) for l in lines]
         for x, l in zip(self.items, lines):     # what is on disk already: a rewrite keeps it, no veil pass (1.7 s on 2 MB)
             if json.dumps(x, ensure_ascii=False) == l:
-                self.lines[x.get("id")] = (DISK, l, l)
+                self.lines[x.get("id")] = (DISK, _mark(l), _pack(l))
         if mirror is not None:
             mirror.adopt(self.items)
 
@@ -269,11 +279,11 @@ class ChatLog:
     def line(self, x, ver, enc):
         """X as its line on disk; the veil runs once per (codebook version, item content), not on every rewrite."""
         raw = json.dumps(x, ensure_ascii=False)
-        hit = self.lines.get(x.get("id"))
-        if hit and hit[0] in (ver, DISK) and hit[1] == raw:
-            return hit[2]
+        hit, mark = self.lines.get(x.get("id")), _mark(raw)
+        if hit and hit[0] in (ver, DISK) and hit[1] == mark:
+            return zlib.decompress(hit[2]).decode("utf-8", "surrogatepass")
         out = enc(raw) if enc else raw
-        self.lines[x.get("id")] = (ver, raw, out)
+        self.lines[x.get("id")] = (ver, mark, _pack(out))
         return out
 
     def rewrite(self):
@@ -1483,18 +1493,28 @@ class WebApp:
         return web.json_response(answer)
 
     async def chat_outage(self, request):
-        return web.json_response({"ok": True, "item": self.outage_notice(await request.json())})
+        body = await request.json()
+        for c in self.outage_convs(body):       # a conversation not open yet is read and packed off the loop
+            try:
+                await self.request_room(c)
+            except KeyError:
+                pass
+        return web.json_response({"ok": True, "item": self.outage_notice(body)})
 
-    def outage_notice(self, body):
-        """Room.outage_notice in every conversation the queued messages landed in (the mirror says where each went)."""
+    def outage_convs(self, body):
+        """The conversations the queued messages landed in: the mirror says where each went."""
         cids = {str(e.get("cid")) for e in body.get("items") or [] if isinstance(e, dict) and e.get("cid")}
         where = []
         for m in self.mirror.items:
             c = m.get("conv") or convs.HOME
             if m.get("cid") in cids and c not in where:
                 where.append(c)
+        return where or [convs.HOME]
+
+    def outage_notice(self, body):
+        """Room.outage_notice in every conversation the queued messages landed in."""
         out = None
-        for c in where or [convs.HOME]:
+        for c in self.outage_convs(body):
             try:
                 item = self.room(c).outage_notice(body)
             except KeyError:

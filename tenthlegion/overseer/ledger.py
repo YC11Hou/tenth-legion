@@ -607,10 +607,15 @@ def update(mid, fn, what="", wake=False) -> dict:
         if it["v"] > VERSION:
             raise LedgerError(f"{mid} was written by a newer version ({it['v']}); read only here")
         before = json.dumps(it, sort_keys=True)
+        nxt = dict(it.get("next") or {})
         held = None if wake else (it.get("next") if notyet(it) else None)
         fn(it)
         if held and not it.get("closed") and it.get("next") != held:
             it["next"] = held
+        now = it.get("next") or {}
+        if now and not now.get("at") and now != nxt:            # since when it says so (outdated.py); said again is no news
+            again = nxt.get("at") and all(now.get(k) == nxt.get(k) for k in ("who", "what"))
+            it["next"] = dict(now, at=nxt["at"] if again else now_iso())
         if json.dumps(it, sort_keys=True) == before:
             return it
         if what:

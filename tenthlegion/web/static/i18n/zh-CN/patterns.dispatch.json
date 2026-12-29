@@ -419,6 +419,7 @@
   "patterns.acctguard.flow_url": "zhaohui|forget[_-]?pwd|reset[_-]?pwd|findpwd|find[_-]?password|modify[_-]?pwd|change[_-]?pwd|找回密码|重置密码|忘记密码|修改密码",
   "patterns.acctguard.flow_act": "发送重置|重置密码|忘记密码|找回密码|修改密码|设置新密码|更改密码|确认修改|关闭(?:两步|二次|双重)验证|解绑(?:手机|邮箱|身份验证器)|reset\\s+pwd",
   "patterns.acctguard.reset_mail": "重置密码|找回密码|修改密码|密码重置",
+  "patterns.acctguard.sms_login": "(?:手机)?(?:短信|验证码|短信验证码)登[录陆]",
   "patterns.acctguard.negated": "(?:不要|别|不准|不许|禁止|不得|不能|不可以|以后不)[^，,。；;\\n]{0,6}(?:重置|改|修改|更改|换|动)|\\b(?:don'?t|do not|never|stop)\\b[^,.;\\n]{0,16}\\b(?:reset|change)",
   "patterns.wechatguard.benign": "特别|分别|区别|级别|类别|性别|告别|个别|识别|差别|别的|别人|别处|要不要|不要紧|(?:别|不要|勿|不能|不许|不准)(?:再|给我|又)?(?:发|弄|搞|传|送)(?:错|混|漏|重复)(?:了|人|东西|地方|对象|文件|号)*|(?:别|不要|不用|不必)(?:再|老|来|一直|都)*(?:问|找我|等(?!等)|告诉|担心|重复|重新?说|忘|漏|拖|磨|太?慢|[这那]么慢|废话)",
   "patterns.wechatguard.stop": "别|不要|不用|先不|勿|不必|(?<![还么])不发|不能发|不许|不准|暂停|暂不|撤回|发错了|(?:等会儿?|待会儿?|过会儿?|晚点|回头|明天|等等|等一?下)再发|\\b(?:don'?t|do not|never)\\b",

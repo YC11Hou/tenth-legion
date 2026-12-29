@@ -53,6 +53,8 @@ def still(d, it, jobs, st, a, now) -> tuple:
         return 0, ""
     if any(view.job_state(d, j) == "live" for j in jobs):
         return 0, ""
+    if view.behind(it):                             # its agent makes way for the improvement in hand (keeper.stand_aside)
+        return 0, ""
     ps = [p for j in jobs if j["status"] in d.LIVE for p in [suspended(j)] if p]
     if ps and st == "paused":
         since = max(ledger.ts_of(p["since"]) for p in ps)

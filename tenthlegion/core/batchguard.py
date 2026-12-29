@@ -667,13 +667,17 @@ class Front:
 
     def run(self):
         while True:
-            t = time.thread_time()
-            try:
-                self.turn()
-            except Exception as e:                # noqa: BLE001 (never the end of the thread)
-                self.name, self.why = "", f"error: {e!r}"[:120]
-            self.cpu += time.thread_time() - t
+            self.round()
             time.sleep(ASK_S)
+
+    def round(self, cpu=time.thread_time):
+        """A turn and its CPU, counted only while WATCHED is in front: 80 minutes of other apps stood in a line of 16 s."""
+        t = cpu()
+        try:
+            self.turn()
+        except Exception as e:                    # noqa: BLE001 (never the end of the thread)
+            self.name, self.why = "", f"error: {e!r}"[:120]
+        self.cpu = self.cpu + cpu() - t if self.name == WATCHED else 0.0
 
     def turn(self):
         if self.make:

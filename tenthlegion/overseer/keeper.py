@@ -34,6 +34,8 @@ the result of a finished job with his requirements (judge). For every open matte
 9. standing still (standstill.py): nobody on a matter, or its agent suspended for no reason that stands, for half an hour ->
  the main session is woken on it; one of AI Legion's own improvements that still stands afterwards goes to the back of the
  line (inner_turn). Once an hour what matters wait for is held against what came back elsewhere.
+10. a next step the facts have overtaken (its commit is live, he said he did his part) is rewritten in the same round
+ (outdated.py), and one improvement at a time goes on while memory is short (inner_wide, stand_aside).
 Sends to the outside and paused lines are never started here: those stay with patrol.
 """
 from __future__ import annotations
@@ -51,7 +53,7 @@ from pathlib import Path
 
 from core import examtime, i18n, localtz, outlet, tokens
 
-from . import arrivals, intake, ledger, planner, probes, promises, standstill, view
+from . import arrivals, intake, ledger, outdated, planner, probes, promises, standstill, view
 
 EVERY_S = float(os.environ.get("OVERSEER_EVERY_S") or 300)
 PUSH_ROUND, PLAN_ROUND = 2, 2        # agents started, next steps decided per round
@@ -132,7 +134,9 @@ ANSWERS = {"type": "object", "properties": {"reqs": {"type": "array", "items": {
     "required": ["n", "kind", "answered", "asked", "reply", "shown"]}}}, "required": ["reqs"]}
 TURN_S = 24 * 3600              # in line this long: first come first served from then on; a place held this long is given up between two steps
 WATCH_EVERY_S = 6 * 3600        # a watched requirement with a check of its own is read again
-INNER_WIDE = 2                  # AI Legion's own improvements worked on at once
+INNER_WIDE = 2                  # AI Legion's own improvements worked on at once; one while memory is short
+WIDE_AFTER_S = 1800             # memory must not have been short for this long before a second one is taken up again
+RESULT_S = 3600                 # an agent that only waits for a result keeps its improvement's place this long
 ANSWER_ROUND = 12               # matters whose new replies are compared in one round
 ANSWER_S, ANSWER_N, ANSWER_ROWS, ANSWER_CHARS, ANSWER_MIN = 7200, 8, 40, 2500, 4      # replies read after each message of his
 TESTS = re.compile(r"(^|/)(tests?|fixtures|snapshots?)/|\.(lock|svg|png|jpe?g|pdf)$|(^|/)i18n/|\.md$")
@@ -1206,39 +1210,101 @@ def gives_way(d, it, st, now) -> bool:
     return bool(since) and now - since >= standstill.STILL_S and bool((a.get("woke") or {}).get("n")) and not standstill.queued(it)
 
 
+def inner_wide(d, now) -> int:
+    """How many improvements go on at once: one while this Mac is short of memory by the governor's own lines (tight, or all of
+ it together asks for more than fits, which froze two in turn all of 12/29), and WIDE_AFTER_S after it last was."""
+    g = d.governor
+    snap = g.snapshot()
+    short = bool(snap) and (bool(g.mem_tight(snap)) or (snap.get("asked") or 0) > g.DEMAND_FULL * snap["total"])
+    if short:
+        ledger.edit_meta(lambda m: m.update(inner_tight=now))
+    return 1 if short or 0 <= now - float(ledger.meta().get("inner_tight") or 0) < WIDE_AFTER_S else INNER_WIDE
+
+
+def only_result(jobs, now) -> bool:
+    """Every live job of JOBS has waited for a result longer than RESULT_S: nothing is being done on the matter."""
+    at = [((j.get("supervise") or {}).get("waiting") or {}).get("at") for j in jobs]
+    return bool(at) and all(x and now - x >= RESULT_S for x in at)
+
+
+def stand_aside(d, on, able, wide, now):
+    """While one improvement goes at a time, the agents of the others make way for the one in hand (governor.hold, session kept)
+ and are handed back once their turn comes. The one in hand has no agent yet (his quiet lets none start,): one of
+ the others goes on meanwhile, not all of them. Never one he handed over, a standing line's, or one that only waits for a result."""
+    g, held = d.governor, dict(ledger.meta().get("inner_held") or {})
+    was, table = dict(held), None
+    mine = {i: [j for j in view.leaves(d, it) if j["status"] in d.LIVE] for i, it in able.items()}
+    left = lambda i: (any(j["id"] in held for j in mine[i]), sum(r["state"] == "open" for r in able[i]["reqs"]), able[i]["created"])     # noqa: E731
+    first = next((i for i in on if mine.get(i)), None) or min((i for i, jobs in mine.items() if jobs and not only_result(jobs, now)), key=left, default=None)
+    for jid, i in list(held.items()):
+        j = _job(d, jid)
+        if not j or j["status"] not in d.LIVE or not g.manual(j):
+            held.pop(jid)
+        elif wide > 1 or i in on or i not in able or first in (None, i):
+            g.to_auto(d, jid)
+            held.pop(jid)
+    first = first if wide == 1 else None
+    for i, jobs in mine.items() if first else ():
+        for j in jobs if i not in on and i != first and not ledger.fresh_words(able[i]) else ():
+            if j["id"] in held or g.manual(j) or g.his(j) or g.urgent(j) or j.get("standing"):
+                continue
+            table = g.process_table(envs=False) if table is None else table
+            if view.pausing(d, j, table) == "result":
+                continue
+            g.hold(d, j["id"], i18n.t("server.overseer.aside", id=first, title=able[first]["title"]), table=table)
+            held[j["id"]] = i
+            ledger.update(i, lambda x, j=j: ledger.note(x, f"{j['id']} makes way: memory is short, {first} is finished first"))
+    if held != was:
+        ledger.edit_meta(lambda m: m.update(inner_held=held))
+
+
 def inner_turn(d, every, now) -> set:
     """The one or two of AI Legion's own improvements worked on now.
  One keeps its place until it is closed, can only wait, or stands still (gives_way, 12/26: two that stood kept eight
  waiting); it then goes behind those that never gave way. The next is the one with an agent on it, then the nearest done.
  Since when each stands in line is kept (`lined`) and noted; past TURN_S the one longest in line goes first, and a place
  held that long is given up between two steps (12/28: M0157 stood six days, always behind one with less left). What he
- says himself is no improvement to queue: his new words are taken up in this round, beside the two."""
+ says himself is no improvement to queue: his new words are taken up in this round, beside the two.
+ While memory is short only one goes on (M0102, 136 jobs, none closing): the one with least left of all,
+ until it is closed, only waits, stands still, or got nothing settled in TURN_S; age moves nobody ahead of it then."""
     rows = {r["id"]: r for r in (ledger.read_json(ledger.home() / "index.json") or {}).get("rows") or []}
     able = {it["id"]: it for it in every if it.get("inner") and not it.get("closed") and not ledger.notyet(it, now)
-            and (rows.get(it["id"]) or {}).get("status") not in ("wait", "him")}
+            and ((rows.get(it["id"]) or {}).get("status") not in ("wait", "him")
+                 or bool((rows.get(it["id"]) or {}).get("jobs")) and not only_result([j for j in view.leaves(d, it) if j["status"] in d.LIVE], now))}
+    left_of = lambda i: sum(r["state"] == "open" for r in able[i]["reqs"])        # noqa: E731
+    wide = inner_wide(d, now) if able else INNER_WIDE
     was = ledger.meta().get("inner_on")
     had = [i for i in was or [] if i in able][:INNER_WIDE]
     busy = lambda i: bool((rows.get(i) or {}).get("jobs"))          # noqa: E731
+    first = lambda i: (now - float(acts(i).get("yielded") or 0) < TURN_S, left_of(i), not busy(i), able[i]["created"])     # noqa: E731
+    if len(had) > wide:                             # short from now on: the nearest to closed of all, kept from then on
+        had = [i for i in had if i == min(able, key=first)]
+    for i in had if wide == 1 else ():
+        if left_of(i) < int(acts(i).get("entered_left") or 0) or "entered_left" not in acts(i):      # something was settled: its day starts afresh
+            act(i, entered=now, entered_left=left_of(i))
     lined = {i: float(acts(i).get("lined") or 0) or idle_since(d, able[i]) for i in able if i not in had and not busy(i)}
     aged = {i: t for i, t in lined.items() if now - t >= TURN_S}
-    held = lambda i: now - float(acts(i).get("entered") or 0) >= TURN_S and not busy(i)      # noqa: E731
+    held = lambda i: now - float(acts(i).get("entered") or 0) >= TURN_S and (wide == 1 or not busy(i))      # noqa: E731
     left = [i for i in had if len(able) > len(had) and (aged and held(i) or gives_way(d, able[i], (rows.get(i) or {}).get("status"), now))]
     for i in left:
         act(i, yielded=now, lined=now)
         ledger.update(i, lambda x: ledger.note(x, "stands still: the next improvement goes first"))
     on = [i for i in had if i not in left]
-    near = lambda i: (i not in aged, aged.get(i, 0), float(acts(i).get("yielded") or 0), not (rows.get(i) or {}).get("jobs"), sum(r["state"] == "open" for r in able[i]["reqs"]), able[i]["created"])     # noqa: E731
-    on += sorted((i for i in able if i not in on), key=near)[:INNER_WIDE - len(on)]
+    near = lambda i: (i not in aged, aged.get(i, 0), float(acts(i).get("yielded") or 0), not (rows.get(i) or {}).get("jobs"), left_of(i), able[i]["created"])     # noqa: E731
+    if wide == 1:                                   # nearest to closed; what gave way within the day comes last
+        near = first
+    on += sorted((i for i in able if i not in on), key=near)[:max(0, wide - len(on))]
     for i in on:
         if i not in had:
-            act(i, entered=now, woke={}, lined=0)
+            act(i, entered=now, entered_left=left_of(i), woke={}, lined=0)
     for i, t in lined.items():
         if i not in on and not acts(i).get("lined"):
             act(i, lined=t)
             ledger.update(i, lambda x, t=t: ledger.note(x, f"in line behind {', '.join(on)} since {ledger.now_iso(t)[5:16]}: "
-                                                           f"looked at again every round, first in line after {TURN_S // 3600} h"))
-    if on != was:
-        ledger.edit_meta(lambda m: m.update(inner_on=on))
+                                                           "looked at again every round, " + ("the one with least left goes next" if wide == 1 else f"first in line after {TURN_S // 3600} h")))
+    if on != was or ledger.meta().get("inner_wide", INNER_WIDE) != wide:
+        ledger.edit_meta(lambda m: m.update(inner_on=on, inner_wide=wide))
+    stand_aside(d, on, able, wide, now)
     return set(on) | {i for i, it in able.items() if ledger.fresh_words(it)}
 
 
@@ -1369,7 +1435,8 @@ def tick(d, ask=None, now=None) -> list:
                 was = (it.get("next") or {}).get("who")
                 it = wake(it, now, rows)
                 woke = was == ledger.NOTYET and (it.get("next") or {}).get("who") != ledger.NOTYET
-                it = decide(d, reread(settle(d, it, jobs, ask, now), jobs, ask, now, ln), ask, now, ln)
+                it = outdated.look(d, settle(d, it, jobs, ask, now), jobs)
+                it = decide(d, reread(it, jobs, ask, now, ln), ask, now, ln)
                 it = answered(d, it, jobs, ask, now, ln)
                 out += thaw(d, it, jobs, table, now)
                 nudge(d, it, jobs, now)

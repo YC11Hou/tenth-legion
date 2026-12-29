@@ -87,6 +87,28 @@ def job_state(d, job, table=None) -> str:
     return "broken" if sup.get("verdict") in ("unfinished", "continue") else "done"
 
 
+def pausing(d, job, table=None) -> str:
+    """Why nobody is at work on live JOB although no pause is on record: "start" (not begun yet), "gone" (its process is not there),
+ "result" (its turn is over, it only waits for a background result); "" when its agent works, or the table tells nothing."""
+    if not table:
+        return ""
+    if not job.get("claude_pid") and not d.governor.begun(job):
+        return "start"
+    if (job.get("claude_pid") or job.get("pid")) not in table:
+        return "gone"
+    return "result" if d.governor.only_waits(job, table) else ""
+
+
+def held_up(d, jobs, table=None) -> str:
+    """Why nobody works on the live JOBS of a matter that shows as queued or waiting, in words."""
+    for j in (j for j in jobs if j["status"] in d.LIVE):
+        why, p = pausing(d, j, table), j.get("paused") or {}
+        key = "aside" if p and p.get("kind") != "start" else "start" if p or j["status"] == "queued" else why
+        if key:
+            return i18n.t(f"server.overseer.up_{key}", who=f"{j['project']} #{j.get('seq') or '?'}", why=ledger._clip(p.get("why") or "", 60) or "-")
+    return ""
+
+
 def entrusted(d, job) -> dict:
     """The open matter of JOB in which he left the choices to AI Legion, {} when there is none. A job on several matters
  needs his word in each of them."""
@@ -190,10 +212,13 @@ def _status(d, it, table=None, jobs=None) -> str:
         return "notyet"                             # his own future plan, not begun: neither stuck nor held, also while a job on its tooling runs (M0180)
     if WAIT_EXT in states:
         return "frozen"
-    if "live" in states:
+    idle = [pausing(d, j, table) for j in jobs if job_state(d, j, table) == "live"]
+    if "" in idle:                                  # only an agent really at work is "doing" (M0007, M0093,)
         return "doing"
-    if "paused" in states:
+    if "paused" in states or idle and "result" not in idle:
         return "paused"
+    if idle:
+        return "wait"
     if reqs <= set(ledger.SETTLED):
         return "check" if late_back(d, it, jobs) else "done"
     plan = (it.get("plans") or [{}])[-1]
@@ -205,7 +230,8 @@ def _status(d, it, table=None, jobs=None) -> str:
     if last and "open" in reqs and job_state(d, last, table) == "broken" and not lined:
         return "check" if last.get("notified") and uncompared(d, last, a) else held or "broken"
     if plan.get("action") == "own" and not plan.get("ran"):     # AI Legion itself is on it, or will be in its turn
-        return "doing" if plan.get("began") else "paused" if "open" in reqs else "verify"
+        from . import planner                       # planner reads this module
+        return "doing" if plan.get("began") and not planner.lost(plan, time.time()) else "paused" if "open" in reqs else "verify"
     who = (it.get("next") or {}).get("who")
     if "him" in reqs or ("open" in reqs and waits_him(d, it, jobs, table)) or (plan.get("action") in ("him", "own") and who == "him"):
         return "him"
@@ -232,14 +258,18 @@ def row(d, it, table=None) -> dict:
         nxt = {"who": "tenthlegion", "what": label(st)}
     elif nxt.get("who") == "him" and st != "him" and (it.get("plans") or [{}])[-1].get("action") == "told":
         nxt = dict(nxt, who="tenthlegion")
-    if st == "paused" and behind(it) and not any(j["status"] in d.LIVE for j in jobs):
+    live = [j for j in jobs if j["status"] in d.LIVE]
+    if live and st in ("paused", "wait"):
+        nxt = {"who": "agent", "what": held_up(d, live, table) or nxt.get("what") or ""}
+    if st == "paused" and behind(it) and not live:
+        one = ledger.meta().get("inner_wide") == 1
         since = float(((ledger.meta().get("acts") or {}).get(it["id"]) or {}).get("lined") or 0)
-        nxt = {"who": "tenthlegion", "what": i18n.t("server.overseer.inner_line", ids=", ".join(ledger.meta().get("inner_on") or []) or "-")
-               + (i18n.t("server.overseer.inner_since", at=ledger.now_iso(since)[5:16].replace("T", " ")) if since else "")}
+        nxt = {"who": "tenthlegion", "what": i18n.t("server.overseer.inner_line1" if one else "server.overseer.inner_line", ids=", ".join(ledger.meta().get("inner_on") or []) or "-")
+               + (i18n.t("server.overseer.inner_since1" if one else "server.overseer.inner_since", at=ledger.now_iso(since)[5:16].replace("T", " ")) if since else "")}
     last = (it.get("plans") or [{}])[-1]
     if last.get("again") and not last.get("job") and st not in ("done", "doing"):        # not given out: why, and when it is tried again
         nxt = {"who": nxt.get("who") or "agent", "what": i18n.t("server.overseer.retry_line", at=last["again"][11:16], why=ledger._clip(last.get("failed") or "", 60))}
-    elif st == "wait" and nxt.get("until"):
+    elif st == "wait" and nxt.get("until") and not live:
         nxt = dict(nxt, what=i18n.t("server.overseer.wait_line", at=nxt["until"][5:16].replace("T", " "), on=nxt.get("on") or nxt.get("what") or "-"))
     return {"id": it["id"], "title": it["title"], "status": st, **({"inner": True} if it.get("inner") else {}),
             "met": sum(r["state"] in ledger.SETTLED for r in it["reqs"]), "total": len(it["reqs"]),
@@ -252,8 +282,8 @@ def row(d, it, table=None) -> dict:
             **({"watch": n} if (n := len(ledger.watched(it))) else {}),
             **({"since": owed_since(it, jobs, st)} if st in OWED else {}),
             **({"back": b} if (b := unread_since(d, it, jobs)) else {}),
-            "jobs": [{"id": j["id"], "project": j["project"], "seq": j.get("seq")} for j in jobs
-                     if j["status"] in d.LIVE]}
+            "jobs": [dict({"id": j["id"], "project": j["project"], "seq": j.get("seq")},
+                          **({} if job_state(d, j, table) == "live" and not pausing(d, j, table) else {"off": True})) for j in live]}
 
 
 def owed_since(it, jobs, st) -> str:
@@ -309,6 +339,8 @@ def tally(rows, now=None) -> dict:
 def index(d, table=None, write=True) -> dict:
     """The index of every matter not archived, generated here and nowhere else."""
     rows = []
+    if not table and any(j["status"] in d.LIVE for j in d.live_jobs()):
+        table = d.governor.process_table(envs=False)
     for it in ledger.items():
         try:
             rows.append(row(d, it, table))
@@ -342,8 +374,9 @@ def line(r) -> str:
             + (i18n.t("server.overseer.more", n=r["more"]) if r["more"] else "")
     if r.get("him") and r["status"] != "him":
         s += i18n.t("server.overseer.needs_him", what=ledger._clip(r["him"], 30))
-    if r["jobs"]:
-        s += i18n.t("server.overseer.on_it", who=", ".join(f"{j['project']} #{j.get('seq') or '?'}" for j in r["jobs"]))
+    on = [j for j in r["jobs"] if not j.get("off")]     # an agent that is held, not started or only waiting is on nothing
+    if on:
+        s += i18n.t("server.overseer.on_it", who=", ".join(f"{j['project']} #{j.get('seq') or '?'}" for j in on))
     elif r["next"]:
         s += i18n.t("server.overseer.next", who=i18n.t(f"server.overseer.who_{r['who'] or 'tenthlegion'}"),
                     what=ledger._clip(r["next"], 64))
@@ -456,7 +489,7 @@ def block() -> str:
 def detail(d, mid) -> str:
     """One matter in full for a reader: his words, each requirement with its proof, the dispatch chain, key changes."""
     it = ledger.load(mid)
-    r = row(d, it)
+    r = row(d, it, d.governor.process_table(envs=False) if it["jobs"] else None)
     out = [line(r) if not it.get("closed") else f"{line(r)} · {it['closed']['at'][5:16]} {it['closed']['why']}", ""]
     out.append(i18n.t("server.overseer.d_said"))
     out += ["- " + s["at"][5:16].replace("T", " ") + ' "' + s["words"] + '"' + (f" (msg:{s['msg']})" if s["msg"] else "") for s in it["said"]]

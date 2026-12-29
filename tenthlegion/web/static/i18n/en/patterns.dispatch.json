@@ -419,6 +419,7 @@
   "patterns.acctguard.flow_url": "forget[_-]?pwd|reset[_-]?pwd|findpwd|find[_-]?password|change[_-]?pwd",
   "patterns.acctguard.flow_act": "reset\\s+pwd|confirm\\s+new\\s+password",
   "patterns.acctguard.reset_mail": "(?!)",
+  "patterns.acctguard.sms_login": "(?:sms|text message) (?:log[ -]?in|sign[ -]?in)|(?:log|sign) in with (?:an? )?(?:sms|text message)(?: code)?",
   "patterns.acctguard.negated": "\\b(?:don'?t|do not|never|stop|no more)\\b[^,.;\\n]{0,16}\\b(?:reset|change)",
   "patterns.wechatguard.benign": "\\b(?:don'?t|do not|never|no need to)\\s+(?:ever\\s+)?(?:send\\s+(?:it\\s+|this\\s+)?to\\s+the\\s+wrong\\s+\\w+|ask\\s+me(?:\\s+again)?|wait\\s+for\\s+me|forget)\\b",
   "patterns.wechatguard.stop": "\\b(?:don'?t|do not|never)\\b",

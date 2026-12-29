@@ -56,6 +56,10 @@ FLOW_ACT = re.compile(r"(?:send|request|email)\s+(?:a\s+)?(?:password\s+)?reset|
                       r"(?:change|update|save|set|choose|create)\s+(?:a\s+)?(?:new\s+)?password|new[-_\s]?password|confirm[-_\s]?(?:new[-_\s]?)?password|password[_-]?confirmation|password\s+reset|"
                       r"(?:disable|turn\s+off|remove|reset|enable|set\s+up)\s+(?:two[-\s]?factor|2fa|mfa|two[-\s]?step|authenticator)|"
                       r"recover\s+(?:your\s+)?account|" + _both("patterns.acctguard.flow_act"), re.I)
+# The one kind of link judged by its own words alone: a way to log in by SMS code. agent-browser lists a link as
+# `link "own name" → href — text around it`, a long href cut at 100; any other shape or name is judged with the text around it.
+SMS_LOGIN = re.compile(_both("patterns.acctguard.sms_login"), re.I)
+LINK = re.compile(r'link ("(?:[^"\\]|\\.)*")(?: \u2192 (\S{1,99}))? \u2014 ')
 MAIL_STORE = re.compile(r"Library/Mail\b|\.emlx\b|Envelope Index|Mail\.app|application \"Mail\"", re.I)
 RESET_MAIL = re.compile(r"password[_\s-]?reset|reset[_\s-]?(?:your\s+)?password|password_reset/|forgot|recover|" + _both("patterns.acctguard.reset_mail"), re.I)
 HOST = re.compile(r"(?:https?://)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?=[/:?#\"'\s]|$)", re.I)
@@ -267,6 +271,17 @@ def command(text):
     return denied(what, site)
 
 
+def own_words(label) -> str:
+    """LABEL without the text around the link when the link itself is a plain SMS login, else LABEL whole."""
+    m = LINK.match(label)
+    try:
+        name = json.loads(m.group(1)).strip() if m else ""
+    except ValueError:
+        return label
+    own = f"{name} {m.group(2) or ''}" if m else ""
+    return own if SMS_LOGIN.fullmatch(name) and not FLOW_URL.search(own) else label
+
+
 def tool(name, args, session="") -> str:
     """Why an MCP call is denied, "" to allow."""
     server, _, act = name[len("mcp__"):].partition("__")
@@ -285,7 +300,7 @@ def tool(name, args, session="") -> str:
     page = {}.get(server) or {}
     label = page.get("names", {}).get(str(args.get("ref", "")), "")
     if FLOW_URL.search(page.get("url", "")) or SETTINGS_URL.search(page.get("url", "")) and (not label or FLOW_ACT.search(label)) \
-            or label and FLOW_ACT.search(label):
+            or label and FLOW_ACT.search(own_words(label) if act == "browser_click" else label):
         return "it acts on a password / security page"
     return ""
 
