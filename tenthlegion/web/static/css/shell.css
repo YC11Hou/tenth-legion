@@ -242,7 +242,7 @@
  whole first line in 13px, the task stays 14px, the line under it 13px; time used goes on its own foot line, right, named "Used" */
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row .actor { grid-column: 1 / -1; font: 500 var(--fs-m)/var(--lh-m) var(--sans); color: var(--text-2); }   /* 12 px grey read too small (M0003 12/18): the 14 px step */
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row > .jst:not(.running) { grid-column: 1; grid-row: 3; justify-self: start; align-self: end; margin-left: var(--sp-4); }   /* Starting / Failed: on the foot, the name keeps its line */
-  /* Paused / Queued take the foot line, in the words' column as Starting / Failed: on line 3 they sat on the "It's next…" words */
+  /* Paused takes the foot line, in the words' column as Starting / Failed: on line 3 it sat on the "It is the next one…" words */
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row > .jst.waits { grid-column: 1 / -1; grid-row: 4; justify-self: start; align-self: start; margin-left: var(--sp-4); }
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row .actor { display: flex; align-items: baseline; min-width: 0; white-space: nowrap; }   /* one line: the whole width is the name's, so "jarvi..." is gone */
   :root:not([data-native="ios"]) .jobs-dock.rail .jd-row .actor .an { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }

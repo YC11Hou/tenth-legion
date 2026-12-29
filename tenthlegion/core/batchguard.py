@@ -22,6 +22,10 @@ source itself. WORKS is the one register of the service's heavy background work.
  12/27 and 12/28 the night run was ended seven times for file storms with 3 GB and more left, mostly of somebody else's writing.
  Work stands a minute at most in a storm of files and wakes branch by branch, also while the storm goes on: that it did shows that
  work was not the writer, and it is not taken for it again in that storm (`clear`).
+ A transcription he waits for (`awaited`: started from the chat, or by a job of his or one with priority) comes after everybody else
+ (a recording of 41 min stopped 15 times, 729 s, with 3 GB free. Standing, its model was compressed; going on it
+ took 2 GB back, which was the next burst). With memory left it stands only once a burst outlasts AWAIT_S, in a real shortage with
+ the step after the others; REST_S at most each time, let go at the first calm, and it works AWAIT_RUN_S in between.
  Each step keeps what it did to the readings 2 s later (then, worked): standing still counts only when the paging went down.
 5. calm paused units go on one at a time after CALM_S, twice as long each time the same one comes back.
 Never touched: his apps, macOS, the service, chat lanes, the standing lines, the shared browsers, a restart of the service in progress.
@@ -81,6 +85,8 @@ CLAUDE = re.compile(r"^\S*(?:/|^)(?:claude|codex)\s")
 APP = re.compile(r"^/(?:System|usr/libexec)/|\.app/Contents/MacOS/(?!Python)")     # an app of his an agent happened to open
 LANE = "--input-format stream-json"
 HEARD = re.compile(r"/media\.py _whisper\b")
+SPEECH = re.compile(r"/media\.py _whisper\b|(?:^|[/\s])(?:mlx_whisper|faster_whisper|whisperx?)(?:\s|$)")
+SPEECH_SRC = re.compile(rb"^\s*(?:import|from)\s(?:[^\n#]*\W)?(?:mlx_whisper|faster_whisper|whisperx?|lightning_whisper_mlx)\b", re.M)
 AUTO = re.compile(r"/Chrome Auto\.app/|/ms-playwright/")                 # browsers only agents use
 SHARED = re.compile(r"/social-chrome\b|-jobhunt-comms\b")                      # one login many jobs or a standing line live on
 HIS_SIM = re.compile(r"/(?:Simulator|Xcode)\.app/Contents/MacOS/(?:Simulator|Xcode)\b")      # its window is open: the simulator is his
@@ -95,6 +101,10 @@ EVERY, STEP_S, CALM_S, HOLD_MAX_S, AGENT_MAX_S = 1.0, 4.0, 20.0, 300.0, 120.0
 GAP_S = {"lower": 2.0, "pause": 3.0}         # to the next step, STEP_S after the others: 2 s show what a step does; work is ended no sooner than before
 FRESH_S = 3.0                                # a count this old still tells what was taken since
 WAKE_S, WAKE_LATE_S, SETTLE_S, MILD_MAX_S = 2.0, 5.0, 6.0, 60.0     # paused work wakes one branch at a time; with memory left it never stands longer than the last
+AWAIT_S, AWAIT_RUN_S = 12.0, 12.0             # a transcription he waits for: how long a burst with memory left may last before it rests, how long it works between rests
+REST_S = {"mild": 3.0, "short": 10.0}        # and rests at most: too short for its pages to be compressed; longer when memory itself is short
+REST_CALM_S = 2.0                            # it goes on after this much calm
+IDLE_CPU = 0.05                              # of a core: a browser of ours using less is not being driven
 SLOW_S = 30.0                                # an episode longer than this is a defect to repair
 SHARE = 0.15                                 # of what all units made: less names no source
 THIRD = 0.3                                  # while memory has room: with less, pausing it changes nothing (15 %, the burst went on 10 s)
@@ -162,6 +172,15 @@ def used(pid) -> tuple:
     q, r = ctypes.cast(b, ctypes.POINTER(ctypes.c_uint64)), (ctypes.c_uint64 * 12)()
     _lib().proc_pid_rusage(pid, 0, ctypes.byref(r))
     return b[19], q[2] + q[3], b[13], r[9], q[1]
+
+
+def tick_rate(_c=[0.0]) -> float:
+    """CPU ticks in a second of one core."""
+    if not _c[0]:
+        b = (ctypes.c_uint32 * 2)()
+        _lib().mach_timebase_info(b)
+        _c[0] = 1e9 * b[1] / b[0] if b[0] else 1e9
+    return _c[0]
 
 
 def loaded(pid) -> int:
@@ -762,6 +781,44 @@ def lower(pid, on=True):
 
 # ------------------------------------------------------------------ the guard
 
+def speaks(cmd, cwd=lambda: "") -> bool:
+    """CMD transcribes: a whisper program, or a python script that imports whisper."""
+    if SPEECH.search(cmd[:600]):
+        return True
+    m = re.match(PY + r"(\S+\.py)\b", cmd)
+    try:
+        with open(os.path.join(cwd() or "/", m[1]), "rb") as f:
+            return bool(SPEECH_SRC.search(f.read(1 << 16)))
+    except (OSError, TypeError):
+        return False
+
+
+def ranks(job, state) -> bool:
+    """JOB is his or has priority, and no standing line or unasked work."""
+    return ranked(read(Path(state) / "dispatch" / f"{job}.json"))
+
+
+def ranked(d) -> bool:
+    return bool(d.get("urgent") or d.get("asked")) and not d.get("standing") and not d.get("confine")
+
+
+def from_chat(pid, procs) -> bool:
+    """PID was started from the chat or by the service, not by the heartbeat's or a terminal's claude: what units names `transcription`."""
+    seen = set()
+    while pid in procs and pid not in seen:
+        seen.add(pid)
+        pid, cmd = procs[pid]
+        if CLAUDE.match(cmd):
+            return LANE in cmd
+    return True
+
+
+def waits_for(job="", state=None, pid=None, procs=None) -> bool:
+    """He waits for the transcription about to start in JOB, or without one in the process PID: the same answer the guard gives once it
+ runs (Guard.awaited), for who decides on its start (dispatch/heavylock.py)."""
+    return ranks(job, state or state_dir()) if job else from_chat(pid or os.getpid(), table() if procs is None else procs)
+
+
 class Guard:
     """One reading a tick(now). Everything it measures or does is passed in, so a test plays a storm in a second."""
 
@@ -779,6 +836,7 @@ class Guard:
         self.disk, self.disks = disk or (lambda pid: 0), None
         self.meter, self.exact, self.lines_of, self.asked = meter or (lambda: None), False, {}, {}
         self.counted, self.counted_at, self.now, self.hits = None, -1e9, 0.0, {}
+        self.speaks, self.ranks, self.rested = {}, {}, -1e9
         old = read(self.file)
         self.episodes = (old.get("episodes") or [])[-50:]
         self.crunch, self.bursts = old.get("crunch") or None, []
@@ -892,6 +950,7 @@ class Guard:
         else:
             made = {p: ((s[by] - old[p][by]) & 0xffffffff if p in old else 0) + 0.7 * was.get(p, 0) for p, s in spent.items()}
         self.made, self.exact = made, count is not None
+        self.spent = {p: (s[1] - old[p][1]) & 0xffffffffffffffff for p, s in spent.items() if p in old}
         self.marks, self.by = spent, by
         rate = {r: sum(made.get(p, 0) for p in u[1]) for r, u in found.items()}
         top = max(made, key=made.get, default=0)
@@ -930,6 +989,53 @@ class Guard:
             return srcs
         others = [r for r in us if r not in self.held and us[r][2] != "child" and not his(r) and rate[r] >= PART * self.last["all"]]
         return sorted(others, key=rate.get, reverse=True) or srcs
+
+    def speech(self, pid, cmd) -> bool:
+        """PID transcribes: by its command, or a python script that imports whisper (the agents' own xx_tx.py)."""
+        if (pid, cmd) not in self.speaks:
+            hit = speaks(cmd, lambda: self.cwd(pid))
+            self.speaks = {k: v for k, v in list(self.speaks.items())[-200:]}
+            self.speaks[pid, cmd] = hit
+        return self.speaks[pid, cmd]
+
+    def ranked(self, job) -> bool:
+        """JOB is his or has priority. Read anew every few seconds: `dispatch.py prio` comes while it runs."""
+        at, yes = self.ranks.get(job, (-1e9, False))
+        if self.now - at >= 5:
+            yes = ranks(job, self.file.parent)
+            self.ranks[job] = (self.now, yes)
+        return yes
+
+    def awaited(self, name, pids, procs) -> bool:
+        """The unit NAME is a transcription he waits for: one the chat started, or one in a job of his or with priority."""
+        if name.startswith("transcription"):
+            return True
+        jobs = getattr(procs, "jobs", {})
+        job = next((jobs[p] for p in pids if jobs.get(p)), None)
+        return bool(job) and self.ranked(job) and any(self.speech(p, procs[p][1]) for p in pids if p in procs)
+
+    def waited(self, r) -> bool:
+        name, pids, _ = self.last["units"][r]
+        return self.awaited(name, pids, self.last["procs"])
+
+    def idle(self, r) -> bool:
+        """The browser R is not being driven: next to no CPU since the last looks (a second apart)."""
+        return sum(self.spent.get(p, 0) for p in self.last["units"][r][1]) < IDLE_CPU * tick_rate()
+
+    def in_its_place(self, srcs, now) -> list:
+        """SRCS without a transcription he waits for: the others of ours that take a little instead, itself only when there is nobody
+ else and the burst goes on. [] = wait."""
+        mine = [r for r in srcs if self.waited(r)]
+        if not mine:
+            return srcs
+        us, rate, ep = self.last["units"], self.last["rate"], self.ep
+        part = CRUMB if ep["kind"] == "mem" and not self.mild("mem") else PART
+        others = [r for r in us if r not in self.held and rate[r] >= part * self.last["all"] and not self.waited(r) and (r not in self.lowered or us[r][2] != "child")
+                  and (us[r][2] != "child" or us[r][0].startswith("browser"))]
+        if others:
+            return sorted(others, key=rate.get, reverse=True)
+        late = now - ep["t0"] >= AWAIT_S if self.mild(ep["kind"]) else True
+        return mine if late and now - self.rested >= AWAIT_RUN_S else []
 
     def owners(self, procs, found, made) -> dict:
         """{owner: what it made}, the biggest two dozen processes by name, the rest by whose they are."""
@@ -1091,8 +1197,13 @@ class Guard:
             ep["source"] = self.last["units"][src][0] if src else self.own()
             ep["unit"] = src is not None
             ep["outside"] = "" if ep["source"] else self.others()
-        srcs = self.after_others(srcs)
+        first = src
+        srcs = self.in_its_place(self.after_others(srcs), now)
         src = srcs[0] if srcs else None
+        if first is not None and self.waited(first) and first != src:
+            ep["spared"] = self.last["units"][first][0]
+            if src is None:                      # nobody else to press: it goes on, and nobody small is hit for it
+                return
         step = max(ep["step"] + 1, 0 if ep["kind"] == "cpu" else 1)
         if src is None:                          # no source of ours: give his work all the room there is
             step = max(step, 2)
@@ -1191,13 +1302,15 @@ class Guard:
         if step == "lower":
             return [self.slow(src)]
         if step == "pause":
-            return [self.slow(r) if us[r][2] == "child" else self.stop(r, now, mild) for r in srcs]
+            rests = lambda r: us[r][2] != "child" or us[r][0].startswith("browser") and self.ep.get("spared") and self.idle(r)
+            return [self.stop(r, now, mild) if rests(r) else self.slow(r) for r in srcs]
         if step == "all":
             # pages only coming back: standing still helps nobody (bursts gone in 4 s, a merge batch with 5 to 20 % stood 110 s each time)
             if mild:
-                return [self.slow(r) for r in sorted(us) if r not in self.held and rate[r] >= SHARE * self.last["all"]]
+                return [self.slow(r) for r in sorted(us) if r not in self.held and rate[r] >= SHARE * self.last["all"] and not self.waited(r)]
             busy = {r for r, u in us.items() if r not in self.held and (u[2] == "work" or rate[r] >= 0.05 * self.last["all"])}
             beside = self.ep["kind"] == "files" and not self.short()      # a storm that is not theirs: a short stop, never doubled
+            busy = {r for r in busy if r in srcs or not self.waited(r)}
             return [self.stop(r, now, beside and r not in srcs) if us[r][2] == "work" or r in srcs and us[r][2] in ("tool", "session") else self.slow(r) for r in sorted(busy)]
         out = []
         for r, h in list(self.held.items()):
@@ -1234,7 +1347,11 @@ class Guard:
         n = n + 1 if now - at < 900 else 1
         self.times[name] = (n, now)
         self.held[r] = {"name": name, "kind": kind, "pids": pids, "keep": sorted(keep), "cmd": self.last["procs"][r][1][:200], "at": now, "who": self.who(pids),
-                        "for": CALM_S if mild else min(HOLD_MAX_S, CALM_S * 2 ** (n - 1)), "mild": mild}
+                        "since": self.stamp(), "for": CALM_S if mild else min(HOLD_MAX_S, CALM_S * 2 ** (n - 1)), "mild": mild}
+        if self.waited(r):
+            self.held[r].update({"await": True, "for": REST_CALM_S, "rest": REST_S["mild" if mild else "short"]})
+        elif kind == "child":
+            self.held[r]["rest"] = CALM_S        # a browser: a call to it waits no longer than this
         return name + (" (lowered, holds a lock)" if set(pids) <= set(keep) else "")
 
     def who(self, pids) -> dict:
@@ -1303,20 +1420,45 @@ class Guard:
 
     # ---------------------------------------------------------------- letting go
 
+    def is_awaited(self, h, now) -> bool:
+        """What stands or is lowered is a transcription he waits for, by now: priority may have come after the step."""
+        if not h.get("await") and now - h.get("asked", -1e9) >= 5:
+            h.update({"asked": now, "await": self.awaited(h["name"], h["pids"], self.last["procs"] if self.last else self.procs())})
+        return bool(h.get("await"))
+
     def release(self, now):
+        for r, h in list(self.lowered.items()):  # one he waits for is back at full speed at the first calm
+            if self.calm_at is not None and now - self.calm_at >= REST_CALM_S and self.is_awaited(h, now):
+                self.full_speed(r, h, self.procs())
+                del self.lowered[r]
         for r, h in list(self.held.items()):
+            if self.is_awaited(h, now):
+                h.setdefault("rest", REST_S["short"])
+                h["for"] = REST_CALM_S
+            if "left" in h and h.get("await"):   # priority came while it was waking by turns
+                self.send([*h.get("up", ()), *(p for g in h["left"] for p in g)], signal.SIGCONT)
+                del self.held[r]
+                self.rested = now
+                continue
             if "left" in h:
                 self.next_up(r, h, now)
                 continue
             h["at"] = now if h["at"] is None else h["at"]
             quiet = self.calm_at is not None and now - self.calm_at >= h["for"]
             stands = h["kind"] == "work" and self.ep and self.ep["kind"] == "files" and not self.short()      # and the storm goes on: it is not the one that writes
-            if not quiet and now - h["at"] < (MILD_MAX_S if h.get("mild") or stands else AGENT_MAX_S if h["kind"] in ("tool", "session") else HOLD_MAX_S):
+            if not quiet and now - h["at"] < (h["rest"] if "rest" in h else MILD_MAX_S if h.get("mild") or stands else AGENT_MAX_S if h["kind"] in ("tool", "session") else HOLD_MAX_S):
                 continue
             procs = self.procs()
             same = {int(p) for p, cmd in h.get("who", {}).items() if procs.get(int(p), (0, ""))[1][:200] == cmd}     # never a reused pid
             if procs.get(r, (0, ""))[1][:200] == h["cmd"]:
                 same |= {p for p in {*tree(r, family(procs)), *h["pids"]} if p in procs}
+            if h.get("await"):                   # it stood too short to lose its pages: all of it goes on at once
+                self.send(sorted(same), signal.SIGCONT)
+                del self.held[r]
+                self.rested = now
+                log.warning("batchguard: resumed %s (pid %s), he waits for it: %s", h["name"], r, self.values)
+                self.save(now)
+                continue
             if stands and not quiet:
                 self.ep["clear"].append(r)
             h.update(left=self.branches(r, same, procs), woke=None, on=now, up=[], nap=None)
@@ -1328,13 +1470,18 @@ class Guard:
         if self.lowered and not self.held and self.calm_at is not None and now - self.calm_at >= 3 * CALM_S:
             procs = self.procs()
             for r, h in self.lowered.items():
-                if procs.get(r, (0, ""))[1][:200] == h["cmd"] and (h["name"].split(":")[0] not in WORKS or h["name"] in TIMED):      # the night run crawled on till its end
-                    for p in [p for p in tree(r, family(procs)) if not GIT.match(procs.get(p, (0, ""))[1])]:       # the queue's own git runs lowered on purpose
-                        try:
-                            self.low(p, False)
-                        except OSError:
-                            pass
+                if h["name"].split(":")[0] not in WORKS or h["name"] in TIMED:      # the night run crawled on till its end
+                    self.full_speed(r, h, procs)
             self.lowered = {}
+
+    def full_speed(self, r, h, procs):
+        if procs.get(r, (0, ""))[1][:200] != h["cmd"]:
+            return
+        for p in [p for p in tree(r, family(procs)) if not GIT.match(procs.get(p, (0, ""))[1])]:       # the queue's own git runs lowered on purpose
+            try:
+                self.low(p, False)
+            except OSError:
+                pass
 
     def next_up(self, r, h, now):
         """One bad record never ends the readings (11:03-11:13: each failed at its end, nothing was saved, the guard was started again every minute)."""
@@ -1501,6 +1648,25 @@ def ended(name, since, state=None) -> str:
     return ""
 
 
+def holding(job, state=None, now=None) -> str:
+    """What the guard keeps from running at full speed for JOB now, in one line for `dispatch.py prio / resume`: its own commands, and
+ a transcription started from the chat, which may be the one JOB waits for. The governor's word alone was taken for all of it."""
+    d = read(Path(state or state_dir()) / "batchguard.json")
+    if (now or time.time()) - (d.get("at") or 0) > STALE_S:
+        return "batchguard: no fresh reading, unknown whether it holds any of its processes (python3 tenthlegion/core/batchguard.py)"
+    out = []
+    for key, what in (("held", "stopped"), ("lowered", "lowered")):
+        for r, h in (d.get(key) or {}).items():
+            name = h.get("name") or ""
+            mine = re.match(rf"agent {re.escape(job)}\b", name)
+            if not mine and not name.startswith("transcription"):
+                continue
+            how = "waking" if key == "held" and "left" in h else what
+            limit = f", {h.get('rest') or REST_S['short']:.0f} s at most" if how == "stopped" and h.get("await") else ""
+            out.append(f"{name} (pid {r}{'' if mine else ', started from the chat'}) {how}" + (f" since {h['since'][11:]}" if h.get("since") else "") + limit)
+    return "batchguard: " + ("still holds " + "; ".join(out) if out else "holds none of its processes")
+
+
 _since = {}
 
 
@@ -1547,8 +1713,8 @@ def may_start(name, patience=None, state=None, now=None) -> tuple:
 class Keeper:
     """Ticked by core/starve.py: keeps the guard's process alive and the merge queue's hold in step with it."""
 
-    def __init__(self, home, port=8787, start=None, gone=away, queue=None, wall=time.time, relieve=None):
-        self.relieve, self.relief = relieve, None
+    def __init__(self, home, port=8787, start=None, gone=away, queue=None, wall=time.time, relieve=None, asked=lambda: False):
+        self.relieve, self.relief, self.asked = relieve, None, asked       # ASKED: a transcription he waits for lacks the memory to start
         self.home, self.port, self.start, self.gone, self.queue, self.wall = Path(home), port, start or self.spawn, gone, queue, wall
         self.proc, self.next, self.born = None, 0.0, 0.0
 
@@ -1563,7 +1729,7 @@ class Keeper:
             alive = False
         if not alive:
             self.proc, self.born = self.start(), now
-        if self.relieve and read(self.home / "batchguard.json").get("crunch") and not (self.relief and self.relief.is_alive()):
+        if self.relieve and (read(self.home / "batchguard.json").get("crunch") or self.asked()) and not (self.relief and self.relief.is_alive()):
             self.relief = threading.Thread(target=self.relieve, name="memory-relief", daemon=True)
             self.relief.start()
         self.merges()

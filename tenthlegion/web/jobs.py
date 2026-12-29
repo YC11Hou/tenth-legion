@@ -107,13 +107,15 @@ def title(rec, depth=8) -> str:
 
 def phase(rec, place) -> dict:
     """What the panel says of a live job: `doing`, `paused` (begun, its memory given back or about to be) or `queued` (not
- begun), and how many waiting jobs go before it (PLACE, governor.place). Every live job has one, so a closed process
- never makes a row disappear."""
+ begun), and how many waiting jobs go before a paused one (PLACE, governor.place). The one place that decides what the Agent
+ list shows: a job under way or paused keeps its row, so a closed process never makes one disappear (the user); one not begun has no row and no part in the count until it starts."""
     if rec.get("status") not in dispatch.LIVE:
         return {}
     if not rec.get("paused"):
-        return {"phase": "doing"}
-    return {"phase": "paused" if rec.get("started") and dispatch.governor.begun(rec) else "queued", "ahead": place.get(rec["id"], 0)}
+        return {"phase": "queued" if rec.get("status") == "queued" else "doing"}      # queued: its worker is up, not let go yet
+    if not (rec.get("started") and dispatch.governor.begun(rec)):
+        return {"phase": "queued"}
+    return {"phase": "paused", "ahead": place.get(rec["id"], 0)}
 
 
 class JobTraces:
@@ -337,8 +339,8 @@ class JobTraces:
 
     def panel(self) -> list:
         """Live jobs (the ones under way, then the waiting ones in the order they go on), jobs that ended within PANEL_HOURS (newest first), then held tail steps (kind
- 'pending', dispatch/pending.py) and the projects kept running all day (kind 'standing', dispatch/standing.py). The page lists the live ones and the held steps; the ended ones let replies
- that name them link to their sheet."""
+ 'pending', dispatch/pending.py) and the projects kept running all day (kind 'standing', dispatch/standing.py). The page lists the live ones that have begun (phase) and the held steps; the
+ others let replies that name them link to their sheet."""
         dispatch.reconcile()
         cutoff = time.time() - PANEL_HOURS * 3600
         idx = dispatch.job_index()      # slim rows; only the shown records are loaded whole (avoids GIL starvation)

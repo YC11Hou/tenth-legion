@@ -2482,6 +2482,9 @@ def main():
             p = j.get("paused") or {}
             print(f"{j['id']} " + (f"paused ({p.get('kind')}, {p.get('why')}; resumes by itself when that ends)" if p
                                    else "running" + (" (urgent)" if j.get("urgent") else "")))
+            if a.cmd != "pause":                 # the other one that stops processes: the governor's word alone is half the answer
+                from core import batchguard
+                print(batchguard.holding(j["id"]))
         elif a.cmd == "front":
             shut = frontgate.by_words() if a.action in ("open", "allow") else {}
             if shut and os.environ.get("DISPATCH_JOB"):

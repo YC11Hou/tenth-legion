@@ -29,9 +29,9 @@ PHASES, NOTES = ("doing", "paused", "queued"), ("none", "loading", "lost", "stal
 
 
 def live(rows) -> list:
-    """[[id, phase]] of the rows the drawer lists (js/jobs.js `rows` with js/phone.js's filter), in the panel's order."""
+    """[[id, phase]] of the rows the drawer lists (js/jobs.js `listed`: begun, by jobs.py `phase`), in the panel's order."""
     return [[r["id"], r.get("phase") or "doing"] for r in rows
-            if r.get("status") in ("running", "queued") and r.get("kind") not in ("pending", "standing", "scheduled")]
+            if r.get("status") in ("running", "queued") and r.get("phase") != "queued" and r.get("kind") not in ("pending", "standing", "scheduled")]
 
 
 def receipt(raw, now) -> dict:

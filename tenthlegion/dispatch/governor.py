@@ -109,6 +109,9 @@ for a while instead of dispatching less, and when the computer gets bigger the l
  start waits unless it fits beside the agents at work (over_budget; what he handed over, is at, or brings the load down does
  not), a frozen session is ended after OVER_PARK_SEC, a browser whose job's session ended is closed (idle_browsers).
  No agent at work is ended for the budget; give_way and relieve stay the only ones that do that.
+ b. A job a transcription he waits for runs in (speaking) is neither lowered, frozen nor ended while the Mac is only under the
+ reserve; the others are. A real shortage (speech_fits) stops it like any other. 2.2 of 2.4 GB, only his left,
+ frozen after two minutes and ended with its 2.5 GB, the transcription gone.
  3. A job about to start while the machine is tight does not launch its claude yet (admit, called by the worker):
  it waits as a held start and is released like a paused one. A new agent is the costliest moment (claude plus
  its MCP servers), so holding it frees real memory where freezing a running one cannot.
@@ -1898,7 +1901,7 @@ def relieve(d, table=None, _seen={}) -> list:
     now, why = time.time(), i18n.t("server.gov.crunch", n=c["n"], mins=max(1, round((time.time() - c["at"]) / 60)))
     lines = [(None, i18n.t("server.gov.swollen", label=label, mb=mb)) for label, mb in swollen(tbl)]
     lines += [(None, i18n.t("server.gov.log_scan", pid=pid, secs=secs)) for pid, secs in log_scans(end=True)] if table is None else []
-    live = [j for j in _jobs(d) if j["status"] in ("queued", "running") and j.get("claude_pid") in tbl and not j.get("ask")]
+    live = [j for j in speaking(_jobs(d), tbl) if j["status"] in ("queued", "running") and j.get("claude_pid") in tbl and not j.get("ask")]
     due = [j for j in live if (j.get("paused") or {}).get("kind") == "run"]
     up = [j for j in live if not paused(j) and not stopped_ext(j, tbl) and not relief(j)]
     if len(up) > 1 and (_seen.get("at"), _seen.get("n")) != (c["at"], c["n"]):
@@ -2131,7 +2134,23 @@ def make_way(frozen, snap, starting_n, job, at_cap=False) -> list:
 
 def at_hand(job) -> bool:
     """He is at it right now: he waits to do his part, or it is the row he is working on."""
-    return bool(job.get("present") or job.get("focus") or "◐" in ((job.get("serves") or {}).get("why") or ""))
+    return bool(job.get("present") or job.get("focus") or "◐" in ((job.get("serves") or {}).get("why") or "") or job.get("_speech"))
+
+
+def speaking(jobs, table, cmds=None) -> list:
+    """JOBS, `_speech` on those a transcription he waits for runs in now, by the batch guard's judgement (batchguard.ranked, speaks)."""
+    from core import batchguard
+    could = [j for j in jobs if j["status"] in ("queued", "running") and not paused(j) and j.get("claude_pid") in table and batchguard.ranked(j)]
+    pids = {j["id"]: footprint(j["claude_pid"], table, j["id"])["pids"] for j in could}
+    cmds = commands(sorted({p for ps in pids.values() for p in ps})) if cmds is None else cmds
+    on = {i for i, ps in pids.items() if any(batchguard.speaks(cmds[p], lambda p=p: batchguard.folder(p)) for p in ps if p in cmds)}
+    return [dict(j, _speech=True) if j["id"] in on else j for j in jobs]
+
+
+def speech_fits(snap) -> bool:
+    """No real shortage, by the lines a transcription he waits for starts by (heavylock.speech_busy): until then it is not stopped."""
+    import heavylock
+    return snap["avail"] >= heavylock.SPEECH_FLOOR and paging_of(snap) < PAGING_TIGHT and not severe_why(snap)
 
 
 def in_line(jobs, asking="") -> dict:
@@ -2833,6 +2852,9 @@ def decide(snap, jobs, table, now, last_action):
     if snap["level"] < 4 and not snap.get("starve"):
         up = {j["id"] for j in active if coming(j, now)}
         keep, burning = keep | up, burning - up
+    heard = {j["id"] for j in active if j.get("_speech")}
+    if heard and speech_fits(snap):                  # 20 b: under the reserve it finishes in minutes; frozen it starts over 
+        keep, burning = keep | heard, burning - heard
     if verdict == "tight":
         out += [("demote", j, why) for j in active if j["id"] not in keep or j["id"] in burning]   # unless they are the load
     # raised again with room, or at once on getting a full-speed slot: tight all day, a kept job lowered earlier never
@@ -2989,7 +3011,7 @@ def tick(d, measure=snapshot, table=None, now=None, dry=False) -> list:
     told = [] if dry else requota(d, jobs)
     if told:
         lines, jobs = lines + told, mark_hot(d, _jobs(d), now, dry=True)
-    jobs = [dict(j, _off=True) if manual(j) and his_off(d, j) else j for j in jobs]
+    jobs = speaking([dict(j, _off=True) if manual(j) and his_off(d, j) else j for j in jobs], tbl)
     actions, verdict, why = plan(snap, jobs, tbl, now, st.get("last_action", 0))
     due = [j for a, j, _ in actions if a == "park" and not dry and not finishing(j, tbl, now)]
     late = {j["id"] for a, j, _ in actions if a == "park"}    # parked here, or finishing a write: not stopped again

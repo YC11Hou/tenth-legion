@@ -126,7 +126,7 @@ const Phone = (() => {
   });
   let agentsHtml = "", layDrawer = () => {};
   function paintAgents() {
-    const rows = (typeof Jobs !== "undefined" ? Jobs.rows || [] : []).filter((r) => r.status === "running" || r.status === "queued");
+    const rows = typeof Jobs !== "undefined" ? Jobs.listed() : [];
     const now = Date.now() / 1000, frozen = (r) => Jobs.waits(r), count = rows.length ? Jobs.total() : "";
     $("#md-agents-h").innerHTML = `<span class="md-lt">${t("ui.jobs.agentsTitle")}</span>${count ? `<span class="md-n">${count}</span>` : ""}`;
     const lost = typeof Jobs !== "undefined" && Jobs.lost, none = typeof Jobs !== "undefined" && Jobs.at ? "noAgents" : "agentsLoading";
@@ -139,9 +139,9 @@ const Phone = (() => {
     const html = rows.length ? (lost ? note("agentsStale", { time: clock(Jobs.goodAt) }) : "") + rows.map((r) => {
       let who = (typeof Trace !== "undefined" ? Trace.shown(r.actor) : (r.actor || "").replace(/ agent$/, "")) || `${r.project} · ${r.seq ? t("ui.phone.seqNo", { n: r.seq }) : ""}`;
       if (r.project === main && who.startsWith(`${r.project} \u00b7 `)) who = who.slice(r.project.length + 3);
-      const t0 = r.paused ? now - (r.secs || 0) : Jobs.t0(r), state = !frozen(r) ? "doing" : r.phase === "queued" ? "queued" : "paused";
-      const word = t(state === "doing" ? "ui.jobs.stRunning" : state === "queued" ? "ui.jobs.stWaiting" : "ui.jobs.stPaused");
-      // A waiting row keeps its place in line (next / N ahead), only one at work shows time used (C109).
+      const t0 = r.paused ? now - (r.secs || 0) : Jobs.t0(r), state = frozen(r) ? "paused" : "doing";
+      const word = t(state === "doing" ? "ui.jobs.stRunning" : "ui.jobs.stPaused");
+      // A paused row keeps its place in line (next one / N ahead), only one at work shows time used (C109).
       const tail = state !== "doing" ? (r.ahead ? t("ui.phone.ahead", { n: r.ahead }) : t("ui.phone.next")) : Clock.spent(now - t0);
       // Another project's name goes last, so on a narrow phone it is what gets cut, never the number, state or place (C109, real App).
       const cut = who.indexOf(" \u00b7 "), no = cut > 0 ? who.slice(cut + 3) : who, pj = cut > 0 ? `<span class="md-pj">${esc(who.slice(0, cut))}</span>` : "";

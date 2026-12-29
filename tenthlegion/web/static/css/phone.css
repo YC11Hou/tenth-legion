@@ -174,7 +174,7 @@
 .md-meta .md-pj { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .md-meta > span + span::before { content: "\00a0\00b7\00a0"; }
 .md-el { font-variant-numeric: tabular-nums; }
-.md-job:is([data-state="paused"], [data-state="queued"]) .md-st { color: var(--text-2); }
+.md-job[data-state="paused"] .md-st { color: var(--text-2); }
 .md-none { margin: var(--sp-1) var(--sp-2); font-size: var(--fs-m); color: var(--text-3); }
 /* a hit: the matched words first (15 px), who / when under them in grey; the match in his ink at 600 on a faint wash */
 .md-hit { flex-direction: column; align-items: stretch; gap: var(--sp-1); min-height: 0; padding: var(--sp-2); }

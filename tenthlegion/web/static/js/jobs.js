@@ -22,6 +22,8 @@
 const Jobs = (() => {
   const STATUS = { queued: t("ui.jobs.stQueued"), running: t("ui.jobs.stRunning"), done: t("ui.jobs.stDone"), failed: t("ui.jobs.stFailed"), aborted: t("ui.jobs.stAborted") };
   const live = (r) => r.status === "running" || r.status === "queued";
+  // The agents every form lists and counts: live and begun (web/jobs.py phase). One not begun stays in rows for links only.
+  const listed = () => rows.filter((r) => live(r) && r.phase !== "queued");
   const pref = (k, d) => { try { const v = localStorage.getItem("jv.jobs." + k); return v === null ? d : v === "1"; } catch (e) { return d; } };
   const save = (k, v) => { try { localStorage.setItem("jv.jobs." + k, v ? "1" : "0"); } catch (e) { /* private mode */ } };
   // Phone: the agent strip starts as one row, his own fold remembered apart from the desktop's.
@@ -44,7 +46,7 @@ const Jobs = (() => {
   // when the page attribute changes. cut = a page switch or the first data: the width lands at once (css.rail-cut), only a
   // fold or an agent starting / finishing slides.
   function syncRail(cut = false) {
-    const el = $("#jobs-dock"), app = $("#app"), root = document.documentElement, on = rows.filter(live).length || sOn();
+    const el = $("#jobs-dock"), app = $("#app"), root = document.documentElement, on = listed().length || sOn();
     const shown = !!el && rail() && !el.hidden && !!app && !app.hidden && app.dataset.page === "chat";
     const v = !shown ? "off" : (railMan ?? on > 0) ? "on" : "fold";
     if (root.dataset.rail !== v) {
@@ -94,19 +96,19 @@ const Jobs = (() => {
     return `<span class="jd-eta" title="${esc(t("ui.jobs.etaTip", { span }) + why)}"><span class="jd-k">${t("ui.jobs.remaining")}</span><span data-jeta="${local(e.end, r)}">${left(local(e.end, r) - now)}</span></span>`;
   }
 
-  // A waiting agent: its place in the one line (web/jobs.py phase), never hours.
+  // A paused agent: its place in the one line (web/jobs.py phase), never hours.
   const ahead = (r) => (r.ahead ? t("ui.jobs.ahead", { n: r.ahead }) : t("ui.jobs.nextUp"));
-  const waits = (r) => r.phase === "paused" || r.phase === "queued";
-  // What is left, over every live row: closed processes count, so the sum never shrinks because memory was freed.
+  const waits = (r) => r.phase === "paused";
+  // What is left, over every listed row: closed processes count, so the sum never shrinks because memory was freed.
   // SHORT: the phone's one-line status strip, which always says just how many are left, light or dark; the drawer, the rail
   // and the desktop panel, with room, add how many are under way and how many wait (M0003 round 3, 12/18: two wordings, one cut).
   function total(SHORT = false) {
-    const on = rows.filter(live), wait = SHORT ? 0 : on.filter(waits).length;
+    const on = listed(), wait = SHORT ? 0 : on.filter(waits).length;
     const half = (x) => `<span class="jd-half">${x}</span>`;       // a narrow panel breaks between the halves only
     const head = t("ui.jobs.totalHead", { n: on.length });         // its space stays outside: a half drops one at its end
     return on.length ? wait ? half(head.trimEnd()) + head.slice(head.trimEnd().length) + half(t("ui.jobs.totalSplit", { doing: on.length - wait, wait })) : half(t("ui.jobs.total", { n: on.length })) : "";
   }
-  const stateOf = (r) => (waits(r) ? `<span class="jst waits ${r.phase}">${t(r.phase === "paused" ? "ui.jobs.stPaused" : "ui.jobs.stWaiting")}</span>` : `<span class="jst ${r.status}">${STATUS[r.status] || r.status}</span>`);
+  const stateOf = (r) => (waits(r) ? `<span class="jst waits ${r.phase}">${t("ui.jobs.stPaused")}</span>` : `<span class="jst ${r.status}">${STATUS[r.status] || r.status}</span>`);
 
   // The standing line whose live round R is (its row then carries the line), or null.
   const lineOf = (r) => standing.find((s) => s.job === r.id && (s.status === "standing-running" || s.status === "standing-held")) || null;
@@ -199,7 +201,7 @@ const Jobs = (() => {
   function nowLine(r, usedEl = "") {
     if (waits(r)) {
       const n = r.brief || {};
-      return `<span class="jd-now" title="${esc(n.doing || "")}">${n.of ? bar(n.done, n.of) : ""}<span class="jd-doing">${ahead(r)}${t(r.phase === "paused" ? "ui.jobs.notePaused" : "ui.jobs.noteWaiting")}</span></span>`;
+      return `<span class="jd-now" title="${esc(n.doing || "")}">${n.of ? bar(n.done, n.of) : ""}<span class="jd-doing">${ahead(r)}${t("ui.jobs.notePaused")}</span></span>`;
     }
     const b = r.brief || {}, rem = eta(r);
     if (!(b.doing || b.said) && !rem && !usedEl) return "";
@@ -251,7 +253,7 @@ const Jobs = (() => {
   function render() {
     const el = $("#jobs-dock");
     if (!el) return;
-    const on = rows.filter(live), first = wasRunning === null, run = on.length || sOn();   // ended jobs stay in rows only so replies can still link to them
+    const on = listed(), first = wasRunning === null, run = on.length || sOn();   // the other rows are there only so replies can link to them
     if (wasRunning !== null && (wasRunning > 0) !== (run > 0)) railMan = null;   // started or all done: back to automatic
     wasRunning = run;
     el.hidden = !on.length && !held.length && !standing.length && !sched.length && !(typeof Ledger !== "undefined" && Ledger.n);   // an offline line alone does not open the dock
@@ -499,5 +501,5 @@ const Jobs = (() => {
     if (cur && id === cur.id && live(cur)) reload();
   }
 
-  return { t0, total, waits, nowLine, brief, setRows, patched, render, openJob, linkify, names, wire, onJob, closed, get rows() { return rows; }, lose, get goodAt() { return goodAt; }, get at() { return listAt; }, get lost() { return !!lostAt && Date.now() - lostAt >= LOST_MS; } };
+  return { t0, total, waits, nowLine, brief, setRows, patched, render, openJob, linkify, names, wire, onJob, closed, listed, get rows() { return rows; }, lose, get goodAt() { return goodAt; }, get at() { return listAt; }, get lost() { return !!lostAt && Date.now() - lostAt >= LOST_MS; } };
 })();

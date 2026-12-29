@@ -362,7 +362,7 @@ class Starve(threading.Thread):
         self.stack = None                          # {"where", "text"} taken while the latest breach was happening
         self.threads = []                          # alert threads, kept for tests
         self.disk = disk.Watch(self.s, self.say, self.state_path.parent) if watch_disk else None
-        self.storm = batchguard.Keeper(STATE_DIR, self.port, relieve=relieve_memory) if watch_disk and not state_path else None     # a test's own watchdog never acts on the live Mac
+        self.storm = batchguard.Keeper(STATE_DIR, self.port, relieve=relieve_memory, asked=start_short) if watch_disk and not state_path else None     # a test's own watchdog never acts on the live Mac
         old = read_state(self.state_path)
         self.episodes = list(old.get("episodes") or [])[-KEEP:]
 
@@ -849,11 +849,22 @@ def freeze_agents(why) -> list:
     return [(line.split(head, 1)[-1].split(opening, 1)[0], line) for _, line in lines]   # (agent label, its line)
 
 
-def relieve_memory():
-    """The Mac is asked for more memory than it has (batchguard `crunch`): the governor ends processes of ours, sessions kept."""
-    import dispatch
+def start_short() -> bool:
     try:
-        for _, line in dispatch.governor.relieve(dispatch):
+        import heavylock
+        return bool(heavylock.wanting())
+    except Exception:
+        log.exception("starve: the heavy queue cannot be read")
+        return False
+
+
+def relieve_memory():
+    """The Mac is asked for more memory than it has (batchguard `crunch`), or a transcription he waits for lacks it to start
+ (heavylock.make_room): processes of ours are ended, sessions kept."""
+    import dispatch
+    import heavylock
+    try:
+        for _, line in dispatch.governor.relieve(dispatch) + heavylock.make_room(dispatch):
             log.warning("starve: %s", line)
     except Exception:
         log.exception("starve: no memory given back")

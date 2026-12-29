@@ -20,6 +20,8 @@ Called by waitguard (rule 12, PreToolUse on Bash, background calls too) and on t
  4. Fan-out of width N starts only when N <= min(floor(ncpu x LOAD_OK - load1), floor((avail - reserve) / per
  process)), at least 1; else the reason names the width that fits (-P / -j) or batches of it.
  5. A new subagent waits while the Mac is over or mem_tight(600 MB).
+ 6. A transcription he waits for (heavylock.awaited, the guard's own judgement) is measured by what it really takes
+ (heavylock.speech_busy), and told the queue where it goes first.
 Commands that already run under heavylock.py pass (they queue for room). Any internal error allows (fail open).
 TENTHLEGION_LOADGATE_SNAP = a JSON snapshot used instead of governor.snapshot (tests). Python 3.9 compatible.
 CLI: `python3 loadgate.py check -- CMD...` prints the verdict; exit 0 allowed, 3 denied.
@@ -202,6 +204,15 @@ def width_room(snap, per) -> int:
     return max(0, min(cpu, mem))
 
 
+def _awaited(command) -> bool:
+    if not os.environ.get("DISPATCH_JOB"):       # this gate stands before agents only: without a job nobody is known to wait
+        return False
+    if str(HERE) not in sys.path:
+        sys.path.insert(0, str(HERE))
+    import heavylock
+    return heavylock.awaited(["sh", "-c", command])
+
+
 def judge(hits, snap, command="") -> str | None:
     """Denial reason for HITS on the Mac SNAP, or None when it can take them."""
     gov = _governor()
@@ -232,6 +243,14 @@ def judge(hits, snap, command="") -> str | None:
         return None
     need, cores = sum(h["need"] for h in single), sum(h["cores"] for h in single)
     why = ""
+    if command and [h["kind"] for h in hits] == ["transcription"] and _awaited(command):      # rule 6
+        import heavylock
+        why = heavylock.speech_busy(snap)[0]
+        if not why and snap["load1"] + cores <= gov.LOAD_HIGH * snap["ncpu"]:
+            return None
+        return head + (f"He waits for this transcription, it only lacks room for a moment ({why or 'the cores are busy'}): run it via "
+                       f"`python3 {HERE / 'heavylock.py'} run -- sh -c {shlex.quote(cmd)}` with run_in_background: true. There it goes first, "
+                       f"room is made for it, and after {heavylock.SPEECH_WAIT_SEC // 60} min only a real shortage holds it. Do not wait or make it smaller first.")
     if snap["avail"] - need < gov.reserve(snap):
         why = f"{snap['avail'] / GB:.1f} GB available minus {need / GB:.1f} GB leaves less than the reserve"
     why = why or busy or gov.mem_tight(snap, need)
@@ -244,10 +263,32 @@ def judge(hits, snap, command="") -> str | None:
         f"which it cannot take now ({why}). Do not start it like this: " + lock
 
 
+def second(command) -> str:
+    """The denial reason when COMMAND would transcribe a recording somebody else has or is at (recording.py), also under heavylock.py."""
+    texts = [command] + [q[1:-1] for q in SHELL_C.findall(HEREDOC.sub("<<EOF", command))]
+    if not any(re.search(r"whisper|\.py\b", t) for t in texts) or HELP.search(code(command)):
+        return ""
+    if str(HERE) not in sys.path:
+        sys.path.insert(0, str(HERE))
+    import recording
+    cwd = os.getcwd()
+    for seg in SEGMENT.split(HEREDOC.sub("<<EOF", command)):
+        if re.match(r"\s*cd\s+[^\s'\"]+\s*$", seg):
+            cwd = _expand(seg.split()[1], {}, cwd)
+    runs = PREFIX.sub("", code(command).split("heavylock.py run --")[-1].strip())
+    if re.match(r"(?:\S*/)?(?:git|cat|grep|rg|sed|head|tail|ls|cp|mv|wc|diff)\s", runs):
+        return ""
+    why = recording.again(command, cwd)
+    return f"Blocked by AI Legion (one recording is transcribed once): {why}" if why else ""
+
+
 def verdict(tool_input) -> str | None:
     """The denial reason for this Bash call, or None. Measures only when the command starts heavy work; fails open."""
     try:
         command = str(tool_input.get("command") or "")
+        twice = second(command)
+        if twice:
+            return twice
         hits = classify(command)
         if not hits:
             return None

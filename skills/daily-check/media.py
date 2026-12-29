@@ -17,7 +17,9 @@ ever grows its own OCR or speech-to-text code.
  # clips over CHUNK_MAX s are cut at their quietest points, Whisper hallucinations are re-run or
  # dropped; the raw Whisper output is kept in state/audio/<md5>/ (path on stderr); cached.
  # Returns within --budget (default CLI_BUDGET 540 s); exit 3 = not done yet, progress saved,
- # run the same command again to continue (a 10:54 clip fits in one call on a quiet Mac)
+ # run the same command again to continue (a 10:54 clip fits in one call on a quiet Mac);
+ # a long recording somebody else has transcribed, as the mix or as tracks, is not done again: their
+ # text comes back; exit 4 = another program is at it, stderr says where its text is
  media.py serve # keep Whisper loaded: read {"path": CLIP} lines on stdin, answer {"text":...} lines, no cache
  # (tenthlegion/web/voice.py: words appear while someone talks; a clip may still be growing)
 
@@ -37,6 +39,7 @@ Voice needs: ffmpeg + mlx_whisper on PATH or in /opt/homebrew/bin, and.venv/ nex
 """
 import array
 import contextlib
+import fcntl
 import hashlib
 import json
 import math
@@ -76,6 +79,8 @@ LOOP = re.compile(r"(.{1,12}?)\1{3,}")         # a unit said 4+ times in a row
 PROOF_BLOCK = 4000                             # transcript chars per proofreading call
 PROOF_MIN = 6                                  # shorter clips (a bare acknowledgement) are not worth a model call
 UNCLEAR = i18n.t("prompts.media.unclear")
+LONG_S = 300                                   # from here on one recording is transcribed once, whatever file of it is given
+HALT_S = 20                                    # longer than the guard rests a transcription he waits for
 CLI_BUDGET = 540                               # `media.py audio` returns within this (agents' foreground cap is 600 s);
                                                # a longer clip exits 3 with its progress saved, the same command resumes
 
@@ -341,7 +346,7 @@ def whisper_turn(limit, deadline=None):
             sys.path.append(str(HERE.parents[1] / "tenthlegion" / "dispatch"))
             import heavylock
             left = _left(deadline)
-            inside = {"gate": lambda *a: True} if os.environ.get(heavylock.HELD_ENV) else {}
+            inside = {"gate": lambda *a: True} if os.environ.get(heavylock.HELD_ENV) else {"first": heavylock.awaited}
             slot = heavylock.acquire("transcription", owner="whisper", wait=TURN_WAIT if left is None else max(0, min(TURN_WAIT, left / 3)),
                                      lock=heavylock.DIR / "slot-whisper-0.lock", queue=heavylock.DIR / "whisper-queue", clear=lambda say: None, **inside)
         except Exception as e:                  # noqa: BLE001 (no queue here: as before)
@@ -561,6 +566,80 @@ def proofread(lines, hint="", model="opus", claude_bin=None, work=None, deadline
     return "\n\n".join(parts), changes, cost
 
 
+class Elsewhere(RuntimeError):
+    """Another program transcribes the same recording now; the message says where its text is."""
+
+
+def same_recording(path, wav, home, deadline):
+    """The archives of somebody else's transcription of the recording PATH is one file of (dispatch/recording.py), [] when it is the
+ first; it then stands on record itself. Raises Elsewhere when a script outside this module is at it."""
+    try:
+        sys.path.append(str(HERE.parents[1] / "tenthlegion" / "dispatch"))
+        import recording
+        new = recording.curve(wav)
+        if (home / "recording.json").exists() or os.environ.get("RELISTEN") == "1":
+            return []
+        theirs = recording.kept(AUDIO_ARCHIVE, new, but=home.name)
+        if any(not (Path(d["home"]) / "final.txt").exists() and hashlib.md5(Path(d["path"]).read_bytes()).hexdigest() != Path(d["home"]).name for d in theirs):
+            theirs = []                         # that file is another one by now: nothing to go on with
+        busy = {} if theirs else recording.elsewhere(new)
+        if not theirs and not busy:
+            recording.note(home, path, new)
+    except Exception as e:                      # noqa: BLE001 (not known to be the same: as before)
+        print(f"media: same recording not checked ({e!r})", file=sys.stderr)
+        return []
+    if busy:
+        raise Elsewhere(recording.at_work(busy))
+    return theirs
+
+
+def borrowed(theirs, hint, model, claude_bin, deadline):
+    """The transcript of the same recording from the archives THEIRS, gone on with where it is unfinished; several tracks one after the other."""
+    got = []
+    for d in theirs:
+        left = _left(deadline)
+        print(f"media: the same recording is transcribed in {d['home']} ({d['owner']}); going on there, not a second time", file=sys.stderr)
+        done = Path(d["home"])
+        got.append(dict(json.loads((done / "result.json").read_text()), text=(done / "final.txt").read_text(), cached=True) if (done / "final.txt").exists()
+                   else transcribe(d["path"], hint, model, claude_bin, left if left is None else max(1.0, left)))
+    if len(got) == 1:
+        return got[0]
+    print("media: the times of every line are in whisper.txt of each of them", file=sys.stderr)
+    return dict(got[0], text="\n\n".join(f"{g['name']}:\n{g['text']}" for g in got), name=" + ".join(g["name"] for g in got),
+                flags=[f for g in got for f in g["flags"]], changes=[c for g in got for c in g["changes"]], cost_usd=0.0, cached=True)
+
+
+@contextlib.contextmanager
+def one_at_a_time(home, deadline):
+    """One process works in the archive HOME; the next one waits and finds it done, or goes on with what is left. One that has stood
+ still for HALT_S (its job was paused) is not waited for."""
+    halted = 0
+    with open(home / "work" / "held", "a+") as f:
+        while True:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                f.truncate(0)
+                f.write(str(os.getpid()))
+                f.flush()
+                break
+            except BlockingIOError:
+                if _left(deadline) is not None and _left(deadline) < 5:
+                    raise Unfinished(f"unfinished: another run is at this recording, progress in {home / 'work'}; run the same command again to continue") from None
+                halted = halted + 1 if standing_still(home / "work" / "held") else 0
+                if halted > HALT_S:
+                    break
+                time.sleep(1)
+        yield
+
+
+def standing_still(held) -> bool:
+    try:
+        from core import batchguard
+        return bool((batchguard.brief(int(held.read_text())) or (0, False))[1])
+    except (ImportError, OSError, ValueError):
+        return False
+
+
 def transcribe(path, hint="", model="opus", claude_bin=None, budget=None):
     """Voice clip -> {text, raw, archive, flags, changes, proof, cost}; the archive (state/audio/<md5>/) is reused.
  BUDGET (s): return by then; if the clip needs longer, raise Unfinished with every finished chunk / re-run /
@@ -572,10 +651,17 @@ def transcribe(path, hint="", model="opus", claude_bin=None, budget=None):
         return dict(json.loads((home / "result.json").read_text()), text=(home / "final.txt").read_text(), cached=True)
     work = home / "work"
     work.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="media-voice-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="media-voice-") as tmp, contextlib.ExitStack() as turn:
         wav = Path(tmp) / "clip.wav"
         to_wav(path, wav)
         pcm, rate = read_wav(wav)
+        if len(pcm) / rate >= LONG_S:
+            theirs = same_recording(path, wav, home, deadline)
+            if theirs:
+                return borrowed(theirs, hint, model, claude_bin, deadline)
+            turn.enter_context(one_at_a_time(home, deadline))
+            if (home / "final.txt").exists() and (home / "result.json").exists():      # done while this one waited
+                return dict(json.loads((home / "result.json").read_text()), text=(home / "final.txt").read_text(), cached=True)
         energy = frame_energy(pcm, rate)
         cuts = split_points(energy, len(pcm) / rate)
         segs, spans = whisper_chunks(pcm, rate, cuts, tmp, work, deadline)
@@ -691,6 +777,9 @@ def main():
         except Unfinished as e:
             print(f"== {e}", file=sys.stderr)
             return 3
+        except Elsewhere as e:
+            print(f"== not started: {e}. Read that instead of running this again.", file=sys.stderr)
+            return 4
         print(got["text"])
         acts = [f["action"] for f in got["flags"]]
         print(f"== {got['seconds']:.0f}s, {len(got['chunks'])} chunk(s); proofread {got['proof']}, {len(got['changes'])} "

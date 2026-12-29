@@ -19,6 +19,9 @@ locks lived in each checkout's own tests/private/deps, so a worktree never saw t
 5. Whoever gets the lock finds every simulator slimmed (simslim.py): a stock boot starts ~200 processes at once.
 6. A frozen holder keeps nothing: the
  governor ends its run when it pauses it, and the next waiter does so itself after FROZEN_LOOKS looks.
+7. A transcription he waits for (batchguard.waits_for, ten minutes in this queue with 3.0 GB available, then it
+ ran at 2.2 GB and the Mac did not stick) stands before the others and starts by what it really takes (speech_busy). While memory is
+ short the service makes room for it (make_room). A real shortage holds it; everything else keeps rules 2 and 3.
 Python 3.9 compatible (service python and the hooks).
 """
 from __future__ import annotations
@@ -58,8 +61,17 @@ QUEUE = DIR / "heavy-queue"
 HELD_ENV = "HEAVYLOCK_HELD"          # set for the command run under the lock: tests/run.py does not take it again
 NEED = 3 << 29                       # a booted simulator or an xcodebuild, bytes (~1.5 GB)
 GOV_WAIT_SEC = 600
+# Measured and with mlx-whisper large: its footprint is 2.54 GB, the Mac's available memory falls by 1.51 and
+# 1.65 GB at most, the rest comes out of caches. In 622 bursts of memory (12/27-12/29) available never was under 1.7 GB.
+SPEECH_NEED = 1700 << 20
+SPEECH_LEFT = 1000 << 20             # must stay beside it; the guard calls 700 MB a shortage (batchguard LINES)
+SPEECH_FLOOR = 700 << 20             # after SPEECH_WAIT_SEC: only a real shortage holds it
+SPEECH_WAIT_SEC = 120                # of the 375 storms these bursts make up 95 % were over by then (median 12 s)
+SPEECH_FRESH = 30                    # a wish for room older than this has nobody behind it any more
+ROOM_GAP_SEC = 10                    # between two agents ended for it: what the first one gave shows first
 FG_WAIT_SEC = 100                    # `hold` waits this long in the foreground, then exits 75 (still queued)
 POLL = 2.0
+SECOND = 76                          # `run`: the same recording is transcribed already, nothing started
 FROZEN_LOOKS = 10                    # looks in a row at a frozen holder, past the governor's next round, before a waiter ends its run
 
 
@@ -153,11 +165,11 @@ def tickets(queue=None) -> list:
     # a running waiter on older code orders by ts alone, so all do (deadlock); a frozen one takes nothing
     # and must not turn the whole line FIFO (one frozen for hours once held 10-min runs behind an 80-min one)
     if any("eta" not in t and not stopped(t.get("pid")) for t in out):
-        return sorted(out, key=lambda t: t.get("ts", 0))
-    return sorted(out, key=lambda t: (t.get("ts", 0) + float(t.get("eta") or 0), t.get("ts", 0)))
+        return sorted(out, key=lambda t: (not t.get("first"), t.get("ts", 0)))
+    return sorted(out, key=lambda t: (not t.get("first"), t.get("ts", 0) + float(t.get("eta") or 0), t.get("ts", 0)))
 
 
-def _ticket(owner, label, pid, queue=None, est=None) -> Path:
+def _ticket(owner, label, pid, queue=None, est=None, first=False) -> Path:
     queue = queue or QUEUE
     path = queue / f"{owner}-{pid}.json"                   # one per waiting process: a job and its subagents queue apart
     queue.mkdir(parents=True, exist_ok=True)
@@ -167,8 +179,98 @@ def _ticket(owner, label, pid, queue=None, est=None) -> Path:
         ts = None
     inlane = bool(os.environ.get("TENTHLEGION_TESTRUN_HELD"))  # a test run's own 33: lane_busy never holds it
     path.write_text(json.dumps({"owner": owner, "label": label, "pid": pid, "ts": ts or time.time(), "eta": est,
-                                "inlane": inlane}))
+                                "inlane": inlane, **({"first": True, "job": os.environ.get("DISPATCH_JOB") or ""} if first else {})}))
     return path
+
+
+def _note(path, **fields):
+    """Add FIELDS to our own ticket, whole or not at all: a reader removes one it finds half written."""
+    try:
+        t = json.loads(path.read_text())
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({**t, **fields}))
+        tmp.replace(path)
+    except (OSError, ValueError):
+        pass
+
+
+def awaited(argv=None) -> bool:
+    """He waits for ARGV (None: a transcription, media.py's own turn): it transcribes, by the load gate's or the guard's reading of
+ the command, and the guard's own judgement says he waits for whoever starts it."""
+    try:
+        if str(HERE) not in sys.path:
+            sys.path.insert(0, str(HERE))
+        from core import batchguard
+        if argv is not None:
+            import loadgate
+            line = argv[2] if len(argv) > 2 and argv[1] == "-c" and os.path.basename(argv[0]) in ("sh", "bash", "zsh") else " ".join(argv)
+            kinds = [h["kind"] for h in loadgate.classify(line)]          # what runs beside it takes more than the figures below
+            if kinds != ["transcription"] and (kinds or not batchguard.speaks(line, os.getcwd)):
+                return False
+        return batchguard.waits_for(os.environ.get("DISPATCH_JOB") or "")
+    except Exception as e:                               # noqa: BLE001 (then it queues like any other)
+        print(f"heavylock: not known whether he waits for it ({e!r})", file=sys.stderr)
+        return False
+
+
+def speech_busy(snap, late=False) -> tuple:
+    """(why a transcription he waits for cannot start now, "" = it can; MB it lacks). LATE: it waited SPEECH_WAIT_SEC, only a real
+ shortage still holds it: critical pressure, swapping, less left than the guard's own line, or no cores."""
+    import governor
+    short = max(0, SPEECH_NEED + (SPEECH_FLOOR if late else SPEECH_LEFT) - int(snap["avail"]))
+    if short:
+        return f"available memory {snap['avail'] / (1 << 30):.1f} GB", (short >> 20) + 1
+    # over without its line of free memory, which is meant for every kind of batch; LATE without storms that pass, beside room for it
+    why = governor.over({k: v for k, v in snap.items() if k not in (("avail", "decomp", "fsevents") if late else ("avail",))})
+    return why, int(why.startswith(("memory", "paging")))
+
+
+def _speech_ok(started, say, ticket) -> bool:
+    """The gate of a transcription he waits for. What it lacks goes on its ticket, for the service to make room. The rule for all
+ (_gov_ok) stays behind it, so it never waits longer than any other."""
+    if os.environ.get("TENTHLEGION_HEAVY_GOV") == "0":
+        return True
+    try:
+        sys.path.insert(0, str(HERE))
+        import governor
+        why, short = speech_busy(governor.snapshot(), time.time() - started >= SPEECH_WAIT_SEC)
+    except Exception:                        # noqa: BLE001 (no judge -> never block forever)
+        return True
+    if not why:
+        return True
+    _note(ticket, short=short, looked=time.time())
+    say(f"heavylock: he waits for this one, first in the queue; room is being made ({why})")
+    return time.time() - started >= GOV_WAIT_SEC and _gov_ok(started, say)
+
+
+def wanting() -> dict:
+    """The ticket of a transcription he waits for that lacks memory to start now, {} when there is none."""
+    now = time.time()
+    return next((t for q in (QUEUE, DIR / "whisper-queue") if q.is_dir() for t in tickets(q)
+                 if t.get("first") and t.get("short") and now - t.get("looked", 0) <= SPEECH_FRESH and not stopped(t.get("pid"))), {})
+
+
+def make_room(d, table=None, _last=[0.0]) -> list:
+    """Memory for the transcription he waits for: idle browsers of ended sessions are closed, frozen agents ended, then one agent at
+ work every ROOM_GAP_SEC, the largest first, until it has what it lacks. Sessions are kept and go on by themselves (governor.park).
+ Never one of his, one with priority, one at a question or its own job (governor.movable)."""
+    t = wanting()
+    gov = d.governor
+    if not t or not gov.enabled():
+        return []
+    tbl, now = gov.process_table() if table is None else table, time.time()
+    if not tbl:
+        return []
+    jobs = gov._jobs(d)
+    if table is None:
+        gov.close_browsers(gov.idle_browsers(tbl, jobs, now))
+    can = [j for j in gov.movable(jobs, tbl, now) if gov.lower(j) and not gov.urgent(j) and j["id"] not in (t.get("job"), t.get("owner"))]
+    due, why = [j for j in can if gov.paused(j)], i18n.t("server.gov.awaited", mb=t["short"])
+    up = [j for j in can if not gov.paused(j)]
+    if not due and up and now - _last[0] >= ROOM_GAP_SEC:
+        _last[0] = now
+        due = [gov.pause(d, up[0], why, tbl)]
+    return gov.park_all(d, [j for j in due if not gov.finishing(j, tbl, now)], why, tbl)
 
 
 def busy(snap) -> str:
@@ -261,16 +363,18 @@ def _slim_sims():
 
 
 def acquire(label, owner=None, pid=None, wait=None, say=None, lock=None, queue=None, gate=None, clear=None, stay=None,
-            est=None):
+            est=None, first=None):
     """Queue and take LOCK (default the heavy lock; GATE = the governor check, CLEAR = what to tidy after another
- holder, STAY = checked every poll: False gives up). Returns the open, locked file, or None after WAIT seconds
+ holder, STAY = checked every poll: False gives up, FIRST = whether he waits for this transcription, asked again every
+ 10 s since `dispatch.py prio` may come meanwhile: then it goes first, by its own gate). Returns the open, locked file, or None after WAIT seconds
  (still queued) or once STAY says no. A frozen waiter (state T) keeps
  its place but never blocks the head: the oldest waiter that runs goes first."""
     say = say or (lambda m: (sys.stderr.write(m + "\n"), sys.stderr.flush()))
     owner, pid = owner or owner_id(), pid or os.getpid()
     gate = gate or (_sim_gate if lock is None else _gov_ok)
     lock, queue, clear = lock or LOCK, queue or QUEUE, clear or _clear_sims
-    ticket = _ticket(owner, label, pid, queue, est)
+    ahead, asked = bool(first and first()), time.time()
+    ticket = _ticket(owner, label, pid, queue, est, ahead)
     t0, said, last_gov, gov_ok, still = time.time(), set(), 0.0, False, (0, 0)
 
     def once(m):
@@ -281,6 +385,11 @@ def acquire(label, owner=None, pid=None, wait=None, say=None, lock=None, queue=N
         if stay is not None and not stay():
             ticket.unlink(missing_ok=True)
             return None
+        if first and not ahead and time.time() - asked > 10:
+            ahead, asked = bool(first()), time.time()
+            if ahead:
+                _note(ticket, first=True, job=os.environ.get("DISPATCH_JOB") or "")
+                last_gov = 0.0
         line = tickets(queue)
         head = [t for t in line if t["path"] == str(ticket) or not stopped(t.get("pid"))]
         if lock == LOCK and os.environ.get("TENTHLEGION_TESTRUN_HELD") and holder(LANE):
@@ -288,7 +397,8 @@ def acquire(label, owner=None, pid=None, wait=None, say=None, lock=None, queue=N
             head = [t for t in head if t["path"] == str(ticket) or t.get("inlane")]
         if not head or head[0]["path"] == str(ticket):
             if time.time() - last_gov > 10:
-                gov_ok, last_gov = gate(t0, lambda m: once(m.split(" (")[0])), time.time()   # live figures: said once
+                tell = lambda m: once(m.split(" (")[0])          # live figures: said once
+                gov_ok, last_gov = _speech_ok(t0, tell, ticket) if ahead else gate(t0, tell), time.time()
             if gov_ok:
                 fh = open(lock, "a+")
                 try:
@@ -391,6 +501,20 @@ def locks_itself(argv) -> bool:
     return False
 
 
+def _second(argv) -> str:
+    """Why ARGV is a second transcription of one recording (recording.py), '' otherwise or when that cannot be told."""
+    if not any("whisper" in a or ".py" in a for a in argv):
+        return ""
+    try:
+        if str(HERE) not in sys.path:
+            sys.path.insert(0, str(HERE))
+        import recording
+        return recording.again(" ".join(argv))
+    except Exception as e:                               # noqa: BLE001 (never in the way of the run)
+        print(f"heavylock: same recording not checked ({e!r})", file=sys.stderr)
+        return ""
+
+
 def cmd_run(argv) -> int:
     if "--" in argv:
         argv = argv[argv.index("--") + 1:]
@@ -399,7 +523,12 @@ def cmd_run(argv) -> int:
         return 2
     if mine() or locks_itself(argv):
         return subprocess.call(argv)                     # this job already holds a lease, or CMD queues by itself
-    fh = acquire(" ".join(argv)[:160])
+    fh = acquire(" ".join(argv)[:160], first=lambda: awaited(argv))
+    why = _second(argv)
+    if why:                                              # somebody began on it while this one waited
+        fh.close()
+        print(f"heavylock: not started, {why}", file=sys.stderr, flush=True)
+        return SECOND
     print(f"heavylock: got the Mac's heavy slot ({time.strftime('%H:%M:%S')}); running", file=sys.stderr, flush=True)
     env = dict(os.environ, **{HELD_ENV: str(LOCK)})
     p = subprocess.Popen(argv, env=env)

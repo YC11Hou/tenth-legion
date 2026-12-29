@@ -100,6 +100,7 @@
   "server.gov.all_done": "其他 agent 都已结束",
   "server.gov.cpu": "CPU 负载 {load} / {ncpu} 核（每核 {per}）",
   "server.gov.cpu_over": "{cpu}，超过 {max}× 核数",
+  "server.gov.awaited": "给他在等的转写腾内存，还差 {mb} MB",
   "server.gov.crunch": "整机内存不够：{mins} 分钟里卡了 {n} 次，没有单一来源",
   "server.gov.swollen": "🔁 {label} 占到 {mb} MB，已重启，把内存还给本机",
   "server.gov.log_scan": "⏹ 已结束扫了 {secs} 秒系统日志的命令（pid {pid}）",

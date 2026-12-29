@@ -100,6 +100,7 @@
   "server.gov.all_done": "all other agents have finished",
   "server.gov.cpu": "CPU load {load} / {ncpu} cores ({per} per core)",
   "server.gov.cpu_over": "{cpu}, over {max}× the core count",
+  "server.gov.awaited": "making room for a transcription he waits for, {mb} MB short",
   "server.gov.crunch": "short of memory as a whole: {n} bursts in {mins} min, no single source",
   "server.gov.swollen": "🔁 {label} held {mb} MB and was restarted to give it back",
   "server.gov.log_scan": "⏹ Ended a scan of the system log after {secs} s (pid {pid})",
