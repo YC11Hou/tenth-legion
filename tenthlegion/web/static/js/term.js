@@ -522,5 +522,7 @@ const Term = (() => {
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { fit(); adapt(); } });
   // Resolves once the terminal being opened shows its output: at once when there is none, 400 ms at most.
   const first = () => (cur && cur.el.classList.contains("loading") ? new Promise((ok) => { cur.shown = ok; setTimeout(ok, 400); }) : Promise.resolve());
-  return { attach, stop, fit, first, ahead, warm, soon: (id) => { if (!cur || cur.id !== id) soon(id); } };
+  // A pane above it folds: a terminal drawn from a log is laid out again for the room left, or its blank rows fill it.
+  const refit = () => { fit(); if (cur && cur.replay) adapt(); };
+  return { attach, stop, fit: refit, first, ahead, warm, soon: (id) => { if (!cur || cur.id !== id) soon(id); } };
 })();
