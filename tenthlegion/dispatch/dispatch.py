@@ -127,6 +127,7 @@ import checkpoint  # noqa: E402 (Checkpoint: visual work is looked at as a draft
 import supervise  # noqa: E402 (supervise: checklist at the start, verdict at every turn end, sent back until done)
 import liveness  # noqa: E402 (liveness: a job that stopped without ending its turn is pushed on or resumed)
 import longrun  # noqa: E402 (background long tasks: what an agent leaves running is registered, watched, reported in chat)
+import handback  # noqa: E402 (takeover: a background task that failed goes back to the job that left it, and who has it is on record)
 import drills  # noqa: E402 (drill: a tool rehearses the notice it sends AI Legion; kept as a receipt, nothing starts)
 import pending  # noqa: E402 (held steps: steps a finished job left undone are kept, watched and brought back)
 import patrol  # noqa: E402 
@@ -2150,7 +2151,7 @@ def longrun_cli(a) -> str:
         if not a.id:
             raise DispatchError("longrun drop needs an id")
         rec = json.loads(longrun.path_of(STATE, a.id).read_text(encoding="utf-8"))
-        rec["ended"] = now_iso()
+        rec["ended"] = rec["dropped"] = now_iso()        # taken off by its own agent: no failure (handback.py)
         longrun.save(STATE, rec)
         return f"{a.id} no longer watched"
     if not a.name or not a.status:

@@ -324,7 +324,7 @@ def gate(text: str, source: str = "", now: float | None = None):
     if kind == "push":
         return text
     if kind == "result" and key == "server.longrun.line" and fields.get("get", "").strip() in FAILED_MARKS:
-        keep(text, source, "failure", key, why="a background task that failed is taken up by AI Legion")
+        keep(text, source, "failure", key, why="a failed background task: who has it is said by the hand-over (dispatch/handback.py)")
         return None
     now = time.time() if now is None else now
     if kind == "told":                      # a later time or a question for him goes out, without ids (12/21 replay)

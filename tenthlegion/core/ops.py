@@ -126,6 +126,10 @@ def dispatch_watcher(channels, stop_after=None):
         except Exception:
             log.exception("long-running task watch failed")
         try:
+            still or stop_after is not None or handback_tick()      # a test's single round starts no job
+        except Exception:
+            log.exception("hand-over of failed background tasks failed")
+        try:
             blocked_tick(channels, by_name)
         except Exception:
             log.exception("blocked-channel watch failed")
@@ -457,8 +461,11 @@ def scheduled_tick(channels, by_name):
 
 
 def longrun_tick(channels, by_name):
-    """One line per milestone of a background task an agent left running (dispatch/longrun.py), to its job's chat."""
+    """One line per milestone of a background task an agent left running (dispatch/longrun.py), to its job's chat; a
+ failure goes on the hand-over's list instead (dispatch/handback.py), which gives it to a job and says which."""
     for rec, text in dispatch.longrun.tick(dispatch.STATE):
+        if rec.get("fault") and dispatch.handback.take(dispatch.STATE, rec, text):
+            continue
         text = outlet.gate(text, "longrun")
         if not text:
             continue
@@ -471,6 +478,26 @@ def longrun_tick(channels, by_name):
                 broadcast([c for c in channels if c.name != "web"], text)
         except Exception:
             log.exception("long-running task notice for %s failed: %s", rec["id"], text)
+
+
+_handing = threading.Lock()
+
+
+def handback_tick():
+    """Failed background tasks handed to a job, on a thread of its own: a dispatch takes seconds and holds up nothing."""
+    if not dispatch.handback.due(dispatch.STATE) or not _handing.acquire(blocking=False):
+        return None
+
+    def work():
+        try:
+            dispatch.handback.run(dispatch, quiet.keep)
+        except Exception:
+            log.exception("hand-over of failed background tasks failed")
+        finally:
+            _handing.release()
+    th = threading.Thread(target=work, daemon=True, name="handback")
+    th.start()
+    return th
 
 
 def blocked_tick(channels, by_name, now=None, remind=None, unremind=None):

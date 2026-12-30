@@ -209,6 +209,12 @@ def line(rec, kind, st, now=None) -> str:
     return i18n.t("server.longrun.sep").join(parts)
 
 
+def fault(kind, state, st) -> dict:
+    """What went wrong, for handback.py: KIND failed | lost | gone (its daemon) | unfinished (watched MAX_DAYS)."""
+    note = next((st[k] for k in ("note", "reason", "error", "detail", "message") if st.get(k)), "")
+    return {"kind": kind, "state": str(state or "")[:300], "note": str(note)[:600], "at": now_iso()}
+
+
 def step(rec, now=None):
     """Advance one watch by its status file and daemon; returns (changed record, [chat lines])."""
     now = time.time() if now is None else now
@@ -218,6 +224,10 @@ def step(rec, now=None):
     if state and state != rec.get("state"):
         rec["state"] = state
         ks = kinds_of(rec, state)
+        rec.pop("fault", None)
+        bad = next((k for k in ("failed", "lost") if k in ks), None)
+        if bad:
+            rec["fault"] = fault(bad, state, st)
         if "billing" in ks and not rec.get("billing_since"):
             rec["billing_since"] = now
         for k in ks:
@@ -241,6 +251,7 @@ def step(rec, now=None):
             st2 = dict(st, note=i18n.t("server.longrun.gone", state=rec.get('state') or i18n.t("server.longrun.none")))
             out.append(line(rec, "failed", st2, now))
             rec["events"].append({"kinds": ["failed"], "state": "daemon gone", "at": now_iso()})
+            rec["fault"] = fault("gone", rec.get("state"), st2)
             rec["ended"] = now_iso()
     elif pid_alive(rec):
         rec["gone"] = 0
@@ -251,6 +262,7 @@ def step(rec, now=None):
             age = 0
         if age > MAX_DAYS * 86400:
             out.append(i18n.t("server.longrun.give_up", project=rec['project'], name=rec['name'], MAX_DAYS=MAX_DAYS, state=rec.get('state') or i18n.t("server.longrun.none"), status=rec['status']))
+            rec["fault"] = fault("unfinished", rec.get("state"), st)
             rec["ended"] = now_iso()
     return rec, out
 
