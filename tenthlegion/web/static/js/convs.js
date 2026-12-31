@@ -114,6 +114,7 @@ const Convs = (() => {
       const listed = new Set(rows.map((it) => it.id));
       const local = items.filter((it) => it.id !== cur && !it.n && !it.archived_at && !listed.has(it.id) && hooks.hasDraft?.(it.id));
       items = order(rows.concat(local));
+      if (!loaded) tellKept(rows);
       loaded = true;
       noteSeen();
       paint();
@@ -127,6 +128,15 @@ const Convs = (() => {
       clearTimeout(timer); timer = setTimeout(load, 15000);
     }
     if (done) done(items.slice());
+  }
+
+  // Once a page: the iPhone app drops the files of conversations deleted on another device.
+  async function tellKept(rows) {
+    if (!Native.can("files")) return;
+    try {
+      const j = await call(`${API}?archived=1`);
+      Native.post({ files: { keep: [HOME, ...rows, ...(j.items || [])].map((x) => x.id || x) } });
+    } catch { /* the next page load tells it */ }
   }
 
   const changed = () => { try { document.dispatchEvent(new CustomEvent("convs:change")); } catch { /* old engines */ } };
@@ -400,6 +410,8 @@ const Convs = (() => {
     if (!ok) return;
     try {
       await call(`${API}/${enc(it.id)}`, "DELETE");
+      Native.post({ files: { forget: it.id } });      // its files kept on the phone go with it (iosapp/FileReader.swift)
+      if (typeof Pics !== "undefined") Pics.clear();
       if (panel) panel.arch = panel.arch.filter((x) => x.id !== it.id);
       if (cur === it.id) open(HOME); else repaintAll();
       refresh();

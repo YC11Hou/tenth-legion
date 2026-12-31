@@ -44,8 +44,12 @@ public final class RequestMux: @unchecked Sendable {
         self.probeAfter = probeAfter
     }
 
+    /// Asks the socket for a sign of life (a body that stopped coming, FileFetcher).
+    public func probe() { sender?.probe() }
+
     /// Sends the request; the returned stream yields its head and body and finishes on `end` (throws on error).
-    public func start(_ request: URLRequest) -> (id: Int, events: AsyncThrowingStream<MuxEvent, Error>) {
+    /// `extras`: further fields of the `req` op (`raw`, `bg`: PROTOCOL.md 5.3).
+    public func start(_ request: URLRequest, extras: [String: Any] = [:]) -> (id: Int, events: AsyncThrowingStream<MuxEvent, Error>) {
         lock.lock(); nextId += 1; let id = nextId; lock.unlock()
         var cont: AsyncThrowingStream<MuxEvent, Error>.Continuation!
         let events = AsyncThrowingStream<MuxEvent, Error>(bufferingPolicy: .unbounded) { cont = $0 }
@@ -58,7 +62,7 @@ public final class RequestMux: @unchecked Sendable {
             if case .cancelled = reason { self?.cancel(id) }
         }
         let sender = Task { [weak self] in
-            do { try await self?.transmit(id: id, request: request) } catch { self?.finish(id, error: error, tellBase: false) }
+            do { try await self?.transmit(id: id, request: request, extras: extras) } catch { self?.finish(id, error: error, tellBase: false) }
         }
         lock.lock(); sending[id] = sender; lock.unlock()
         return (id, events)
@@ -94,7 +98,7 @@ public final class RequestMux: @unchecked Sendable {
             }
             cont.yield(.head(status: payload["status"] as? Int ?? 502, headers: headers))
         case "chunk":
-            if let d = payload["data"] as? String, let data = try? unb64u(d) {
+            if let data = payload["bytes"] as? Data ?? (payload["data"] as? String).flatMap({ try? unb64u($0) }) {
                 cont.yield(.data(data))
                 let n: Int = lock.withLock { arrived[id, default: 0] += data.count; return arrived[id] ?? 0 }
                 if let sender { Task { try? await sender.send(["op": "got", "id": id, "n": n]) } }
@@ -122,11 +126,12 @@ public final class RequestMux: @unchecked Sendable {
         if tellBase, let sender { Task { await upload?.value; try? await sender.send(["op": "cancel", "id": id]) } }
     }
 
-    private func transmit(id: Int, request: URLRequest) async throws {
+    private func transmit(id: Int, request: URLRequest, extras: [String: Any]) async throws {
         guard let sender else { throw LinkError.notConnected }
         let body = try Self.body(of: request)
         var op: [String: Any] = ["op": "req", "id": id, "method": request.httpMethod ?? "GET", "path": Self.path(of: request.url),
                                  "headers": request.allHTTPHeaderFields ?? [:], "ack": true]     // PROTOCOL.md 5.2
+        op.merge(extras) { mine, _ in mine }
         guard body.count <= Self.maxBody else { throw LinkError.tooLarge }
         if body.count <= Self.inlineBodyLimit {
             if !body.isEmpty { op["body"] = b64u(body) }

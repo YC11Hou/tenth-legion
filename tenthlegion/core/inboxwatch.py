@@ -57,6 +57,11 @@ The hourly heartbeat alone is too slow for a message with a deadline.
  The event's own time and link are read from the text in code (event_of) and always stand in the push.
 11. Already agreed (core/talks.py): when his own WeChat words settle that very time, the judge is told, the push says so
  and is a notice, unless the mail asks for something besides attending, confirming or replying.
+12. Agreed beforehand (core/awaited.py; an awaited letter of intent was once pushed as "a notice, nothing to do" while the
+ memory said to give him his three questions the moment it came): the judge gets what is agreed for an arrival (memory,
+ ledger) with every message; a hit is always pushed, with the agreed wording itself in the same push, and what is left to
+ do goes to the main session at once. A result he waits for (offer, letter of intent, contract) is never titled "nothing
+ to do", hit or not, unless he has closed that company for good. Any other notice stays as it was.
 
 Python 3.9 compatible (imported by the AI Legion service).
 """
@@ -80,7 +85,7 @@ import threading
 import time
 from datetime import date, datetime
 
-from . import backlog, deploy, egress, i18n, localtz, outlet, owner, talks
+from . import awaited, backlog, deploy, egress, i18n, localtz, outlet, owner, talks
 from .home import desk
 import ai  # noqa: E402
 import tripjob  # noqa: E402 
@@ -117,11 +122,16 @@ STRONG = re.compile(i18n.pattern("patterns.inboxwatch.strong"), re.I)
 SYSTEM = (i18n.t("prompts.inboxwatch.system"))
 SCHEMA = {"type": "object", "additionalProperties": False,
           "required": ["push", "action", "point", "deadline_phrase", "deadline_iso", "deadline_zone", "next_step",
-                       "quote", "event_iso", "link"],
+                       "quote", "event_iso", "link", "major", "awaited"],
           "properties": {"push": {"type": "boolean"}, "action": {"type": "boolean"}, "point": {"type": "string"},
                          "deadline_phrase": {"type": "string"}, "deadline_iso": {"type": "string"},
                          "deadline_zone": {"type": "string"}, "next_step": {"type": "string"},
-                         "quote": {"type": "string"}, "event_iso": {"type": "string"}, "link": {"type": "string"}}}
+                         "quote": {"type": "string"}, "event_iso": {"type": "string"}, "link": {"type": "string"},
+                         "major": {"type": "boolean"},
+                         "awaited": {"type": "array", "items": {
+                             "type": "object", "additionalProperties": False, "required": ["id", "lines", "do"],
+                             "properties": {"id": {"type": "string"}, "do": {"type": "string"},
+                                            "lines": {"type": "array", "items": {"type": "integer"}}}}}}}
 _STOPS = _chars("patterns.inboxwatch.stops")
 PUNT = re.compile(rf"[^{_STOPS};]*(" + i18n.pattern("patterns.inboxwatch.punt") + rf")[^{_STOPS};]*[{_STOPS};]?", re.I)
 SELFCHECK = re.compile(rf"[^{_STOPS};]*(" + i18n.pattern("patterns.inboxwatch.selfcheck") + rf")[^{_STOPS};]*[{_STOPS};]?",
@@ -603,6 +613,7 @@ def judge(item, cfg):
     trip = tripjob.note()
     if trip:                    #: never put a trip interview / test to the user as a choice
         request += ("\n" + trip + i18n.t("prompts.inboxwatch.trip_rule"))
+    request += awaited.brief(item.get("standing"))
     if item.get("security"):
         request += ("\nChecked by the system: no AI Legion job running or ended in the last 2 h and no chat in that window "
                     "touched this account, so it was not AI Legion's own operation.")
@@ -735,7 +746,23 @@ def trip_job(item, verdict=None):
                           (v.get("deadline_zone") or "").strip() or ("Asia/Shanghai" if v.get("deadline_iso") else None))
 
 
+def awaited_lines(item):
+    """What was agreed for this arrival, in the agreed wording, and what the main session has taken up."""
+    out = []
+    for h in item.get("hits") or []:
+        if h["give"]:
+            out += [i18n.t("server.inboxwatch.awaited", title=h["title"]), *h["give"]]
+        if h.get("woke"):
+            out.append(i18n.t("server.inboxwatch.awaited_do", do=h["do"]) if h["do"] else i18n.t("server.inboxwatch.awaited_on", title=h["title"]))
+    return out
+
+
 def compose(item, verdict=None):
+    """The push, and under it what was agreed for this very arrival (rule 12)."""
+    return "\n".join([_compose(item, verdict), *awaited_lines(item)])
+
+
+def _compose(item, verdict=None):
     """The chat text for one pushed message: the conclusion, when (both zones), deadline, what he must do; never the
  original, only a sentence he must read word for word (verbatim in the message)."""
     arrived = datetime.fromtimestamp(item["arrived"], localtz.resolve(zone_of(item)))
@@ -749,8 +776,9 @@ def compose(item, verdict=None):
     clean = lambda x: SELFCHECK.sub("", PUNT.sub("", x or "")).strip()
     step = "" if item.get("security") else settled_step(item, clean((verdict or {}).get("next_step")))
     notice = not item.get("security") and (bool(verdict) and verdict.get("action") is False or bool(item.get("agreed")) and not step)
+    result = bool(item.get("hits")) or awaited.major(item, verdict)
     title = i18n.t("server.inboxwatch.title_security") if item.get("security") else i18n.t("server.inboxwatch.title_trip") if trip else \
-        i18n.t("server.inboxwatch.title_notice") if notice else i18n.t("server.inboxwatch.title_action")
+        i18n.t("server.inboxwatch.title_result") if notice and result else i18n.t("server.inboxwatch.title_notice") if notice else i18n.t("server.inboxwatch.title_action")
     head = i18n.t("server.inboxwatch.head", icon='⚠️' if item.get('security') else '📩', title=title, label=LABEL.get(item['source'], item['source']), who=who)
     if item["source"] == "mail":
         head += i18n.t("server.inboxwatch.mail_account", account=item.get('account', ''),
@@ -783,6 +811,8 @@ def compose(item, verdict=None):
         lines = [head, i18n.t("server.inboxwatch.point", point=point or item.get('subject', ''))] + facts
         if quote:
             lines.append(i18n.t("server.inboxwatch.quote", quote=quote))
+        if result and step:
+            lines.append(i18n.t("server.inboxwatch.next", step=step))
         return "\n".join(lines)
     lines = [head, i18n.t("server.inboxwatch.arrived", when=when)]
     if verdict:
@@ -874,7 +904,7 @@ def catch_up(path=None, chat_db=None, mail_index=None):
 class InboxWatch(threading.Thread):
     def __init__(self, cfg, channels, note=None, state_file=None, chat_db=None, mail_index=None, judge_fn=None,
                  online_fn=None, clock=time.time, media_fn=None, own_fn=None, egress_fn=None, echo=None,
-                 original_fn=None, agreed_fn=None):
+                 original_fn=None, agreed_fn=None, standing_fn=None, settled_fn=None, wake_fn=None):
         super().__init__(name="inbox-watch", daemon=True)
         conf = cfg.get("inbox_watch") or {}
         self.cfg, self.note = cfg, note
@@ -887,6 +917,9 @@ class InboxWatch(threading.Thread):
         live = state_file is None                # tests read neither his Outlook nor his WeChat unless they ask for it
         self.original_fn = original_fn or (outlook_text if live else None)
         self.agreed_fn = agreed_fn or ((lambda item, when: talks.agreed(item, when, now=self.clock())) if live else None)
+        self.standing_fn = standing_fn or (awaited.standing if live else None)      # rule 12: his real memory and ledger
+        self.settled_fn = settled_fn or (awaited.settled if live else None)
+        self.wake_fn = wake_fn or (awaited.wake if live else None)
         self.egress_at = 0.0
         self.online_fn = online_fn or (backlog.is_up if _bl("is_up") else backlog.online)
         self.drain_lock = threading.Lock()      # the backlog keeper's handler and this thread never push twice
@@ -1027,6 +1060,37 @@ class InboxWatch(threading.Thread):
             log.warning("inbox watch: WeChat unreadable for %s: %s", it["key"], e)
         return bool(it.get("agreed"))
 
+    def agreed_before(self, it):
+        """Rule 12, before the judge: what is agreed for an arrival now, and whether he has closed this company for good."""
+        try:
+            if self.standing_fn:
+                with _LOCK:
+                    done = load(self.state_file).get("awaited", {})
+                it["standing"] = self.standing_fn(done)
+            if self.settled_fn:
+                it["settled"] = self.settled_fn(f"{it.get('subject') or ''}\n{it.get('text') or ''}")
+        except Exception:
+            log.exception("inbox watch: agreements unreadable for %s", it["key"])
+
+    def keep_agreed(self, it, v):
+        """Rule 12, once per message: the agreements it meets; one is always pushed, what is left to do is given out."""
+        if "hits" in it:
+            return
+        it["hits"] = [] if it.get("security") else awaited.hits(v, it.get("standing")) if v is not None else awaited.sure(it, it.get("standing"))
+        it.pop("standing", None)
+        if v is not None and (it["hits"] or v.get("major") and not it.get("settled") and not it.get("security")):
+            v["push"] = True
+        self.update(it)                 # kept first: a service that dies here must not give the same step out twice
+        for h in it["hits"]:
+            log.info("inbox watch: %s is what was agreed on: %s %s", it["key"], h["kind"], h["key"])
+            if self.wake_fn and (h["kind"] == "ledger" or h["do"]):
+                try:
+                    h["woke"] = bool(self.wake_fn(it, h))
+                except Exception:
+                    log.exception("inbox watch: %s not handed to the main session", h["key"])
+        if it["hits"]:
+            self.update(it)
+
     def told(self, it, ev):
         """This very event (time and link) was pushed from another mail of the same subject within the hour."""
         with _LOCK:
@@ -1118,6 +1182,7 @@ class InboxWatch(threading.Thread):
                     self.update(it)
                     continue
                 self.settle_time(it)
+                self.agreed_before(it)
                 try:
                     self.last_real = self.clock()
                     if it["source"] == "mail" and "media" not in it and it.get("rowid"):
@@ -1153,6 +1218,7 @@ class InboxWatch(threading.Thread):
                     self.update(it)
                     continue
             v = it["verdict"]
+            self.keep_agreed(it, v)
             line = self.hand(it)
             if v is not None and not v.get("push"):
                 if line:
@@ -1224,6 +1290,13 @@ class InboxWatch(threading.Thread):
                 log.exception("inbox watch: session note failed")
         return True
 
+    @staticmethod
+    def kept(it):
+        """For the session note: the memory agreements this push kept, or could not hand on."""
+        rows = [h for h in it.get("hits") or [] if h["kind"] == "memory"]
+        return "".join(f"; the agreement \"{h['title']}\" in context/MEMORY.md is met by it, mark it there" +
+                       (f", still yours to do: {h['do']}" if h["do"] and not h.get("woke") else "") for h in rows)
+
     def update(self, it):
         with _LOCK:
             st = load(self.state_file)
@@ -1243,6 +1316,9 @@ class InboxWatch(threading.Thread):
                 st["pushed"].append({k: it.get(k) for k in ("key", "source", "sender", "subject", "arrived",
                                                             "pushed_at", "delivered", "event")}
                                     | {"text": (it.get("text") or "")[:200]})
+                for h in it.get("hits") or []:
+                    if not h["every"]:
+                        st.setdefault("awaited", {})[h["key"]] = {"at": self.clock(), "by": it["key"]}
             save(st, self.state_file)
         if it.get("backlogged"):
             bl_done(it["key"], "pushed" if pushed else "judged: no push")
@@ -1252,14 +1328,14 @@ class InboxWatch(threading.Thread):
             if self.note:
                 try:
                     self.note(f"[Runtime: inbox watch (core/inboxwatch.py) just pushed this incoming message to {owner.ref()} "
-                              f"in the chat; he has it, do not repeat it unasked:\n{text}]")
+                              f"in the chat; he has it, do not repeat it unasked{self.kept(it)}:\n{text}]")
                 except Exception:
                     log.exception("inbox watch: session note failed")
 
 
-def replay(rowid, cfg, channels, db=None, mail=False):
+def replay(rowid, cfg, channels, db=None, mail=False, standing_fn=None):
     """Re-run one chat.db message (or, with MAIL, one Mail ROWID) through rules -> attachments -> judge -> push as if it
- had just arrived (tests, drills)."""
+ had just arrived (tests, drills). What is agreed is read, but nothing is handed to the main session."""
     if mail:
         rows = [i for r, i in mail_rows(rowid - 1, db) if r == rowid and i]
         if rows:
@@ -1271,7 +1347,8 @@ def replay(rowid, cfg, channels, db=None, mail=False):
     item = dict(rows[0], arrived=time.time(), key=f"replay:{rowid}:{int(time.time())}")
     tmp = Path(tempfile.mkdtemp(prefix="inboxwatch-replay-")) / "state.json"
     w = InboxWatch(cfg, channels, state_file=tmp, original_fn=outlook_text,
-                   agreed_fn=lambda it, when: talks.agreed(it, when, now=time.time()))
+                   agreed_fn=lambda it, when: talks.agreed(it, when, now=time.time()),
+                   standing_fn=standing_fn or awaited.standing, settled_fn=awaited.settled)
     item.update(rule_hit=rule(item, w.ignore), queued=time.time(), tries=0, delivered={})
     write_json(tmp, {"seen": {}, "pending": [item], "pushed": [], "chat_rowid": 1 << 62, "mail_rowid": 1 << 62})
     w.use_mail = False
@@ -1292,6 +1369,7 @@ def main(argv=None):
                                        "(no channel send)")
     rp.add_argument("rowid", type=int)
     rp.add_argument("--mail", action="store_true")
+    rp.add_argument("--memory", help="read the agreements from this copy of MEMORY.md (as it stood then), no ledger")
     a = ap.parse_args(argv)
     if a.cmd == "status":
         st = load()
@@ -1318,7 +1396,11 @@ def main(argv=None):
             def send(self, chat_id, text):
                 self.sent.append((time.time(), text))
         cap = Capture()
-        item, done, dur = replay(a.rowid, load_config(), [cap], mail=a.mail)
+        then = None
+        if a.memory:
+            rows = [dict(e, id=f"A{n}") for n, e in enumerate(awaited.from_memory(Path(a.memory).read_text(encoding="utf-8")), 1)]
+            then = lambda done: rows
+        item, done, dur = replay(a.rowid, load_config(), [cap], mail=a.mail, standing_fn=then)
         print(f"injected {datetime.fromtimestamp(item['arrived'], localtz.zone()):%H:%M:%S} -> pushed "
               f"{datetime.fromtimestamp(cap.sent[0][0], localtz.zone()):%H:%M:%S} ({dur:.1f}s)\n" if cap.sent else
               f"not pushed ({dur:.1f}s)")

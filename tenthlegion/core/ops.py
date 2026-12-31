@@ -353,7 +353,8 @@ whose folder is free now are carried out (rename_tick); what he was promised by 
 (overseer/promises.py: the beat only looks, whatever takes longer runs beside it)."""
     by_name = {c.name: c for c in channels}
     while True:
-        examtime.stand_by(stop_after)  # nothing of its own in his test or interview; what waited is taken up after it
+        # nothing of its own in his test or interview, what waited is taken up after it; only a promised time is still watched
+        examtime.stand_by(stop_after, each=lambda exam: promise_tick(channels, by_name, exam))
         try:
             standing_tick(channels, by_name)
         except Exception:
@@ -366,13 +367,17 @@ whose folder is free now are carried out (rename_tick); what he was promised by 
             rename_tick(channels)
         except Exception:
             log.exception("queued project rename failed")
-        try:
-            promises.tick(dispatch, lambda chan, text: hand_over(channels, by_name, chan, text), lambda chan: turn_on(by_name, chan))
-        except Exception:
-            log.exception("promises failed")
+        promise_tick(channels, by_name)
         if stop_after is not None:
             return
         time.sleep(STANDING_EVERY_S)
+
+
+def promise_tick(channels, by_name, exam=None):
+    try:
+        promises.tick(dispatch, lambda chan, text: hand_over(channels, by_name, chan, text), lambda chan: turn_on(by_name, chan), exam=exam)
+    except Exception:
+        log.exception("promises failed")
 
 
 def hand_over(channels, by_name, chan, text):

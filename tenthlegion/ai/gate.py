@@ -130,7 +130,7 @@ class Gate:
         """(ok, parsed output, reason): ok False when the hook failed, timed out or refused with exit code 2."""
         try:
             r = subprocess.run(hook["command"], shell=True, input=json.dumps(payload, ensure_ascii=False), text=True,
-                               capture_output=True, cwd=self.cwd, env=self.env, timeout=hook.get("timeout") or DEFAULT_TIMEOUT)
+                               capture_output=True, cwd=self.cwd, env={**(os.environ if self.env is None else self.env), "TENTHLEGION_NO_REWRITE": "1"}, timeout=hook.get("timeout") or DEFAULT_TIMEOUT)
         except (OSError, KeyError, subprocess.SubprocessError) as e:
             return False, {}, f"a safety check could not run ({type(e).__name__})"
         if r.returncode:

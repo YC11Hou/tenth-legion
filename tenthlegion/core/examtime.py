@@ -149,10 +149,16 @@ def heard(text) -> str:
     return got
 
 
-def stand_by(stop_after=None, sleep=time.sleep):
+def stand_by(stop_after=None, sleep=time.sleep, each=None):
     """For a loop of the service that starts work by itself: comes back once no test or interview is on. Its next round takes
- up what waited. STOP_AFTER: the loop's own, a test's single round never waits."""
-    while stop_after is None and silence():
+ up what waited. STOP_AFTER: the loop's own, a test's single round never waits. EACH(exam): the one thing that loop may
+ not leave until the end (promises.py: a time he was told passes meanwhile); it starts no work."""
+    while stop_after is None:
+        exam = silence()
+        if not exam:
+            return
+        if each:
+            each(exam)
         sleep(WATCH_S)
 
 

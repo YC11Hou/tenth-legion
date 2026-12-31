@@ -171,6 +171,7 @@
   "server.gov.revoke_line": "⏹ The {lock} of {label} was taken back ({why}): its run ({run}) was ended and the lock passed to the next; it reruns this step once resumed.",
   "server.gov.requeued": "⏳ What {label} waited for has ended: it is in line now and continues in its own session once there is room.",
   "server.gov.behind": "{label} is making way for another job; nothing lower starts until it is back",
+  "server.gov.behind_his": "{label}, which he handed over himself, is still in line; nothing lower starts until it goes on",
   "server.gov.lacks_mem": "; needs {need} GB free, {short} GB short",
   "server.gov.lacks_calm": "; one was just ended for its memory, the next starts {mins} min after that",
   "server.gov.lacks_way": "; {label} gives up its place first",

@@ -19,6 +19,8 @@ needs a missing one is given that server's own command line (CLI, follow_hint) i
 One built-in tool is chosen the same way, under the name "artifact" (rules 1-4): Claude Code's Artifact publishes a page
 to claude.ai, its description is the longest of all tools (13,798 tokens of every call, measured 2026-12-17), and no job
 had ever called it. env leaves it out otherwise.
+Skills nobody called (6,499 session files, 60 days, read 2026-12-29) stand in a job's opening by name alone unless its task speaks
+of them (skill_overrides): 8,983 tokens of descriptions were in every call. The name can still be called and loads the whole skill.
 The chosen set goes to claude as `--strict-mcp-config --mcp-config JSON` with each server's own definition
 read from ~/.claude.json (user + project scope) and the project's.mcp.json; nothing is copied or rewritten.
 
@@ -36,7 +38,7 @@ import sys
 from pathlib import Path
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parents[1]))   # tenthlegion/: core.i18n
-from core import i18n, tokens  # noqa: E402 interface language (core/i18n.py)
+from core import i18n, localtz, tokens  # noqa: E402 interface language (core/i18n.py)
 
 CLAUDE_CONFIG = Path(os.environ.get("DISPATCH_CLAUDE_CONFIG") or Path.home() / ".claude.json")
 OFF = os.environ.get("DISPATCH_MCP_SCOPE", "").lower() in ("off", "0", "false")   # kill switch: old behaviour
@@ -72,6 +74,22 @@ RULES = {
 ARTIFACT = "artifact"
 ARTIFACT_RX = r"(?<![a-z0-9_./-])artifacts?(?![a-z0-9_/])|claude\.ai/(?:code/)?artifact"     # not a folder such as.artifacts/
 ARTIFACT_TOKENS = 13_800      # what one call carries less without it: the job compacts that much earlier, its room to work unchanged
+
+# skill Claude Code or claude.ai brings along -> words in a task that bring its description back. One not named here, or used
+# before (dataviz, claude-api, plugin-authoring, the user's own), always keeps its description. The user's own quiet ones:
+# `quiet_skills` {name: words} in config.local.json.
+SKILLS = {
+    "anthropic-skills:android-widget-builder": "widget", "anthropic-skills:iphone-widget-builder": "widget",
+    "anthropic-skills:built-in-browser": "own_browser", "anthropic-skills:chrome-browser": "own_browser",
+    "anthropic-skills:computer-use": "computer_use", "anthropic-skills:deep-research": "research",
+    "anthropic-skills:docs": "docs", "anthropic-skills:docx": "docx", "anthropic-skills:google-workspace": "google",
+    "anthropic-skills:import-memory": "import_memory", "anthropic-skills:morning": "morning",
+    "anthropic-skills:pptx": "pptx", "anthropic-skills:skill-creator": "skill", "anthropic-skills:xlsx": "xlsx",
+    "code-review": "review", "simplify": "simplify", "security-review": "security", "ship-local": "pull_request", "ship": "pull_request",
+    "steward": "pull_request", "claude-approvals": "approvals", "eval-builder": "evals", "update-config": "settings",
+    "fewer-permission-prompts": "settings", "keybindings-help": "keys", "loop": "recurring", "schedule": "recurring",
+    "workflow-authoring": "workflow", "run": "launch",
+}
 
 # server -> (its command line, relative to the server's script dir; usage). A live job that lacks the server is told
 # to use it (follow_hint), since a session cannot gain an MCP server without a restart that drops its work in flight.
@@ -162,6 +180,26 @@ def env(chosen) -> dict:
     if OFF or not isinstance(chosen, dict) or "*" in chosen or ARTIFACT in chosen or not tokens.on("tools"):
         return {}
     return {"CLAUDE_CODE_DISABLE_ARTIFACT": "1"}
+
+
+def skill_overrides(text) -> dict:
+    """Claude Code's `skillOverrides` for a job whose requests are TEXT: a skill never called and not spoken of is listed by
+ name only, so it can still be called; {} when switched off. A rule that cannot be read leaves its skill as it was."""
+    if OFF or not tokens.on("skills"):
+        return {}
+    own_rows = localtz.setting("quiet_skills", {})
+    rows = {**{k: i18n.heard(f"patterns.toolset.skill_{v}") for k, v in SKILLS.items()}, **(own_rows if isinstance(own_rows, dict) else {})}
+    out, hay = {}, text or ""
+    for name, words in rows.items():
+        if not isinstance(words, str):
+            continue
+        try:
+            asked = re.search(rf"(?<![\w-]){re.escape(name.split(':')[-1])}(?![\w-])" + (f"|{words}" if words else ""), hay, re.I)
+        except re.error:
+            continue
+        if not asked:
+            out[name] = "name-only"
+    return out
 
 
 def system_note(chosen) -> str:

@@ -30,6 +30,7 @@
   "server.overseer.next": " · 下一步 {who}：{what}",
   "server.overseer.head": "真积压 {backlog} 件（断了/没人在做 {stuck} + 超 2 小时未核 {late}）。没结束 {open} 件（他交代的 {his} + AI 军团内部改进 {inner}）= 真积压 {backlog} + 在做 {doing} + 排队 {paused} + 等外部条件 {wait} + 等你 {him}。另列，不计入没结束：待 AI 军团核验 {verify} 件（交回不满 2 小时），等你排期 {notyet} 件",
   "server.overseer.mail_came": "{sender} 来信「{subject}」：读原信，接着办等它的那几条要求",
+  "server.overseer.came_method": "等的东西到了，接着做",
   "server.overseer.inner_line": "内部改进一次只推进两件，排在 {ids} 后面",
   "server.overseer.inner_line1": "内存紧，内部改进一次只做一件，等 {ids} 结案或卡住",
   "server.overseer.inner_since1": "，{at} 起排队，剩得最少的先轮到",

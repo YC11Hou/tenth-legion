@@ -51,8 +51,8 @@ from core import home, i18n, localtz, quotawarn  # noqa: E402
 KEEP_DAYS, ID_DAYS, SCAN_S = 30, 3, 900
 FLOOR, AHEAD, BACK, FRESH_S = 20, 10, 5, 3600      # percent; a quota reading older than FRESH_S decides nothing
 SOURCES = ("chat", "job", "follow", "overseer", "initiative", "standing", "supervise", "heartbeat", "subagent", "other")
-PARTS = ("keep", "window", "wait", "prefs_once", "tools", "pace", "slim", "cache")     # ctxbudget's put-back and window, waitguard rule 10, worker_note, toolset.env, pace, chat put-back / heartbeat preferences without repeats, heartbeat / judge prompt cache
-WATCHED = ("window", "wait", "prefs_once", "tools")           # the put-back itself only adds: it stays
+PARTS = ("keep", "window", "wait", "prefs_once", "tools", "pace", "slim", "cache", "skills")     # ctxbudget's put-back and window, waitguard rule 10, worker_note, toolset.env, pace, chat put-back / heartbeat preferences without repeats, heartbeat / judge prompt cache, toolset.skill_overrides
+WATCHED = ("window", "wait", "prefs_once", "tools", "skills")           # the put-back itself only adds: it stays
 WATCH_MIN, WORSE = 15, 1.25                        # jobs judged since a part went live; times the old rate
 HEAD = 60             # characters of a task that tell it from every other
 FIELDS = ("calls", "in", "read", "write", "out")

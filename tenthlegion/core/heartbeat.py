@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """The hourly heartbeat (config heartbeat.steps), its read-only dry run, and the debugging watchdog tick."""
 
+import fcntl
 import os
 import subprocess
 import sys
@@ -41,6 +42,7 @@ def broadcast(channels, text, heartbeat=False):
 HEARTBEAT_TRIGGER = threading.Event()
 OWED_FILE = STATE_DIR / "heartbeat_owed.json"   # {since, steps, forced}: what his test or interview kept from running
 OWED_LOOK_S, OWED_JOIN_S = 15, 600   # how often to look whether it is over; a full round this near makes it up itself
+MERGE_LOCK, MERGE_HOLD_S = STATE_DIR / "mergeq" / "round.lock", 15 * 60    # a merge round holds it to its live check; the longest it is waited for
 ROUND_END = "round-end"              # the checks after the last step, owed like a step
 HEARTBEAT_LOCK = threading.Lock()   # shared with ChatWorker.restart so a restart never cuts a heartbeat step
 
@@ -69,6 +71,9 @@ class Heartbeat(threading.Thread):
             if turn == "asked":
                 HEARTBEAT_TRIGGER.clear()
                 self.run_once(forced=True)
+            elif turn == "hour" and self.merging() and not self.in_quiet_hours() and not examtime.silence():
+                self.owe([s["name"] for s in self.hb["steps"]] + [ROUND_END])
+                log.info("heartbeat waits for the merge round, whose restart would wait for it")
             else:
                 for _ in range(20):              # a round is heavy too: up to 5 min for room, less once he asks for one
                     if batchguard.may_start("heartbeat")[0] or HEARTBEAT_TRIGGER.wait(timeout=15):
@@ -85,8 +90,29 @@ class Heartbeat(threading.Thread):
                 return "asked"
             if time.monotonic() >= end:
                 return "hour"
-            if owed and not self.in_quiet_hours() and not examtime.silence() and not self.joins_next():
+            if owed and not self.in_quiet_hours() and not examtime.silence() and not self.joins_next() \
+                    and (not self.merging() or self.owed_for() >= MERGE_HOLD_S):
                 return "owed"
+
+    @staticmethod
+    def merging():
+        """A merge round is under way: it restarts the service once the heartbeat is idle, so a round begun now makes it wait
+ to its end."""
+        try:
+            with open(MERGE_LOCK) as f:
+                fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        except OSError:
+            return False
+        return False
+
+    def owed_for(self):
+        """Seconds since the first round that is owed; an unreadable time counts as long ago."""
+        try:
+            return time.time() - datetime.fromisoformat(self.owed()["since"]).timestamp()
+        except (KeyError, TypeError, ValueError):
+            return MERGE_HOLD_S
 
     def joins_next(self):
         """The next hourly round is near and a full one: it makes up what is owed, so nothing runs twice."""

@@ -12,6 +12,7 @@ import os
 import sys
 import time
 import zlib
+from collections import deque
 from pathlib import Path
 
 TENTHLEGION = Path(__file__).resolve().parent.parent
@@ -35,9 +36,15 @@ PROBE_TIMEOUT_S = 6
 PROBE_TRIES, PROBE_AGAIN_S = 3, 3  # an ingress is down only after this many failures in a row, this far apart
 BODY_CAP = 64 * 1024 * 1024
 CHUNK = 24 * 1024              # one whole message must reach a slow phone well within the 4 s its probe waits (12/15)
+CHUNK_MIN, CHUNK_MAX, PIECE_S = 8 * 1024, 72 * 1024, 0.1    # with a window a piece is what this link carries in PIECE_S
 SSE_LINE_CAP = 4 * 1024 * 1024 # one event of the page's stream; the agent panel's alone passes 128 KB on a busy day
-WINDOW, WINDOW_MAX = 48 * 1024, 1024 * 1024    # response bytes on their way to a device that reports `got` (PROTOCOL.md 5.2)
-WINDOW_FAST, WINDOW_SLOW = 0.25, 0.5           # s a piece waited beyond the path's own round trip: grow below, shrink above
+WINDOW, WINDOW_MIN, WINDOW_MAX = 96 * 1024, 24 * 1024, 1024 * 1024    # response bytes on their way to a device that reports `got` (PROTOCOL.md 5.2)
+WINDOW_BG = 384 * 1024                         # the most a file fetched ahead (`bg`) may have on its way
+QUEUE_S = 0.25                                 # how long a chat message may wait behind a file, beyond the path's own round trip
+FILL_S = 0.1                                   # pieces later and later for this long: a queue, the link is full
+CLEAR_S = 0.2                                 # a piece this close to the shortest trip met no queue: the window may open further
+RATE_KEEP_S, PATH_KEEP_S, PATH_OLD_S = 10, 600, 86400    # a measured rate counts this long; the next file starts from the last
+PROBE_ROUNDS = 6                               # every so many round trips a half more is tried: has the link become faster?
 GOT_LOST_S = 30                                # nothing reported this long: that response is given up with an error
 SIDE_RETRY_S = 5               # a side task that failed starts again after this long
 RELOAD_EVERY_S, RELOAD_SETTLE_S = 15, 20   # own code checked this often; a change goes live once untouched this long
@@ -106,46 +113,150 @@ class CodeWatch:
 
 
 class Window:
-    """Keeps at most `size` bytes of one response on their way to the device, so a chat message or a receipt sent
- meanwhile waits behind a fraction of a second of file, never behind a whole one."""
+    """How much of one response may be on its way: what the link was measured to carry in its round trip plus QUEUE_S, so a
+ message or a receipt sent meanwhile waits a fraction of a second and the link stays full. Until
+ 2026-12-30 every late piece took one piece off and a trip 0.25 s over the shortest one ever seen gave none back: a few
+ delays of a mobile link left one 24 KB piece per round trip, 1.56 MB in 35 and 53 s where the same path did 1.08 MB in 2.9 s."""
 
-    def __init__(self):
-        self.size, self.sent, self.got, self.times, self.more = WINDOW, 0, 0, [], asyncio.Event()
+    def __init__(self, path: dict = None, cap: int = None, clock=time.monotonic, raw: bool = True):
+        # Without raw pieces (5.3) the same body is a third longer on the wire: it starts lower and grows more carefully.
+        self.raw, low = raw, WINDOW if raw else WINDOW * 2 // 3
+        self.clock, self.path, self.cap = clock, {} if path is None else path, cap or WINDOW_MAX
+        self.sent, self.got, self.times, self.more = 0, 0, deque(), asyncio.Event()
+        self.waited = 0.0           # seconds the body was ready and the window full
         self.lost = False           # the relay socket carrying unreported bytes is gone
         self.trip = None            # the shortest time from sending a piece to its `got`: the path itself, no queue
+        self.last, self.filling = 0.0, None
+        self.got_at, self.rates = None, deque()                 # (time, bytes a second) of late pieces, the best first
+        self.opening, self.rounds, self.flat, self.faded, self.late = True, 0, 0, 0, None
+        self.mark = self.round_from = 0                         # this round trip ends once `got` reaches mark (0: none begun)
+        self.full = False                                       # it held something back in this round: only then it was the limit
+        self.gaps, self.round_rate, self.round_trip = [], 0.0, 0.0
+        age = clock() - self.path.get("at", -1e9)
+        self.first_rate = self.path["rate"] if age < PATH_KEEP_S else 0.0
+        start = self.path["size"] * 2 // 3 if age < PATH_KEEP_S else min(2 * WINDOW, self.path["size"] // 2) if age < PATH_OLD_S else 0
+        self.size = min(self.cap, max(low, start))
+        self.low = self.high = self.start = self.size
+
+    @property
+    def rate(self) -> float:
+        return self.rates[0][1] if self.rates else self.first_rate
+
+    def piece(self) -> int:
+        if self.raw and self.sent < WINDOW:     # small at first: the sooner one is acknowledged, the sooner the link is known
+            return CHUNK_MIN
+        return int(min(CHUNK_MAX, self.cap // 2, max(CHUNK_MIN, self.rate * PIECE_S))) if self.rate else CHUNK
 
     def arrived(self, n: int):
-        now, self.got = time.monotonic(), max(self.got, n)
-        took = None
-        while self.times and self.times[0][0] <= self.got:
-            took = now - self.times.pop(0)[1]
-        if took is not None:
-            self.trip = took if self.trip is None else min(self.trip, took)
-            queued = took - self.trip
-            self.size = min(WINDOW_MAX, self.size + CHUNK) if queued < WINDOW_FAST else \
-                max(CHUNK, self.size - CHUNK) if queued > WINDOW_SLOW else self.size
+        now, fresh, sample = self.clock(), n - self.got, None
+        if fresh <= 0 or n > self.sent:
+            return
+        if self.got > self.round_from:
+            self.gaps.append((now - self.got_at) / fresh)
+        self.got, self.got_at = n, now
+        while self.times and self.times[0][0] <= n:
+            _, at, base, base_at = self.times.popleft()
+            sample = (now - at, (n - base) / max(1e-3, now - base_at))
+        if sample:
+            self.round_trip, self.round_rate = sample[0], max(self.round_rate, sample[1])
+            # A queue makes each piece later than the one before; a radio that sleeps makes all equally late, or hands over all at once.
+            filling = self.opening and self.raw and 2 * self.start < self.size < self.cap and sample[0] > self.trip + QUEUE_S and sample[0] >= self.last if self.trip else False
+            self.filling = (self.filling or (now, *sample)) if filling else None
+            self.last = sample[0]
+            alone, self.trip = self.trip is None, min(self.trip or sample[0], sample[0])     # one piece alone tells of no queue
+            while self.rates and self.rates[-1][1] <= sample[1]:
+                self.rates.pop()
+            self.rates.append((now, sample[1]))
+            while self.rates[0][0] < now - max(RATE_KEEP_S, 4 * sample[0]):
+                self.rates.popleft()
+            clear, before = self.opening and self.raw and not alone and sample[0] <= self.trip + CLEAR_S, self.size
+            if self.mark and n >= self.mark:
+                self.round_over(now)
+            if clear:               # no queue yet: every piece that arrives makes room for three, not only a whole round
+                self.opening, self.flat = True, 0
+                self.resize(max(self.size, before) + (3 if self.size < 2 * self.start else 2) * fresh)
+            # A second of nothing but late pieces at half the rate: not a delay but a slower link, known before the round is over.
+            self.late = (self.late or now) if sample[0] > self.trip + 4 * QUEUE_S and sample[1] < self.rate * .5 else None
+            if self.late and now - self.late > 1:
+                self.rates, self.opening, self.late = deque([(now, sample[1])]), False, None
+                self.resize(sample[1] * (self.trip + QUEUE_S))
+            elif self.filling and now - self.filling[0] > FILL_S and sample[0] - self.filling[1] > FILL_S / 2 and sample[1] < self.filling[2] * 1.25:
+                self.opening, self.filling = False, None
+                self.resize(min(self.size, self.rate * (self.trip + QUEUE_S)))
         self.more.set()
+
+    def round_over(self, now: float):
+        if not self.full:           # the body itself came slower than the link: says nothing of the link
+            self.mark = 0
+            return
+        self.rounds += 1
+        # Twice in a row late and at half the rate: the link itself became slower, a single delay does not count.
+        self.faded = self.faded + 1 if self.round_trip > self.trip + 3 * QUEUE_S and self.round_rate < self.rate * .6 else 0
+        if self.faded >= 2:
+            self.rates, self.opening = deque([(now, self.round_rate)]), False
+        room = self.trip + QUEUE_S
+        want = self.rate * room
+        if self.opening and self.round_trip > self.trip + 3 * QUEUE_S and self.size > 2 * self.start:
+            self.opening = False    # it did fill up
+        if self.opening:            # up to three times as much a round; the usual gap between two pieces shows what fits
+            want = want * 3 if self.raw else min(want * 3, self.rate * (self.trip + 1.2))
+            gap = sorted(self.gaps)[len(self.gaps) // 2] if len(self.gaps) > 2 else 0
+            # A radio that wakes late holds the first piece back, the rest follow at the link's own pace: go by that pace.
+            want = min(max(want, 3 * self.size) if self.raw else want, room / gap) if gap > 0 else want
+            self.flat = self.flat + 1 if want < self.size * 1.2 else 0
+            self.opening = self.flat < 2
+        elif self.rounds % PROBE_ROUNDS == 0 and not self.faded:
+            want *= 1.5
+        self.resize(want)
+        self.gaps, self.round_rate, self.mark, self.round_from, self.full = [], 0.0, self.sent, self.got, False
+
+    def resize(self, want: float):
+        self.size = int(min(self.cap, max(WINDOW_MIN, want)))
+        self.low, self.high = min(self.low, self.size), max(self.high, self.size)
+        self.path.update(at=self.clock(), size=self.size, rate=self.rate)
 
     def dropped(self):
         if self.got < self.sent:
             self.lost = True
             self.more.set()
 
+    def fits(self, n: int) -> bool:
+        return self.sent == self.got or self.sent + n - self.got <= self.size
+
+    def held(self):
+        self.full, self.mark = True, self.mark or self.sent
+
+    def put(self, n: int):
+        now = self.clock()
+        since = now if self.got_at is None or self.sent == self.got else self.got_at
+        self.sent += n
+        self.times.append((self.sent, now, self.got, since))
+
     async def room(self, n: int):
-        while self.lost or self.sent and self.sent + n - self.got > self.size:
+        since = self.clock()
+        while self.lost or not self.fits(n):
             if self.lost:
                 raise ConnectionError("pieces lost with the relay socket")
+            self.held()
             self.more.clear()
             await asyncio.wait_for(self.more.wait(), GOT_LOST_S)
-        self.sent += n
-        self.times.append((self.sent, time.monotonic()))
+        self.waited += self.clock() - since
+        self.put(n)
+
+    def told(self) -> str:
+        """For link.log: the path's shortest round trip and the last one, the window's range, the best rate measured (all 0 before
+ the first `got`), and how long the body waited for the link."""
+        return (f"trip={int((self.trip or 0) * 1000)}ms last={int(self.last * 1000)}ms window={self.low // 1024}-{self.high // 1024}KB "
+                f"rate={int(self.rate / 1000)}KB/s waited={int(self.waited * 1000)}ms")
 
 
 class FileLog:
     """One link.log line per file a device fetched (path with its signature cut, status, bytes sent of the length,
  ms, outcome), so a phone's "the PDF won't open" can be read back from the Base."""
 
-    def __init__(self, dev: str, path: str):
+    def __init__(self, dev: str, path: str, out: dict = None, kind: str = ""):
+        # `out`: all body bytes sent to each device, so the line says what else shared the link meanwhile.
+        self.out, self.out0, self.kind = out, (out or {}).get(dev, 0), kind
         self.dev, self.t0, self.status, self.length, self.bytes, self.closed = dev, time.monotonic(), None, None, 0, False
         base, _, query = path.partition("?")
         keep = [q for q in query.split("&") if q and not q.startswith("sig=")]
@@ -162,9 +273,12 @@ class FileLog:
             return
         self.closed = True
         log.info("file %s dev=%s status=%s bytes=%d/%s ms=%d %s", self.path, self.dev, self.status, self.bytes,
-                 self.length or "?", (time.monotonic() - self.t0) * 1000, outcome)
+                 self.length or "?", (time.monotonic() - self.t0) * 1000, outcome
+                 + (f" {self.kind} beside={max(0, self.out.get(self.dev, 0) - self.out0 - self.bytes) // 1024}KB" if self.kind else ""))
 
 
+# What the phone adds to `opened` (PROTOCOL.md 5.3): its network, when, bytes it had, requests, and ms from the tap to each point.
+OPENED = ("net", "at", "had", "requests", "asked", "head", "first", "last", "ready")
 DROP_REQ = {"origin", "host", "cookie", "content-length", "connection", "accept-encoding", "referer", "x-link-accept"}
 DROP_RES = {"set-cookie", "content-encoding", "content-length", "transfer-encoding", "connection", "keep-alive"}
 DEFLATE_MIN, DEFLATE_MAX = 1024, 8 << 20
@@ -208,6 +322,21 @@ async def stream_lines(content, cap: int = None):
             else:
                 yield bytes(buf)
                 buf.clear()
+
+
+async def body_pieces(content, window: "Window", whole: bool):
+    """The body in pieces of the size the window asks for; a file's (`whole`) are filled up, a stream's go on as they come."""
+    while True:
+        n = window.piece() if window else CHUNK
+        data = await content.read(n)
+        while whole and data and len(data) < n:
+            more = await content.read(n - len(data))
+            if not more:
+                break
+            data += more
+        if not data:
+            return
+        yield data
 
 
 async def aiter_list(items):
@@ -264,6 +393,8 @@ class Base:
         self.down = set()            # ingresses whose last status probe failed (e.g. a parked ingress)
         self.inflight = {}           # (dev, id) -> forwarding task
         self.windows = {}            # (dev, id) -> Window of a response whose device reports what arrived
+        self.paths = {}              # dev -> what its last file measured of the link (Window.path)
+        self.out = {}                # dev -> body bytes sent to it so far (FileLog: what else shared the link)
         self.uploads = {}            # (dev, id) -> request waiting for its streamed body
         self.cut = set()             # (dev, id) whose response lost pieces while the relay was down: ended on reconnect
         self.http = None
@@ -467,6 +598,16 @@ class Base:
         box = crypto.seal_json(self.store.host_key(), crypto.unb64u(d["kpub"]), payload)
         return await self.send_relay({"t": "msg", "to": dev, "d": box})
 
+    async def send_piece(self, dev: str, rid, piece: bytes, raw: bool) -> bool:
+        """One body piece. `raw` (PROTOCOL.md 5.3): the bytes as they are behind a short head, a quarter less to carry than base64."""
+        if not raw:
+            return await self.to_device(dev, {"op": "chunk", "id": rid, "data": crypto.b64u(piece)})
+        d = self.store.device(dev)
+        if not d:
+            return False
+        box = crypto.b64u(crypto.seal(self.store.host_key(), crypto.unb64u(d["kpub"]), crypto.raw_piece(rid, piece)))
+        return await self.send_relay({"t": "msg", "to": dev, "d": box})
+
     # ------------------------------------------------------------ frames from the relay
 
     async def on_frame(self, f: dict):
@@ -532,6 +673,9 @@ class Base:
             self.appnotice.notified(dev, p)
         elif op == "alive":
             self.appnotice.alive(dev, p)
+        elif op == "opened":  # a file he tapped is on screen: how long he waited, from the phone's own copy or the Mac
+            log.info("opened %s dev=%s from=%s bytes=%s ms=%s%s", str(p.get("path"))[:120], dev, str(p.get("from"))[:8], p.get("bytes"), p.get("ms"),
+                     "".join(f" {k}={str(p[k])[:12]}" for k in OPENED if k in p))
         elif op == "leave":   # the device unpaired itself (App Review 5.1.1(v)): the Base forgets it too, same as a revoke
             log.info("device %s left (unpaired on the device)", dev)
             await self.revoke(dev)
@@ -571,8 +715,8 @@ class Base:
         headers["Accept-Encoding"] = "identity"     # else the page packs it, aiohttp unpacks it and the phone gets it whole
         cookies = {"jv_session": d.get("session") or ""}
         # one line per file a phone opens and per write it sends (a chat post whose answer never reached the phone)
-        window = self.windows[(dev, rid)] = Window() if p.get("ack") else None
-        seen = FileLog(dev, path) if path.startswith("/api/media/") or str(p.get("method") or "GET").upper() != "GET" else None
+        window = self.windows[(dev, rid)] = Window(self.paths.setdefault(dev, {}), WINDOW_BG if p.get("bg") else None, raw=bool(p.get("raw"))) if p.get("ack") else None
+        seen = FileLog(dev, path, self.out, ("ahead" if p.get("bg") else "tapped") if p.get("raw") else "") if path.startswith("/api/media/") or str(p.get("method") or "GET").upper() != "GET" else None
         try:
             async with self.http.request(str(p.get("method") or "GET").upper(), self.local + path, data=body,
                                          headers=headers, cookies=cookies, allow_redirects=False,
@@ -589,17 +733,19 @@ class Base:
                     seen and seen.done("device gone")
                     return self.cut.add((dev, rid))
                 pieces = (packed[i:i + CHUNK] for i in range(0, len(packed), CHUNK)) if packed is not None else None
-                async for piece in (aiter_list(pieces) if pieces is not None else r.content.iter_chunked(CHUNK)):
+                whole = r.headers.get("Content-Length") is not None
+                async for piece in (aiter_list(pieces) if pieces is not None else body_pieces(r.content, window, whole)):
                     if window:
                         await window.room(len(piece))
-                    if not await self.to_device(dev, {"op": "chunk", "id": rid, "data": crypto.b64u(piece)}):
+                    if not await self.send_piece(dev, rid, piece, bool(p.get("raw"))):
                         seen and seen.done("device gone")
                         return self.cut.add((dev, rid))     # a gap in an event stream loses replies: end it, the page resyncs
+                    self.out[dev] = self.out.get(dev, 0) + len(piece)
                     seen and seen.sent(len(piece))
             await self.to_device(dev, {"op": "end", "id": rid})
-            seen and seen.done("ok")
+            seen and seen.done("ok" + (f" {window.told()}" if window and seen.bytes > WINDOW_BG else ""))
         except asyncio.CancelledError:
-            seen and seen.done("cancelled (device stopped it or went away)")
+            seen and seen.done("cancelled (device stopped it or went away)" + (f" {window.told()}" if window else ""))
             raise
         except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as e:
             seen and seen.done(f"local: {type(e).__name__}")

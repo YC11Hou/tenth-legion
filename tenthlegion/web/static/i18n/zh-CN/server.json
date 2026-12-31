@@ -171,6 +171,7 @@
   "server.gov.revoke_line": "⏹ {label} 的 {lock} 已收回（{why}）：结束它那次运行（{run}），锁交给下一个；它恢复后要重跑这一步。",
   "server.gov.requeued": "⏳ {label} 等的那件已结束，排进队里，有余量时在原会话接着做。",
   "server.gov.behind": "{label} 正在给别的单让路，比它低的先不开；它回来后轮到",
+  "server.gov.behind_his": "{label} 是他当场交代的，还在排队，比它低的先不开；它接着做后轮到",
   "server.gov.lacks_mem": "；开跑要空出 {need} GB，还差 {short} GB",
   "server.gov.lacks_calm": "；刚因内存不够结束了一张，满 {mins} 分钟再放新的",
   "server.gov.lacks_way": "；先让 {label} 让出位子",

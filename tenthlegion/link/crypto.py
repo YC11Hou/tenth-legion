@@ -150,9 +150,17 @@ def seal_json(sender_key, recipient_pub: bytes, obj: dict) -> str:
     return b64u(seal(sender_key, recipient_pub, json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode()))
 
 
+def raw_piece(rid: int, piece: bytes) -> bytes:
+    """A body piece as plain bytes (PROTOCOL.md 5.3): 0x00 (no JSON starts so), the request's id in 4 bytes, the piece."""
+    return b"\0" + int(rid).to_bytes(4, "big") + piece
+
+
 def open_json(recipient_key, sender_pub: bytes, box_b64: str) -> dict:
     try:
-        obj = json.loads(open_box(recipient_key, sender_pub, unb64u(box_b64)).decode())
+        plain = open_box(recipient_key, sender_pub, unb64u(box_b64))
+        if plain[:1] == b"\0" and len(plain) >= 5:
+            return {"op": "chunk", "id": int.from_bytes(plain[1:5], "big"), "bytes": plain[5:]}
+        obj = json.loads(plain.decode())
     except (ValueError, UnicodeDecodeError) as e:
         raise LinkError("bad payload") from e
     if not isinstance(obj, dict):

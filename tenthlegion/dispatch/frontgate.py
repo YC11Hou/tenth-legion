@@ -496,10 +496,13 @@ def _out(msg):
     print(json.dumps({"systemMessage": msg}, ensure_ascii=False))
 
 
-def _deny(what, why):
+def _refuse(reason):
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                             "permissionDecisionReason": i18n.t("server.frontgate.denied", what=what, why=why)}},
-                     ensure_ascii=False))
+                                             "permissionDecisionReason": reason}}, ensure_ascii=False))
+
+
+def _deny(what, why):
+    _refuse(i18n.t("server.frontgate.denied", what=what, why=why))
 
 
 def hook(raw, env=None, poll=POLL) -> int:
@@ -513,11 +516,17 @@ def hook(raw, env=None, poll=POLL) -> int:
     try:
         kind = wechatguard.action(payload.get("tool_name") or "", payload.get("tool_input") or {},
                                   payload.get("cwd") or "", sys.modules[__name__])
-        ok = not kind or wechatguard.authorized(kind, payload, env, sys.modules[__name__])
+        v = wechatguard.verdict(kind, payload, env, sys.modules[__name__]) if kind else {"ok": True}
+        ok, why = v["ok"], "" if v["ok"] or kind not in wechatguard.SEND else wechatguard.explain(v)
     except Exception:                                # noqa: BLE001 (fails closed only for a call that names WeChat)
-        ok = not wechatguard.WX.search(raw or "")
+        ok, why = not wechatguard.WX.search(raw or ""), ""
     if not ok:
-        _deny("WeChat", "WeChat UI requires his explicit instruction. Use the read-only chat-reader API.")
+        _refuse(why) if why else _deny("WeChat", "WeChat UI requires his explicit instruction. Use the read-only chat-reader API.")
+        try:
+            import sendguard
+            sendguard.withdraw(payload)
+        except Exception as e:                       # noqa: BLE001 (the deny stands; a left row goes stale by itself)
+            print(f"tenthlegion frontgate: ledger row not withdrawn: {e!r}", file=sys.stderr)
         return 0
     if not jid:
         return 0

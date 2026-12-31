@@ -157,6 +157,22 @@ def timeline(now, rows) -> list:
     return out
 
 
+def known(now) -> list:
+    """The planned ones still standing, from what watch's look every 15 s has read already: one small file, no Notes."""
+    try:
+        stood = _json(home.state("exam.json")).get("plan") or {}        # one he ticked off after its alarm rang is on
+        return [s for s in reminders(now) + timeline(now, _rows.get("rows") or []) if s["live"] or stood.get(s["key"], 0) >= s["due"] - 60]
+    except Exception:                   # noqa: BLE001 (unreadable: none is known)
+        return []
+
+
+def ends(exam, now) -> float:
+    """When the test or interview EXAM is thought to be over: its planned end, else an hour and a half after it began."""
+    on = [s for s in known(now) if s["at"] - examtime.EARLY_S - 60 <= max(now, exam["start"]) < (s["end"] or s["at"] + LEN_S)]
+    end = max([s["end"] or s["at"] + LEN_S for s in on] or [min(exam["start"] + LEN_S, exam.get("until") or exam["start"] + LEN_S)])
+    return end if end > now else now + NEAR_S
+
+
 def look(now=None) -> dict:
     now = time.time() if now is None else now
     out = {"live": [], "sessions": []}

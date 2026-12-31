@@ -1,5 +1,12 @@
 {
   "patterns.quiet.unfinished": "\\b(?:not (?:live|done|merged) yet|could not (?:ship|finish)|not in main)\\b",
+  "patterns.awaited.trigger": "\\b(?:once|as soon as|when(?:ever)?)\\b[^.\\n]{1,60}\\b(?:arrives?|comes?(?: in)?|is (?:out|here|received)|lands?)\\b",
+  "patterns.awaited.off": "\\b(?:superseded|cancelled|no longer|void|already done|on hold)\\b",
+  "patterns.awaited.every": "\\b(?:whenever|every time|each time)\\b",
+  "patterns.awaited.comes": "\\b(?:once|as soon as|when) (?:the |an? )?([A-Za-z][A-Za-z ]{1,30}?) (?:arrives?|comes?|is out|lands?)\\b",
+  "patterns.awaited.waits": "\\bwait(?:s|ing)?\\b|\\buntil\\b",
+  "patterns.awaited.his": "\\bwait(?:s|ing)? for (?:him|you|Mr)\\b",
+  "patterns.awaited.major": "\\b(?:letter of intent|offer letter|(?:job|formal|your|employment|admission) offer|offer of (?:employment|admission))\\b|\\b(?:sign|signature)\\b[^.\\n]{0,30}\\b(?:contract|agreement)\\b",
   "patterns.quiet.internal": "(?<![A-Za-z])(?:prio|redeploy|mergeq|governor|resume|follow|pending|patrol)(?![A-Za-z])",
   "patterns.quiet.him": "(?<!\\w)(?:<NAME_RX>|he|him)(?!\\w)(?! (?:said|says))",
   "patterns.quiet.preamble": "^(?i:his\\s+(?:goal\\s+|own\\s+)?words\\s*:)",

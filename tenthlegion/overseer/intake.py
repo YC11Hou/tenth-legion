@@ -37,6 +37,11 @@ SCHEMA = {"type": "object", "properties": {"matters": {"type": "array", "items":
     "required": ["item", "title", "said", "reqs", "jobs"]}},
     "ignored": {"type": "array", "items": STR}}, "required": ["matters", "ignored"]}
 
+ANSWERS = {"type": "object", "properties": {"reqs": {"type": "array", "items": {"type": "object", "properties": {
+    "n": {"type": "integer"}, "kind": {"type": "string", "enum": ["answer", "no_send", "work"]}, "answered": {"type": "boolean"},
+    "asked": {"type": "string"}, "reply": {"type": "string"}, "shown": {"type": "string"}},
+    "required": ["n", "kind", "answered", "asked", "reply", "shown"]}}}, "required": ["reqs"]}
+
 
 def messages(since) -> list:
     """Chat rows (his and AI Legion's) later than SINCE, oldest first, from the mirror log; the conversation logs fill in
@@ -206,7 +211,7 @@ def run(d, ask, now, budget):
     covered = {(s["msg"], ledger.norm(s["words"])) for it in matters if it.get("closed") for s in it["said"]}
     replay = {r["id"] for r in mine if (r["id"], ledger.norm(r["text"])) in covered}
     placed = replay | place(ans or {"matters": [], "ignored": []}, [r for r in mine if r["id"] not in replay],
-                            rows, new, {it["id"] for it in opened})
+                            rows, new, {it["id"] for it in opened}, lambda x, said: fill(x, said, rows, ask, lambda kind: budget(now, kind)))
     for j in new:
         if j["id"] not in placed and j.get("origin"):
             by_rule(j, mine)
@@ -255,6 +260,10 @@ DATE_RESULT = re.compile(i18n.heard("patterns.overseer.date_result"), re.I)
 ACK_ONLY = re.compile(i18n.heard("patterns.overseer.ack_only"), re.I)
 ARTIFACT = re.compile(i18n.heard("patterns.overseer.artifact"), re.I)
 QUESTION = re.compile(i18n.heard("patterns.overseer.question"), re.I)
+TELL = re.compile(i18n.heard("patterns.overseer.tell"), re.I)
+ORDER = re.compile(i18n.heard("patterns.overseer.order"), re.I)
+TALK_ROWS = 40                  # as many lines of the talk as keeper.py reads for the same judgement
+SHORT = 80                      # a reply no longer than this that names a time is the promise of an answer
 
 
 def empty_check(probe):
@@ -303,28 +312,95 @@ def chat_reply(said, rows):
     return None
 
 
+def last_reply(s, rows):
+    """The last reply before his next message: what comes first may still be about the message before (12-29 21:25)."""
+    said = next((r for r in rows if r["id"] == s.get("msg")), None)
+    if not said:
+        return None
+    end = min((r["ts"] for r in rows if his(r) and r["ts"] > said["ts"] and r.get("conv") == said.get("conv")), default="9")
+    got = [r for r in rows if said["ts"] < r["ts"] < end and chat_reply([s], [said, r])]
+    return got[-1] if got else None
+
+
+def only_asks(x, said) -> list:
+    """The requirements of new matter X when each of them is a question or something to be told, else none."""
+    reqs = [q for q in x.get("reqs") or [] if str(q.get("text") or "").strip()]
+    if not said or not QUESTION.search("\n".join(s["words"] for s in said)) or any(ARTIFACT.search(s["words"]) or ORDER.search(s["words"]) for s in said) \
+            or any(q.get("probe") or not (QUESTION.search(q["text"]) or TELL.search(q["text"])) for q in reqs):
+        return []
+    return reqs
+
+
+def fill(x, said, rows, ask, budget) -> bool:
+    """The sorter names the reply for most questions and forgets one (M0314, three of four): the judge that
+ would cross it off a minute after the matter was opened is asked before. Code checks both quotes; True when one was found."""
+    left = [q for q in only_asks(x, said) if not q.get("answered_by")]
+    if not left or not chat_reply(said, rows) or not budget("read"):
+        return False
+    first = next(r for r in rows if r["id"] == said[0]["msg"])
+    talk = [r for r in rows if r.get("conv") == first.get("conv") and r["ts"] >= first["ts"]][:TALK_ROWS]
+    back = {r["id"]: r for r in talk if r["role"] == "tenthlegion"}
+    at = lambda t: t[5:19].replace("T", " ")            # noqa: E731
+    try:
+        ans = ask(i18n.t("prompts.overseer.answers_system"), i18n.t(
+            "prompts.overseer.answers_request", title=x.get("title") or "", said="\n".join(f"- {at(s['at'])} {s['words']}" for s in said),
+            reqs="\n".join(f"{n}. {q['text']}" for n, q in enumerate(left, 1)),
+            talk="\n\n".join(f"[{'reply ' + r['id'] if r['id'] in back else 'HIM'}] {at(r['ts'])}\n{r['text'][:2500]}" for r in talk)), ANSWERS)
+    except Exception:                                   # noqa: BLE001 (nobody answers: the matter is opened, as before)
+        return False
+    for a in (ans or {}).get("reqs") or []:
+        n, row, shown, asked = a.get("n"), back.get(a.get("reply")), ledger.norm(a.get("shown")), ledger.norm(a.get("asked"))
+        if isinstance(n, int) and 0 < n <= len(left) and a.get("kind") == "answer" and a.get("answered") and row and len(shown) >= 4 and shown in ledger.norm(row["text"]) \
+                and len(asked) >= 2 and any(asked in ledger.norm(s["words"]) and s["at"] < row["ts"] for s in said):
+            left[n - 1]["answered_by"] = row["id"]
+    return any(q.get("answered_by") for q in left)
+
+
+def all_answered(x, said, text, replies) -> bool:
+    """New matter X is only questions, and the sorter named for each the reply that answered it: over before it began. Not
+ left to its "in passing" mark, which "look into why..." does not get (M0324,). A fault he names with a "why is
+ it still there" asks for a repair, not for words (M0319): the requirement itself has to be a question, or something to be told."""
+    last = {}
+    for q in only_asks(x, said):
+        a = replies.get(q.get("answered_by"))
+        if not a or a.get("job") or promises.only_time(a["id"], a["text"]) \
+                or len(a["text"]) < SHORT and promises.cue(a["text"]):       # "I look into it, you get it at 21:50"
+            return False
+        near = [s for s in said if supports_answer(text.get(s["msg"]), a, s["words"], q["text"])]
+        if not near:
+            return False
+        last[a["id"]] = a["ts"]
+    return bool(last) and max(last.values()) > max(s["at"] for s in said)      # nothing of his stands after the last answer
+
+
 def settle_ask(it) -> bool:
     """Close question IT when the chat answered it: nothing is looked up, planned or given out after that (M0301)."""
     said = it.get("said") or []
     if it.get("closed") or not said or any(ARTIFACT.search(s["words"]) for s in said):
         return False
-    a = chat_reply(said, messages(ledger.now_iso(ledger.ts_of(min(s["at"] for s in said)) - 1)))
+    rows = messages(ledger.now_iso(ledger.ts_of(min(s["at"] for s in said)) - 1))
+    a = chat_reply(said, rows)
     if not a:
         return False
-    proof = {"at": a["ts"], "how": "answered in chat", "result": ledger._clip(a["text"], 120), "ref": f"msg:{a['id']}",
-             "asked": said[-1]["words"], "shown": ledger._clip(a["text"], 120), "by": "chat"}
+
+    def proof(want):
+        """The reply to the words WANT comes from, not simply the last one (M0324: a price for "how do they run 400")."""
+        s = max(reversed(said), key=lambda s: promises.like(want, s["words"]))
+        b = last_reply(s, rows) or chat_reply([s], rows) or a
+        return {"at": b["ts"], "how": "answered in chat", "result": ledger._clip(b["text"], 120), "ref": f"msg:{b['id']}",
+                "asked": s["words"], "shown": ledger._clip(b["text"], 120), "by": "chat"}
 
     def go(x):
         for r in x["reqs"]:
             if r["state"] not in ledger.SETTLED:
-                r.update(state="met", proof=dict(proof))
+                r.update(state="met", proof=proof(r["text"]))
     ledger.update(it["id"], go)
     ledger.close(it["id"], i18n.t("server.overseer.ask_over", msg=a["id"]))
     return True
 
 
-def place(ans, mine, rows, new, opened) -> set:
-    """Carry out the model's sorting as far as it is sound; returns the ids of messages and jobs placed."""
+def place(ans, mine, rows, new, opened, look=None) -> set:
+    """Carry out the model's sorting as far as it is sound; returns the ids of messages and jobs placed. LOOK(x, said): fill."""
     text = {r["id"]: r for r in mine}
     replies = {r["id"]: r for r in rows if r["role"] == "tenthlegion"}
     fresh, done, on = {j["id"]: j for j in new}, set(), {}      # on: the messages of the matter a job was placed on already
@@ -343,7 +419,9 @@ def place(ans, mine, rows, new, opened) -> set:
         if not said and not jobs:
             continue
         ask = bool(x.get("ask")) and not old and not jobs and not any(ARTIFACT.search(s["words"]) for s in said)
-        if ask and chat_reply(said, rows):          # asked in passing and answered: no matter, nothing to go on with
+        # asked and answered in the chat: no matter, nothing to go on with
+        if ask and chat_reply(said, rows) or not old and not jobs and (
+                all_answered(x, said, text, replies) or look and look(x, said) and all_answered(x, said, text, replies)):
             done |= {s["msg"] for s in said}
             continue
         reqs, waits = [], []

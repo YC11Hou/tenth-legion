@@ -8,7 +8,7 @@
 const Pics = (() => {
   const BLANK = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
   const MEDIA = /^\/api\/media\/[^?#]+\.(png|jpe?g|webp|heic|bmp|tiff?)$/i;
-  const KEEP = 300, TRIES = 8, FAST = 350, SLOW = 900, MIN = 16384, MAX = 131072;
+  const KEEP = 300, FULL_KEEP = 40, FULL_MAX = 8 << 20, TRIES = 8, FAST = 350, SLOW = 900, MIN = 16384, MAX = 131072;
   const ready = new Map(), doing = new Map(), big = new Map();   // url -> blob URL / promise / original's blob URL
   let size = 32768, line = Promise.resolve(), seen = null;
   const on = () => window.tenthlegionShell === "ios" || document.documentElement.dataset.form === "phone";
@@ -42,6 +42,16 @@ const Pics = (() => {
       s.index("at").openCursor().onsuccess = (e) => { const c = e.target.result; if (c && left-- > 0) { c.delete(); c.continue(); } };
     });
   }
+
+  // Originals are large: the last FULL_KEEP opened, none past FULL_MAX.
+  async function keepFull(at, buf, type) {
+    if (buf.byteLength > FULL_MAX) return;
+    await keep(at, buf, type);
+    const all = (await tx("readonly", (s) => s.index("at").getAllKeys()) || []).filter((k) => k.endsWith("?full"));
+    if (all.length > FULL_KEEP) await tx("readwrite", (s) => { all.slice(0, all.length - FULL_KEEP).forEach((k) => s.delete(k)); });
+  }
+  // A conversation was deleted: nothing here says whose picture is whose, and all of it can be fetched again.
+  const clear = () => tx("readwrite", (s) => { s.clear(); });
 
   // ------------------------------------------------------------ fetching
   async function piece(url, query, at, whole) {
@@ -86,10 +96,14 @@ const Pics = (() => {
     })().finally(() => doing.delete(url)));
     return doing.get(url);
   }
-  // The original, for the image viewer: ahead of nothing, behind what is already on its way.
+  // The original, for the image viewer: ahead of nothing, behind what is already on its way; kept on the device once here.
   function full(url) {
     if (!big.has(url)) {
-      const p = inLine(() => pull(url, "")).then((b) => URL.createObjectURL(b));
+      const at = `${url}?full`;
+      const p = tx("readonly", (s) => s.get(at)).then((had) => {
+        if (had && had.buf) return new Blob([had.buf], { type: had.type });
+        return inLine(() => pull(url, "")).then((b) => { b.arrayBuffer().then((buf) => keepFull(at, buf, b.type)).catch(() => {}); return b; });
+      }).then((b) => URL.createObjectURL(b));
       p.catch(() => big.delete(url));
       big.set(url, p);
       while (big.size > 4) { const [k, old] = big.entries().next().value; big.delete(k); old.then(URL.revokeObjectURL, () => {}); }
@@ -115,5 +129,5 @@ const Pics = (() => {
   seen = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { seen.unobserve(e.target); show(e.target); } }), { rootMargin: "400px 0px" });
   new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach(watch))).observe(document.documentElement, { childList: true, subtree: true });
 
-  return { on, attrs, load, full, get size() { return size; } };
+  return { on, attrs, load, full, clear, get size() { return size; } };
 })();

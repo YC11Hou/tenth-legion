@@ -22,6 +22,7 @@ targets:
       - TenthLegionApp.swift
       - GlassChrome.swift
       - LinkShell.swift
+      - FileReader.swift
       - PairingView.swift
       - LinkAppShared.swift
       - CrashReporter.swift

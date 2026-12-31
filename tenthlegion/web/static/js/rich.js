@@ -65,7 +65,29 @@ const Rich = (() => {
       document.querySelectorAll(".rich-file[data-url]").forEach((a) => {
         if (a.dataset.url === url) a.querySelector(".rf-meta").textContent = meta(inf, extOf(url));
       });
+      ahead();
     });
+  }
+
+  // The iPhone app keeps files itself (iosapp/FileReader.swift): a tap opens its reader, and the cards on screen are named
+  // to it, the newest first, so on Wi-Fi they are on the phone before he taps.
+  const keeps = () => location.protocol === "tenthlegion:" && typeof Native !== "undefined" && !!Native.can?.("files");
+  const conv = () => (typeof Convs !== "undefined" && Convs.id) || "";
+  let soon = 0;
+  function ahead() {
+    if (!keeps()) return;
+    clearTimeout(soon);
+    soon = setTimeout(() => {
+      const seen = new Set(), list = [];
+      for (const a of [...document.querySelectorAll("#chat .rich-file[data-url]")].reverse()) {
+        const url = a.dataset.url, inf = infos.get(url);
+        if (seen.has(url) || !inf || inf instanceof Promise) continue;
+        seen.add(url);
+        list.push({ url, name: saveName({ url, name: a.dataset.name, caption: a.dataset.cap }), size: inf.size });
+        if (list.length >= 12) break;
+      }
+      if (list.length) Native.post({ files: { ahead: list, conv: conv() } });
+    }, 800);
   }
 
   // A trailing note such as a full-width bracketed "(2026-11-13)" never breaks in the middle when the name wraps.
@@ -74,7 +96,7 @@ const Rich = (() => {
   function fileCard(it) {
     const ext = extOf(it.name || it.url), inf = infos.get(it.url), known = inf && !(inf instanceof Promise);
     const title = it.caption || it.name || t("ui.rich.file");
-    if (!known) queueMicrotask(() => fillCards(it.url));
+    queueMicrotask(() => (known ? ahead() : fillCards(it.url)));
     return `<a class="rich rich-file" href="${esc(it.url)}" data-url="${esc(it.url)}" data-name="${esc(it.name || "")}" data-cap="${esc(it.caption || "")}"
       role="button" aria-label="${t("ui.rich.openFile", { name: esc(title) })}"><span class="rf-icon" data-family="${FAMILY[ext] || "doc"}">${docIcon}<b>${esc(label(ext))}</b></span>
       <span class="rf-text"><span class="rf-name">${nameHtml(title)}</span><span class="rf-meta">${esc(known ? meta(inf, ext) : label(ext))}</span></span>
@@ -245,6 +267,7 @@ const Rich = (() => {
   }
 
   async function open(it) {
+    if (keeps()) { Native.post({ file: { url: it.url, name: saveName(it), conv: conv() } }); return; }
     const known = infos.get(it.url);
     if (extOf(it.name || it.url) === "pdf" && openNative(it, known instanceof Promise ? null : known)) return;
     viewer();
@@ -326,12 +349,16 @@ const Rich = (() => {
     const it = current;
     if (!it) return;
     if (!viaShare()) {
-      const a = document.createElement("a");
-      a.href = `${it.url}?dl=1&as=${encodeURIComponent(saveName(it))}`;
-      a.download = saveName(it);
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
+      const link = (href) => { const a = Object.assign(document.createElement("a"), { href, download: saveName(it) }); document.body.appendChild(a); a.click(); a.remove(); };
+      const plain = `${it.url}?dl=1&as=${encodeURIComponent(saveName(it))}`;
+      if (window.tenthlegionShell) return link(plain);        // TenthLegion.app takes the download itself (macapp/Downloads.swift)
+      // A browser never answers a download link from its cache; bytes fetched like any file it does (2026-12-30).
+      try {
+        const data = blob || await download(it), url = URL.createObjectURL(data);
+        if (current === it) { blob = data; setSave(""); }
+        link(url);
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      } catch { link(plain); }
       return;
     }
     try {

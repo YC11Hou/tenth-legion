@@ -128,10 +128,7 @@ DECIDE = {"type": "object", "properties": {"reqs": {"type": "array", "items": {"
     "n": {"type": "integer"}, "decided": {"type": "boolean"}, "state": {"type": "string", "enum": ["void", "open"]},
     "quote": {"type": "string"}, "what": {"type": "string"}}, "required": ["n", "decided", "state", "quote", "what"]}}}, "required": ["reqs"]}
 QUOTE_MIN, WORDS_DAYS, WORDS_CHARS = 5, 3, 6000
-ANSWERS = {"type": "object", "properties": {"reqs": {"type": "array", "items": {"type": "object", "properties": {
-    "n": {"type": "integer"}, "kind": {"type": "string", "enum": ["answer", "no_send", "work"]}, "answered": {"type": "boolean"},
-    "asked": {"type": "string"}, "reply": {"type": "string"}, "shown": {"type": "string"}},
-    "required": ["n", "kind", "answered", "asked", "reply", "shown"]}}}, "required": ["reqs"]}
+ANSWERS = intake.ANSWERS
 TURN_S = 24 * 3600              # in line this long: first come first served from then on; a place held this long is given up between two steps
 WATCH_EVERY_S = 6 * 3600        # a watched requirement with a check of its own is read again
 INNER_WIDE = 2                  # AI Legion's own improvements worked on at once; one while memory is short

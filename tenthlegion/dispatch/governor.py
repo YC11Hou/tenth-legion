@@ -105,6 +105,10 @@ for a while instead of dispatching less, and when the computer gets bigger the l
  c. `pause --for` ends when that job ends, is itself paused HAND_BACK_SEC, or after MAKE_WAY_MAX_SEC (give_back): the job then
  stands in the line. Meanwhile nothing lower goes on (behind). A line he took off standing is never handed back.
  d. A lock whose holder is paused goes to the next at once (yield_locks, frozen_holds).
+ e. Nothing lower starts or goes on while one of his stands in the line (his_first), an urgent one included: his goes first or
+ nobody does; its place, its memory and the overdue rule wait too. A start of his does not wait ENDED_WAIT_SEC out (cooling),
+ only for the memory measured. Nobody at work for IDLE_FILL_SEC: one lower one goes on alone meanwhile. DEMAND_FULL,
+ OPEN_MIN and one ended a round stay as they are.
  20. AI Legion's own budget (budget, M0007 2026-12-26): RAM less what his apps, macOS and other programs really hold. Past it a lower
  start waits unless it fits beside the agents at work (over_budget; what he handed over, is at, or brings the load down does
  not), a frozen session is ended after OVER_PARK_SEC, a browser whose job's session ended is closed (idle_browsers).
@@ -257,6 +261,7 @@ DEMAND_FULL = float(os.environ.get("DISPATCH_DEMAND_FULL") or 1.08)
 # left on paper, so agents keep BUDGET_MIN of RAM: two of the usual size, or one that runs tests.
 BUDGET_MIN = float(os.environ.get("DISPATCH_BUDGET_MIN") or 0.10)
 MEM_NOTE_SEC = 300           # an older line says nothing: only the other rules hold then
+IDLE_FILL_SEC = 180.0        # nobody at work this long although one of his waits: one lower goes on meanwhile
 OVER_PARK_SEC = 300          # past it a frozen agent is ended after this long, whatever froze it (12/24-26: 123 of 137 freezes were over by then)
 IDLE_BROWSER_SEC = 1800      # past it the browser of a job whose session ended this long ago is closed
 OPEN_MIN = 2                 # places left however much his apps ask for (12/24-25: 2 open 19 first bursts an hour, 5 open 39)
@@ -1789,8 +1794,18 @@ def just_ended(jobs, now=None) -> bool:
     return False
 
 
+def at_work(jobs, table=None) -> bool:
+    """Somebody is at work or being let go right now; one with a question open or only waiting for a result is not."""
+    return any(j["status"] in ("queued", "running") and not paused(j) and not j.get("ask") and not (table and only_waits(j, table)) for j in jobs)
+
+
 def cooling(job, jobs, now=None) -> bool:
-    """JOB waits out the minutes after another was ended for memory (just_ended); one ended for JOB itself does not count."""
+    """JOB waits out the minutes after another was ended for memory (just_ended); one ended for JOB itself does not count. Not a
+ start of his, nor one of his with nobody at work: for those the memory measured now decides (his_fit; a55d,
+ b876, 11:15 1d7a stood 247 / 106 / 177 s for the clock alone). One of his that has begun and would go on beside
+ another keeps to it: cee9 was let in five times and ended 5-7 s later each time."""
+    if fresh(job, now) or his(job) and not at_work([j for j in jobs if j["id"] != job["id"]]):
+        return False
     return bool(crunch()) and just_ended([j for j in jobs if (j.get("paused") or {}).get("way") != job["id"]], now)
 
 
@@ -1961,7 +1976,7 @@ def full(job, jobs, table, total=None, more=0, snap=None) -> bool:
         return False
     if over_share(jobs, table, total) or cooling(job, jobs):
         return True
-    n = more + sum(1 for j in jobs if j["id"] != job["id"] and holds_place(j, table))
+    n = more + sum(1 for j in jobs if j["id"] != job["id"] and holds_place(j, table) and not (his(job) and paused(j) and lower(j)))
     return n >= open_cap(total) + (at_hand(job) or relief(job) or kept_one)
 
 
@@ -2013,6 +2028,10 @@ def fits(d, job_id, measure=snapshot, table=None):
     way = behind(me, jobs)
     if way:
         return False, i18n.t("server.gov.behind", label=_label(way))
+    exam = examtime.silence() or {}
+    way = his_first(me, jobs, still={j["id"] for j in jobs if kept_still(j, exam)}, last=read_state(d).get("last_action", 0), table=tbl)
+    if way:
+        return False, i18n.t("server.gov.behind_his", label=_label(way))
     n = starting(jobs, job_id)
     miss = lacks(me, jobs, snap, n, tbl) if spot(me) else ""
     if full(dict(me, paused={"kind": "start"}), jobs, tbl, snap=snap):
@@ -2163,6 +2182,25 @@ def in_line(jobs, asking="") -> dict:
                         lambda j: (hand(j), not pinned(j), tier(j)), held)
 
 
+def his_first(job, jobs, now=None, last=0.0, still=(), table=None) -> dict | None:
+    """The one of his in the line that JOB, lower, neither starts nor goes on before (M0195, 2026-12-30: 28 5940 before
+ 4bd3, 25 66c5 before cee9, 11:23:30 fcd2 before d912), whatever keeps that one: memory, a place, the minutes after
+ an end. None when nothing of his waits (STILL and those held for his test do not count), or once nobody has been at work for
+ IDLE_FILL_SEC: then one lower goes on, alone, so the Mac never stands idle for one that cannot go. LAST: the last action."""
+    if not lower(job):
+        return None
+    now = time.time() if now is None else now
+    line = [j for j in jobs if j["id"] != job["id"] and his(j) and waiting(j) and j["id"] not in still]
+    if not line:
+        return None
+    if not at_work([j for j in jobs if j["id"] != job["id"]], table):
+        ended = [_stamp(p.get("parked_at")) for p in (j.get("paused") or {} for j in jobs)]
+        since = [(j.get("paused") or {}).get("since_ts") or 0 for j in line]
+        if now - max([last, *ended, *since]) >= IDLE_FILL_SEC:
+            return None
+    return min(line, key=lambda j: (hand(j, now), j["created"]))
+
+
 def hand(job, now=None) -> int:
     """How near JOB is to him: he is at it; short and just asked for; just asked for; short, or asked for and not begun; his; not his."""
     if at_hand(job):
@@ -2301,7 +2339,7 @@ def wait_admitted(d, job_id, poll=5.0, measure=snapshot, aside=None):
             if fits(d, job_id, measure)[0]:
                 resume(d, job, i18n.t("server.governor.room"))
                 return
-            if overdue(job, measure()) and not cut_in(job, _jobs(d)) and not behind(job, _jobs(d)):
+            if overdue(job, measure()) and not cut_in(job, _jobs(d)) and not behind(job, _jobs(d)) and not his_first(job, _jobs(d)):
                 resume(d, job, i18n.t("server.governor.queue_timeout"))
                 return
         time.sleep(poll)
@@ -2772,7 +2810,7 @@ def making_way(pid) -> bool:
 
 def frozen_holds(jobs, table, verdict, now) -> list:
     """Locks whose holder is frozen while others queue: [(action, job, why)]. With room and the holder frozen by the
- governor itself, its session still there, it is resumed (heavy) and finishes; otherwise the holder's run is ended (revoke: the lock goes to
+ governor itself, its session still there, none of his waiting that it may not pass (his_first), it is resumed (heavy) and finishes; otherwise the holder's run is ended (revoke: the lock goes to
  the next waiter, and a frozen agent never boots a simulator again when continued; c3c8)."""
     by_id, out = {j["id"]: j for j in jobs}, []
     for name, owner, pid, queued in held_locks(table):
@@ -2786,7 +2824,7 @@ def frozen_holds(jobs, table, verdict, now) -> list:
         if p.get("kind") not in FROZEN and making_way(pid):
             continue                                  # it stands for a transcription he waits for and goes on by itself (batchguard.make_way)
         why = i18n.t("server.gov.lock_frozen", lock=lock_name(name), n=queued)
-        if j and p.get("kind") == "run" and not manual(j) and verdict == "room" and not lane:
+        if j and p.get("kind") == "run" and not manual(j) and verdict == "room" and not lane and not his_first(j, jobs, now, table=table):
             out.append(("heavy", j, why))
         else:
             out.append(("revoke", dict(j or {"id": owner or f"pid{pid}"}, _lock=name), why))
@@ -2837,9 +2875,11 @@ def decide(snap, jobs, table, now, last_action):
     out += [("pause", dict(j, _exam=True), i18n.t("server.gov.exam_pause", why=exam.get("why") or "", what=w)) for j, w in loud]
     active = [j for j in active if j["id"] not in {v["id"] for v, _ in loud}]
     held = [j for j in frozen if manual(j) and not j.get("_off") and j["id"] not in still]
-    out += [("unhold", j, i18n.t("server.governor.yield_end")) for j in held if hold_over(j, jobs)]
+    out += [("unhold", j, i18n.t("server.governor.yield_end")) for j in held if hold_over(j, jobs)
+            and not (j["paused"].get("kind") == "run" and his_first(j, jobs, now, last_action, still, table))]
     out += [("giveback", j, why) for j in held if not hold_over(j, jobs) for why in [give_back(j, jobs, now)] if why]
     frozen = [j for j in frozen if not manual(j) and j["id"] not in still and not behind(j, jobs)]
+    back = {j["id"] for j in frozen if his_first(j, jobs, now, last_action, still, table)}     # these stay until his has gone on
     keep = kept(active)
     short_mem = mem_tight(snap, need) if verdict == "tight" else ""
     cpu_only = verdict == "tight" and not short_mem and not snap.get("starve")
@@ -2881,7 +2921,7 @@ def decide(snap, jobs, table, now, last_action):
     outside = any(stopped_ext(j, table) for j in live)
     if not snap.get("starve") and not lag_short(snap) and snap["level"] < 4 and paging_of(snap) < PAGING_FULL:
         n0 = starting(jobs, now=now)
-        for j in sorted((j for j in frozen if urgent(j) and j["paused"].get("kind") in ("start", "park", "run")),
+        for j in sorted((j for j in frozen if urgent(j) and j["id"] not in back and j["paused"].get("kind") in ("start", "park", "run")),
                         key=lambda j: (not his(j), j["paused"].get("kind") == "start" or begun(j), keys[j["id"]]["key"])):
             if j["paused"].get("kind") == "run":     # frozen: its memory is still held, going on takes none 
                 if not begun(j):                     # stopped while coming up (the Mac was starving): its start goes on now
@@ -2901,7 +2941,11 @@ def decide(snap, jobs, table, now, last_action):
             gone = place_for(j, jobs, table, now) if (shut(j) or crunch()) and not due and not cooling(j, jobs, now) else []
             if not gone and shut(j) and fits_in != "tight" and not due and not cooling(j, jobs, now):
                 gone = older(j, jobs, table, now)
-            if gone:                                 # its session is kept, its memory and place are back by the next round
+            room = snap["avail"] - n0 * START_NEED - HIS_NEED - reserve(snap)
+            # the only one at work, and its memory would not be enough: it works on
+            vain = lambda out: his(j) and room < 0 and len(active) == 1 and sum(   # noqa: E731
+                footprint(v["claude_pid"], table, v["id"])["rss"] for v in out if not paused(v)) < -room
+            if gone and (paused(gone[0]) or not vain(gone)):      # its session is kept, its memory and place are back by the next round
                 return out + [("park" if paused(v) else "pause", dict(v, _end=True, _way=j["id"]), i18n.t("server.gov.his_place", label=_label(j)))
                               for v in gone], verdict, why
             way = (make_way(frozen, snap, n0, j, at_cap=True) if shut(j) and fits_in != "tight" else
@@ -2909,12 +2953,11 @@ def decide(snap, jobs, table, now, last_action):
             if way:
                 return out + [("park", v, i18n.t("server.gov.fits_urgent")) for v in way], verdict, why
             if his(j) and fits_in == "tight":
-                room = snap["avail"] - n0 * START_NEED - HIS_NEED - reserve(snap)
                 due = sum((v["paused"].get("rss_mb") or 0) << 20 for v in frozen if v["paused"].get("way") == j["id"]
                           and now - v["paused"].get("since_ts", now) < ACT_GAP_SEC)      # frozen for it just now: its pages are still ageing
-                back = step_back(jobs, table, None if room >= 0 else -room - due, now)
-                if back:
-                    return out + [("pause", dict(v, _way=j["id"]), i18n.t("server.gov.his_place", label=_label(j))) for v in back], verdict, why
+                stop = step_back(jobs, table, None if room >= 0 else -room - due, now)
+                if stop and not vain(stop):
+                    return out + [("pause", dict(v, _way=j["id"]), i18n.t("server.gov.his_place", label=_label(j))) for v in stop], verdict, why
                 aged = [v for v in frozen if v["paused"].get("way") == j["id"] and v["paused"].get("kind") == "run" and not v.get("ask")
                         and now - v["paused"].get("since_ts", now) >= ACT_GAP_SEC]
                 if spot(j) and room < 0 and aged:    # stopped for it and still too little: only ending it gives memory back
@@ -2923,7 +2966,7 @@ def decide(snap, jobs, table, now, last_action):
     if verdict != "tight" and (outside or now - last_action < ACT_GAP_SEC or any(a == "heavy" for a, _, _ in holds)):
         return out, verdict, why
     projected = with_starts(snap, starting(jobs, now=now))
-    late = [j for j in first if not pinned(j) and overdue(j, projected, now) and not cut_in(j, jobs)]
+    late = [j for j in first if j["id"] not in back and not pinned(j) and overdue(j, projected, now) and not cut_in(j, jobs)]
     if first and pinned(first[0]):
         late = []
     if any(urgent(j) for j in first):                # what has room for a lower one has room for his
@@ -2957,14 +3000,16 @@ def decide(snap, jobs, table, now, last_action):
         for j in first:
             p = j["paused"]
             if p.get("kind") == "run" and now - p.get("since_ts", now) < MIN_PAUSE_SEC:
-                young = young or (j if urgent(j) else None)
+                young = young or (j if urgent(j) and j["id"] not in back else None)
                 if pinned(j) or urgent(j):
                     kept_for += max(0, START_NEED - ((p.get("rss_mb") or 0) << 20))
                 continue
             fits_in = with_starts(snap, starting(jobs, now=now) + (p.get("kind") != "run"))   # frozen: its memory is held already
             if judge(dict(fits_in, avail=fits_in["avail"] - kept_for), 0)[0] == "room":
-                if young and not urgent(j):          # room for a lower one is room for his (fd47, 4b0d)
+                if young and (not urgent(j) or j["id"] in back):   # room for a lower one is room for his (fd47, 4b0d)
                     return out + [("resume", young, turn(young, why))], verdict, why
+                if j["id"] in back:
+                    break
                 return out + [("release" if p.get("kind") == "start" else "resume", j, turn(j, why))], verdict, why
             break                                    # its turn: nobody smaller slips past it
     return out, verdict, why

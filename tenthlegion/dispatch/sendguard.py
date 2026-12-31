@@ -17,6 +17,9 @@ are recognised (bash_sends: a project's mail send script with `--real`, the shar
  matter is never sent by two lanes in parallel.
  3. post (PostToolUse): the send is marked sent, or dropped when the tool reported a failure (a retry may go out).
  4. stop (Stop): the lane's claims are released.
+ withdraw: a WeChat send its own gate refused never went out, so its row and claim go at once (a
+ refused one of spare2 stood as "sending" and held up the main turn). The two hooks run side by side; when the
+ refusal comes first its call id is kept and pre records nothing for it.
  5. One chat contact, one key: a send naming only the contact resolves to its contact id (ledger aliases learnt from
  earlier sends that carried both, else the local read-only chat-reader contact list), and the name stays an
  alternate key, so name-only and contact-id sends of the same content meet.
@@ -129,13 +132,18 @@ def _wechat_who(inp: dict):
     return "wechat:name:" + name, alts, None
 
 
+def helper_names() -> tuple:
+    """Every name of WeChat's own file helper (wxid filehelper): its UI name follows WeChat's language, not his words."""
+    return ("filehelper", "File Transfer", *i18n.pattern("patterns.sendguard.filehelper").split("|"))
+
+
 def contact_wxid(name: str) -> str:
     """The contact id whose remark / nickname / alias is exactly this name, from the local read-only chat-reader contact list
  (SENDGUARD_CHAT_READER, default 127.0.0.1:5030); "" when unreachable or not exactly one match."""
     import urllib.parse
     import urllib.request
     addr = os.environ.get("SENDGUARD_CHAT_READER", "127.0.0.1:5030")
-    if name in ("filehelper", "File Transfer", *i18n.pattern("patterns.sendguard.filehelper").split("|")):
+    if name in helper_names():
         return "filehelper"
     if not addr:
         return ""
@@ -405,6 +413,21 @@ def claim_on(data: dict, item: dict, lane: str):
                  and same_rcpt({"rcpt": r, "alts": c.get("alts") or [r]}, item)), None)
 
 
+def withdraw(payload: dict, now=time.time):
+    """Rule 4: the call in PAYLOAD was refused by another hook: what pre recorded for it, or is about to, goes."""
+    call = payload.get("tool_use_id")
+    if not call or not identify(str(payload.get("tool_name") or ""), payload.get("tool_input") or {}, payload.get("cwd")):
+        return
+    with ledger() as data:
+        t = now()
+        data["refused"] = {**{k: at for k, at in (data.get("refused") or {}).items() if t - at < SENDING_STALE_S}, call: t}
+        for s in [s for s in data["sends"] if s.get("id") == call and s["state"] == "sending"]:
+            data["sends"].remove(s)
+            c = data["claims"].get(s["rcpt"])
+            if c and c["lane"] == s["lane"] and c["since"] == s["at"]:      # taken by this very call, not by an earlier send
+                del data["claims"][s["rcpt"]]
+
+
 def deny_text(prev: dict, who: str) -> str:
     verb = i18n.t("server.sendguard.sent") if prev["state"] == "sent" else i18n.t("server.sendguard.sending")
     return (i18n.t("prompts.sendguard.dup", label=prev['label'], lane=prev['lane'], hhmm=hhmm(prev['at']), verb=verb, who=who, Path=Path(__file__), rcpt=prev['rcpt']))
@@ -434,6 +457,8 @@ def pre(payload: dict, now=time.time, sleep=time.sleep) -> str | None:
             if data["lost"] and any(i["rcpt"].startswith("mail") for i in items):
                 return refuse(payload, "ledger")
             prune(data, t)
+            if payload.get("tool_use_id") and payload["tool_use_id"] in (data.get("refused") or {}):
+                return None                     # already refused by the WeChat gate: nothing goes out, nothing to record
             waiting = None
             for item in items:
                 resolve(data, item)

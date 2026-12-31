@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 // Link mode (design 3.2): the page is served as tenthlegion://app/ through the relay, sealed end to end to the Mac.
-import QuickLook
 import UIKit
 import WebKit
 
@@ -78,6 +77,7 @@ final class LinkHub {
         LinkPairing.wipe(store: store)
         pairing = nil
         PageCache.clear()
+        FileShelf.clear()
         PublicGate.shared.reset()
         WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {}
         NotificationCenter.default.post(name: .linkBye, object: why)
@@ -124,6 +124,12 @@ final class LinkHub {
     func send(_ op: [String: Any]) {
         guard let client else { return }
         Task { try? await client.send(op) }
+    }
+
+    /// True once the relay has it (kept for the Mac while that is away).
+    func sent(_ op: [String: Any]) async -> Bool {
+        guard let client else { return false }
+        return (try? await client.send(op)) != nil
     }
 
     private func notice(_ payload: [String: Any]) {
@@ -576,77 +582,4 @@ final class LinkBanner: UIView {
         label.textColor = .black
         isHidden = false
     }
-}
-
-/// A tenthlegion:// file the page opens in a new window (a PDF card, rich.js openNative): iOS has no app for tenthlegion://, so the
-/// file is fetched through the relay and shown in the system viewer, QuickLook.
-final class LinkFileOpener: NSObject, QLPreviewControllerDataSource {
-    static let shared = LinkFileOpener()
-    private var file: URL?
-
-    func open(_ url: URL, from host: UIViewController) {
-        guard let mux = LinkHub.shared.mux else { return alert(host, L("native.file.noMac")) }
-        let name = Self.fileName(url)
-        let (id, events) = mux.start(URLRequest(url: url))
-        // Progress shows at once: over mobile data a report PDF takes seconds, and a tap with nothing on screen
-        // looked like "the PDF won't open".
-        let sheet = UIAlertController(title: L("native.file.opening", ["name": name]), message: L("native.file.fetching"), preferredStyle: .alert)
-        var stopped = false
-        sheet.addAction(UIAlertAction(title: L("native.common.cancel"), style: .cancel) { _ in stopped = true; mux.cancel(id) })
-        (host.presentedViewController ?? host).present(sheet, animated: true)
-        Task { @MainActor in
-            var data = Data(), status = 200, total = 0
-            do {
-                for try await event in events {
-                    switch event {
-                    case .head(let s, let h):
-                        status = s
-                        total = Int(h.first { $0.key.lowercased() == "x-link-length" }?.value ?? "") ?? 0
-                    case .data(let d):
-                        data.append(d)
-                        sheet.message = Self.progress(data.count, total)
-                    }
-                }
-            } catch {
-                return sheet.dismiss(animated: true) { if !stopped { self.alert(host, L("native.file.interrupted")) } }
-            }
-            if stopped { return }
-            sheet.dismiss(animated: true) { self.show(data, status: status, name: name, from: host) }
-        }
-    }
-
-    static func progress(_ got: Int, _ total: Int) -> String {
-        let mb = { (n: Int) in String(format: "%.1f MB", Double(n) / 1_048_576) }
-        return total > 0 ? L("native.file.progress", ["got": mb(got), "total": mb(total), "pct": got * 100 / max(total, 1)]) : L("native.file.got", ["got": mb(got)])
-    }
-
-    private func show(_ data: Data, status: Int, name: String, from host: UIViewController) {
-        guard status == 200, !data.isEmpty else { return alert(host, L("native.file.cantOpen", ["status": status])) }
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tenthlegion-open", isDirectory: true)
-        try? FileManager.default.removeItem(at: dir)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let dest = dir.appendingPathComponent(name)
-        do { try data.write(to: dest) } catch { return alert(host, L("native.file.cantSave", ["error": error.localizedDescription])) }
-        file = dest
-        let ql = QLPreviewController()
-        ql.dataSource = self
-        (host.presentedViewController ?? host).present(ql, animated: true)
-    }
-
-    /// The name the page asked for (`as=`), else the last path part.
-    static func fileName(_ url: URL) -> String {
-        let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        let raw = q.first { $0.name == "as" }?.value ?? url.lastPathComponent
-        let safe = raw.replacingOccurrences(of: "/", with: "_").trimmingCharacters(in: .whitespaces)
-        return safe.isEmpty ? "file" : safe
-    }
-
-    private func alert(_ host: UIViewController, _ text: String) {
-        let a = UIAlertController(title: nil, message: text, preferredStyle: .alert)
-        a.addAction(UIAlertAction(title: L("native.common.ok"), style: .default))
-        host.present(a, animated: true)
-    }
-
-    func numberOfPreviewItems(in controller: QLPreviewController) -> Int { file == nil ? 0 : 1 }
-    func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem { file! as NSURL }
 }

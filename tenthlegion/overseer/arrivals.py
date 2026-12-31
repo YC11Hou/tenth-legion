@@ -5,12 +5,15 @@ A matter can wait until a set time while the very mail it waits for already lies
 of the keeper reads the senders and subjects of the mail that came since the last one (Mail's index, no body, no model,
 nothing marked read). A mail whose sender's organisation (or address) stands in a waiting matter's title, projects or
 plan ends the wait: the plan's time is now, `next` names the mail, and the planner reads it this round. A wrong match
-costs one look; nothing is sent. With the inbox watch switched off no mail is read here either. Codes, promotions and matters with an agent on them are left out.
+costs one look; nothing is sent. came is the other way in: the inbox watch (core/awaited.py) read a message itself and says which matter, or which agreement
+of the memory, it is what was waited for; the main session gets the step at once.
+With the inbox watch switched off no mail is read here either. Codes, promotions and matters with an agent on them are left out.
 Python 3.9 compatible.
 """
 from __future__ import annotations
 
 import re
+import time
 
 from core import i18n
 
@@ -90,3 +93,24 @@ def look(d, every, now, read=mails) -> list:
             d.pending.supersede(d.STATE, project, [j["id"] for j in jobs], [names(it, jobs, mail)], by=mail["key"], why=what)
         out.append(it["id"])
     return out
+
+
+def came(hit, mail, now=None) -> bool:
+    """MAIL is what matter HIT["key"] waited for, or what an agreement of the memory names (then a matter is opened for what is
+ left to do): AI Legion's own step now, run by the keeper. False when an agent is on it or it no longer waits."""
+    import dispatch as d
+
+    from . import keeper, planner, view
+    now = now or time.time()
+    what = i18n.t("server.overseer.mail_came", sender=ledger._clip(mail.get("sender"), 40), subject=ledger._clip(mail.get("subject") or mail.get("text"), 60))
+    step = i18n.t("prompts.overseer.wake_came", what=what, mail=mail["key"], agreed=hit["title"], do=hit.get("do") or "-", given="\n".join(hit.get("give") or []) or "-")
+    if hit["kind"] == "ledger":
+        it = ledger.load(hit["key"])
+        if not waits(it, now) or any(j["status"] in d.LIVE for j in view.leaves(d, it)):
+            return False
+    else:
+        it = ledger.new(hit["title"], [], [hit["do"]], why=f"{mail['key']} came: agreed in the memory")
+    planner.record(it, "own", i18n.t("server.overseer.came_method"), step, [r["n"] for r in it["reqs"] if r["state"] == "open"], what,
+                   {"who": "tenthlegion", "what": ledger._clip(what, 120)}, wake="came", at=ledger.now_iso(now))
+    keeper.poke()
+    return True

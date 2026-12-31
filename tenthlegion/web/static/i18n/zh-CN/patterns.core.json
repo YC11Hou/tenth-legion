@@ -1,5 +1,12 @@
 {
   "patterns.quiet.unfinished": "还没(?:上线|做完|做成|合并|进\\s*main|拿到)|没能(?:上线|做成)|交不出|没进\\s*main",
+  "patterns.awaited.trigger": "一到(?![底家处半定位])|(?:到|来|出|下)了(?:以后|之后|就|再|，)|(?:出来|下来|发来|寄到|送到|通过|批下)(?:了)?(?:以后|之后|后|就)|(?:收到|拿到|等到)[^。；，→\\n]{1,20}?(?:以后|之后|后|就|当轮|马上|立刻)|等[^。；\\n]{1,30}?(?:到|来|出|回信|回复|通过)(?:了)?[，]?(?:再|就|后|当轮|马上|立刻)",
+  "patterns.awaited.off": "已被[^）)\\n]{0,12}取代|已(?:经)?(?:作废|失效|取消|办完|做完|完成)|不再提醒|(?:现在|暂时|先)不要?问|暂不",
+  "patterns.awaited.every": "每(?:次|封|条|当|一次)|凡是|以后(?:只要|一)",
+  "patterns.awaited.comes": "([\\u4e00-\\u9fffA-Za-z]{2,14}?)(?:一到|到了|来了|出来|下来|发来)",
+  "patterns.awaited.waits": "等|待|收到",
+  "patterns.awaited.his": "等\\s*(?:他|你|Mr)",
+  "patterns.awaited.major": "意向书|(?:录用|录取|聘用)(?:通知|确认|函|意向)|(?:正式|您的|你的|发放|发送|签署|接受|确认)\\W{0,3}offer|offer\\W{0,2}(?:letter|通知|确认|发放|签署)|(?:待|等待|请)[^。\\n]{0,8}签(?:署|约)|(?:劳动合同|电子合同|三方协议|两方协议)[^。\\n]{0,12}签",
   "patterns.quiet.internal": "(?<![A-Za-z])(?:prio|redeploy|mergeq|governor|resume|follow|pending|patrol)(?![A-Za-z])",
   "patterns.quiet.him": "(?<![其吉])他(?![们人])",
   "patterns.quiet.preamble": "^(?:他的)?(?:目标)?原话\\s*[：:]",

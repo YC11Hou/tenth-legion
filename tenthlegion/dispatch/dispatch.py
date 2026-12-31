@@ -1182,9 +1182,9 @@ def lower_priority():
 def confined(job, cmd) -> list:
     """Apply a job's `confine` to its claude command: {wrap: argv prefix, deny: tool rules, model: override, hooks: more
  hooks merged in by event}."""
-    c = job.get("confine")
+    c = job.get("confine") or {}
     if not c:
-        return cmd
+        return [*wrap, *cmd]
     cmd = list(cmd)
     if c.get("model"):
         cmd[cmd.index("--model") + 1] = c["model"]
@@ -1193,7 +1193,7 @@ def confined(job, cmd) -> list:
     for event, rows in (c.get("hooks") or {}).items():      # extra hooks (Initiative explore: outguard.py)
         settings.setdefault("hooks", {}).setdefault(event, []).extend(rows)
     cmd[at] = json.dumps(settings)
-    return list(c.get("wrap") or []) + cmd
+    return wrap + cmd
 
 
 def mcp_scope(job) -> dict:
@@ -1216,9 +1216,22 @@ def mcp_scope(job) -> dict:
         except (DispatchError, ValueError, OSError):
             pass
     extra = list(job.get("mcp_extra") or []) + (["all"] if "*" in inherited else [])
-    jobs = chain(job, depth=5) + [job]     # follow-ups too: one handed in while it queued or ran (e.g. send a WeChat message)
-    text = "\n".join([j["prompt"] for j in jobs] + [f["text"] for j in jobs for f in j.get("followups") or []])
-    return toolset.servers(job["cwd"], text, row, extra, inherited)
+    return toolset.servers(job["cwd"], requests_of(job), row, extra, inherited)
+
+
+def requests_of(job) -> str:
+    """Every request of JOB and of the jobs it continues, follow-ups too: one handed in while it queued or ran counts."""
+    jobs = chain(job, depth=5) + [job]
+    return "\n".join([j["prompt"] for j in jobs] + [f["text"] for j in jobs for f in j.get("followups") or []])
+
+
+def settings_of(job, turn_hook=False) -> dict:
+    """--settings of JOB's claude: every guard, and which skills its opening describes in full (toolset.skill_overrides)."""
+    made = json.loads(inbox.hook_settings(sys.executable, Path(__file__).resolve(), turn_hook=turn_hook))
+    with contextlib.suppress(Exception):        # a broken rule never stops a job: every skill described, as before
+        quiet = toolset.skill_overrides(requests_of(job))
+        made.update({"skillOverrides": quiet} if quiet else {})
+    return made
 
 
 def parent_origin():
@@ -1661,9 +1674,10 @@ def work(job_id):
             program = claude_bin("dispatch", resume)
             summaries = ai.native_summaries("dispatch", resume)
             policy = job.get("confine") or {}
-            settings = json.loads(inbox.hook_settings(sys.executable, Path(__file__).resolve()))
+            settings = settings_of(job)
+            env.update(agent_env(job))          # its window follows what the settings left out of the opening
             if policy:
-                settings["permissions"] = {"deny": policy.get("deny") or []}
+                settings.setdefault("permissions", {})["deny"] = policy.get("deny") or []
                 for event, rows in (policy.get("hooks") or {}).items():
                     settings.setdefault("hooks", {}).setdefault(event, []).extend(rows)
             selected = job.get("mcp")
@@ -1845,8 +1859,9 @@ def work_terminal(job_id, job, note, env, deadline, timed_out, live, switch=Fals
  of this account switch, so its dialog is answered and the job goes on in the copy Claude Code makes."""
     tty_path, turns_path = STATE / f"{job_id}.tty", STATE / f"{job_id}.turns"
     session = job["resume"] or job["session"]
+    settings = settings_of(job, turn_hook=True)
     cmd = [claude_bin("dispatch", job["resume"]), job["prompt"], "--dangerously-skip-permissions", "--model", MODEL, "--effort", effort_for(job["prompt"]), "--append-system-prompt",
-           note, "--settings", inbox.hook_settings(sys.executable, Path(__file__).resolve(), turn_hook=True)]
+           note, "--settings", json.dumps(settings)]
     cmd += ["--resume", job["resume"]] if job["resume"] else ["--session-id", job["session"]]
     cmd = confined(job, cmd)
     cmd += toolset.flags(job["cwd"], job.get("mcp"))   # last: --mcp-config takes several values

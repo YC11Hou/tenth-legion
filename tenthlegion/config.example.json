@@ -34,6 +34,8 @@
   "mcp_home": "~/Projects/mcps",
   "evidence_home": "~/AI Legion/Proofs",
   "vault_cli": "",
+  "quiet_skills": {},
+  "_quiet_skills_doc": "dispatch/toolset.py: your own Claude Code skills a dispatched agent sees by name only until its task says one of the words: {\"skill-name\": \"regex|of|words\"}",
   "_setup_doc": "every value above is asked once by first-run setup (core/onboard.py); ./tenthlegionctl setup questions lists what each one is for",
   "travel": [],
   "travel_pass_interviews": false,

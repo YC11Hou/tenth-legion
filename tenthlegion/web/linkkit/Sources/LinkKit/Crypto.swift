@@ -109,7 +109,13 @@ public enum SealedBox {
     }
 
     public static func openJSON(_ box: String, by recipient: LinkAgreementKey, from senderRaw: Data) throws -> [String: Any] {
-        try jsonObject(try open(try unb64u(box), by: recipient, from: senderRaw))
+        let plain = try open(try unb64u(box), by: recipient, from: senderRaw)
+        // PROTOCOL.md 5.3: a body piece as plain bytes: 0x00, the request's id in 4 bytes, the piece.
+        if plain.first == 0, plain.count >= 5 {
+            let id = plain.dropFirst().prefix(4).reduce(0) { $0 << 8 | Int($1) }
+            return ["op": "chunk", "id": id, "bytes": Data(plain.dropFirst(5))]
+        }
+        return try jsonObject(plain)
     }
 
     static func derive(ePub: Data, sPub: Data, rPub: Data, ikm: Data) -> SymmetricKey {

@@ -57,6 +57,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         CrashReporter.shared.start()            // last run's crash / abnormal exit → the Base (crashlog.py), handlers on
         UNUserNotificationCenter.current().delegate = self
         KeepAlive.register()                    // before launch ends (BGTaskScheduler)
+        FileShelf.wake()                        // a file left half way in the last run goes on as soon as the link is up
         if simOrigin != nil { return true }     // test server: no notification prompt over the screenshots
         if askNow || !Front.on || LinkHub.shared.isPaired { Self.askNotifications() }     // App Store build: asked once paired, not over the welcome
         return true
@@ -202,9 +203,9 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
         config.allowsInlineMediaPlayback = true
         config.userContentController.add(self, name: "tenthlegion")
         config.setURLSchemeHandler(schemes, forURLScheme: "tenthlegion")
-        // tenthlegionShellCaps: what this build answers (openFile: QuickLook; tabs: hide the bar for the page's drawer; settings: the link sheet; haptic;
+        // tenthlegionShellCaps: what this build answers (openFile: a tenthlegion:// file in a new window opens; files: FileReader.swift; tabs: hide the bar for the page's drawer; settings: the link sheet; haptic;
         // location: DeviceSense.swift hands system fixes to the page's Device module; glassdock: GlassChrome.swift draws the controls).
-        var caps = ["openFile", "tabs", "settings", "haptic", "location"]
+        var caps = ["openFile", "files", "tabs", "settings", "haptic", "location"]
         if #available(iOS 26.0, *) { caps.append("glassdock") }
         let mark = "window.tenthlegionShell='ios';window.tenthlegionShellCaps=['\(caps.joined(separator: "','"))'];document.documentElement.dataset.native='ios';"
         config.userContentController.addUserScript(WKUserScript(source: mark, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -612,6 +613,7 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
         if let tabs = body["tabs"] as? Bool { tabsWanted = tabs }
         if let visible = body["app"] as? Bool { bar.isHidden = !visible || !tabsWanted || keyboardUp; lastHeight = -1; publishBarHeight() }
         if body["settings"] as? Bool == true { showSettings() }
+        if body["file"] != nil || body["files"] != nil { FileShelf.shared.heard(body, from: self) }
         if body["location"] as? String == "now" { LocationSense.shared.now() }
         if #available(iOS 26.0, *), let dock = body["dock"] as? [String: Any] { (chrome as? GlassChrome)?.apply(dock) }
         if let line = body["kbtrace"] as? String { kbTrace("page " + line) }
@@ -685,7 +687,7 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction,
                  windowFeatures: WKWindowFeatures) -> WKWebView? {
         if let url = action.request.url {
-            if url.scheme == "tenthlegion" { LinkFileOpener.shared.open(url, from: self) } else { UIApplication.shared.open(url) }
+            if url.scheme == "tenthlegion" { FileShelf.shared.open(url, from: self) } else { UIApplication.shared.open(url) }
         }
         return nil
     }

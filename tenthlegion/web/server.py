@@ -113,6 +113,7 @@ MAX_UPLOAD = 20 * 1024 * 1024
 MAX_ERROR = 64 << 10        # bytes of one page error report
 SYNC_STEPS, BRIEF_STEPS = 6, 12     # steps per linked job in a catch-up / in a phone's history page (jobs.views_for)
 MEDIA_FILE = re.compile(r"^/api/media/([^/]+)/([^/]+)$")   # a file itself (not /info): what a signed link may open
+HASHED = re.compile(r"(rich|ini)-[0-9a-f]{12}\.(?!html?$|svg$)[a-z0-9]+")   # named after its content (core/rich.py, initiative/reports.py); a page's CSP may change
 
 
 def link_gone():
@@ -1001,8 +1002,9 @@ class WebApp:
                 return web.json_response({"error": i18n.t("server.web.bad_origin")}, status=403)
         if path.startswith("/api/") and not path.startswith("/api/auth/"):
             siri_ok = path in (siri.PATH, siri.NEXT_PATH) and siri.token_ok(request.headers.get(siri.HEADER), self.state_root)
-            m = request.method == "GET" and "sig" in request.query and MEDIA_FILE.match(path)
-            link_ok = bool(m) and preview.signed_ok(f"{m[1]}/{m[2]}", request.query.get("sig"))   # one file, no cookie
+            sig = request.query.get("sig") or request.headers.get(preview.SIG_HEADER)
+            m = request.method == "GET" and sig is not None and MEDIA_FILE.match(path)
+            link_ok = bool(m) and preview.signed_ok(f"{m[1]}/{m[2]}", sig)   # one file, no cookie
             # the session file is read (and renewed) off the loop: receipts on the ack pool, the rest on a pool of its
             # own, never the shared default one the slow page reads fill (2026-12-15: 13 Timeline reads held it)
             pool = self.ack_pool if path in ("/api/chat", "/api/health") else self.auth_pool
@@ -1955,6 +1957,11 @@ class WebApp:
             if p.suffix.lower() in (".html", ".htm", ".svg"):
                 headers["Content-Security-Policy"] = SANDBOX_CSP
             return web.Response(body=data, content_type=kind, headers={**headers, "X-Total": str(total)})
+        # below the file itself goes out: kept for good when its name is its content's hash, else asked about each time (304)
+        if HASHED.fullmatch(p.name):
+            headers["Cache-Control"] = "private, max-age=31536000, immutable"
+        elif not p.name.startswith(("rich-", "ini-")):
+            headers["Cache-Control"] = "private, no-cache"
         if p.suffix.lower() in (".html", ".htm", ".svg"):
             headers["Content-Security-Policy"] = SANDBOX_CSP    # scripts in a page never run as this origin
         if request.query.get("dl") or request.query.get("as"):  # save button (dl=1) / system viewer: named after the caption

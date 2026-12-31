@@ -19,6 +19,11 @@ and lay there until he asked at 15:47. Here the program holds the word, not the 
  a job leaves counts once its own report says it did not make the piece (unmade); that is said late instead.
 5. One piece once: its SHA-1 is compared with every file the chat already shows, and unsent takes a piece sent from
  here out of a report that attaches it again.
+ In his test or interview (M0032, the whole beat slept's 17:35 passed in silence and the new time
+ came at 17:54) the beat goes on for this alone: hush writes the later time into the chat, its push waits with the
+ others (link/notify.py), nothing is started; one planned is told minutes before it begins.
+ A day or a part of it is a time too ("tonight", was heard and then dropped for want of a clock):
+ code, not the model, says when it is over (day_time). A piece nobody makes becomes a matter of the ledger (owed).
 6. An answer that only names a time settles nothing in the ledger: bind keeps the requirement open, paid meets it
  when the piece is in the chat.
 
@@ -77,6 +82,10 @@ SEEN_AS = {*PICS, ".svg", ".tif", ".tiff", ".avif", ".mp4", ".mov", ".m4v", ".we
 KINDS = {"picture": {*PICS, ".svg", ".tif", ".tiff", ".avif"}, "film": {".mp4", ".mov", ".m4v", ".webm", ".gif"}, "sound": {".mp3", ".m4a", ".wav", ".aac", ".flac"},
          "page": {".html", *SEEN_AS}, "app": {".ipa", ".apk", ".dmg", ".pkg", *SEEN_AS}, "subtitle": {".srt", ".vtt", ".ass", ".txt", ".md", *SEEN_AS}, "pdf": {".pdf"},
          "document": PAPER}                    # what a promise's words call it (patterns.promise.kind_*) -> the files that are one
+SOON_S = 600                                # told this long before the silence of a planned test begins
+AFTER_S = 900                               # what an agent stopped for his test is given to be under way again
+NOBODY_S = 900                              # a piece still without anybody on it this long after the word is given out
+SPANS = {"morning": (0, 11), "noon": (11, 14), "afternoon": (12, 18), "evening": (17, 23), "whole": (0, 22)}      # hours a part of the day runs, its end is when it is due
 READ_MAX = 16000                            # characters of a file's own words compared with the promise
 NAME = re.compile(r"[^\s`'\"()<>\[\]|\u3000-\u303f\uff0c\uff1b\uff1a\uff08\uff09\u300c\u300d]+?\.(?:" + EXTS + r")(?![A-Za-z0-9])", re.I)
 _p = lambda name: re.compile(i18n.pattern("patterns.promise." + name), re.I)        # noqa: E731
@@ -179,9 +188,9 @@ def heard(channel, chat_id, text, now=None):
 
 
 def cue(text) -> bool:
-    """Some sentence names a clock and a handing over; only then is the model asked."""
-    give, when = _p("give"), _p("clock")
-    return any(when.search(s) and give.search(s) for s in re.split(r"[\u3002\uff01!\n]|\.\s", text or ""))
+    """Some sentence names a clock or a day and a handing over; only then is the model asked."""
+    give, when, day = _p("give"), _p("clock"), _p("day")
+    return any((when.search(s) or day.search(s)) and give.search(s) for s in re.split(r"[\u3002\uff01!\n]|\.\s", text or ""))
 
 
 def mine(text) -> bool:
@@ -337,17 +346,23 @@ def ts_at(text) -> float:
 
 
 def checked(ans, row, ctx, now) -> list:
-    """The model proposes, code keeps what stands in the line: the quote, a clock in it, the same minutes."""
+    """The model proposes, code keeps what stands in the line: the quote, a clock in it and the same minutes, or a day."""
     text, out, said = ledger.norm(row["text"]), [], ledger.ts_of(row["ts"])
     for p in ans.get("promises") or []:
         q = str(p.get("quote") or "")
-        if len(ledger.norm(q)) < 4 or ledger.norm(q) not in text or not _p("clock").search(q):
+        if len(ledger.norm(q)) < 4 or ledger.norm(q) not in text:
             continue
         try:
             at = ts_at(p["at"])
         except ValueError:
+            at = 0
+        part = next((x for x in reversed(re.split(r"[\uff0c,;\uff1b]", q)) if _p("give").search(x)), q)      # "the test is at 18:00, you get it tonight"
+        loose = not _p("clock").search(q) or not _p("clock").search(part) and bool(_p("day").search(part))
+        if loose:
+            at = day_time(part if _p("day").search(part) else q, said, at)
+        if not at:
             continue
-        hm = [(int(h) % 12, int(m)) for h, m in HM.findall(q)]
+        hm = [] if loose else [(int(h) % 12, int(m)) for h, m in HM.findall(q)]
         t = datetime.fromtimestamp(at, localtz.zone())
         if hm and (t.hour % 12, t.minute) not in hm or not said - 60 <= at <= said + AHEAD_S:
             continue
@@ -362,12 +377,15 @@ def by_rule(row, ctx) -> list:
     for s in re.split(r"[\u3002\uff01!\n\uff1b;]", row["text"]):
         if not cue(s):
             continue
-        for part in re.split(r"[\uff0c,]", s):
-            m = when.search(part)
-            at = rule_time(m.group(0), ledger.ts_of(row["ts"])) if m else 0
+        parts, give, day = re.split(r"[\uff0c,]", s), _p("give"), _p("day")
+        if any(give.search(x) and day.search(x) and not when.search(x) for x in parts):      # the clock beside it is another matter's
+            parts = [x for x in parts if give.search(x)]
+        for part in parts:
+            m, said = when.search(part), ledger.ts_of(row["ts"])
+            at = rule_time(m.group(0), said) if m else day_time(part, said) if give.search(part) else 0
             if not at:
                 continue
-            what = re.sub(r"[*\s]+", " ", part[:m.start()]).strip(" :\uff1a") or ledger._clip(s, 30)
+            what = m and re.sub(r"[*\s]+", " ", part[:m.start()]).strip(" :\uff1a") or ledger._clip(s, 30)
             same = max(ctx["open"], key=lambda r: like(what, r["what"]), default=None)
             on = [j for j in ctx["jobs"] if told_files(j)]
             job = max(on, key=lambda j: max(like(what, Path(f).name) for f in told_files(j)), default=None)
@@ -398,6 +416,35 @@ def rule_time(words, said) -> float:
     if n and not m and _p("span").search(words):
         return said + int(n[0]) * (3600 if _p("hours").search(words) else 60)
     return 0
+
+
+def day_time(words, said, near=0) -> float:
+    """When the day or part of it that WORDS name is over, said at SAID: NEAR (the model's moment) when it lies inside, else
+ its last hour; 0 when no day is named or it was over by then. "Later" without more is two hours."""
+    m = _p("day").search(words)
+    if not m:
+        return 0
+    base, text = datetime.fromtimestamp(said, localtz.zone()), m.group(0)
+    if _p("later").search(text):
+        return near if said < near <= said + 7200 else round_up(said + 7200)
+    part = next((k for k in ("morning", "noon", "afternoon", "evening") if _p("day_" + k).search(text)), "whole")
+    day, date = base.replace(hour=0, minute=0, second=0, microsecond=0), re.search(r"(\d{1,2})\s*[/\u6708]\s*(\d{1,2})", text)
+    week = next((i for i in range(7) if _p(f"day_w{i}").search(text)), None)
+    if date:
+        try:
+            day = day.replace(month=int(date[1]), day=int(date[2]))
+            day = day.replace(year=day.year + 1) if day < base - timedelta(days=180) else day
+        except ValueError:
+            return 0
+    elif week is not None:
+        ahead = (week - day.weekday()) % 7
+        day += timedelta(days=week - day.weekday() + 7 if _p("day_next").search(text) else ahead)
+    else:
+        day += timedelta(days=2 if _p("day_after").search(text) else 1 if _p("day_tomorrow").search(text) else 0)
+    a, z = (day.replace(hour=h).timestamp() for h in SPANS[part])
+    if said >= z and day.date() == base.date() and part in ("evening", "whole"):      # said late: what is left of that day
+        return max(said + 600, day.replace(hour=23, minute=59).timestamp())
+    return 0 if said >= z else near if max(a, said) < near <= z else z
 
 
 def record(d, row, p, now):
@@ -523,6 +570,16 @@ def agree(d, r, job, now=None):
     return r
 
 
+def fitting(d, r, until):
+    """The job of R's conversation, made by UNTIL, whose task fits the promised thing best; None when none does."""
+    chat = r["chan"].get("chat_id")
+    cands = [j for j in d.all_jobs() if (j.get("origin") or {}).get("chat_id", chat) == chat and r["said"] - 2 * 86400 <= ledger.ts_of(j.get("created") or "") <= until
+             and (j["status"] in d.LIVE or ledger.ts_of(j.get("finished") or "") >= r["said"] - 1800)]
+    words = lambda j: " ".join([j.get("prompt") or ""] + [x.get("text") or "" for x in j.get("followups") or []])     # noqa: E731
+    best = max(cands, key=lambda j: like(r["what"], words(j)), default=None)
+    return best if best and like(r["what"], words(best)) >= FIT else None
+
+
 def found(d, r, now):
     """Before a promise is said to be late for want of an agent (a transcript written at 21:42 was
  three times "no agent is doing it"): the work behind it may have ended with the piece in hand. An unbound promise
@@ -533,12 +590,8 @@ def found(d, r, now):
     r = put(r["id"], sought=r["at"]) or r
     job = leaf(d, r)
     if not job:
-        chat = r["chan"].get("chat_id")
-        cands = [j for j in d.all_jobs() if (j.get("origin") or {}).get("chat_id", chat) == chat and ledger.ts_of(j.get("created") or "") <= r["said"] + 60
-                 and r["said"] - 2 * 86400 <= ledger.ts_of(j.get("created") or "") and (j["status"] in d.LIVE or ledger.ts_of(j.get("finished") or "") >= r["said"] - 1800)]
-        words = lambda j: " ".join([j.get("prompt") or ""] + [x.get("text") or "" for x in j.get("followups") or []])     # noqa: E731
-        best = max(cands, key=lambda j: like(r["what"], words(j)), default=None)
-        if not best or like(r["what"], words(best)) < FIT:
+        best = fitting(d, r, r["said"] + 60)
+        if not best:
             return r
         job = leaf(d, {"job": best["id"]}) or best
         r = put(r["id"], job=best["id"]) or r
@@ -1457,15 +1510,15 @@ def late(d, r, job, tell, now):
 def only_time(msg, shown_) -> list:
     """The promises made in message MSG when SHOWN_, the part that is to settle a question, is such a time; else []."""
     ids = [r["id"] for r in load()["rows"] if msg in (r.get("msgs") or [r["msg"]])]
-    return ids if ids and _p("clock").search(shown_ or "") else []
+    return ids if ids and (_p("clock").search(shown_ or "") or _p("day").search(shown_ or "")) else []
 
 
 def asks_when(text) -> bool:
     return bool(_p("when").search(text or ""))
 
 
-def bind(mid, n, ids, asked):
-    edit(lambda d: d.update(links=[x for x in d["links"] if (x["mid"], x["n"]) != (mid, n)] + [{"mid": mid, "n": n, "ids": ids, "asked": asked}]))
+def bind(mid, n, ids, asked, **kw):
+    edit(lambda d: d.update(links=[x for x in d["links"] if (x["mid"], x["n"]) != (mid, n)] + [{"mid": mid, "n": n, "ids": ids, "asked": asked, **kw}]))
 
 
 def paid():
@@ -1478,6 +1531,10 @@ def paid():
             continue
         sent = [r for r in got if r["state"] == "sent"]
         try:
+            if not sent and x.get("own") and got:      # called off: the matter opened for it alone goes too
+                why = i18n.t("server.promise.off_matter")
+                ledger.set_req(x["mid"], x["n"], "void", why)
+                ledger.close(x["mid"], why)
             if sent:
                 last = max(sent, key=lambda r: r["sent"]["at"])
                 said = i18n.t("server.promise.proof", what=i18n.t("server.promise.sep").join(r["what"] for r in sent), at=last["sent"]["at"][11:16])
@@ -1494,16 +1551,71 @@ def ask_default(d):
     return lambda system, text, schema: d.supervise._ask(d.supervise.judge_bin(d.claude_bin()), system, text, schema, timeout=90, source="promises")
 
 
-def step(d, r, tell, busy, ask, now):
+def owed(d, r, now):
+    """A piece promised in chat that nobody makes: given to the ledger once, whose
+ planner sends somebody; its work is then R's. A matter that has it already stays with its own planner."""
+    if r.get("matter"):
+        try:
+            it = ledger.load(r["matter"])
+        except ledger.LedgerError:
+            return r
+        return put(r["id"], job=it["jobs"][-1]) or r if it["jobs"] else r
+    if r["kind"] != "file" or r.get("kept") or r.get("fixes") or r["files"] or now - r["said"] < NOBODY_S or now >= r["at"] - LEAD_S or timed(d, r) or inbox(r):
+        return r
+    job = fitting(d, r, now)
+    if job:                                         # sent from the chat after the word
+        return put(r["id"], job=job["id"]) or r
+    it = matter_of(r)
+    if it:
+        return put(r["id"], kept=it["id"]) or r
+    want = ledger._clip(i18n.t("server.promise.owed", what=base(r["what"]), at=clock(r["at"])), ledger.REQ_MAX)
+    it = ledger.new(base(r["what"]), [], [want], due=ledger.now_iso(r["at"]), why=i18n.t("server.promise.owed_why", msg=r["msg"]))
+    bind(it["id"], it["reqs"][0]["n"], [r["id"]], r["quote"], own=True)
+    from . import keeper
+    keeper.poke()
+    return put(r["id"], matter=it["id"]) or r
+
+
+def hush(d, r, exam, tell, now, key="server.promise.hush"):
+    """R's time passes in his test or interview EXAM, when nothing of AI Legion's works: the later one is written into the
+ chat before it, by code alone. No slip of the work: it was stopped for him."""
+    from core import examsigns
+    at = round_up(examsigns.ends(exam, now) + AFTER_S + min(max(0, r["at"] - exam["start"]), 7200))
+    tell(r["chan"], i18n.t(key, what=r["what"], was=clock(r["at"]), at=clock(at)))
+
+    def go(x):
+        y = next(y for y in x["rows"] if y["id"] == r["id"])
+        y["moves"] = (y["moves"] + [{"from": y["at"], "to": at, "why": "exam", "msg": "", "at": ledger.now_iso(now)}])[-30:]
+        y.update(at=at, looked=0)
+        return dict(y)
+    one_clock(d, edit(go))
+
+
+def coming(r, now) -> dict:
+    """The planned test or interview whose silence begins within SOON_S and covers R's time, {} when none."""
+    from core import examsigns, examtime
+    for s in examsigns.known(now):
+        start = s["at"] - examtime.EARLY_S
+        if start - SOON_S <= now < start and start <= r["at"] <= (s["end"] or s["at"] + examsigns.LEN_S):
+            return {"start": start, "until": s["end"] or s["at"] + examsigns.LEN_S}
+    return {}
+
+
+def lead_of(r) -> float:
+    return min(LEAD_S, max(60, (r["at"] - r["said"]) / 2))
+
+
+def step(d, r, tell, busy, ask, now, exam=None):
     """One promise on one beat; what could not go out is tried again after RETRY_S."""
     try:
-        one_step(d, r, tell, busy, ask, now)
+        one_step(d, r, tell, busy, ask, now, exam)
     except Exception:
         put(r["id"], next=now + RETRY_S)
         raise
 
 
-def one_step(d, r, tell, busy, ask, now):
+def one_step(d, r, tell, busy, ask, now, exam=None):
+    r = owed(d, r, now) if not r.get("job") and r["state"] == "open" and not exam else r
     job = leaf(d, r)
     if r["state"] == "sending":                     # the service went down in the middle: what the chat shows decides
         r = put(r["id"], state="landed", landed=r.get("landed") or now) or r
@@ -1512,8 +1624,8 @@ def one_step(d, r, tell, busy, ask, now):
     keep = [f for f in r["files"] if owns(r, f, job, others, now)]
     if keep != r["files"]:                          # bound to another piece's file: taken off, said in its late line
         r = put(r["id"], files=keep, other=[Path(f).name for f in r["files"] if f not in keep and suits(r, f, job)][:3]) or r
-    r = agree(d, r, job, now) if not r["files"] else r
-    lead = min(LEAD_S, max(60, (r["at"] - r["said"]) / 2))
+    r = agree(d, r, job, now) if not r["files"] and not exam else r
+    lead = lead_of(r)
     if not job and (now >= r["at"] - lead or r["slips"]) and timed(d, r).get("job"):      # the clock started it: its job is the work
         r = put(r["id"], job=timed(d, r)["job"]) or r
         job = leaf(d, r)
@@ -1533,6 +1645,8 @@ def one_step(d, r, tell, busy, ask, now):
         r = put(r["id"], other=list(dict.fromkeys((r.get("other") or []) + [p.name for p in cands if p not in files]))[:3]) or r
     if files and (unsettled(r, job, files, now) or not covered(r, files)):
         files = []
+    if exam and any(p.stat().st_size > BIG for p in files):       # would be encoded smaller: no work of the kind now
+        files = []
     if files:
         land(d, r, job, files, tell, busy, now)
         r = next((x for x in load()["rows"] if x["id"] == r["id"]), r)
@@ -1541,6 +1655,12 @@ def one_step(d, r, tell, busy, ask, now):
     done = job and job["status"] == "done" and job.get("notified")
     if r["kind"] == "words" and done:               # its report is the answer, and it is in the chat
         return close(r["id"], via="report")
+    if exam:
+        return None if r.get("stuck") or settling(r, job, now) and now < r["at"] else hush(d, r, exam, tell, now)
+    if not r.get("stuck") and now < r["at"] and not settling(r, job, now):
+        soon = coming(r, now)
+        if soon:
+            return hush(d, r, soon, tell, now, "server.promise.hush_soon")
     if r.get("stuck"):
         return onward(d, r, job, ask, tell, now)
     gone = r.get("job") and not r["slips"] and (not job or job["status"] not in d.LIVE) and now - ledger.ts_of((job or {}).get("finished") or "") > 90 and not places(r, job)
@@ -1572,9 +1692,10 @@ def urgent(r, now) -> bool:
     return r["state"] == "open" and now >= r["at"]
 
 
-def tick(d, tell, busy=lambda chan: False, ask=None, now=None):
+def tick(d, tell, busy=lambda chan: False, ask=None, now=None, exam=None):
     """One beat. TELL(chan, text) sends a line, files in it as media, to the conversation it belongs to and raises when
- it could not; BUSY(chan) says a turn is going on there."""
+ it could not; BUSY(chan) says a turn is going on there. EXAM: he is in a test or an interview (examtime.silence): only
+ what falls due is looked at, a piece that is there goes out, a later time is said, nothing is started."""
     now, ask = now or time.time(), ask or ask_default(d)
     listen(now, d)
     data = load()
@@ -1582,6 +1703,10 @@ def tick(d, tell, busy=lambda chan: False, ask=None, now=None):
         if t["next"] <= now:
             once("hear", lambda t=t: understand(d, t, ask, now))
             break
+    if exam:
+        for r in [r for r in open_rows(data) if now >= max(r.get("next", 0), r["at"] - lead_of(r))]:
+            once(r["id"], lambda r=r: step(d, r, tell, busy, ask, now, exam))
+        return
     for r in [r for r in open_rows(data) if now >= r.get("next", 0)]:
         if not once(r["id"], lambda r=r: step(d, r, tell, busy, ask, now)) and urgent(r, now) and once(r["id"] + "!", lambda r=r: overtime(d, r, tell, now)):
             continue

@@ -30,6 +30,7 @@
   "server.overseer.next": " · next, {who}: {what}",
   "server.overseer.head": "Real backlog {backlog} ({stuck} broken off or with nobody on it + {late} unchecked over 2 h). {open} open ({his} he asked for + {inner} of AI Legion's own improvements) = backlog {backlog} + {doing} running + {paused} queued + {wait} waiting on outside conditions + {him} waiting for you. Apart, not counted as open: {verify} for AI Legion to verify (back under 2 h), {notyet} waiting for you to schedule",
   "server.overseer.mail_came": "{sender} wrote \"{subject}\": read the mail and go on with the requirements that waited for it",
+  "server.overseer.came_method": "what it waited for came",
   "server.overseer.inner_line": "own improvements go two at a time, behind {ids}",
   "server.overseer.inner_line1": "memory is short, own improvements go one at a time: after {ids} is closed or stuck",
   "server.overseer.inner_since1": ", in line since {at}, the one with least left goes next",

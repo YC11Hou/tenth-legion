@@ -10,6 +10,8 @@ The phone reaches the Mac at ~20 KB/s (README 4.2.4) and the system viewer shows
 whole PDF has arrived. So the link first opens loader_html in that window: it downloads the file
 with a progress bar (gzip copy from packed when that is smaller), then hands those bytes (a blob URL) to the system
 viewer, which draws them at once. Not the same URL from the HTTP cache: WebKit's PDF view fetches it again (tested).
+The loader sends the signature as SIG_HEADER, not in the URL: every /info signs anew, and the URL is the browser's cache
+key, so with it in there the same PDF came down whole after every page load (2026-12-30, tests/4-ui/reopen.py).
 """
 
 import gzip
@@ -33,6 +35,7 @@ from core import i18n  # noqa: E402
 
 TIMEOUT_S = 60
 LINK_TTL_S = 24 * 3600              # a card's signed link; the page asks /info again before it runs out
+SIG_HEADER = "X-AI Legion-Sig"         # the loader's fetch carries the link's signature here (server.py gate)
 _KEY = secrets.token_bytes(32)      # replaced by init: kept in the state folder, so a restart keeps cards' links valid
 _info = {}
 _pack_lock = threading.Lock()

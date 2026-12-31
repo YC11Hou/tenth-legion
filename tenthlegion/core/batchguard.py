@@ -1396,9 +1396,18 @@ class Guard:
             self.held[r]["rest"] = CALM_S        # a browser: a call to it waits no longer than this
         return name + (" (lowered, holds a lock)" if set(pids) <= set(keep) else "")
 
-    def who(self, pids) -> dict:
-        """{pid: its command}: what was paused is let go also when the one that started it has ended meanwhile."""
-        return {str(p): self.last["procs"][p][1][:200] for p in pids if p in self.last["procs"]}
+    def who(self, pids, procs=None) -> dict:
+        """{pid: [its command, when it was started]}: what was paused is let go also when the one that started it has ended meanwhile."""
+        procs = self.last["procs"] if procs is None else procs
+        return {str(p): [procs[p][1][:200], self.since(p)] for p in pids if p in procs}
+
+    def same_one(self, p, was, procs) -> bool:
+        """P is the process noted at the pause, no reused pid. One stopped between fork and exec shows other words later but was
+ started at the same moment (by its words alone it stood for good, and the night run with it for 31 min)."""
+        if p not in procs:
+            return False
+        cmd, at = was if isinstance(was, (list, tuple)) else (was, None)
+        return procs[p][1][:200] == cmd or at is not None and abs(self.since(p) - at) < 0.001
 
     def again(self, kind):
         """Still over a line: what is paused stays so, also what it started since and what somebody else let go."""
@@ -1501,7 +1510,7 @@ class Guard:
                 h["his"] = True                  # `dispatch.py prio` came for it meanwhile
             elif h and h.get("way"):             # let go by somebody else, or with children of its own by now
                 h["pids"] = pids
-                h["who"] = {**h.get("who", {}), **{str(p): procs[p][1][:200] for p in pids if p in procs}}
+                h["who"] = {**h.get("who", {}), **self.who(pids, procs)}
                 self.send([p for p in pids if p not in getattr(procs, "stopped", ()) and p not in h.get("keep", ())], signal.SIGSTOP)
             before = bool(ahead & set(pids))
             if h or not self.yields(name, pids, kind, procs, jobs):
@@ -1578,7 +1587,7 @@ class Guard:
             if not quiet and now - h["at"] < (h["rest"] if "rest" in h else MILD_MAX_S if h.get("mild") or stands else AGENT_MAX_S if h["kind"] in ("tool", "session") else HOLD_MAX_S):
                 continue
             procs = self.procs()
-            same = {int(p) for p, cmd in h.get("who", {}).items() if procs.get(int(p), (0, ""))[1][:200] == cmd}     # never a reused pid
+            same = {int(p) for p, was in h.get("who", {}).items() if self.same_one(int(p), was, procs)}
             if procs.get(r, (0, ""))[1][:200] == h["cmd"]:
                 same |= {p for p in {*tree(r, family(procs)), *h["pids"]} if p in procs}
             if h.get("await"):                   # it stood too short to lose its pages: all of it goes on at once
@@ -1606,6 +1615,7 @@ class Guard:
     def full_speed(self, r, h, procs):
         if procs.get(r, (0, ""))[1][:200] != h["cmd"]:
             return
+        log.warning("batchguard: %s (pid %s) is back at full speed", h["name"], r)
         for p in [p for p in tree(r, family(procs)) if not GIT.match(procs.get(p, (0, ""))[1])]:       # the queue's own git runs lowered on purpose
             try:
                 self.low(p, False)
@@ -1651,7 +1661,7 @@ class Guard:
             return
         if h["left"]:
             procs = self.procs()
-            go = [p for p in h["left"].pop(0) if procs.get(p, (0, ""))[1][:200] == h.get("who", {}).get(str(p), procs.get(p, (0, ""))[1][:200])]
+            go = [p for p in h["left"].pop(0) if p in procs and self.same_one(p, h.get("who", {}).get(str(p), procs[p][1][:200]), procs)]
             self.send(go, signal.SIGCONT)
             h.update(woke=now, on=now, up=[*h.get("up", ()), *(p for p in go if p in h["pids"] and p not in h.get("keep", ()))])
         elif h["woke"] is None or now - h["on"] >= SETTLE_S and self.values["decomp"] < 0.5 * self.lines["decomp"] or now - h["woke"] >= MILD_MAX_S:
