@@ -642,7 +642,7 @@ def strays(job_id, table) -> list:
     kids = {}
     for p, (pp, _, _) in table.items():
         kids.setdefault(pp, []).append(p)
-    own = lambda p: (tags.get(p, job_id) == job_id and "dispatch/dispatch.py" not in heads.get(p, "")
+    own = lambda p: (tags.get(p, job_id) == job_id and "dispatch/dispatch.py" not in heads.get(p, "") and "dispatch/ownwatch.py" not in heads.get(p, "")
                      and not heads.get(p, "").startswith(SHARED))
     out, seen = [], set()
     todo = [p for p, t in tags.items() if t == job_id and own(p) and p in table]

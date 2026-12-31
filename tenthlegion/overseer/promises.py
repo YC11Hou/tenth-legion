@@ -24,7 +24,9 @@ and lay there until he asked at 15:47. Here the program holds the word, not the 
  others (link/notify.py), nothing is started; one planned is told minutes before it begins.
  A day or a part of it is a time too ("tonight", was heard and then dropped for want of a clock):
  code, not the model, says when it is over (day_time). A piece nobody makes becomes a matter of the ledger (owed).
-6. An answer that only names a time settles nothing in the ledger: bind keeps the requirement open, paid meets it
+6. verdict_of: before a word about R being late or moved, before its work is given out again and before it is settled,
+ the newest chat and files say whether he has it: a file (handed), or words that it is in use, live or sent. Not clear is looked into first (owing), never called late.
+7. An answer that only names a time settles nothing in the ledger: bind keeps the requirement open, paid meets it
  when the piece is in the chat.
 
 tick is called on the standing keeper's beat (core/ops.promise_tick), never on the event loop; whatever takes longer
@@ -71,6 +73,7 @@ FILM, EXTS = ("mp4", "mov", "m4v", "webm"), "mp4|mov|m4v|webm|pdf|png|jpe?g|webp
 TEXT = (".md", ".txt", ".srt", ".vtt")      # a transcript, notes, subtitles: whole once steady, no end marker to read
 FIT = 0.3                                   # share of the promise's words a job's task must have to be the work behind it
 LISTS = ("index.md", "readme.md", "status.md", "claude.md")      # names every piece, is none of them
+OFF_FIT = 0.6                               # the same share for a line of another conversation to be asked whether it calls it off
 NEAR = 0.15                                 # the same share for what the report of a promise's own work attaches
 RUN_S = 300                                 # at work this long in all since he was asked, freezes between: really going again
 QUIET_S = 3 * 3600                          # put to him and nothing said for this long: how it stands is said, frozen or queued as it is
@@ -84,6 +87,8 @@ KINDS = {"picture": {*PICS, ".svg", ".tif", ".tiff", ".avif"}, "film": {".mp4", 
          "document": PAPER}                    # what a promise's words call it (patterns.promise.kind_*) -> the files that are one
 SOON_S = 600                                # told this long before the silence of a planned test begins
 AFTER_S = 900                               # what an agent stopped for his test is given to be under way again
+CHECK_S = 1800                              # whether he has it already is looked into this long before it is called late after all
+LINES_MAX = 6                               # lines of the chat put to the model as a possible handing over
 NOBODY_S = 900                              # a piece still without anybody on it this long after the word is given out
 SPANS = {"morning": (0, 11), "noon": (11, 14), "afternoon": (12, 18), "evening": (17, 23), "whole": (0, 22)}      # hours a part of the day runs, its end is when it is due
 READ_MAX = 16000                            # characters of a file's own words compared with the promise
@@ -96,6 +101,7 @@ HEARD = {"type": "object", "properties": {
         "what": STR, "quote": STR, "at": STR, "same": STR, "job": STR, "kind": {"type": "string", "enum": ["file", "words"]},
         "files": {"type": "array", "items": STR}}, "required": ["what", "quote", "at", "same", "job", "kind", "files"]}},
     "delivered": {"type": "array", "items": STR}, "dropped": {"type": "array", "items": STR}}, "required": ["promises", "delivered", "dropped"]}
+GIVEN = {"type": "object", "properties": {"answer": {"type": "string", "enum": ["given", "not", "unclear"]}, "msg": STR, "quote": STR}, "required": ["answer", "msg", "quote"]}
 AHEAD = {"type": "object", "properties": {"on_time": {"type": "boolean"}, "ready_at": STR, "why": STR}, "required": ["on_time", "ready_at", "why"]}
 
 _busy, _steady, _shas, _tail, _reads = set(), {}, {}, {"at": 0, "ino": 0}, {}
@@ -253,12 +259,19 @@ def listen(now, d_=None):
             conv = [w for w in d["rows"] if w["state"] in OPEN and w["chat"] == (r.get("conv") or "home")]
             more = conv and (r.get("rich") or _p("off").search(r["text"]) or not r.get("job") and len(r["text"]) > 60 and any(w["kind"] == "words" for w in conv))
             # nopush: the screen recorder's own answer; it writes the file itself, no agent owes it
+            more = more or any(w["state"] in OPEN and called_off(w, r["text"]) for w in d["rows"])
             if r["role"] != "tenthlegion" or r.get("nopush") or mine(r["text"]) or str(r["text"]).startswith(intake_noise()) or not (cue(r["text"]) or more):
                 continue
             slim = {k: r[k] for k in ("id", "role", "text", "ts", "conv") if k in r}
             d["todo"].append({"row": dict(slim, rich=[m.get("caption") or m.get("name") for m in r.get("rich") or []], files=names(r), job=(r.get("job") or {}).get("id")), "n": 0, "next": 0})
         d["seen"] = max([d["seen"]] + [r["ts"] for r in rows])
     edit(go)
+
+
+def called_off(r, text) -> bool:
+    """One sentence of TEXT stops R by name, in whatever conversation (was called off in another one
+ than it was promised in, and at 00:00 its next time was still announced)."""
+    return any(_p("off").search(s) and like(subject(r["what"]), s) >= OFF_FIT for s in parts_of(text))
 
 
 def arrived(line, rows, d=None):
@@ -295,7 +308,7 @@ def words_of(d, row) -> dict:
     data, conv = load(), row.get("conv") or row.get("chat") or "home"
     him = next((r["text"] for r in reversed(rows_before(row)) if r["role"] == "user" and (r.get("conv") or "home") == conv), "")
     jobs = sorted(d.live_jobs(), key=lambda j: ((j.get("origin") or {}).get("chat_id") != ("web" if conv == "home" else conv), j["created"]))[:JOBS_MAX]
-    return {"him": him, "jobs": jobs, "open": [r for r in open_rows(data) if r["chat"] == conv] or open_rows(data)}
+    return {"him": him, "jobs": jobs, "open": [r for r in open_rows(data) if r["chat"] == conv or called_off(r, row["text"])] or open_rows(data)}
 
 
 def rows_before(row) -> list:
@@ -327,6 +340,8 @@ def understand(d, t, ask, now):
         record(d, row, p, now)
     for pid in ans.get("delivered") or []:
         r = next((r for r in ctx["open"] if r["id"] == pid), None)
+        if r and (r["kind"] == "words" and not row.get("rich") and waits(r, row["text"]) or not row.get("rich") and r["kind"] == "file" and verdict_of(d, r, leaf(d, r), now, ask)):
+            continue
         if r and r["kind"] == "file" and ruled_out(d, r, row.get("job"), list(zip(map(str, row.get("rich") or []), row.get("files") or []))):
             continue
         if r and (row.get("rich") or r["kind"] == "words"):
@@ -1201,7 +1216,7 @@ def send(d, r, files, c, tell, now):
         note = i18n.t("server.promise.look_runs")
     elif c and c["state"] == d.checkpoint.BACK:
         note = i18n.t("server.promise.look_back", why=(c.get("verdict") or {}).get("summary") or "")
-    late = now - r["first"]
+    late = (now if not r.get("given") else 0 if r["given"] == "?" else ledger.ts_of(r["given"])) - r["first"]
     when = i18n.t("server.promise.later", at=clock(r["first"]), min=round(late / 60)) if late >= 60 else ""
     with tempfile.TemporaryDirectory(prefix="tenthlegion-promise-") as tmp:
         show, left = [], []
@@ -1223,6 +1238,10 @@ def send(d, r, files, c, tell, now):
 
 def again(d, r, c, tell, now):
     """The look found faults in a piece he already has: the corrected one is promised too, and he is told when."""
+    rows = d.checkpoint.rows_of(c["card"]) if c.get("card") else []
+    if any(x["state"] == d.checkpoint.PASS and x["at"] > c["at"] for x in rows) or any(x.get("fixes") == r["id"] and x["state"] == "sent" for x in load()["rows"]):
+        put(r["id"], look=None)                     # a later version has passed or gone out: nothing left to announce
+        return
     at = round_up(now + 45 * 60)
     what = i18n.t("server.promise.fixed", what=base(r["what"]))     # replaced, never stacked
     me = dict(r, id="", fixes=r["id"], what=what, said=now)
@@ -1261,7 +1280,148 @@ def unsent(text, chat=None) -> str:
     return re.sub(r"!\[([^\]\n]*)\]\(\s*(?:<([^>\n]+)>|([^)\s]+))\s*\)", sub, text) if gone else text
 
 
-# ---------------------------------------------------------------- 4. it will not be there
+# ---------------------------------------------------------------- 4. has he got it: the one verdict
+
+def flat(r) -> bool:
+    """R can be kept by words alone: an answer, or a thing put to use, live or sent to somebody else. A draft, and a file
+ of a kind he was to see (a PDF, a picture), is there only once it is in the chat."""
+    what = base(r["what"])
+    return r["kind"] == "words" or not stage_of(what) and (not kinds_of(what) or any(_p(k).search(what) for k in ("kind_page", "kind_app", "elsewhere")))
+
+
+def parts_of(text) -> list:
+    return [s for s in re.split(r"[\u3002\uff01\uff1f\uff1b\uff0c!?;,\n]|\.\s", str(text or "").replace("*", "")) if s.strip()]
+
+
+def soon(r, s) -> bool:
+    """The clause S speaks of what is still to come, was not made, or of a part or an early version R does not name."""
+    bit, first = _p("bit").search(s), _p("first")
+    named = bit and (bit.group(0) in r["what"] or first.search(bit.group(0)) and first.search(r["what"]))
+    return bool(_p("soon").search(s) or _p("unmade").search(s) or bit and not named)
+
+
+def ready_words(r, s) -> bool:
+    """The clause S says something is there: in use, live or sent; for an answer in words "done" is enough."""
+    return bool(_p("live").search(s) or r["kind"] == "words" and _p("made").search(s)) and not soon(r, s)
+
+
+def replies(d, r, job) -> list:
+    """[(line, the ended job behind it or None)] of R's conversation since the word that may have handed it over in words:
+ a report of R's own work, or a line of AI Legion's that says so of this piece. Never its own clock lines."""
+    if not flat(r):
+        return []
+    chain = {j["id"]: j for j in chain_of(d, job)}
+    out = []
+    for x in ledger._lines(ledger.state_dir() / "web" / "chat.jsonl"):
+        text = str(x.get("text") or "")
+        if x.get("role") != "tenthlegion" or x.get("nopush") or ledger.ts_of(x["ts"]) <= r["said"] or x["id"] in (r.get("msgs") or [r["msg"]]):
+            continue
+        by = chain.get((x.get("job") or {}).get("id"))
+        if (x.get("conv") or "home") != r["chat"] and not (by and r["kind"] == "words"):       # 12/28: its report came in another conversation
+            continue
+        if by:                                      # its mark is that of listen's own lines, which is why's was never read
+            if by["status"] in d.LIVE or unmade(r, by):
+                continue
+            if r["kind"] == "words" and not waits(r, text) or any(ready_words(r, s) for s in parts_of(text)):
+                out.append((x, by))
+        elif not x.get("job") and (mine(text) or text.startswith(intake_noise())):
+            continue
+        elif any(ready_words(r, s) and (about(r, s) or like(s, r["what"]) >= NEAR) for s in parts_of(text)) or r["kind"] == "words" and like(subject(r["what"]), text) >= FIT and not waits(r, text):
+            out.append((x, None))
+    return out[-LINES_MAX:]
+
+
+def waits(r, text) -> bool:
+    """TEXT hands nothing over: all it says of being ready is still to come ("nearly done, five more minutes")."""
+    told = [s for s in parts_of(text) if _p("soon").search(s) or _p("live").search(s) or _p("made").search(s) or _p("unmade").search(s)]
+    return bool(told) and all(soon(r, s) for s in told)
+
+
+def judged(d, r, job, now, ask=None) -> dict:
+    """{answer: given / not / unclear, msg, quote, at, job}: whether words of the chat have handed R over. No line that
+ could: "not", for free. Else one small model call for each new set of lines, its quote checked against the line;
+ without ASK, or while no answer can be had, "unclear"."""
+    lines = replies(d, r, job)
+    if not lines:
+        return {"answer": "not"}
+    key = hashlib.sha1("|".join([r["what"], *[x["id"] for x, _ in lines]]).encode()).hexdigest()[:12]
+    old = r.get("judged") or {}
+    if old.get("key") == key and (old["answer"] != "unclear" or old.get("sure")):
+        return old
+    if not ask or old.get("key") == key and now < old.get("next", 0):
+        return {"answer": "unclear", "at": lines[-1][0]["ts"]}
+    got = {"key": key, "answer": "unclear", "next": now + 3 * RETRY_S, "at": lines[-1][0]["ts"]}
+    try:
+        words = "\n\n".join(f"[{x['id']}] {str(x['ts'])[5:16].replace('T', ' ')} {'AI Legion' if not by else 'report of the agent on it' + (' (its job as a whole was not finished)' if (by.get('supervise') or {}).get('verdict') == 'unfinished' else '')}: {str(x.get('text') or '')[:1500]}\nattached: "
+                            + (", ".join(str(m.get("caption") or m.get("name")) for m in x.get("rich") or [] if isinstance(m, dict)) or "-") for x, by in lines)
+        told = {x["id"]: x["text"] for x in ledger._lines(ledger.state_dir() / "web" / "chat.jsonl") if x.get("id") in (r.get("msgs") or [r["msg"]])}
+        rest = [x["what"] for x in rivals(r, now) if x["state"] in OPEN]
+        ans = ask(i18n.t("prompts.promise.given_system"), i18n.t("prompts.promise.given", what=r["what"], kind=r["kind"], quote=r["quote"], word="\n---\n".join(t[:900] for t in list(told.values())[-3:]) or "-",
+                                                               others="\n".join(rest) or "-", lines=words), GIVEN)
+        got.update(answer=ans["answer"], sure=True)
+        if ans["answer"] == "given":
+            hit = next(((x, by) for x, by in lines if x["id"] == ans["msg"]), None)
+            q = str(ans.get("quote") or "")
+            stands = hit and len(ledger.norm(q)) >= 4 and ledger.norm(q) in ledger.norm(hit[0]["text"])
+            if stands and not waits(r, q) and (r["kind"] == "words" or any(ready_words(r, s) for s in parts_of(q))):
+                got.update(msg=hit[0]["id"], quote=ledger._clip(q, 120), at=hit[0]["ts"], job=(hit[1] or {}).get("id") or "")
+            else:                                   # it named words that do not say so: nothing to go by
+                got["answer"] = "unclear"
+    except Exception as e:                          # noqa: BLE001 (model or network away: looked into again)
+        print(f"promises: {r['id']} not judged, {type(e).__name__}", file=sys.stderr)
+    put(r["id"], judged=got)
+    return got
+
+
+def verdict_of(d, r, job, now, ask=None) -> str:
+    """Has he got R, by the newest chat and files: "given" (settled here, with its message and proof), "unclear" or "not".
+ Asked before a word is said about R being late or moved, before work on it is given out and before it is settled."""
+    r = next((x for x in load()["rows"] if x["id"] == r["id"]), r)
+    if r["state"] == "sent" or handed(d, r, job):
+        return "given"
+    got = judged(d, r, job, now, ask)
+    if got["answer"] == "given":
+        close(r["id"], got["msg"], at=got["at"], proof="words: " + got["quote"], job=got.get("job") or r["job"])
+    return got["answer"]
+
+
+def owing(d, r, job, tell, now, ask=None, exam=False) -> bool:
+    """R is really still owed: only then may it be called late, moved, asked about or worked on again. While that is
+ unclear the agent who reported is asked once, and past the time he hears that it is being checked, never "late"."""
+    v = verdict_of(d, r, job, now, ask)
+    if v != "unclear":
+        if v == "not" and r.get("doubt"):
+            put(r["id"], doubt=None)
+        return v == "not"
+    r = next((x for x in load()["rows"] if x["id"] == r["id"]), r)
+    r = r if r.get("doubt") else put(r["id"], doubt=now) or r
+    if now - r["doubt"] > CHECK_S:
+        return True
+    got = r.get("judged") or {}
+    if (exam or now >= r["at"]) and r.get("checking") != r["at"]:
+        put(r["id"], checking=r["at"])
+        tell(r["chan"], i18n.t("server.promise.checking", what=r["what"], at=clock(ledger.ts_of(got.get("at") or replies(d, r, job)[-1][0]["ts"]))))
+    if got.get("sure") and not exam and not r.get("probed") and job and job["status"] == "done":
+        put(r["id"], probed=ledger.now_iso(now))
+        try:
+            folder(r).mkdir(parents=True, exist_ok=True)
+            nxt = d.follow(job["id"], i18n.t("prompts.promise.check", what=r["what"], at=clock(r["first"]), folder=folder(r)))
+            put(r["id"], job=(nxt.get("continued") or nxt.get("job") or job)["id"])
+        except Exception as e:                      # noqa: BLE001 (refused: the time above runs out and it is said as it stands)
+            print(f"promises: {r['id']} not checked: {e}", file=sys.stderr)
+    return False
+
+
+def has(d, job, stage) -> bool:
+    """He has STAGE of JOB's visual work: a picture registered for it and not sent back is in the chat, or its promise is kept."""
+    cp, old = d.checkpoint, " ".join(shown())
+    key = cp.key_of(job["id"])
+    if any(sha(p) and sha(p) in old for c in cp.rows_of(key) if c["stage"] == stage and c["state"] not in (cp.OLD, cp.BACK) for p in c["images"]):
+        return True
+    return any(stage_of(r["what"]) == stage and (leaf(d, r) or {}).get("id") == job["id"] and verdict_of(d, r, job, time.time()) == "given" for r in open_rows())
+
+
+# ---------------------------------------------------------------- 5. it will not be there
 
 def round_up(ts) -> float:
     return -(-ts // 300) * 300
@@ -1409,8 +1569,10 @@ def worked(job, since, now) -> tuple:
     return ran, woke
 
 
-def once_more(r, tell, now, key, at=0, **kw):
-    """The one line he still hears after the question; AT is the new time when one can be given."""
+def once_more(d, r, job, ask, tell, now, key, at=0, **kw):
+    """The one line he still hears after the question; AT is the new time when one can be given. Not when he has it."""
+    if not owing(d, r, job, tell, now, ask):
+        return
     tell(r["chan"], i18n.t(key, what=r["what"], at=clock(at or now), **kw))
     put(r["id"], again=ledger.now_iso(now), **({"at": at, "moves": [*r["moves"], {"from": r["at"], "to": at, "why": "again", "msg": "", "at": ledger.now_iso(now)}][-30:]} if at else {}))
 
@@ -1438,10 +1600,11 @@ def onward(d, r, job, ask, tell, now):
         if (r.get("took") or 0) < SLIPS_MAX:
             if now > max(over, r.get("retry") or 0):
                 put(r["id"], retry=now + 1800)
-                take_up(d, r, job)
+                if owing(d, r, job, tell, now, ask):
+                    take_up(d, r, job)
         elif not quiet and now > (over if job else asked + LONG_S) and not settling(r, job, now) and facts(d, r, job)["state"] != "net":
             why = i18n.t("server.promise.why_spent", project=job["project"], n=r["took"], since=clock(asked), min=math.ceil(ran / 60)) if job else i18n.t("server.promise.why_nobody")
-            once_more(r, tell, now, "server.promise.unsure", why=why)
+            once_more(d, r, job, ask, tell, now, "server.promise.unsure", why=why)
             from . import keeper
             keeper.poke()
         return
@@ -1452,22 +1615,22 @@ def onward(d, r, job, ask, tell, now):
         return
     share = ran / max(now - (r.get("woke") or r["runs"]), 1) if ran >= RUN_S else 0
     if share < SHARE:
-        return once_more(r, tell, now, "server.promise.no_time", project=job["project"], since=clock(asked), min=int(ran // 60))
+        return once_more(d, r, job, ask, tell, now, "server.promise.no_time", project=job["project"], since=clock(asked), min=int(ran // 60))
     if not running:                                 # steady until just now: its time is given once it goes on
-        return once_more(r, tell, now, "server.promise.unsure", why=f["why"]) if now - asked >= LONG_S else None
+        return once_more(d, r, job, ask, tell, now, "server.promise.unsure", why=f["why"]) if now - asked >= LONG_S else None
     look_ahead(d, r, job, ask, now)
     r = next((x for x in load()["rows"] if x["id"] == r["id"]), r)
     a = r["ahead"]
     at = round_up(now + max((a["at"] - now) / share, STEP_MIN * 60))
     if r.get("idle"):
-        return once_more(r, tell, now, "server.promise.again", at)
+        return once_more(d, r, job, ask, tell, now, "server.promise.again", at)
     why = i18n.t("server.promise.why_steady", project=job["project"], since=clock(asked), why=a["why"])
-    once_more(r, tell, now, "server.promise.still" if a["known"] else "server.promise.unsure", at if a["known"] else 0, why=why)
+    once_more(d, r, job, ask, tell, now, "server.promise.still" if a["known"] else "server.promise.unsure", at if a["known"] else 0, why=why)
 
 
-def late(d, r, job, tell, now):
-    """Say the new time and the reason, once per time; the record moves with it. What the chat already has is not late."""
-    if handed(d, r, job):
+def late(d, r, job, tell, now, ask=None):
+    """Say the new time and the reason, once per time; the record moves with it. What he already has is not late."""
+    if not owing(d, r, job, tell, now, ask):
         return None
     a = r.get("ahead") or {}
     if a.get("for") != r["at"] or a.get("keeps"):   # nothing read in time, or it was thought to be on time
@@ -1551,7 +1714,7 @@ def ask_default(d):
     return lambda system, text, schema: d.supervise._ask(d.supervise.judge_bin(d.claude_bin()), system, text, schema, timeout=90, source="promises")
 
 
-def owed(d, r, now):
+def owed(d, r, now, tell, ask=None):
     """A piece promised in chat that nobody makes: given to the ledger once, whose
  planner sends somebody; its work is then R's. A matter that has it already stays with its own planner."""
     if r.get("matter"):
@@ -1568,6 +1731,8 @@ def owed(d, r, now):
     it = matter_of(r)
     if it:
         return put(r["id"], kept=it["id"]) or r
+    if not owing(d, r, None, tell, now, ask):       # he has it already: nobody is sent
+        return next((x for x in load()["rows"] if x["id"] == r["id"]), r)
     want = ledger._clip(i18n.t("server.promise.owed", what=base(r["what"]), at=clock(r["at"])), ledger.REQ_MAX)
     it = ledger.new(base(r["what"]), [], [want], due=ledger.now_iso(r["at"]), why=i18n.t("server.promise.owed_why", msg=r["msg"]))
     bind(it["id"], it["reqs"][0]["n"], [r["id"]], r["quote"], own=True)
@@ -1580,6 +1745,8 @@ def hush(d, r, exam, tell, now, key="server.promise.hush"):
     """R's time passes in his test or interview EXAM, when nothing of AI Legion's works: the later one is written into the
  chat before it, by code alone. No slip of the work: it was stopped for him."""
     from core import examsigns
+    if not owing(d, r, leaf(d, r), tell, now, exam=True):
+        return None
     at = round_up(examsigns.ends(exam, now) + AFTER_S + min(max(0, r["at"] - exam["start"]), 7200))
     tell(r["chan"], i18n.t(key, what=r["what"], was=clock(r["at"]), at=clock(at)))
 
@@ -1615,7 +1782,9 @@ def step(d, r, tell, busy, ask, now, exam=None):
 
 
 def one_step(d, r, tell, busy, ask, now, exam=None):
-    r = owed(d, r, now) if not r.get("job") and r["state"] == "open" and not exam else r
+    r = owed(d, r, now, tell, ask) if not r.get("job") and r["state"] == "open" and not exam else r
+    if r["state"] not in OPEN:
+        return None
     job = leaf(d, r)
     if r["state"] == "sending":                     # the service went down in the middle: what the chat shows decides
         r = put(r["id"], state="landed", landed=r.get("landed") or now) or r
@@ -1648,13 +1817,16 @@ def one_step(d, r, tell, busy, ask, now, exam=None):
     if exam and any(p.stat().st_size > BIG for p in files):       # would be encoded smaller: no work of the kind now
         files = []
     if files:
+        if now - r["first"] >= 60 and not r.get("given"):         # late by the clock: said only when it was not in use before
+            got = judged(d, r, job, now, None if exam else ask)
+            r = put(r["id"], given={"given": got.get("at"), "unclear": "?"}.get(got["answer"])) or r
         land(d, r, job, files, tell, busy, now)
         r = next((x for x in load()["rows"] if x["id"] == r["id"]), r)
         if r["state"] not in ("open",):
             return
     done = job and job["status"] == "done" and job.get("notified")
-    if r["kind"] == "words" and done:               # its report is the answer, and it is in the chat
-        return close(r["id"], via="report")
+    if r["kind"] == "words" and done and answered(d, r, job):
+        return None
     if exam:
         return None if r.get("stuck") or settling(r, job, now) and now < r["at"] else hush(d, r, exam, tell, now)
     if not r.get("stuck") and now < r["at"] and not settling(r, job, now):
@@ -1667,15 +1839,29 @@ def one_step(d, r, tell, busy, ask, now, exam=None):
     if (not job or job["status"] not in d.LIVE) and settling(r, job, now):
         return None
     if now >= r["at"]:
-        return late(d, r, job, tell, now)
+        return late(d, r, job, tell, now, ask)
     if gone and now < r["at"] - lead:               # 12/23: hours to go, an ended job is no reason to say it is late
-        return None if r.get("taken") or job and job["status"] == "aborted" else take_up(d, r, job)
+        return None if r.get("taken") or job and job["status"] == "aborted" or not owing(d, r, job, tell, now, ask) else take_up(d, r, job)
     a = r.get("ahead") or {}
     if now >= r["at"] - lead and a.get("for") != r["at"]:
         look_ahead(d, r, job, ask, now)
         r = next((x for x in load()["rows"] if x["id"] == r["id"]), r)
         if not (r.get("ahead") or {}).get("keeps") and r["state"] == "open":
-            late(d, r, job, tell, now)
+            late(d, r, job, tell, now, ask)
+    elif now >= r["at"] - lead and r.get("doubt") and not a.get("keeps"):      # could not be told a moment ago: tried again before the time
+        late(d, r, job, tell, now, ask)
+
+
+def answered(d, r, job) -> bool:
+    """R's own work has ended and its report, an answer in words, is in the chat: settled without a model when the task is
+ R's and nothing in the report says it is still to come; else the verdict decides before anything is said."""
+    if unmade(r, job) or waits(r, (job.get("told") or {}).get("result") or job.get("result")) or (job.get("supervise") or {}).get("verdict") == "unfinished":
+        return False
+    line = next((x for x in reversed(ledger._lines(ledger.state_dir() / "web" / "chat.jsonl")) if (x.get("job") or {}).get("id") == job["id"] and ledger.ts_of(x["ts"]) >= r["said"]), {})
+    if line and like(base(r["what"]), task(job)) < FIT:       # bound to it, but the task is not plainly R's: read first
+        return False
+    close(r["id"], line.get("id") or "", at=line.get("ts"), via="report", job=job["id"])
+    return True
 
 
 def followup(d, r, tell, now):

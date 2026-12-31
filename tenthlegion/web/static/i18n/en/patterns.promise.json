@@ -47,5 +47,10 @@
   "patterns.promise.unmade": "\\b(?:no|not a single) (?:usable|acceptable|suitable|finished)\\b|\\b(?:could not|couldn't|did not|didn't|was not|wasn't|were not|weren't|failed to|unable to) (?:be )?(?:mak(?:e|ing)|made|produced?|finish(?:ed)?|deliver(?:ed)?|find (?:a |any )?(?:usable|suitable|acceptable))\\b",
   "patterns.promise.filler": "\\b(?:this (?:step|time|round)|but|so far|in the end|still|it|we|i)\\b",
   "patterns.promise.part": "\\b(?:second|third|another|others?|more|the rest|all of|extra|remaining|spare)\\b",
-  "patterns.promise.made": "\\b(?:is ready|are ready|made|finished|done|delivered|completed|live)\\b"
+  "patterns.promise.made": "\\b(?:is ready|are ready|made|finished|done|delivered|completed|live)\\b",
+  "patterns.promise.live": "\\b(?:in use|in service|(?:is|are|now|went|gone) live|deployed|published|released|installed|switched (?:in|over)|put into use|in effect|has been sent|have been sent|sent to|submitted|merged)\\b",
+  "patterns.promise.soon": "\\b(?:almost|nearly|soon|about to|going to|will|not yet|yet to|still|is being|are being|in progress|expected|planned?|aim(?:ing)?|if|once|when|after|later|tomorrow)\\b",
+  "patterns.promise.bit": "\\b(?:part(?:ly|ial(?:ly)?)?|half|interim|rough cut|draft|first version|storyboard|sample|beta|first batch|\\d+\\s*(?:/|of)\\s*\\d+)\\b",
+  "patterns.promise.first": "\\bfirst batch\\b",
+  "patterns.promise.elsewhere": "\\b(?:sen[dt] to (?!you|here|this)|switch(?:ed)? in|put into use|go(?:es)? live|deploy|install|submit|publish)\\b"
 }

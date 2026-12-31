@@ -399,7 +399,8 @@ def localtz_ts(s) -> float:
 
 
 def set_due(job_id, stage, at, why, now=None) -> dict:
-    """The agent names another time for STAGE; returns {late_min}: how much later than it stood."""
+    """The agent names another time for STAGE; returns the move, `min` by the clock alone: looks.chase, which knows how long
+ the job stood frozen, takes that out before anything is said."""
     now = now or time.time()
     ts = datetime.strptime(at, "%Y-%m-%d %H:%M").replace(tzinfo=localtz.zone()).timestamp()
 
@@ -410,7 +411,7 @@ def set_due(job_id, stage, at, why, now=None) -> dict:
         was = due_at(c, stage)
         c["due"][stage] = ts
         c["asked"] = 0
-        moved = {"stage": stage, "min": int((ts - was) // 60), "to": ts, "why": why[:200], "at": iso(now)}
+        moved = {"stage": stage, "min": int((ts - was) // 60), "was": was, "to": ts, "why": why[:200], "at": iso(now)}
         c["moved"] = moved
         return moved
     return edit(go)

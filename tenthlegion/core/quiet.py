@@ -68,7 +68,7 @@ FAILURE = ("server.pending.duty_failed", "server.pending.duty_stuck", "server.pe
 FAILED_MARKS = ("\u274c", "\u26a0\ufe0f", "\u26a0")      # the longrun icons of a failed or lost task
 RESULT = ("server.longrun.line", "server.pending.done", "server.pending.duty_done", "server.pending.checked_done",
           "server.pending.done_elsewhere", "server.blocked.deleted", "server.blocked.no_login", "server.blocked.recovered")
-TOLD = ("server.looks.moved", "server.blocked.tell", "server.promise.late", "server.promise.late_nobody", "server.promise.fix_at", "server.promise.stuck",
+TOLD = ("server.looks.moved", "server.blocked.tell", "server.promise.late", "server.promise.late_nobody", "server.promise.checking", "server.promise.fix_at", "server.promise.stuck",
         "server.promise.stuck_now", "server.promise.again", "server.promise.no_time", "server.promise.still", "server.promise.unsure",
         "server.pending.ask_you", "server.pending.ask_many", "server.pending.answer")
 VARYING = {"project", "label", "step", "title", "job", "n", "max", "id", "seq", "tries", "nxt_id", "mins", "mb"}

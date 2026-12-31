@@ -50,6 +50,7 @@ EVERY_S, STAT_S = 60, 10            # a round at least this often (due times) / 
 RETRY_S = (0, 120, 600, 1800)       # wait before the next try of a look that failed
 TELL_TRIES, TELL_BACKS = 3, 4       # failures / send-backs of one stage he is told about
 NUDGE_S = 1200                      # between the two reminders, and before he is told
+EARLY_S = 300                       # the first reminder goes out this long before a stage is due, so a later time is named in time
 SLIP_MIN = 30                       # an agent's own new time is worth a line from this much later
 SAID_CHARS, TASK_CHARS, RULES = 6000, 3500, 12
 QUOTE_MIN = 4                       # characters of his a finding must quote; one common word grounds nothing
@@ -447,25 +448,31 @@ def frozen(d, job, now) -> float:
 
 
 def chase(d, k, c, now) -> list:
-    """A stage past its time: two reminders to the agent, then one line to him; an agent's own later time, one line."""
+    """A stage about to pass its time: two reminders to the agent, then one line to him; an agent's own later time, one
+ line. Neither is said of a stage he has already (promises.has)."""
     cp, job = d.checkpoint, d.read_job(c["job"])
     title = lambda: brief_title(d, job)             # noqa: E731
     out, moved = [], c.get("moved")
-    if moved:
-        cp.edit(lambda x: x["cards"][k].pop("moved", None))
-        if moved["min"] >= SLIP_MIN:
-            out.append((job.get("origin"), i18n.t("server.looks.moved", title=title(), stage=cp.name(moved["stage"]), at=clock(moved["to"]), min=moved["min"], why=moved["why"])))
+    if moved:                                       # the time it stood frozen before the new time was named is no lateness, and is used up by it
+        stood = frozen(d, job, now)
+        mins = int((moved["to"] - moved.get("was", moved["to"] - moved["min"] * 60) - max(0.0, stood - c.get("frozen", 0.0))) // 60)
+        cp.edit(lambda x: (x["cards"][k].pop("moved", None), x["cards"][k].update(frozen=stood)))
+        c = dict(c, frozen=stood)
+        if mins >= SLIP_MIN and not cp.passed(k, moved["stage"]) and not promises.has(d, job, moved["stage"]):
+            out.append((job.get("origin"), i18n.t("server.looks.moved", title=title(), stage=cp.name(moved["stage"]), at=clock(moved["to"]), min=mins, why=moved["why"])))
     if job["status"] != "running" or job.get("paused"):
         return out
-    over, asked = cp.late(k, c, frozen(d, job, now), now), c.get("asked") or 0
+    asked = c.get("asked") or 0
+    ahead = 0 if asked else EARLY_S
+    over = cp.late(k, c, frozen(d, job, now), now + ahead)
     if over <= asked * NUDGE_S or asked > 2:
         return out
     s = cp.stage_now(k)
-    at = clock(now - over)
+    at = clock(now + ahead - over)
     cp.edit(lambda x: x["cards"][k].update(asked=asked + 1))
     if asked < 2:
         d.follow(job["id"], i18n.t("prompts.looks.late", stage=cp.name(s), step=s, at=at, tool=cp.tool()))
-    elif not promises.covers(d, job):
+    elif not promises.covers(d, job) and not promises.has(d, job, s):
         out.append((job.get("origin"), i18n.t("server.looks.silent", title=title(), stage=cp.name(s), at=at)))
     return out
 

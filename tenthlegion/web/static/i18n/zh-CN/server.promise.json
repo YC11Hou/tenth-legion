@@ -41,5 +41,6 @@
   "server.promise.why_other": "{why}；现成的 {files} 是别件事的，不拿来顶",
   "server.promise.why_bound": "{project} 的 agent 正在做这件事（{id}），还没交到",
   "server.promise.more": "📦 {what}又放进来新的成品，补发在这里，以这份为准。",
-  "server.promise.why_unmade": "{at} 交回时写明这一步没做出成品；{why}"
+  "server.promise.why_unmade": "{at} 交回时写明这一步没做出成品；{why}",
+  "server.promise.checking": "⏱️ {what}：{at} 的回报像是说已经好了，我正在核对是不是约好的这一件，核对完告诉你。"
 }

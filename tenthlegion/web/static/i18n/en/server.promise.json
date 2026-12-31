@@ -41,5 +41,6 @@
   "server.promise.why_other": "{why}; {files} belongs to another piece and is not sent in its place",
   "server.promise.why_bound": "the {project} agent is on it ({id}) and has not delivered yet",
   "server.promise.more": "📦 Newer pieces of {what} came in after; here they are, these are the ones to go by.",
-  "server.promise.why_unmade": "the work came back at {at} saying it had not made the piece; {why}"
+  "server.promise.why_unmade": "the work came back at {at} saying it had not made the piece; {why}",
+  "server.promise.checking": "⏱️ {what}: the report of {at} seems to say it is done; I am checking that it is the very thing promised and tell you once I know."
 }
