@@ -101,6 +101,7 @@
   "server.dispatch.off": "off (下线，不常驻)",
   "server.dispatch.on": "on (上线常驻)",
   "server.dispatch.pace_nudge": "🧭 盯：提醒并行开 Opus 子 agent",
+  "server.dispatch.browser_ask": "（资源调度：请它收拾自己的浏览器）",
   "server.dispatch.paren_close": "）",
   "server.dispatch.pending_lost": "⚠️ [{project}] 挂起的收尾「{step}」接不回原会话（{e}），等你决定",
   "server.dispatch.rename_doc": "  {file}（{n} 处，第 {join} 行）",

@@ -311,19 +311,21 @@ def night_wait() -> str:
 def admit(key, others, snap=None, waited=COOL_SEC):
     """True if one more benchmark (KEY) may start beside OTHERS ((started, need) of the running ones): never past the
  governor's load line (a lone one after WAITED COOL_SEC), under MACHINE_FLOOR whatever the memory, else only while the governor judges there is room for KEY's memory, counting the memory the
- ones started in the last RAMP_SEC have yet to take."""
+ ones started in the last RAMP_SEC have yet to take. The same for the line of the whole Mac: five groups
+ of the night began at once under it, ours went from 5.5 to 11.7 GB in a minute and the guard ended the pass."""
     if len(others) >= machine_cap():
         return False
     snap = dict(snap or snapshot())
     if governor.over(dict(snap, level=1, paging=0.0)) and (others or waited < COOL_SEC):      # CPU only: memory is judged below
         return False
-    if past_total(snap) and len(others) >= (MACHINE_FLOOR if behind() else 1):
+    coming = sum(n for t, n in others if time.time() - t < RAMP_SEC)
+    if past_total(dict(snap, asked=(snap.get("asked") or 0) + (coming + need(key) if others and snap.get("asked") else 0))) and len(others) >= (MACHINE_FLOOR if behind() else 1):
         return False
     if len(others) < min(MACHINE_FLOOR, machine_cap()):
         return True
     if heavylock.busy(snap):          # load per core past LOAD_HIGH too, not only memory
         return False
-    snap["avail"] -= sum(n for t, n in others if time.time() - t < RAMP_SEC)
+    snap["avail"] -= coming
     return governor.judge(snap, need(key))[0] == "room"
 
 
@@ -606,7 +608,44 @@ def save_cost(key, secs, cpu, procs, peak):
             print(f"run: cost of {BENCH[key].name} not recorded ({e})", flush=True)
 
 
-def call(cmd, peak=None, cost=None, **kw):
+HUNG, HUNG_SEC, HUNG_CPU = -999, 600, 1.0   # call's word for it; no line written and under this much CPU for so long
+
+
+def used(pgid):
+    """CPU seconds so far of the processes in group PGID and of those that left it (LIVE)."""
+    kin, total = LIVE.get(pgid) or {}, 0.0
+    for line in subprocess.run(["ps", "-axo", "pid=,pgid=,time="], capture_output=True, text=True).stdout.splitlines():
+        pid, group, spent = line.split(None, 2)
+        if int(group) == pgid or int(pid) in kin:
+            m, sec = spent.strip().rsplit(":", 1)        # macOS: minutes:seconds, the minutes go on past 60
+            total += int(m) * 60 + float(sec)
+    return total
+
+
+class Still:
+    """Whether a benchmark that writes to OUT stands still: looked at every EVERY seconds; time in which this run itself
+ was stopped does not count."""
+    EVERY = 60
+
+    def __init__(self, out):
+        self.out, self.seen = out, None
+        self.at = self.since = self.due = time.time()
+
+    def hung(self, pgid):
+        now = time.time()
+        gap, self.at = now - self.at, now
+        if gap > 5:                                  # call asks ten times a second: we were paused, or the Mac slept
+            self.since += gap
+        if now < self.due:
+            return False
+        self.due = now + self.EVERY
+        size, cpu = os.fstat(self.out.fileno()).st_size, used(pgid)
+        if self.seen is None or size != self.seen[0] or abs(cpu - self.seen[1]) >= HUNG_CPU:
+            self.seen, self.since = (size, cpu), now
+        return now - self.since >= HUNG_SEC
+
+
+def call(cmd, peak=None, cost=None, still=None, **kw):
     """subprocess.call in a new process group that is swept when the benchmark ends; PEAK (a one-item list) gets the
  group's highest resident memory, sampled every 2 s; COST (a dict) gets the tree's CPU seconds (wait4 rusage:
  the child and every descendant reaped below it) and the largest process count seen."""
@@ -622,6 +661,8 @@ def call(cmd, peak=None, cost=None, **kw):
                 if cost is not None:
                     cost.update(cpu=ru.ru_utime + ru.ru_stime, procs=procs[0], wall=time.time() - start)
                 return p.returncode
+            if still and still.hung(p.pid):
+                return HUNG                          # no cost kept: it measures the wait, not the benchmark
             time.sleep(0.1)
             if time.time() >= due:
                 step = min(2, step * 2)
@@ -712,8 +753,15 @@ def _run_one(key, args, log, d, t0):
         with open(log, "a") as out:                  # "a": keeps the wait notes written before it started
             out.write(f"\n######## {d.name}\n")
             out.flush()
-            rc = call(qos(key, [sys.executable, str(d / "run.py")] + args), peak, cost, cwd=str(ROOT), env=bench_env(key),
-                      stdout=out, stderr=subprocess.STDOUT)
+            for again in (True, False):
+                rc = call(qos(key, [sys.executable, str(d / "run.py")] + args), peak, cost, None if key in XCODE else Still(out), cwd=str(ROOT), env=bench_env(key),
+                          stdout=out, stderr=subprocess.STDOUT)
+                if rc != HUNG:
+                    break
+                note = f"run: {time.strftime('%H:%M:%S')} {d.name} stood still for {HUNG_SEC // 60} min (nothing written, no CPU): ended" + (", run once more" if again else "")
+                print(note, flush=True)
+                out.write(note + "\n")
+                out.flush()
             out.write(f"cost {d.name}: wall {cost.get('wall', 0):.1f}s (queue excluded), cpu {cost.get('cpu', 0):.1f}s, peak {cost.get('procs', 0)} processes, "
                       f"peak {peak[0] / 2**20:.0f} MB\n")
     if peak[0] and not args:

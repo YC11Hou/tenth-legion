@@ -68,6 +68,9 @@ LATE_S = 1800                   # and a pass still running this long after its w
 END_S = 10                      # a pass told to end sweeps its own benchmarks within this, else it is killed
 WAITED_S = 60                   # a job in the line this long ends a pass that runs
 NATIVE_WAIT_S = 10 * 60          # the night begins with them alone: this long is waited for their room, then the others go (12/28: 0.05 GB short)
+NATIVE_WAITED_S = 5 * 60        # beside the simulators alone a job counts as waiting only this late: their own start holds it for up to 130 s 
+CALM_LOAD, CALM_S = 0.3, 5 * 60    # x cores: their start adds 1.25 (4.1 -> 16.7 on ten), the red line is 1.6; so long is waited for that, no longer
+STOOD_S = 10 * 60               # a job of his that got no room this long with no test of ours running is not waiting for ours 
 NATIVE_LEFT_S = 45 * 60         # a re-run with the simulators (33) starts only this long before the window ends: never into his morning
 
 
@@ -85,6 +88,7 @@ class Nightly(threading.Thread):
         self.conf = {**DEFAULTS, **(cfg.get("nightly_tests") or {})}
         self.alone = bool(os.environ.get("TENTHLEGION_NO_SETTINGS"))      # a test: never held by the live line of jobs
         self.born = 0.0 if self.alone else time.time()
+        self.beside, self.told = [], ""
 
     def run(self):
         while True:
@@ -125,10 +129,15 @@ class Nightly(threading.Thread):
         if name != "night" or not native or len(native) == len(keys):
             return keys, ""
         hold = self.native_hold()
-        if not hold:
-            return native, ""
         opened = now.replace(hour=int(start[:2]), minute=int(start[3:]), second=0, microsecond=0)
+        if not hold:
+            load = self.load()
+            return ([], f"load {load:.1f} settles first") if load > CALM_LOAD and (now - opened).total_seconds() < CALM_S else (native, "")
         return [] if (now - opened).total_seconds() < NATIVE_WAIT_S else [k for k in keys if k not in NATIVE], hold
+
+    def load(self):
+        """Load of the last minute per core."""
+        return 0.0 if self.alone else os.getloadavg()[0] / (os.cpu_count() or 1)
 
     def room(self):
         return batchguard.may_start("nightly", 3 * 3600)[0]
@@ -150,9 +159,12 @@ class Nightly(threading.Thread):
             log.exception("nightly tests: the line of jobs could not be read")
             return None, 1
 
-    def yields(self, name, running=False):
+    def yields(self, name, run=None):
         """Why pass NAME makes way for dispatched work, '' when it need not: by day for any job in the line and for a
- memory warning, at night only for one the user handed over himself; always in his test or interview."""
+ memory warning, at night only for one the user handed over himself; always in his test or interview. RUN is the one
+ that runs, None before a start. A job that stood STOOD_S while none of ours ran is short of something else: the
+ night goes on beside exactly those (`beside`), any other still ends it."""
+        running = run is not None
         if batchguard.in_exam(time.time()):
             return "his test or interview"
         if not running and time.time() - self.born < SETTLE_S:
@@ -161,10 +173,24 @@ class Nightly(threading.Thread):
         if jobs is None:
             return "" if running else "the line of jobs cannot be read"
         now = time.time()
-        jobs = [j for j in jobs if (name == "day" or j["his"]) and (not running or now - ((j.get("paused") or {}).get("since_ts") or now) >= WAITED_S)]
+        waited = lambda j: now - ((j.get("paused") or {}).get("since_ts") or now)      # noqa: E731
+        late = NATIVE_WAITED_S if running and set(run.get("keys") or ["?"]) <= NATIVE else WAITED_S
+        jobs = [j for j in jobs if (name == "day" or j["his"]) and (not running or waited(j) >= late and j["id"] not in (run.get("beside") or []))]
+        if not running:
+            self.beside = [j["id"] for j in jobs] if name == "night" and all(waited(j) >= STOOD_S for j in jobs) else []
+            jobs = [] if self.beside else jobs
         if jobs:
             return f"{len(jobs)} job(s) wait for room, first {jobs[0]['id']}"
         return "memory pressure warning" if name == "day" and level >= 2 else ""
+
+    def free(self, name):
+        """Pass NAME may start now; what holds it is logged once per reason (12/31: three hours of silence)."""
+        why = "" if self.room() else "the guard gives no room"
+        why = why or self.yields(name)
+        if why != self.told:
+            log.info("nightly tests %s: %s", name, f"held: {why}" if why else "no longer held")
+            self.told = why
+        return not why
 
     def stuck(self, run, now, end) -> str:
         """Why RUN ends without waiting further: every benchmark of it silent for SILENT_S, or its window (until END) over for LATE_S."""
@@ -214,10 +240,12 @@ class Nightly(threading.Thread):
             st = self.follow(st, now, state, end, window, keys)
             today = now.strftime("%Y-%m-%d")
             if window and keys and st.get("date") != today \
-                    and (st.get("finished") or not st.get("pid")) and self.room() and not self.yields(name):
+                    and (st.get("finished") or not st.get("pid")) and self.free(name):
                 go, hold = self.order(name, keys, now, start)
                 if go:
                     st = self.start_run(name, go, today, now)
+                    if self.beside:
+                        st["beside"] = self.beside
                     if len(go) < len(keys):
                         st["missing"] = keys
                     if hold:
@@ -236,7 +264,7 @@ class Nightly(threading.Thread):
         if st.get("pid") and not st.get("finished") and not run.get("closed"):
             path = WORKSPACE / run["log"]
             if run.get("keys") and alive(run["pid"]):
-                gave = self.yields(st.get("pass", "night"), running=True)
+                gave = self.yields(st.get("pass", "night"), run=run)
                 why = gave or self.stuck(run, now, end)
                 if not why:
                     return st
@@ -275,8 +303,8 @@ class Nightly(threading.Thread):
                 left = run.get("keys") and not set(run["keys"]) & set(missing)       # all it was started with is done: the others' turn, no second try
                 st["planned"] = bool(left)
                 st["retry_at"] = now.timestamp() + (0 if left else 300)     # a group just deferred (he is at the Mac) is not tried again at once
-            if st.get("planned") and missing:
-                run["search"] = True             # half an hour a look for the simulators: not before the others had their turn
+            if missing:                          # it takes the one test run's place: after the last group, not between two (9.5 min)
+                run["search"] = True
             else:
                 self.search(state, run, text, now, end)
         if st.get("closed") and not st.get("finished"):
@@ -285,7 +313,7 @@ class Nightly(threading.Thread):
             if left < NATIVE_LEFT_S:             # too late for the simulators only (49 other groups were given up with them)
                 pending = [k for k in pending if k not in NATIVE]
             if pending and window and st["date"] == now.date().isoformat() and len([r for r in st.get("retries", []) if not r.get("deferred") and not r.get("planned")]) < RETRIES:
-                if now.timestamp() >= st["retry_at"] and self.room() and not self.yields(st["pass"]):
+                if now.timestamp() >= st["retry_at"] and self.free(st["pass"]):
                     hold = self.native_hold() if NATIVE & set(pending) else ""
                     if hold:                     # no room for the simulators yet: never burn a retry on a sure deferral
                         if not st.get("held"):
@@ -296,6 +324,9 @@ class Nightly(threading.Thread):
                             state[st["pass"]] = st
                             write_json(STATE_FILE, state)
                             return st
+                    elif st["pass"] == "night" and NATIVE & set(pending) and not set(pending) <= NATIVE:      # alone, as the night begins; ended twice, last
+                        first = sum(set(r.get("keys") or ["?"]) <= NATIVE for r in attempts) < 2
+                        pending = [k for k in pending if (k in NATIVE) == first]
                     try:
                         retry = self.start_run(st["pass"], pending, st["date"], now)
                     except OSError:
@@ -303,6 +334,8 @@ class Nightly(threading.Thread):
                         log.exception("nightly retry could not start: %s", pending)
                         return st
                     retry["keys"] = pending
+                    if self.beside:
+                        retry["beside"] = self.beside
                     if st.pop("planned", False):
                         retry["planned"] = True
                     if not hold:

@@ -228,6 +228,9 @@ IDLE_ROOM = float(os.environ.get("DISPATCH_IDLE_ROOM") or 30)  # % CPU idle: ove
 IDLE_FREE = float(os.environ.get("DISPATCH_IDLE_FREE") or 40)   # % CPU idle: from here load1 up to LOAD_MAX is an echo (4.6 threads at work, a page answered in 34 ms)
 IDLE_BATCH = float(os.environ.get("DISPATCH_IDLE_BATCH") or 20)   # % CPU idle: a test unit (seconds, niced) starts only above this
 ACT_GAP_SEC = float(os.environ.get("DISPATCH_GOV_GAP") or 45)
+WAY_END_SEC = 12.0           # frozen for a start of his, memory still short and nothing else to freeze: ended this long after, not ACT_GAP_SEC
+WAY_NEXT_SEC = 4.0           # one ended for it: its place and memory are back, so the next round may take the next (6ba8)
+SOON_SEC, SOON_FOR = 5.0, 120.0   # rounds this close together while a start of his has stood less than SOON_FOR
 MIN_PAUSE_SEC = float(os.environ.get("DISPATCH_GOV_MIN_PAUSE") or 120)
 HOLD_MAX_SEC = float(os.environ.get("DISPATCH_GOV_HOLD_MAX") or 600)   # the user's held start never waits longer
 PARK_AFTER_SEC = float(os.environ.get("DISPATCH_GOV_PARK") or 600)   # frozen this long: end its session
@@ -268,6 +271,8 @@ OPEN_MIN = 2                 # places left however much his apps ask for (12/24-
 OPEN_MAX = int(os.environ.get("DISPATCH_OPEN_MAX") or 0)    # agents open at once, 0 = OPEN_FRAC of RAM / START_NEED (16 GB: 5)
 WAIT_SETTLE_SEC, WAIT_CPU = 60, 5.0   # an ended turn this old whose tree uses less % CPU than this only waits
 BUSY_CPU = 30.0              # % CPU of a tree that is worth freezing when only the CPU is short
+BROWSER_ASK_SEC, BROWSER_ASKS = 600, 3   # a job is asked to tidy its own grown browser this far apart, this often at most
+SPEECH_KEEP_SEC = 120.0      # a stopped transcription that had run this long is not ended for a start: it would begin anew
 HOG_FRAC = 0.125             # of RAM: a tree this big loses its pin while memory is short (16 GB: 2 GB)
 PAUSE_LOG = 10
 RETELL_SEC = 60               # how often a held start's reason is judged again
@@ -642,7 +647,7 @@ def strays(job_id, table) -> list:
     kids = {}
     for p, (pp, _, _) in table.items():
         kids.setdefault(pp, []).append(p)
-    own = lambda p: (tags.get(p, job_id) == job_id and "dispatch/dispatch.py" not in heads.get(p, "") and "dispatch/ownwatch.py" not in heads.get(p, "")
+    own = lambda p: (tags.get(p, job_id) == job_id and "dispatch/dispatch.py" not in heads.get(p, "") and not re.search(r"dispatch/own(?:watch|heir)\.py", heads.get(p, ""))
                      and not heads.get(p, "").startswith(SHARED))
     out, seen = [], set()
     todo = [p for p, t in tags.items() if t == job_id and own(p) and p in table]
@@ -1478,6 +1483,24 @@ def idle_browsers(table, jobs, now, cmds=None, urls=None) -> list:
     return out
 
 
+def big_browsers(table, jobs, now, cmds=None) -> list:
+    """[(job, what to note on it)]: a job at work whose own automation browser grew to HOG_FRAC of RAM while something of his waits
+ (jobhunt 1's read 7.8 GB back, 40 bursts, the guard named it and nobody could act). Only the job knows
+ which tab is done with and which form is half filled, so it is asked (supervise.browser) and nothing here closes a page."""
+    tags, by_id, most = getattr(table, "tags", {}) or {}, {j["id"]: j for j in jobs}, HOG_FRAC * (int(_sysctl("hw.memsize", "0") or 0) or 16 * GB)
+    out = []
+    for p in getattr(table, "browsers", ()):
+        j = by_id.get(tags.get(p))
+        if not j or j["status"] != "running" or paused(j) or not any(his(x) and waiting(x) and x["id"] != j["id"] for x in jobs):
+            continue
+        was, held = j.get("browser_ask") or {}, sum(mem_of(q, table) for q in tree(p, table))
+        if held < most or was.get("n", 0) >= BROWSER_ASKS or now - was.get("at", 0) < BROWSER_ASK_SEC:
+            continue
+        name = browser_name((cmds or {}).get(p) or commands([p]).get(p))
+        out.append((j, {"at": now, "n": was.get("n", 0) + 1, "mb": held >> 20, "name": name, "told": None}))
+    return out
+
+
 KEEP_BROWSERS = {"social-chrome", "jobhunt-comms", "ledger"}     # shared by every project (mcps browser/registry.py SHARED)
 MCPS_BROWSER = Path(os.environ.get("MCPS_BROWSER_DIR") or Path.home() / "Desktop/Projects/mcps/browser")
 
@@ -1780,6 +1803,39 @@ def older(job, jobs, table, now=None) -> list:
     return ([j for j in can if lower(j)] or [j for j in can if his(j) and not spot(j) and not lately(j, now)])[:1]
 
 
+def spoke_long(job, table, now) -> bool:
+    """A transcription stopped inside JOB had run SPEECH_KEEP_SEC before it was stopped."""
+    from core import batchguard
+    cmds = commands(footprint(job["claude_pid"], table, job["id"])["pids"])
+    pids = [str(p) for p, cmd in cmds.items() if batchguard.speaks(cmd, lambda p=p: batchguard.folder(p))]
+    if not pids:
+        return False
+    try:
+        out = subprocess.run(["ps", "-o", "etime=", "-p", ",".join(pids)], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return max(map(_secs, out.split()), default=0) - (now - job["paused"].get("since_ts", now)) >= SPEECH_KEEP_SEC
+
+
+def idle_held(job, jobs, table, short, now=None) -> list:
+    """The frozen agent to end for JOB, a start of his SHORT bytes away: it does no work and its memory alone is enough. A lower
+ one, else one of his own long at work that holds HOG_FRAC of RAM: no session of his ends for less (53aa, frozen with 4.4 GB, was named to 98b5 as
+ the one to make way and never ended: only a want of a place ended it, not a want of memory). A browser outside its session
+ stays open and is not counted; one that would close with the session keeps it: a form may be half filled."""
+    now = time.time() if now is None else now
+    if not fresh(job, now):
+        return []
+    windows, hog = set(getattr(table, "browsers", ())), HOG_FRAC * (int(_sysctl("hw.memsize", "0") or 0) or 16 * GB)
+
+    def gives(j):
+        own = tree(j["claude_pid"], table)
+        return 0 if windows & set(own) else sum(mem_of(p, table) for p in own)
+    can = [j for j in movable(jobs, table, now) if j["id"] != job["id"] and (j.get("paused") or {}).get("kind") == "run"
+           and not j["paused"].get("way") and now - j["paused"].get("since_ts", now) >= WAY_END_SEC
+           and (lower(j) or his(j) and not spot(j) and not lately(j, now)) and gives(j) >= (short if lower(j) else max(short, hog))]
+    return next(([j] for j in can if not spoke_long(j, table, now)), [])
+
+
 def just_ended(jobs, now=None) -> bool:
     """One was ended for its memory less than ENDED_WAIT_SEC ago: while the shortage lasts nobody comes in at once, a start
  alone takes 500 MB back (app-store-account 1 ended and started again four times in two minutes)."""
@@ -1809,14 +1865,22 @@ def cooling(job, jobs, now=None) -> bool:
     return bool(crunch()) and just_ended([j for j in jobs if (j.get("paused") or {}).get("way") != job["id"]], now)
 
 
-def over_share(jobs, table, total=None) -> bool:
+def shared(jobs, table) -> int:
+    """Bytes the open agents hold together, each with what it started (its browser too)."""
+    return sum(footprint(j["claude_pid"], table, j["id"])["rss"] for j in jobs if is_open(j, table) and j.get("claude_pid") in table)
+
+
+def over_share(jobs, table, total=None, job=None) -> bool:
     """He is at the Mac and one more agent would take all of ours past OPEN_FRAC of its RAM, counted as they really are: five
- places say nothing of an agent that grew to 1.3 GB. The first one always has its place."""
-    held = [j for j in jobs if is_open(j, table) and j.get("claude_pid") in table]
-    if not held or not at_mac():
+ places say nothing of an agent that grew to 1.3 GB. The first one always has its place, and so has JOB, a
+ start of his, while fewer than OPEN_MIN are at work and it does not stick (relieve would end the other one for it): memory
+ measured now decides then (his_fit; jobhunt 1's browser filled the share and e397 stood with room for it)."""
+    if job and fresh(job) and not crunch() and sum(1 for j in jobs if j["id"] != job["id"] and holds_place(j, table)) < OPEN_MIN:
+        return False
+    if not any(is_open(j, table) and j.get("claude_pid") in table for j in jobs) or not at_mac():
         return False
     total = total or int(_sysctl("hw.memsize", "0") or 0) or 16 * GB
-    return sum(footprint(j["claude_pid"], table, j["id"])["rss"] for j in held) + START_NEED > OPEN_FRAC * total
+    return shared(jobs, table) + START_NEED > OPEN_FRAC * total
 
 
 # services of ours that only grow, started again at once by launchd: {label: (command, MB)} (1578 MB after 4 days)
@@ -1972,9 +2036,10 @@ def full(job, jobs, table, total=None, more=0, snap=None) -> bool:
         return True
     if not his(job) and not at_hand(job) and not relief(job) and over_budget(jobs, table, snap, more, job["id"]):
         return True
-    if his(job) and not crunch() and not over_share(jobs, table, total):
+    share = over_share(jobs, table, total, job)
+    if his(job) and not crunch() and not share:
         return False
-    if over_share(jobs, table, total) or cooling(job, jobs):
+    if share or cooling(job, jobs):
         return True
     n = more + sum(1 for j in jobs if j["id"] != job["id"] and holds_place(j, table) and not (his(job) and paused(j) and lower(j)))
     return n >= open_cap(total) + (at_hand(job) or relief(job) or kept_one)
@@ -1989,13 +2054,18 @@ def budget_why(snap, n) -> str:
     return i18n.t("server.gov.over_budget", held=f"{held / GB:.1f}", own=f"{max(0, own) / GB:.1f}", n=n)
 
 
+def share_why(jobs, table, snap, n) -> str:
+    return i18n.t("server.gov.over_share", held=f"{shared(jobs, table) / GB:.1f}", need=f"{START_NEED / GB:.1f}",
+                  line=f"{OPEN_FRAC * snap['total'] / GB:.1f}", pct=round(OPEN_FRAC * 100), n=n)
+
+
 def lacks(job, jobs, snap, n, table) -> str:
     """What a start of his still lacks, in figures: the memory short of it with N others starting, and who holds the places."""
     short = reserve(snap) + HIS_NEED + n * START_NEED - snap["avail"]
     out = i18n.t("server.gov.lacks_mem", short=f"{short / GB:.1f}", need=f"{(short + snap['avail']) / GB:.1f}") if short > 0 else ""
     if cooling(job, jobs):
         return out + i18n.t("server.gov.lacks_calm", mins=round(ENDED_WAIT_SEC / 60))
-    way = place_for(job, jobs, table) or (older(job, jobs, table) if full(dict(job, paused={"kind": "start"}), jobs, table, snap=snap) else [])
+    way = (idle_held(job, jobs, table, short) if short > 0 else []) or place_for(job, jobs, table) or (older(job, jobs, table) if full(dict(job, paused={"kind": "start"}), jobs, table, snap=snap) else [])
     if way:
         return out + i18n.t("server.gov.lacks_way", label=_label(way[0]))
     held = [j for j in jobs if j["id"] != job["id"] and holds_place(j, table)]
@@ -2039,6 +2109,8 @@ def fits(d, job_id, measure=snapshot, table=None):
             return False, over_why(snap, ahead + 1) + miss + told("server.gov.over_total")
         if not his(me) and over_budget(jobs, tbl, snap, but=job_id):
             return False, budget_why(snap, ahead + 1) + miss + told("server.gov.over_budget")
+        if over_share(jobs, tbl, snap["total"], me):
+            return False, share_why(jobs, tbl, snap, ahead + 1) + miss + told("server.gov.over_share")
         return False, i18n.t("server.gov.open_full", cap=open_cap(), n=ahead + 1) + miss + told("server.gov.open_full")
     verdict, why = judge(snap, START_NEED)
     fits_in = his_fit(me, snap, n, jobs, tbl) if his(me) else judge(with_starts(snap, n + 1), 0)[0]
@@ -2053,7 +2125,8 @@ def fits(d, job_id, measure=snapshot, table=None):
     return False, i18n.t("server.gov.fits_line", n=ahead + 1, why=why) + told("server.gov.fits_line")
 
 
-WAIT_KEYS = ("server.gov.fits_urgent_tight", "server.gov.fits_line", "server.gov.open_full", "server.gov.over_total", "server.gov.over_budget")
+WAIT_KEYS = ("server.gov.fits_urgent_tight", "server.gov.fits_line", "server.gov.open_full", "server.gov.over_total", "server.gov.over_budget",
+             "server.gov.over_share")
 
 
 def waited(jobs, key, now=None) -> list:
@@ -2331,7 +2404,7 @@ def wait_admitted(d, job_id, poll=5.0, measure=snapshot, aside=None):
             pass
         elif manual(job):                            # such workers, 310 MB each, read every record again each 5 s)
             if not his_off(d, job) and (hold_over(job, _jobs(d)) or give_back(job, _jobs(d))):
-                if job["paused"].get("gate"):
+                if job["paused"].get("gate") or not enabled():      # off: what it made way for is over, no line to stand in
                     resume(d, job, i18n.t("server.governor.yield_over"))
                     return
                 to_auto(d, job_id)                   # into the line: several jobs may have waited for the same one
@@ -2937,7 +3010,7 @@ def decide(snap, jobs, table, now, last_action):
                 return out + [("release" if j["paused"]["kind"] == "start" else "resume", j,
                                turn(j, i18n.t("server.gov.fits_urgent")))], verdict, why
             due = [v for v in frozen if v["paused"].get("way") == j["id"] and v["paused"].get("bounced")
-                   and now - v["paused"].get("since_ts", now) < ACT_GAP_SEC]        # one ended for it just now: judged once that shows
+                   and now - v["paused"].get("since_ts", now) < WAY_NEXT_SEC]        # one ended for it just now: judged once that shows
             gone = place_for(j, jobs, table, now) if (shut(j) or crunch()) and not due and not cooling(j, jobs, now) else []
             if not gone and shut(j) and fits_in != "tight" and not due and not cooling(j, jobs, now):
                 gone = older(j, jobs, table, now)
@@ -2955,11 +3028,15 @@ def decide(snap, jobs, table, now, last_action):
             if his(j) and fits_in == "tight":
                 due = sum((v["paused"].get("rss_mb") or 0) << 20 for v in frozen if v["paused"].get("way") == j["id"]
                           and now - v["paused"].get("since_ts", now) < ACT_GAP_SEC)      # frozen for it just now: its pages are still ageing
+                idle = idle_held(j, jobs, table, -room, now) if room < 0 and not due else []
+                if idle:
+                    return out + [("park", dict(v, _way=j["id"]), i18n.t("server.gov.his_place", label=_label(j))) for v in idle], verdict, why
                 stop = step_back(jobs, table, None if room >= 0 else -room - due, now)
                 if stop and not vain(stop):
                     return out + [("pause", dict(v, _way=j["id"]), i18n.t("server.gov.his_place", label=_label(j))) for v in stop], verdict, why
+                more = step_back(jobs, table, -room, now) if room < 0 else []       # another could still be frozen: this one keeps its time
                 aged = [v for v in frozen if v["paused"].get("way") == j["id"] and v["paused"].get("kind") == "run" and not v.get("ask")
-                        and now - v["paused"].get("since_ts", now) >= ACT_GAP_SEC]
+                        and now - v["paused"].get("since_ts", now) >= (ACT_GAP_SEC if more and not vain(more) else WAY_END_SEC)]
                 if spot(j) and room < 0 and aged:    # stopped for it and still too little: only ending it gives memory back
                     return out + [("park", v, i18n.t("server.gov.his_place", label=_label(j))) for v in aged], verdict, why
             break                                    # the first urgent one waits for room; none slips past it
@@ -3030,6 +3107,11 @@ def park_all(d, jobs, why, table) -> list:
                                          mb=sum(j["paused"].get("rss_mb") or 0 for j in js))) for js in by.values()]
 
 
+def hurried(d, now=None) -> bool:
+    """A start of his that has just been held stood at the last round: the watcher looks again after SOON_SEC (core/ops.py)."""
+    return 0 < (read_state(d).get("soon") or 0) - (time.time() if now is None else now)
+
+
 def tick(d, measure=snapshot, table=None, now=None, dry=False) -> list:
     """One governor round (the dispatch watcher calls it every 15 s). Returns [(origin, chat line)]."""
     if not enabled():
@@ -3054,6 +3136,9 @@ def tick(d, measure=snapshot, table=None, now=None, dry=False) -> list:
         rows = _ps_rows()
         left_browsers(rows)
         left_sims(rows)
+        for j, ask in big_browsers(tbl, jobs, now, {p: r[2] for p, r in rows.items()}):
+            _mark(d, j["id"], browser_ask=ask)
+            print(f"governor: {j['id']} is asked to tidy its browser {ask['name']} ({ask['mb']} MB)", file=sys.stderr)
         if past_budget(snap):
             for name in close_browsers(idle_browsers(tbl, jobs, now, {p: r[2] for p, r in rows.items()})):
                 print(f"governor: past the budget, idle browser {name} is closed", file=sys.stderr)
@@ -3132,6 +3217,8 @@ def tick(d, measure=snapshot, table=None, now=None, dry=False) -> list:
         if act in ("pause", "resume", "release", "overdue"):
             st["last_action"] = now
     if not dry:
+        gone = {j["id"] for a, j, _ in actions if a in LET_GO}
+        st["soon"] = max((j["paused"].get("since_ts", 0) + SOON_FOR for j in jobs if fresh(j) and waiting(j) and j["id"] not in gone), default=0)
         # A release can precede the first notice. Never write the pre-release
         # pause back over the current job when marking a notice as delivered.
         for job in jobs:

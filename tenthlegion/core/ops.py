@@ -149,7 +149,27 @@ def dispatch_watcher(channels, stop_after=None):
             log.exception("strays round failed")
         if stop_after is not None:
             return
-        time.sleep(15)
+        between_rounds(channels, by_name)
+
+
+def between_rounds(channels, by_name, secs=dispatch.governor.TICK_SEC, sleep=None):
+    """The watcher's pause; while a start of his has just been held the governor alone looks again every SOON_SEC of it
+ (M0195). What cannot be read never ends the watcher: it pauses the usual time."""
+    left = secs
+    while left > 0:
+        try:
+            step = min(left, dispatch.governor.SOON_SEC) if dispatch.governor.hurried(dispatch) else left
+        except Exception:
+            log.exception("the governor's pace could not be read")
+            step = left
+        (sleep or time.sleep)(step)
+        left -= step
+        if left > 0:
+            try:
+                with dispatch.one_read():
+                    governor_tick(channels, by_name)
+            except Exception:
+                log.exception("dispatch governor failed")
 
 
 def end_strays():

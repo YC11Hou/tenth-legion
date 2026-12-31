@@ -309,6 +309,15 @@ def pace(job, tool, now) -> str:
     return (i18n.t("prompts.supervise.pace", v1=job.get('key') or '-', calls=p['calls'], int=int((now - p['since']) // 60)))
 
 
+def browser(job, now) -> str:
+    """The governor's request to JOB to tidy its own grown browser (governor.big_browsers), handed over once (in place), else ""."""
+    ask = job.get("browser_ask") or {}
+    if not ask or ask.get("told"):
+        return ""
+    ask["told"] = now
+    return i18n.t("prompts.supervise.browser", v1=job.get("key") or "-", name=ask.get("name") or "-", gb=f"{ask.get('mb', 0) / 1024:.1f}")
+
+
 def system_note(job) -> str:
     """The paragraph telling the agent it is supervised, and what it will be checked against."""
     crit = (job.get("supervise") or {}).get("criteria") or []

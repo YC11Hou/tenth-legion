@@ -1345,11 +1345,13 @@ def inbox_hook():
         items = inbox.take(job, "hook", now_iso()) if job["status"] in LIVE else []
         nudge = (supervise.pace(job, payload.get("tool_name"), time.time())          # the nudge names Opus subagents: Claude Code only
                  if job["status"] in LIVE and fans_out(job) and ai.runtime_of("dispatch", job.get("resume")) != "codex" else "")
+        tidy = supervise.browser(job, time.time()) if job["status"] in LIVE else ""
         write_job(job)              # pace keeps its tool-call counters on the record
-    if items or nudge:
-        text = "\n\n".join(x for x in (inbox.render(job, items) if items else "", nudge) if x)
+    if items or nudge or tidy:
+        text = "\n\n".join(x for x in (inbox.render(job, items) if items else "", nudge, tidy) if x)
         print(inbox.hook_output(text, "\n".join(x for x in (inbox.notice(items) if items else "",
-                                                             i18n.t("server.dispatch.pace_nudge") if nudge else "") if x)))
+                                                             i18n.t("server.dispatch.pace_nudge") if nudge else "",
+                                                             i18n.t("server.dispatch.browser_ask") if tidy else "") if x)))
 
 
 def fans_out(job) -> bool:

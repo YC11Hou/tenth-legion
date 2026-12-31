@@ -101,6 +101,7 @@
   "server.dispatch.off": "off (offline, not kept running)",
   "server.dispatch.on": "on (kept running)",
   "server.dispatch.pace_nudge": "🧭 Pace: reminded it to run Opus subagents in parallel",
+  "server.dispatch.browser_ask": "(resources: asked to tidy its own browser)",
   "server.dispatch.paren_close": ")",
   "server.dispatch.pending_lost": "⚠️ [{project}] the held step \"{step}\" could not be brought back into its session ({e}), waiting for your decision",
   "server.dispatch.rename_doc": "  {file} ({n} places, lines {join})",
