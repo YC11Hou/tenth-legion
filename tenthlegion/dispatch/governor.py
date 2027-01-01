@@ -2826,6 +2826,28 @@ def requota(d, jobs) -> list:
     return [(o, i18n.t("server.gov.quota_line", left=left, at=at, labels=i18n.t("server.liveness.sep").join(ls))) for o, ls in out.values()]
 
 
+_judged = set()                 # the session pauses rejudge has looked at, once per service run
+
+
+def rejudge(d, jobs) -> list:
+    """A parked job that waits because one of its commands was taken for another user's session, or a lock of this one, is judged
+ again once those rules have changed (sessionguard.cleared): no longer meant, it waits for room like any other. The ids."""
+    import sessionguard
+    out = []
+    for j in jobs:
+        p = j.get("paused") or {}
+        key = (j["id"], p.get("since_ts"))
+        if j["status"] not in ("queued", "running") or not p.get("session") or p.get("kind") != "park" or key in _judged or his_off(d, j):
+            continue
+        _judged.add(key)
+        if sessionguard.cleared(j):
+            rec = {k: v for k, v in p.items() if k not in ("manual", "for", "hand", "gate", "session", "calls", "rules")}
+            _mark(d, j["id"], paused=dict(rec, why=i18n.t("server.gov.rejudged")))
+            print(f"governor: {j['id']} judged again by the present rules: its command reaches nobody's session, it goes on once there is room", file=sys.stderr)
+            out.append(j["id"])
+    return out
+
+
 def heavy_holder() -> str:
     """Job id holding the Mac-wide simulator / xcodebuild lock (heavylock.py), or ""."""
     return heavy_line()[0]
@@ -3154,6 +3176,8 @@ def tick(d, measure=snapshot, table=None, now=None, dry=False) -> list:
     told = [] if dry else requota(d, jobs)
     if told:
         lines, jobs = lines + told, mark_hot(d, _jobs(d), now, dry=True)
+    if not dry and rejudge(d, jobs):
+        jobs = mark_hot(d, _jobs(d), now, dry=True)
     jobs = speaking([dict(j, _off=True) if manual(j) and his_off(d, j) else j for j in jobs], tbl)
     actions, verdict, why = plan(snap, jobs, tbl, now, st.get("last_action", 0))
     due = [j for a, j, _ in actions if a == "park" and not dry and not finishing(j, tbl, now)]

@@ -40,6 +40,7 @@ CHUNK_MIN, CHUNK_MAX, PIECE_S = 8 * 1024, 72 * 1024, 0.1    # with a window a pi
 SSE_LINE_CAP = 4 * 1024 * 1024 # one event of the page's stream; the agent panel's alone passes 128 KB on a busy day
 WINDOW, WINDOW_MIN, WINDOW_MAX = 96 * 1024, 24 * 1024, 1024 * 1024    # response bytes on their way to a device that reports `got` (PROTOCOL.md 5.2)
 WINDOW_BG = 384 * 1024                         # the most a file fetched ahead (`bg`) may have on its way
+WINDOW_BESIDE = 24 * 1024                      # the same for the sharp first page that comes beside a file he waits for
 QUEUE_S = 0.25                                 # how long a chat message may wait behind a file, beyond the path's own round trip
 FILL_S = 0.1                                   # pieces later and later for this long: a queue, the link is full
 CLEAR_S = 0.2                                 # a piece this close to the shortest trip met no queue: the window may open further
@@ -705,6 +706,13 @@ class Base:
         self.inflight[key] = task
         task.add_done_callback(lambda _t: self.inflight.pop(key, None) if self.inflight.get(key) is _t else None)
 
+    def window_of(self, dev: str, path: str, p: dict) -> Window:
+        """A picture of a first page is over before it met a queue: what its window grew to says nothing of the link, so the
+ file after it starts as if there had been none, and a chat message beside the two waits no longer (1/1: 3.0 s, not 1.3)."""
+        known, query = self.paths.setdefault(dev, {}), path.partition("?")[2].split("&")
+        beside = WINDOW_BESIDE if "first=1" in query else None
+        return Window(dict(known) if any(q.startswith("first=") for q in query) else known, WINDOW_BG if p.get("bg") else beside, raw=bool(p.get("raw")))
+
     async def forward(self, dev: str, d: dict, p: dict, body):
         rid, path = p.get("id"), str(p.get("path") or "/")
         if not path.startswith("/") or path.startswith("//"):
@@ -715,7 +723,7 @@ class Base:
         headers["Accept-Encoding"] = "identity"     # else the page packs it, aiohttp unpacks it and the phone gets it whole
         cookies = {"jv_session": d.get("session") or ""}
         # one line per file a phone opens and per write it sends (a chat post whose answer never reached the phone)
-        window = self.windows[(dev, rid)] = Window(self.paths.setdefault(dev, {}), WINDOW_BG if p.get("bg") else None, raw=bool(p.get("raw"))) if p.get("ack") else None
+        window = self.windows[(dev, rid)] = self.window_of(dev, path, p) if p.get("ack") else None
         seen = FileLog(dev, path, self.out, ("ahead" if p.get("bg") else "tapped") if p.get("raw") else "") if path.startswith("/api/media/") or str(p.get("method") or "GET").upper() != "GET" else None
         try:
             async with self.http.request(str(p.get("method") or "GET").upper(), self.local + path, data=body,

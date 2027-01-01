@@ -10,6 +10,7 @@ final class FakeMac: LinkSender, @unchecked Sendable {
     var cutAfter: Int?          // the link breaks after so many body bytes, once
     var hold = false            // nothing of the body comes
     var noEnd = false           // every byte comes, the end does not
+    var late: (path: String, secs: Double)?     // the answer of one path takes so long
     weak var mux: RequestMux?
     private(set) var lastID = 0
     private let lock = NSLock()
@@ -21,6 +22,7 @@ final class FakeMac: LinkSender, @unchecked Sendable {
     func send(_ op: [String: Any]) async throws {
         guard op["op"] as? String == "req", let id = op["id"] as? Int, let path = op["path"] as? String else { return }
         lock.withLock { reqs.append(op) }
+        if let l = late, l.path == path { try await Task.sleep(nanoseconds: UInt64(l.secs * 1e9)) }
         let heads = op["headers"] as? [String: String] ?? [:]
         guard let body = files[path] else { mux?.handle(["op": "res", "id": id, "status": 404, "headers": [:]]); mux?.handle(["op": "end", "id": id]); return }
         let tag = etag[path] ?? "\"1\""
@@ -347,6 +349,20 @@ final class FileTests: XCTestCase {
         await until("whole") { ready(f, one.path) != nil }
         XCTAssertEqual(paths, [one.quick, one.path, one.sharp])
         XCTAssertEqual(try f.picture(one.path).map { try Data(contentsOf: $0) }, Self.body(800, 1), "the sharp one is the one shown")
+    }
+
+    /// A weak link: the quick picture is whole before the file's head tells its size (2027-01-01: 74 KB more before a 200 KB file, 3 s).
+    func testTheSharpPictureWaitsForTheFilesSize() async throws {
+        for (size, sharp) in [(5000, false), (900_000, true)] {
+            let f = fetcher(), one = withPictures(size, UInt8(size % 251)), before = paths.count
+            mac.late = (one.path, 0.15)
+            f.open(one.path, name: "a.pdf")
+            await until("quick") { f.store.file(one.quick) != nil }
+            XCTAssertEqual(f.store.total(one.path), 0)
+            await until("whole") { ready(f, one.path) != nil }
+            if sharp { await until("sharp") { f.store.file(one.sharp) != nil } }
+            XCTAssertEqual(Array(paths.dropFirst(before)), [one.quick, one.path] + (sharp ? [one.sharp] : []))
+        }
     }
 
     func testPicturesComeBeforeAnyFileAheadAndOpenWithoutTheLink() async throws {

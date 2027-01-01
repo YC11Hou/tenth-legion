@@ -605,7 +605,7 @@ def another_session(jid, cmd, cwd, poll=POLL) -> bool:
         return False
     import dispatch as d
     import governor
-    mine = None
+    mine, call = None, {"cmd": cmd, "cwd": cwd}
     while True:
         job, exam = d.read_job(jid), examtime.silence()
         if job["status"] not in d.LIVE:
@@ -622,8 +622,10 @@ def another_session(jid, cmd, cwd, poll=POLL) -> bool:
                 governor.resume(d, job, i18n.t("server.frontgate.open_resume"))
             return True
         if not p:
-            mine = dict(gate_record(i18n.t("server.frontgate.other_session"), why), session=True)
+            mine = dict(gate_record(i18n.t("server.frontgate.other_session"), why), session=True, rules=sessionguard.RULES, calls=[call])
             governor._mark(d, jid, paused=mine)
+        elif p.get("session") and p.get("calls") and call not in p["calls"]:      # a second one beside it
+            governor._mark(d, jid, paused=dict(p, calls=[*p["calls"], call]))
         time.sleep(poll)
 
 

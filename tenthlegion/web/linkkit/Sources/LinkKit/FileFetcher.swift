@@ -233,6 +233,7 @@ public final class FileFetcher {
                         opened = true
                         got = at
                         total = store.total(path)
+                        if job.lane == .file, job.tapped, let quick = ShelfStore.picture(of: path, "2"), store.file(quick) != nil { sharpen(quick); next() }
                     }
                     if job.lane == .picture { running[.picture]?.headed = true; next() }
                 case .data(let data) where opened:
@@ -252,10 +253,11 @@ public final class FileFetcher {
         next()
     }
 
-    /// He looks at the quick picture and much of the file is still to come: the sharp one, beside it.
+    /// He looks at the quick picture and much of the file is still to come: the sharp one, beside it. Asked when the picture is
+    /// here and again at the file's head: before that its size is not known, and a small file would only wait for the picture.
     private func sharpen(_ quick: String) {
         guard let file = ShelfStore.file(ofPicture: quick), let sharp = ShelfStore.picture(of: file, "1"), sharp != quick, store.file(sharp) == nil,
-              queue.contains(where: { $0.path == file && $0.tapped }), store.meta(file).map({ $0.total == 0 || $0.total - store.partial(file) > Self.muchLeft }) ?? true else { return }
+              queue.contains(where: { $0.path == file && $0.tapped }), store.total(file) - store.partial(file) > Self.muchLeft else { return }
         queue.removeAll { $0.path == sharp }
         store.note(sharp, conv: store.meta(quick)?.convs.first ?? "")
         queue.insert(Job(path: sharp, name: "", tapped: true), at: 0)

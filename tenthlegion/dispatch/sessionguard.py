@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""No agent logs in to, switches to or wakes another macOS user's session while he is at the Mac.
+"""No agent logs in to, switches to or wakes another macOS user's session, or locks or unlocks this one, while he is at the Mac.
 
 A queued job that starts by itself may log another user in through a loopback screen-sharing session, and his screen moves
 under his hands, in an interview too. The front gate knew no such action, and it lets urgent jobs through.
@@ -8,11 +8,18 @@ under his hands, in an interview too. The front gate knew no such action, and it
 1. what(command): the part of a Bash command that does it, typed or inside the scripts it runs (shell, Python, Swift,
  AppleScript, a compiled helper; the scripts those start, DEPTH deep): `launchctl asuser` / gui, user and login domains
  of another uid, the screen-sharing service, a VNC client, CGSession, the login framework's switch calls, a login shell
- of another person's account. Reading or searching such a script, or naming it in a message, is none.
+ of another person's account. Reading or searching such a script, or naming it in a message, is none, and neither is Python
+ that only carries such words as text and writes them to a file (sessionpy.py, on the syntax tree), unless the same command
+ may also run what it wrote (Look.loud). What cannot be read or told counts as running.
+ The repo's own lock command (TOOL) is known by its name: everything but READS counts, for a dispatched agent. The main
+ session locks and unlocks on his word with it, and no hook of this module keeps it from that (verdict, own).
 2. In a test or an interview (examtime.silence) it is denied at the moment of the call, for every agent and chat lane, no
  exemption, urgent or not (procguard.py; frontgate.py for a call that was waiting when it began).
 3. Otherwise a dispatched agent's call waits like any other that takes the front (frontgate.py) until he is not at the
  Mac: busy. `front open` and `front allow JOB` are his words and let it through.
+4. The pause keeps the calls that wait and RULES, a mark of these rules. Once the rules have changed, cleared judges the
+ calls of a parked job again (governor.rejudge); those of a record without them are read from its session's transcript.
+ Nothing runs by that: the session goes on when there is room and its next call is judged like any other.
 The hooks are read from disk on every call, so a job started before this module, or before the interview, has them too.
 Files of the AI Legion repo itself (tenthlegion/, tests/) are not read: they only name these commands. Errors allow the call.
 
@@ -20,22 +27,39 @@ Files of the AI Legion repo itself (tenthlegion/, tests/) are not read: they onl
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import pwd
 import re
 import shlex
 import sys
+from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 for p in (HERE, HERE.parent):
     if str(p) not in sys.path:
         sys.path.append(str(p))
+import sessionpy  # noqa: E402
+
 DEPTH, MAX_FILES, MAX_BYTES = 3, 40, 2_000_000
+TAIL, NEAR_SEC = 4_000_000, 60        # of a transcript: the bytes read; a call waits from the moment it is made
+RULES = hashlib.sha1(b"".join((HERE / f).read_bytes() for f in ("sessionguard.py", "sessionpy.py"))).hexdigest()[:12]
+TOOL, READS = "screenlock.py", ("status", "check")
+ACT = r"(?:lock|lock_now|unlock|type_secret|keep|obey|main)"
+OWN = (rf"\bscreenlock(?:\.py)?[\"',\s)\]]+(?:lock|unlock|_\w+|[\"']?[$%{{])|\bscreenlock\s+import\b[^\n]*\b{ACT}\b"
+       rf"|\bimport\b[^\n]*\bscreenlock\b[\s\S]*?\b{ACT}\s*\(")
+WRAPS = {"nohup", "env", "sudo", "exec", "command", "nice", "caffeinate", "xargs", "arch", "builtin"}
 RUNNERS = {"bash", "sh", "zsh", "dash", "source", ".", "eval", "swift", "osascript", "ruby", "perl", "node"}
 # only read, name or copy a file: nothing in it runs
 TALK = {"git", "gh", "grep", "egrep", "rg", "sed", "awk", "ls", "cat", "head", "tail", "mdfind", "find", "echo", "printf", "diff", "wc",
         "file", "stat", "chmod", "cp", "mv", "rm", "ln", "trash", "less", "nl", "man", "which", "shellcheck", "swiftc", "ssh", "scp", "touch"}
+# beside Python that wrote such words to a file, every command but these may be what runs it
+QUIET = (TALK - {"ssh", "scp"}) | {"cd", "mkdir", "true", "false", ":", "test", "[", "[[", "pwd", "date", "sleep", "wait", "sort", "uniq", "cut", "tr",
+                                   "tee", "basename", "dirname", "cmp", "du", "df", "for", "done", "fi", "esac", "}", "exit", "set"}
+RUNS_IN = re.compile(r"system\s*\(|\|\s*\"|^-(?:exec|execdir|ok|okdir)$")
+MANY = re.compile(r"\b(?:glob|rglob|iterdir|listdir|walk|scandir)\b|[\"'}]\.(?:sh|bash|zsh|command|py|swift|scpt|applescript|rb|js)\b")
 SCRIPT = re.compile(r"[\w.~/-]*[\w-]\.(?:sh|bash|zsh|command|py|swift|scpt|applescript|rb|js)\b")
 IMPORT = re.compile(r"^\s*(?:from|import)\s+([\w, ]+)", re.M)
 HEREDOC = re.compile(r"HEREDOC(\d+)")
@@ -45,9 +69,9 @@ MINE = re.compile(r"\"?\$\(id -u\)\"?|`id -u`|\$UID\b|\$\{UID\}|\{os\.getuid\(\)
 ASSIGN = re.compile(r"(?:^|[;&|(\s])(\w+)=(\"[^\"\n]*\"|'[^'\n]*'|[^\s;&|()]+)")
 
 
-def _code(me) -> re.Pattern:
-    """In the text of a script that runs, or code given to an interpreter (after plain)."""
-    return re.compile(rf"{SWITCH}|launchctl[\"',\s]+asuser[\"',\s]+(?!{me}\b)\S"
+def _code(me, own=True) -> re.Pattern:
+    """In the text of a script that runs, or code given to an interpreter (after plain). OWN: the repo's lock command too."""
+    return re.compile((OWN + "|" if own else "") + rf"{SWITCH}|launchctl[\"',\s]+asuser[\"',\s]+(?!{me}\b)\S"
                       r"|launchctl[\"',\s]+(?:bootstrap|bootout|kickstart|enable|attach|kill|reboot)\b[^\n;|&]*?"
                       rf"\b(?:gui|user|login)/(?!{me}\b)\d"
                       r"|tell\s+app(?:lication)?\s+\\?[\"']loginwindow", re.I)
@@ -75,9 +99,42 @@ def person(name) -> bool:
 class Look:
     """One command: its simple commands, the files they run and what is in those."""
 
-    def __init__(self, cwd=None):
-        self.cwd, self.seen, self.code = Path(cwd or os.getcwd()), set(), _code(os.getuid())
+    def __init__(self, cwd=None, own=True):
+        self.cwd, self.seen, self.code, self.own = Path(cwd or os.getcwd()), set(), _code(os.getuid(), own), own
         self.written, self.bodies = {}, []
+        self.data, self.loud = "", []                # Python that carries such words as text only; what may run a file
+        self.ran, self.pys, self.carry, self.gone = [], {}, [], []
+
+    def judge(self, cmd) -> str:
+        """command, then: may the same command run the text it only wrote?"""
+        hit = self.command(cmd)
+        if hit or not self.data:
+            return hit
+        while None in self.pys.values():
+            if not self.only_data(next(c for c, v in self.pys.items() if v is None)):
+                self.loud.append("python")
+        for name in {n for n, _ in self.ran}:        # named once more than it is run and written: written here, maybe
+            times = len(re.findall(rf"(?<![\w-]){re.escape(name)}(?!\w)", cmd))
+            if times > sum(n == name for n, _ in self.ran) + (name in self.written):
+                self.loud.append(name)
+        if any(MANY.search(c) for c in self.carry):
+            self.loud += [n for n, _ in self.ran]
+        return self.data if self.loud else ""
+
+    def only_data(self, code) -> bool:
+        if self.pys.get(code) is None:
+            self.pys[code] = False                   # asked again while it is being answered: no
+            at = self.cwd
+            self.pys[code] = sessionpy.data_only(code, lambda line: self.command(line, 1), self.code)
+            self.cwd = at
+        return self.pys[code]
+
+    def tool(self, args, more=False) -> str:
+        """The repo's own lock command with ARGS. MORE: others come on its input."""
+        said = [a for a in args if not a.startswith("-") and not a.isdigit()]
+        if not self.own or not (said or more) or said and said[0] in READS:
+            return ""
+        return f"{TOOL} {(said or ['?'])[0]}"
 
     def path(self, word, base=None):
         p = Path(os.path.expandvars(os.path.expanduser(word)))
@@ -87,8 +144,10 @@ class Look:
         """What the file at PATH, or a script it names beside itself, does."""
         try:
             path = Path(os.path.realpath(path))
-            if path in self.seen or len(self.seen) >= MAX_FILES or depth > DEPTH or own_code(path):
+            if path in self.seen or len(self.seen) >= MAX_FILES or depth > DEPTH or own_code(path) and path.name not in self.written:
                 return ""
+            if not path.is_file() and path.name not in self.written:
+                self.gone.append(path.name)
             if not path.is_file() or path.stat().st_size > MAX_BYTES:
                 return self.text(self.written.get(path.name, ""), path.parent, depth, path.name)
             self.seen.add(path)
@@ -101,11 +160,18 @@ class Look:
 
     def text(self, text, base, depth, name) -> str:
         """NAME when the running code TEXT does it, else the script it starts that does."""
+        raw, py = text, name.startswith("python") or name.endswith(".py")
         text = plain(re.sub(r"^\s*(?:#|//).*$", "", text, flags=re.M))
         if not text.strip():
             return ""
+        if py:
+            self.pys.setdefault(raw, None)
         if self.code.search(text):
-            return name
+            if not py or not self.only_data(raw):
+                return name
+            self.data = self.data or name
+            self.carry.append(raw)
+            return ""
         beside = [m.group(0) for m in SCRIPT.finditer(text)]
         beside += [f"{w.strip()}.py" for m in IMPORT.finditer(text) for w in m.group(1).split(",") if w.strip()]
         for word in dict.fromkeys(beside):
@@ -128,12 +194,19 @@ class Look:
         if first == "cd" and len(words) > 1:
             self.cwd = self.path(words[1])
             return ""
+        code = first in RUNNERS or first.startswith("python")
+        if not code and (first not in QUIET or any(RUNS_IN.search(w) for w in words[1:] if first in ("awk", "find"))):
+            self.loud.append(first)
         if first in TALK:
             return ""
         if first == "open":
             return "open" if any(re.match(r"vnc://|Screen Sharing|com\.apple\.ScreenSharing", w, re.I) for w in words[1:]) else ""
         for i, w in enumerate(words):
             name, rest = os.path.basename(w), words[i + 1:]
+            if name == TOOL and (i == 0 or first in WRAPS) and own_code(self.at(w)):
+                hit = self.tool(rest, first == "xargs")
+                if hit:
+                    return hit
             if name == "launchctl" and self.code.search("launchctl " + " ".join(rest)):
                 return f"launchctl {rest[0]}"
             if name in ("CGSession", "sacswitch", "vncviewer") or name == "kickstart" and "ARDAgent" in w:
@@ -145,19 +218,24 @@ class Look:
             if name == "sudo" and {"-i", "--login"} & set(rest) and any(person(x) for x in rest):
                 return "sudo -i"
             if name in RUNNERS or name.startswith("python"):
-                hit = self.run(name, rest, given, depth)
+                hit = self.run(name, rest, given, depth, first == "xargs")
                 if hit:
                     return hit
         return self.file(self.path(words[0]), depth) if "/" in words[0] else ""
 
-    def run(self, name, args, given, depth) -> str:
+    def at(self, word) -> Path:
+        return Path(os.path.realpath(self.path(word)))
+
+    def run(self, name, args, given, depth, more=False) -> str:
         """An interpreter with ARGS: inline code, a heredoc, or a script file."""
         shell = name in ("bash", "sh", "zsh", "dash", "eval")
         if name == "eval":
             return self.command(" ".join(args), depth + 1)
         if shell and "-n" in args[:1]:               # a syntax check runs nothing
             return ""
-        script, i = "", 0
+        script, i, py = "", 0, name.startswith("python")
+        if not shell and not py:
+            self.loud.append(name)
         while i < len(args) and args[i].startswith("-"):
             if args[i] in ("-c", "-lc", "-ic", "-e") and i + 1 < len(args):
                 code = args[i + 1]
@@ -166,15 +244,33 @@ class Look:
                     return hit
                 i += 1
             elif args[i] == "-m":
-                return ""
+                module = (args[i + 1:] or [""])[0]
+                if module not in ("py_compile", "json.tool"):
+                    self.loud.append(name)
+                return self.tool(args[i + 2:], more) if module.split(".")[-1] == TOOL[:-3] else ""
             i += 1
         if i < len(args) and not HEREDOC.fullmatch(args[i]):
             script = args[i]
+        if not given or script and "-" not in args[:i]:
+            self.ran_file(name, script, py)
         for body in given:
             hit = self.command(body, depth + 1) if shell else self.text(body, self.cwd, depth, name)
             if hit:
                 return hit
-        return self.file(self.path(script), depth) if script else ""
+        if not script:
+            return ""
+        hit = self.file(self.path(script), depth)
+        return hit or (self.tool(args[i + 1:], more) if os.path.basename(script) == TOOL and own_code(self.at(script)) else "")
+
+    def ran_file(self, name, script, py):
+        """SCRIPT is run by interpreter NAME ("" = it reads its input): noted for judge."""
+        base = os.path.basename(script)
+        if not script:
+            self.loud.append(name)
+        elif own_code(self.at(script)) or py and (base in self.written or self.at(script).is_file()):
+            self.ran.append((base, script))
+        else:
+            self.loud.append(base)
 
     def command(self, cmd, depth=0) -> str:
         """What the shell text CMD does."""
@@ -240,25 +336,26 @@ def own_code(path) -> bool:
     return parts[:1] in (("tenthlegion",), ("tests",)) and parts[1:2] not in (("state",), ("private",))
 
 
-def what(command, cwd=None) -> str:
-    """The part of COMMAND that logs in to, switches to or wakes another user's session, "" when there is none."""
+def what(command, cwd=None, own=True) -> str:
+    """The part of COMMAND that logs in to, switches to or wakes another user's session, or (OWN) locks or unlocks this one with
+ the repo's own command; "" when there is none."""
     try:
-        return Look(cwd).command(str(command or ""))
+        return Look(cwd, own).judge(str(command or ""))
     except Exception as e:                           # noqa: BLE001 (never wedge an agent)
         print(f"tenthlegion sessionguard error (allowing): {e!r}", file=sys.stderr)
         return ""
 
 
 def verdict(command, cwd=None):
-    """None, or why COMMAND is denied now: he is in a test or an interview (2.)."""
+    """None, or why COMMAND is denied now: he is in a test or an interview (2.). The repo's lock command only for a dispatched agent."""
     from core import examtime
     exam = examtime.silence()
-    hit = exam and what(command, cwd)
+    hit = exam and what(command, cwd, own=bool(os.environ.get("DISPATCH_JOB")))
     return denial(hit, exam) if hit else None
 
 
 def denial(hit, exam) -> str:
-    return (f"Blocked by AI Legion sessionguard: `{hit}` logs in to, switches to or wakes another macOS user's session, and he is in a test "
+    return (f"Blocked by AI Legion sessionguard: `{hit}` reaches another macOS user's session, or locks or unlocks his, and he is in a test "
             f"or an interview right now ({exam.get('why') or 'exam time'}). Nothing may touch his screen until it is over; no job is exempt, "
             f"urgent ones included. Do not try another way to do the same. Go on with the parts that need no other session; if only "
             f"this is left, end your turn and name the step: it is done after the interview.")
@@ -277,6 +374,54 @@ def busy() -> str:
         return "" if batchguard.away() else i18n.t("server.frontgate.at_mac")
     except Exception:                                # noqa: BLE001 (the screen cannot be read: as if he were there)
         return i18n.t("server.frontgate.at_mac")
+
+
+def waiting_calls(job) -> list:
+    """[{cmd, cwd}] JOB's pause waits with: as the hook kept them, else from its transcript: the commands without a result in
+ the last message that called tools, made when the pause began. [] when that cannot be told (also with a subagent at work)."""
+    p = job.get("paused") or {}
+    if p.get("calls"):
+        return p["calls"]
+    import terminal
+    path = terminal.transcript_path(job["cwd"], job["session"])
+    with open(path, "rb") as f:
+        size = f.seek(0, 2)
+        f.seek(max(0, size - TAIL))
+        lines = f.read().decode("utf-8", "replace").split("\n")[1 if size > TAIL else 0:]
+    calls, last, done = [], None, set()
+    for line in lines:
+        if '"tool_use"' not in line and '"tool_result"' not in line:
+            continue
+        row = json.loads(line)
+        body = (row.get("message") or {}).get("content")
+        for b in body if isinstance(body, list) else ():
+            if b.get("type") == "tool_result":
+                done.add(b.get("tool_use_id"))
+            elif b.get("type") == "tool_use":
+                calls, last = (calls if row["message"].get("id") == last else []), row["message"].get("id")
+                calls.append((b, row))
+    still = [(b, row) for b, row in calls if b.get("id") not in done]
+    made = lambda row: datetime.fromisoformat(row["timestamp"].replace("Z", "+00:00")).timestamp()  # noqa: E731
+    if any(b.get("name") != "Bash" or abs(made(row) - p["since_ts"]) > NEAR_SEC for b, row in still):
+        return []
+    return [{"cmd": b["input"]["command"], "cwd": row.get("cwd")} for b, row in still]
+
+
+def cleared(job) -> bool:
+    """JOB, parked because of a call these rules did not judge yet, would not wait for it now. Unsure = no."""
+    p = job.get("paused") or {}
+    if not p.get("session") or p.get("kind") != "park" or p.get("rules") == RULES:
+        return False
+    try:
+        calls = waiting_calls(job)
+        for c in calls:
+            look = Look(c.get("cwd"))
+            if look.judge(c["cmd"]) or look.gone:    # a script it ran is not there any more: nobody can tell
+                return False
+        return bool(calls)
+    except Exception as e:                           # noqa: BLE001
+        print(f"tenthlegion sessionguard: {job.get('id')} not judged again, it goes on waiting: {e!r}", file=sys.stderr)
+        return False
 
 
 if __name__ == "__main__":
