@@ -14,7 +14,9 @@ final class FakeMac: LinkSender, @unchecked Sendable {
     private(set) var lastID = 0
     private let lock = NSLock()
     func probe() { lock.withLock { probes += 1 } }
-    func asked() -> [[String: Any]] { lock.withLock { reqs } }
+    func all() -> [[String: Any]] { lock.withLock { reqs } }
+    /// Requests for files themselves, without those for pictures of first pages.
+    func asked() -> [[String: Any]] { all().filter { !ShelfStore.isPicture($0["path"] as? String ?? "") } }
 
     func send(_ op: [String: Any]) async throws {
         guard op["op"] as? String == "req", let id = op["id"] as? Int, let path = op["path"] as? String else { return }
@@ -303,6 +305,127 @@ final class FileTests: XCTestCase {
         f.open(pa, name: "a"); await until("again") { f.store.file(pa) != nil }
         f.reset(); f.store.clear()
         XCTAssertTrue(f.store.all().isEmpty)
+    }
+
+    // MARK: the picture of the first page
+
+    /// A PDF of N bytes with both its pictures on the Mac.
+    private func withPictures(_ n: Int, _ seed: UInt8 = 7) -> (path: String, sharp: String, quick: String) {
+        let d = Self.body(n, seed), p = Self.path(d)
+        mac.files[p] = d; mac.files[p + "?first=1"] = Self.body(800, 1); mac.files[p + "?first=2"] = Self.body(300, 2)
+        return (p, p + "?first=1", p + "?first=2")
+    }
+    private var paths: [String] { mac.all().compactMap { $0["path"] as? String } }
+
+    func testTapBringsTheQuickPictureThenTheFile() async throws {
+        let f = fetcher(), one = withPictures(5000)
+        var order: [String] = []
+        f.onChange = { p, s in if case .ready = s { order.append(p) } }
+        f.open(one.path, name: "a.pdf", conv: "c1")
+        await until("whole") { ready(f, one.path) != nil }
+        XCTAssertEqual(paths, [one.quick, one.path], "a small file needs no sharp picture")
+        XCTAssertTrue(mac.all().allSatisfy { $0["bg"] == nil })
+        XCTAssertEqual(order, [one.quick, one.path])
+        XCTAssertEqual(try f.picture(one.path).map { try Data(contentsOf: $0) }, Self.body(300, 2))
+        XCTAssertEqual(try Data(contentsOf: ready(f, one.path)!).count, 5000)
+    }
+
+    /// The file is asked for at the picture's head, not a round trip later at its end.
+    func testTheFileFollowsAtThePicturesHead() async throws {
+        let f = fetcher(), one = withPictures(5000)
+        mac.hold = true
+        f.open(one.path, name: "a.pdf")
+        await until("both asked") { mac.all().count == 2 }
+        XCTAssertEqual(paths, [one.quick, one.path])
+        f.reset()
+    }
+
+    func testALargeFileGetsTheSharpPictureToo() async throws {
+        let f = fetcher(), one = withPictures(900_000)
+        f.open(one.path, name: "a.pdf")
+        await until("sharp") { f.store.file(one.sharp) != nil }
+        await until("whole") { ready(f, one.path) != nil }
+        XCTAssertEqual(paths, [one.quick, one.path, one.sharp])
+        XCTAssertEqual(try f.picture(one.path).map { try Data(contentsOf: $0) }, Self.body(800, 1), "the sharp one is the one shown")
+    }
+
+    func testPicturesComeBeforeAnyFileAheadAndOpenWithoutTheLink() async throws {
+        let f = fetcher(), a = withPictures(4000, 1), b = withPictures(4100, 2)
+        f.ahead([.init(path: a.path, name: "a.pdf", size: 9 << 20)], conv: "c1")          // on mobile data too large to fetch ahead
+        f.reset()
+        wifi = false; mobile = true
+        let g = fetcher(), before = mac.all().count
+        online = false
+        g.pictures([a.path, b.path, "/api/media/d/rich-0123456789ab.docx"], conv: "c1")
+        g.ahead([.init(path: b.path, name: "b.pdf", size: 4100)], conv: "c1")
+        online = true
+        g.resume()
+        await until("all") { g.store.file(b.path) != nil }
+        XCTAssertEqual(Array(paths.dropFirst(before)), [a.sharp, b.sharp, b.path])
+        XCTAssertTrue(mac.all().dropFirst(before).allSatisfy { $0["bg"] as? Bool == true })
+        online = false
+        XCTAssertNotNil(g.picture(a.path), "its first page is here before the tap")
+        XCTAssertEqual(g.open(a.path, name: "a.pdf"), .waiting(got: 0, total: 0))
+        g.pictures([a.path, b.path], conv: "c1")
+        online = true
+        g.resume()
+        await until("tapped") { ready(g, a.path) != nil }
+        XCTAssertEqual(paths.last, a.path, "the picture here is not asked for again")
+        g.forget(conv: "c1")
+        XCTAssertTrue(g.store.all().isEmpty, "they go with their conversation")
+    }
+
+    func testSparedNetworkBringsNoPictureAhead() async throws {
+        wifi = false
+        let f = fetcher(), a = withPictures(4000)
+        f.pictures([a.path], conv: "c")
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(mac.all().count, 0)
+        f.open(a.path, name: "a.pdf")                       // a tap is a tap
+        await until("whole") { ready(f, a.path) != nil }
+    }
+
+    /// The sharp one is on its way when he taps: it is waited for. One of another file gives way.
+    func testTapWhileAPictureComes() async throws {
+        let f = fetcher(), a = withPictures(4000, 1), b = withPictures(4100, 2)
+        mac.hold = true
+        f.pictures([a.path], conv: "c")
+        await until("head") { mac.all().count == 1 && f.store.meta(a.sharp)?.total == 800 }
+        f.open(a.path, name: "a.pdf")
+        await until("the file beside it") { mac.all().count == 2 }
+        XCTAssertEqual(paths, [a.sharp, a.path])
+        mac.hold = false
+        f.open(b.path, name: "b.pdf")
+        await until("b") { ready(f, b.path) != nil }
+        XCTAssertEqual(Array(paths.dropFirst(2).prefix(2)), [b.quick, b.path])
+        await until("a") { ready(f, a.path) != nil }
+    }
+
+    func testNoPictureNeverHoldsTheFileBack() async throws {
+        let f = fetcher(), d = Self.body(4000), p = Self.path(d)
+        mac.files[p] = d                                    // locked: the Mac has no picture of it
+        f.open(p, name: "a.pdf")
+        await until("whole") { ready(f, p) != nil }
+        XCTAssertNil(f.picture(p))
+        f.store.remove(p)
+        f.pictures([p], conv: "c")
+        f.open(p, name: "a.pdf")
+        await until("again") { mac.all().count == 3 }
+        XCTAssertEqual(paths, [p + "?first=2", p, p], "asked for once only")
+        let old = Self.body(300_000, 3), q = Self.path(old), g = fetcher()
+        mac.files[q] = old; mac.files[q + "?first=2"] = old // an older Mac answers with the file itself
+        g.open(q, name: "a.pdf")
+        await until("whole") { ready(g, q) != nil }
+        XCTAssertNil(g.picture(q))
+    }
+
+    func testPictureNames() {
+        XCTAssertEqual(ShelfStore.picture(of: "/api/media/d/rich-0123456789ab.PDF", "1"), "/api/media/d/rich-0123456789ab.PDF?first=1")
+        XCTAssertEqual(ShelfStore.picture(of: "/api/ini/a.pdf?id=3", "2"), "/api/ini/a.pdf?id=3&first=2")
+        XCTAssertNil(ShelfStore.picture(of: "/api/media/d/a.docx", "1"))
+        XCTAssertNil(ShelfStore.picture(of: "/api/media/d/a.pdf?first=1", "2"))
+        XCTAssertEqual(ShelfStore.file(ofPicture: "/a.pdf?id=3&first=2"), "/a.pdf?id=3")
+        XCTAssertNil(ShelfStore.file(ofPicture: "/a.pdf"))
     }
 
     func testNames() {

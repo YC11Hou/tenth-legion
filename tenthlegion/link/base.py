@@ -278,7 +278,7 @@ class FileLog:
 
 
 # What the phone adds to `opened` (PROTOCOL.md 5.3): its network, when, bytes it had, requests, and ms from the tap to each point.
-OPENED = ("net", "at", "had", "requests", "asked", "head", "first", "last", "ready")
+OPENED = ("page", "pic", "net", "at", "had", "requests", "asked", "head", "first", "last", "ready")
 DROP_REQ = {"origin", "host", "cookie", "content-length", "connection", "accept-encoding", "referer", "x-link-accept"}
 DROP_RES = {"set-cookie", "content-encoding", "content-length", "transfer-encoding", "connection", "keep-alive"}
 DEFLATE_MIN, DEFLATE_MAX = 1024, 8 << 20

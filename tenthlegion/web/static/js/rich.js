@@ -73,6 +73,25 @@ const Rich = (() => {
   // to it, the newest first, so on Wi-Fi they are on the phone before he taps.
   const keeps = () => location.protocol === "tenthlegion:" && typeof Native !== "undefined" && !!Native.can?.("files");
   const conv = () => (typeof Convs !== "undefined" && Convs.id) || "";
+  // A PDF's first page goes ahead of all that, the moment its card is on the page: a small picture the reader shows at the
+  // tap while the file itself comes (web/firstpage.py, 2026-12-31).
+  const named = new Set();
+  let naming = 0;
+  function firstPages() {
+    if (!keeps() || naming) return;
+    naming = setTimeout(() => {
+      naming = 0;
+      const list = [];
+      for (const a of [...document.querySelectorAll("#chat .rich-file[data-url]")].reverse()) {
+        const url = a.dataset.url, key = `${conv()} ${url}`;
+        if (extOf(url) !== "pdf" || named.has(key)) continue;
+        named.add(key);
+        if (!list.includes(url)) list.push(url);
+        if (list.length >= 12) break;
+      }
+      if (list.length) Native.post({ files: { pictures: list, conv: conv() } });
+    }, 60);
+  }
   let soon = 0;
   function ahead() {
     if (!keeps()) return;
@@ -96,7 +115,7 @@ const Rich = (() => {
   function fileCard(it) {
     const ext = extOf(it.name || it.url), inf = infos.get(it.url), known = inf && !(inf instanceof Promise);
     const title = it.caption || it.name || t("ui.rich.file");
-    queueMicrotask(() => (known ? ahead() : fillCards(it.url)));
+    queueMicrotask(() => { firstPages(); if (known) ahead(); else fillCards(it.url); });
     return `<a class="rich rich-file" href="${esc(it.url)}" data-url="${esc(it.url)}" data-name="${esc(it.name || "")}" data-cap="${esc(it.caption || "")}"
       role="button" aria-label="${t("ui.rich.openFile", { name: esc(title) })}"><span class="rf-icon" data-family="${FAMILY[ext] || "doc"}">${docIcon}<b>${esc(label(ext))}</b></span>
       <span class="rf-text"><span class="rf-name">${nameHtml(title)}</span><span class="rf-meta">${esc(known ? meta(inf, ext) : label(ext))}</span></span>

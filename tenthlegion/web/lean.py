@@ -19,6 +19,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import firstpage
+
 SMALL_MAX = 150_000          # bytes of a small copy, at most
 SMALL_STEPS = ((1800, 60), (1600, 50), (1300, 50), (1100, 45), (900, 45), (700, 40), (520, 35), (360, 30))    # longest side px, JPEG quality
 SMALL_TYPES = {".png", ".jpg", ".jpeg", ".webp", ".heic", ".bmp", ".tif", ".tiff"}
@@ -84,9 +86,10 @@ def cover(path: Path) -> Path:
 
 
 def warm(path: Path):
-    """Make the cover of a video that is being posted before a page asks for it."""
+    """Make the cover of a video, the first page of a PDF that is being posted before a page asks for it."""
     if path.suffix.lower() in VIDEO_TYPES:
         COVERS.submit(cover, path)
+    firstpage.warm(path)
 
 
 STREAM_KEEP_S = 7 * 86400        # a streaming copy nobody watched for this long goes (it is as big as the video)

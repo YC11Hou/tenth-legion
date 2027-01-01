@@ -80,6 +80,7 @@
   "native.file.noPreview": "{name}\n\n手机上没有能直接看这种文件的预览，可以点右上角分享给别的 App 打开。",
   "native.file.progress": "已取 {got} / {total}（{pct}%）",
   "native.file.retry": "接着取",
+  "native.file.turn": "完整文件已取好，点这里翻页",
   "native.file.waiting": "连上 Mac 后自动接着取",
   "native.legal.privacy": "隐私政策",
   "native.legal.terms": "服务条款",

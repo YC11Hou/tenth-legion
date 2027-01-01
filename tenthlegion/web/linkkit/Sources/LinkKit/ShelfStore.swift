@@ -71,6 +71,19 @@ public final class ShelfStore: @unchecked Sendable {
         return hash.count == 12 && hash.allSatisfy(\.isHexDigit) ? String(hash).lowercased() : nil
     }
 
+    /// Where the Mac has the picture of a PDF's first page: `1` = sharp, `2` = quick (web/firstpage.py). nil: not a PDF.
+    public static func picture(of path: String, _ which: String) -> String? {
+        guard (path.prefix { $0 != "?" } as Substring).lowercased().hasSuffix(".pdf"), !isPicture(path) else { return nil }
+        return path + (path.contains("?") ? "&" : "?") + "first=" + which
+    }
+
+    public static func isPicture(_ path: String) -> Bool { file(ofPicture: path) != nil }
+
+    public static func file(ofPicture path: String) -> String? {
+        for tail in ["first=1", "first=2"] where path.hasSuffix("?" + tail) || path.hasSuffix("&" + tail) { return String(path.dropLast(tail.count + 1)) }
+        return nil
+    }
+
     /// A name the file system takes (255 bytes at most), always with the stored file's own extension.
     public static func safeName(_ wanted: String, path: String) -> String {
         let file = path.prefix { $0 != "?" }.split(separator: "/").last.map(String.init)?.removingPercentEncoding ?? "file"
@@ -223,7 +236,7 @@ public final class ShelfStore: @unchecked Sendable {
     }
 
     private func sound(_ part: URL, _ path: String) -> Bool {
-        guard let hash = Self.contentHash(path), let h = try? FileHandle(forReadingFrom: part) else { return true }
+        guard !Self.isPicture(path), let hash = Self.contentHash(path), let h = try? FileHandle(forReadingFrom: part) else { return true }
         defer { try? h.close() }
         var sum = Insecure.SHA1()
         while let d = try? h.read(upToCount: 1 << 20), !d.isEmpty { sum.update(data: d) }

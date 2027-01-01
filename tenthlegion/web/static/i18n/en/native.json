@@ -80,6 +80,7 @@
   "native.file.noPreview": "{name}\n\nThis phone has no preview for this kind of file. Share it to another app with the button at the top right.",
   "native.file.progress": "{got} of {total} ({pct}%)",
   "native.file.retry": "Continue",
+  "native.file.turn": "The whole file is here. Tap to turn pages",
   "native.file.waiting": "Goes on by itself once the Mac is reachable",
   "native.legal.privacy": "Privacy Policy",
   "native.legal.terms": "Terms of Use",

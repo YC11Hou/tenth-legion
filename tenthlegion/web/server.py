@@ -78,6 +78,7 @@ from core.config import HEARTBEAT_REPORT_FILE, read_json  # noqa: E402
 from auth import Auth, digest  # noqa: E402
 import funnel         # noqa: E402
 import tunnel         # noqa: E402 (upload side door: a free Cloudflare Quick Tunnel, README 4.2.14)
+import firstpage      # noqa: E402 (a PDF's first page as a small picture)
 import lean           # noqa: E402 (small image copies, file pieces, changed panel rows only)
 import preview        # noqa: E402 (file cards: info and the signed link that opens a PDF in the system viewer)
 import crashlog       # noqa: E402 (the native apps' crash / abnormal-exit reports: /api/client/crash)
@@ -1948,6 +1949,13 @@ class WebApp:
                 return web.json_response({**info, "size": p.stat().st_size, "mime": mimetypes.guess_type(p.name)[0]})
             return web.FileResponse(lean.streamed(p), headers={**headers, "Content-Type": "video/mp4"}) if info else \
                 web.json_response({"error": i18n.t("server.web.not_found")}, status=404)
+        if request.query.get("first") in firstpage.MOST:        # the phone's picture of a PDF's first page
+            made = firstpage.job(p, request.query["first"])
+            pic = made and await asyncio.wrap_future(made)
+            if not pic:
+                return web.json_response({"error": i18n.t("server.web.not_found")}, status=404)
+            headers["Cache-Control"] = "private, max-age=31536000, immutable" if HASHED.fullmatch(p.name) else "private, no-cache"
+            return web.FileResponse(pic, headers={**headers, "Content-Type": "image/avif"})
         if "at" in request.query or request.query.get("s") == "p":      # js/pics.js: an image's small copy / one piece of a file
             try:
                 pool = lean.COVERS if request.query.get("s") == "p" and p.suffix.lower() in lean.VIDEO_TYPES else None
@@ -1996,6 +2004,7 @@ class WebApp:
             return web.json_response({"error": i18n.t("server.web.not_found")}, status=404)
         out = dict(await self.blocking(preview.info, p))
         if out.get("preview") == "pdf":
+            firstpage.warm(p)           # an older message's file: its card is on a screen
             ref = f"{p.parent.name}/{p.name}"
             out["open"] = f"/api/media/{quote(p.parent.name)}/{quote(p.name)}?sig={preview.sign(ref)}&view=1"
             out["open_web"] = self.origin + out["open"]   # the iPhone app's relay page hands this one to Safari

@@ -71,9 +71,11 @@ class Web(Channel):
         """One media entry of a chat item (static/js/rich.js); a card's strip images get their /api/media urls."""
         out = {"kind": m.kind, "caption": m.caption, "name": m.path.name if m.path else "",
                "url": f"/api/media/{m.ref}" if m.path else ""}
-        if m.kind == "video" and m.path:
-            import lean              # on sys.path since __init__
-            lean.warm(m.path)        # its cover, made in the background before a page asks
+        if m.kind in ("video", "file") and m.path:
+            if str(TENTHLEGION / "web") not in sys.path:
+                sys.path.append(str(TENTHLEGION / "web"))      # a process without the page calls this too (initiative/daily.py)
+            import lean
+            lean.warm(m.path)        # its cover or first page, made in the background before a page asks
         if m.card:
             out["card"] = {**m.card, "gallery": [{"url": f"/api/media/{g['ref']}", "caption": g.get("caption", "")}
                                                  for g in m.card.get("gallery", [])]}
