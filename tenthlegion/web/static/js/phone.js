@@ -228,15 +228,23 @@ const Phone = (() => {
 
   // ---------------------------------------------------------------- gestures
 
-  // Where a sideways drag belongs to something else: content that scrolls sideways, overlays, the composer's text.
-  const OWN = "pre, table, .mind-tabs, .att-tray, .lb-thumbs, .xterm, .msg .atts, input[type=range], textarea:focus";
+  // Where a sideways drag belongs to something else: a row of pictures, content that scrolls sideways (also once at its end:
+  // going back through ten pictures pulled the drawer out, the user), overlays, the composer's text.
+  const OWN = "pre, table, .rich-strip, .mind-tabs, .att-tray, .lb-thumbs, .xterm, .msg .atts, input[type=range], textarea:focus";
+  function ownsDrag(el) {
+    if (el.closest(OWN)) return true;
+    for (let x = el; x && x !== document.body; x = x.parentElement) {
+      if (x.scrollWidth > x.clientWidth + 1 && /^(auto|scroll)$/.test(getComputedStyle(x).overflowX)) return true;
+    }
+    return false;
+  }
   const covered = () => !!document.querySelector("#sheet:not([hidden]), #lightbox:not([hidden]), .voice:not([hidden]), .call:not([hidden]), .inc:not([hidden]), .vl:not([hidden]), .fv:not([hidden])");
 
   function wireGestures() {
     document.addEventListener("touchstart", (e) => {
       if (!isPhone() || e.touches.length !== 1 || ($("#app")?.hidden ?? true)) return;
       const t = e.touches[0], inDrawer = drawer.contains(e.target) || e.target === scrim;
-      if (!open && (covered() || e.target.closest(OWN))) return;
+      if (!open && (covered() || ownsDrag(e.target))) return;
       if (open && !inDrawer) return;
       drag = { x: t.clientX, y: t.clientY, t: performance.now(), from: open, on: false, vx: 0, lx: t.clientX, lt: performance.now() };
     }, { passive: true });

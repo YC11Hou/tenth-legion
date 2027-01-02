@@ -160,14 +160,28 @@ def mac_app_front() -> bool:
     return '"local.tenthlegion.app"' in said
 
 
+def mac_draft() -> bool:
+    """Words he has not sent stand in TenthLegion.app's box; also True when that cannot be read (a closed window, no permission)."""
+    try:
+        sys.path.append(str(TENTHLEGION / "tools"))
+        import wincap
+        said = wincap.call("typed", "local.tenthlegion.app")
+    except (ImportError, OSError, subprocess.SubprocessError):
+        return True
+    return said.get("error") != "not running" and not (said.get("page") and said.get("boxes") and said.get("chars") == 0)
+
+
 def left_mac_app(away=300, limit=12 * 3600, step=15, sleep=time.sleep) -> bool:
-    """Waits until he has not been in TenthLegion.app for AWAY s: a restart takes the window and an unsent draft from him.
+    """Waits until he has not been in TenthLegion.app for AWAY s and left no draft there: a restart takes the window and the draft
+ from him. With a draft he is given AWAY s more each time.
  False after LIMIT s; the new build is in place by then and runs from the app's next start."""
     out = 0
     for _ in range(int(limit / step)):
         out = 0 if mac_app_front() else out + step
         if out >= away:
-            return True
+            if not mac_draft():
+                return True
+            out = 0
         sleep(step)
     return False
 

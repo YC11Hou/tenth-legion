@@ -66,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 820),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                           backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false   // closing only hides it: page, conversation and draft stay (crash on the Dock click, 2027-01-02)
         window.title = "AI Legion"
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
@@ -272,7 +273,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { window.makeKeyAndOrderFront(nil) }
+        if !window.isVisible { window.makeKeyAndOrderFront(nil) }   // FLAG also counts the add-device and About windows
         return true
     }
 }

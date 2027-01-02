@@ -6,6 +6,7 @@
 // wincap text <app> every titled / described / valued element of its windows (AX)
 // wincap menu <app> <menu> <item> press one menu-bar item (e.g. View > Devices); never activates the app
 // wincap select <app> <prefix> press the list row whose text starts with <prefix> (static text only)
+// wincap typed <app|pid> how many characters stand in its page's text boxes, never which ones; page = it could be read
 // wincap quit <app> terminate the app
 // Compiled once by wincap.py into tenthlegion/state/bin/wincap (a swift script takes ~25 s to start).
 import AppKit
@@ -20,10 +21,34 @@ func emit(_ obj: [String: Any], code: Int32 = 0) -> Never {
 
 func norm(_ s: String) -> String { s.lowercased().filter { !$0.isWhitespace } }
 
+// The app's windows are walked deeper here than elsewhere: a web page nests deeper than a native window.
+// Without the permission nothing is asked of the app: one such question puts the system's permission dialog on his screen.
+func typed(_ pid: pid_t) -> Never {
+    guard AXIsProcessTrusted() else { emit(["error": "no accessibility permission", "ax_trusted": false], code: 5) }
+    let root = AXUIElementCreateApplication(pid)
+    var chars = 0, boxes = 0, page = false
+    // the main window too, when kAXWindows is empty: it leaves out one that stands on another Space
+    var tops = attr(root, kAXWindowsAttribute) as? [AXUIElement] ?? []
+    if let main = attr(root, kAXMainWindowAttribute), !tops.contains(where: { CFEqual($0, main) }) { tops.append(main as! AXUIElement) }
+    for w in tops {
+        _ = walk(w, -40) { e, role in
+            if role == "AXWebArea" { page = true }
+            if role == "AXTextArea" || role == "AXTextField" {
+                boxes += 1
+                chars += ((attr(e, kAXValueAttribute) as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).count
+            }
+            return false
+        }
+    }
+    emit(["page": page, "chars": chars, "boxes": boxes, "ax_trusted": AXIsProcessTrusted()])
+}
+
 let args = CommandLine.arguments
 guard args.count >= 3 else { emit(["error": "usage: wincap list|shot|text|menu|select|quit <app> ..."], code: 2) }
 let cmd = args[1], appName = args[2]
+if cmd == "typed", let pid = pid_t(appName) { typed(pid) }
 let app = NSWorkspace.shared.runningApplications.first {
+    $0.bundleIdentifier == appName ||
     norm($0.localizedName ?? "") == norm(appName) || norm($0.bundleURL?.deletingPathExtension().lastPathComponent ?? "") == norm(appName)
 }
 guard let app = app else { emit(["error": "not running", "app": appName], code: 3) }
@@ -62,6 +87,7 @@ func walk(_ e: AXUIElement, _ depth: Int = 0, _ visit: (AXUIElement, String) -> 
     return nil
 }
 
+if cmd == "typed" { typed(app.processIdentifier) }
 let root = AXUIElementCreateApplication(app.processIdentifier)
 let axWindows = attr(root, kAXWindowsAttribute) as? [AXUIElement] ?? []
 
