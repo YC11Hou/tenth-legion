@@ -671,6 +671,8 @@ def note_liveness(job_id, **fields) -> dict:
 def quota_elsewhere(job) -> bool:
     """JOB stopped on the usage limit of an AI that is no longer the one chosen for agents (after Claude was chosen again): it is continued, never put to the user for a decision."""
     sid = job.get("session") or job.get("resume") or ""
+    if job.get("ai"):                       # his choice for this job: its limit is told, never taken over by the default AI
+        return False
     owner = (ai.store.session(sid) if sid else {}) or {}
     try:
         now = ai.store.route("dispatch")
@@ -979,10 +981,54 @@ def waiting_jobs(hours=RESUME_HOURS) -> list:
     return out
 
 
+def own_ai(job):
+    """The session whose AI JOB's claude follows: the one it goes on in, and for a job he put on a named AI also the new
+ one it opens, marked as that AI's (again at every launch: a session can change under a job). Every other job: as ever."""
+    sid = job.get("resume")
+    if job.get("ai"):
+        sid = sid or job["session"]
+        if ai.store.pinned(sid) != job["ai"]:
+            ai.store.pin(sid, job["ai"])
+    return sid
+
+
+def keep_ready(job_id, job):
+    """A named AI's own helper program (its proxy) is up before the agent starts and stays up while it works: started by
+ the worker, which no limit of an agent holds. One that does not come up fails the job in words; another AI never steps in."""
+    if not job.get("ai"):
+        return
+    ai.ready(job["ai"])
+
+    def watch():
+        while True:
+            time.sleep(15)
+            with contextlib.suppress(Exception):
+                ai.ready(job["ai"])
+    threading.Thread(target=watch, name="named-ai", daemon=True).start()
+
+
+def picked_ai(a, job=None):
+    """`--ai` of run / follow, allowed only on his own words (--ai-said): None when not given. An agent, the keeper, a
+ timed round or a judgement has no words of his to show and so never gets anything but the default."""
+    want = (getattr(a, "ai", None) or "").strip().lower()
+    if not want or want == "default":
+        return want or None
+    row = ai.store.catalog.PROVIDERS.get(want) or {}
+    if not row.get("named"):
+        raise DispatchError(f"--ai takes {', '.join([*ai.store.catalog.named(), 'default'])}; another AI for everything is ./tenthlegionctl ai choose")
+    me = inbox.hook_job_id()
+    if not me and os.environ.get(CHAT_ENV) != "1":
+        raise DispatchError(f"--ai {want} is his own choice, made in the chat; nothing else picks it")
+    why = row["refusal"](a.ai_said, requests_of(read_job(me)) if me else "")
+    if why:
+        raise DispatchError(why)
+    return want
+
+
 def claude_bin(role="judge", session=None) -> str:
     """The program that runs ROLE: Claude Code, or the stand-in for the AI chosen for it (ai/); SESSION stays with its AI."""
     if os.environ.get("DISPATCH_CLAUDE_BIN"):           # tests run a fake claude
-        return os.environ["DISPATCH_CLAUDE_BIN"]
+        return ai.bin(role, os.environ["DISPATCH_CLAUDE_BIN"], session) if ai.store.pinned(session) else os.environ["DISPATCH_CLAUDE_BIN"]
     cfg = jvhome.own_config()
     if cfg.exists():
         b = json.loads(cfg.read_text(encoding="utf-8")).get("claude_bin")
@@ -1096,13 +1142,14 @@ def _twin(project_name, prompt) -> tuple:
 
 
 def submit(project_name, prompt, resume=None, cont=False, origin=None, new=None, follows=None, confine=None,
-           mcp=(), urgent=False, hold=None, pins=None, also=None, asked=False) -> dict:
+           mcp=(), urgent=False, hold=None, pins=None, also=None, asked=False, on_ai=None) -> dict:
     """Create a job and start its detached worker; returns the job record immediately. A project that already has
  live jobs takes a new one only with NEW (why it is unrelated to them); a supplement goes to follow instead.
  Standing rounds do not count: separate work beside them needs no NEW (topic_jobs).
  CONFINE (see confined) restricts what the agent's process may do; only Initiative uses it. MCP: server names to
  load on top of what the task needs (toolset.py; "all" = no scoping). ALSO: why it is different work although its
- words were just handed to another job, which is otherwise refused (Duplicate)."""
+ words were just handed to another job, which is otherwise refused (Duplicate). ON_AI: the `named` AI he asked for for
+ this job alone ("default" = none); left out, a continuation keeps the one of the job or session it goes on from."""
     p = registry.require_active(project(project_name))
     prompt += wechatduty.note(prompt, p["name"])            # no agent sends on WeChat: it is told who does
     if cont:
@@ -1141,6 +1188,14 @@ def submit(project_name, prompt, resume=None, cont=False, origin=None, new=None,
                    "started": None, "finished": None, "model": None, "result": None, "cost_usd": None, "turns": None,
                    "notified": False, "pid": None, "claude_pid": None, "key": inbox.new_key(), "followups": [],
                    "decision": decision, "confine": confine, "mcp_extra": [m for m in mcp if m] or None}
+            keeps = (before or {}).get("ai") or ai.store.pinned(resume)
+            picked = keeps if on_ai is None else "" if on_ai == "default" else on_ai
+            if picked:
+                job["ai"] = picked       # this job's own, never a setting (own_ai)
+            if picked and resume and (ai.store.session(resume) or {}).get("runtime", "claude-code") != "claude-code":
+                raise DispatchError(f"session {resume} was worked on by another program and cannot go on on {picked}: start a new one with run --ai {picked}")
+            if picked or keeps:
+                ai.store.pin(job["session"], picked)
             job.update(jobname.initial(prompt, before))
             if est:
                 job["est"] = round(est)      # governor.quick: a short one of his is finished first
@@ -1158,7 +1213,7 @@ def submit(project_name, prompt, resume=None, cont=False, origin=None, new=None,
                 job["paused"] = hold         # created making way: the worker waits (governor.wait_admitted) until it ends
             write_job(job)
     if same:                    # its session is already at work: one matter, one job
-        return follow(same, prompt, origin, mcp, urgent, also)["job"]
+        return follow(same, prompt, origin, mcp, urgent, also, on_ai=on_ai)["job"]
     testskip.link(prompt, job["id"])
     log = open(STATE / f"{job['id']}.log", "ab")
     # agents run clamped to utility QoS (children inherit it): the service is Interactive (launchd ProcessType) and
@@ -1261,7 +1316,7 @@ def at_hand(job, text):
     return {"why": why, "at": now_iso()}
 
 
-def follow(job_id, text, origin=None, mcp=(), urgent=False, also=None, his=None, own=False) -> dict:
+def follow(job_id, text, origin=None, mcp=(), urgent=False, also=None, his=None, own=False, on_ai=None) -> dict:
     """Hand a supplement or correction to the agent already on JOB. Live: into its inbox, delivered in order between
  its tool calls or as its next turn. Ended: its session continues as a new job. Returns {job, item | continued}.
  URGENT: the job is green-lit (governor.prioritize: urgent, a held or paused one
@@ -1277,6 +1332,9 @@ def follow(job_id, text, origin=None, mcp=(), urgent=False, also=None, his=None,
     job = read_job(job_id)
     registry.check_job(job)
     reconcile(job)
+    if on_ai and job["status"] in LIVE and on_ai != (job.get("ai") or "default"):
+        raise DispatchError(f"{job_id} is at work on {job.get('ai') or 'the default AI'} and keeps it; abort it first, then follow with --ai {on_ai}, "
+                            f"or start a new one with run --ai {on_ai}")
     urgent, also, words, had = bool(urgent) and not line_of(job), (also or "").strip(), text, None
     asked = urgent if his is None else urgent and his     # his own words now, before a continuation inherits the mark; HIS False: an agent's --urgent
     with contextlib.suppress(Exception):             # these words turn a running job into visual work
@@ -1301,7 +1359,7 @@ def follow(job_id, text, origin=None, mcp=(), urgent=False, also=None, his=None,
             job = governor.prioritize(sys.modules[__name__], job_id, present=at_hand(job, text))
         return {"job": job, "item": had or item, "continued": None, "duplicate": bool(had)}
     if continued_to(job):     # already continued: the latest continuation owns the session now
-        return follow(continued_to(job), text, origin, mcp, urgent, also, his, own)
+        return follow(continued_to(job), text, origin, mcp, urgent, also, his, own, on_ai)
     if not also and twice.stopped(words, job):
         raise Duplicate(i18n.t("server.dispatch.dup_stopped", id=job_id, reason=job["abort_reason"]), job_id)
     if job["status"] == "done":
@@ -1322,7 +1380,7 @@ def follow(job_id, text, origin=None, mcp=(), urgent=False, also=None, his=None,
         if top else None
     nxt = submit(job["project"], body, resume=resume, origin=origin or job.get("origin"), follows=job_id, also=also,
                  new=None if resume else i18n.t("server.dispatch.reopen", job_id=job_id), mcp=mcp, urgent=urgent,
-                 hold=hold, pins=carry, asked=asked or (not own and governor.his(job) and job["asked"]))
+                 hold=hold, pins=carry, on_ai=on_ai, asked=asked or (not own and governor.his(job) and job["asked"]))
     with locked():
         job = read_job(job_id)
         item = inbox.add(job, text, origin, now_iso())
@@ -1344,7 +1402,7 @@ def inbox_hook():
         job = read_job(jid)
         items = inbox.take(job, "hook", now_iso()) if job["status"] in LIVE else []
         nudge = (supervise.pace(job, payload.get("tool_name"), time.time())          # the nudge names Opus subagents: Claude Code only
-                 if job["status"] in LIVE and fans_out(job) and ai.runtime_of("dispatch", job.get("resume")) != "codex" else "")
+                 if job["status"] in LIVE and fans_out(job) and ai.runtime_of("dispatch", own_ai(job)) != "codex" else "")
         tidy = supervise.browser(job, time.time()) if job["status"] in LIVE else ""
         write_job(job)              # pace keeps its tool-call counters on the record
     if items or nudge or tidy:
@@ -1356,7 +1414,7 @@ def inbox_hook():
 
 def fans_out(job) -> bool:
     """Whether the AI running JOB has parallel helpers (catalog: Claude Code yes, Codex and the others no)."""
-    return ai.has("dispatch", "subagents", job.get("resume"))
+    return ai.has("dispatch", "subagents", own_ai(job))
 
 
 def busy_note() -> str:
@@ -1621,7 +1679,7 @@ def worker_note(job) -> str:
         from_prefs = pref_service.untraced(from_prefs) if ctxbudget.tokens.on("prefs_once") else from_prefs
     with contextlib.suppress(Exception):
         reqs = requirements.for_job(job, full=from_prefs if ctxbudget.tokens.on("prefs_once") else "")["block"]
-    helpers = fans_out(job) and ("codex" if ai.runtime_of("dispatch", job.get("resume")) == "codex" else True)
+    helpers = fans_out(job) and ("codex" if ai.runtime_of("dispatch", own_ai(job)) == "codex" else True)
     return "\n\n".join(x for x in (system_note(helpers), testskip.system_note(job), deploy_note(job), inbox.system_note(job), supervise.system_note(job) if job.get("supervise")
                                    else "", checkpoint.system_note(job), longrun.system_note(Path(__file__).resolve()),
                                    blocked.system_note(Path(blocked.__file__).resolve()), sibling_note(job),
@@ -1645,6 +1703,8 @@ def work(job_id):
             job = handed_over(job_id, job)
             note = worker_note(job)
             start_clean(job_id, note, back)
+        ai.disown()                      # started by an agent on another AI: nothing of that AI goes on into this job
+        keep_ready(job_id, job)
         env = privacy.guarded({k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")})
         env[inbox.HOOK_ENV] = job_id
         env.update(agent_env(job))
@@ -1656,7 +1716,7 @@ def work(job_id):
             return
         registry.check_job(job)
         timed_out, deadline = threading.Event(), was.get("deadline") or time.time() + JOB_TIMEOUT_MIN * 60
-        if was.get("tty") or (not was and terminal.enabled() and ai.has("dispatch", "terminal", job["resume"])):
+        if was.get("tty") or (not was and terminal.enabled() and ai.has("dispatch", "terminal", own_ai(job))):
             job = in_terminal(job_id, job, note, env, deadline, timed_out, live, parked_=bool(was))
             if job is None:
                 return
@@ -1665,7 +1725,7 @@ def work(job_id):
             job = unpark(job_id, live, deadline=deadline, cost=cost, turns=turns)
             if job is None:
                 return
-            live["fell"] = terminal.enabled() and ai.has("dispatch", "terminal", job["resume"])
+            live["fell"] = terminal.enabled() and ai.has("dispatch", "terminal", own_ai(job))
         prompt, resume, switch = job["prompt"], job["resume"], False
         while True:     # one round per claude turn; follow-ups left pending at its end resume the same session
             gate = account_gate(job_id, dict(job, resume=resume, prompt=prompt), stuck=switch)
@@ -1673,8 +1733,9 @@ def work(job_id):
                 return
             if isinstance(gate, dict):              # re-homed: a new session of the account signed in now
                 job, prompt, resume, switch, gate = gate, gate["prompt"], None, False, ""
-            program = claude_bin("dispatch", resume)
-            summaries = ai.native_summaries("dispatch", resume)
+            whose = own_ai(dict(job, resume=resume))
+            program = claude_bin("dispatch", whose)
+            summaries = ai.native_summaries("dispatch", whose)
             policy = job.get("confine") or {}
             settings = settings_of(job)
             env.update(agent_env(job))          # its window follows what the settings left out of the opening
@@ -1799,7 +1860,8 @@ def work(job_id):
             if p:
                 kill_tree(p.pid)
         if read_job(job_id)["status"] in LIVE:
-            update_job(job_id, status="failed", finished=now_iso(), result=i18n.t("server.liveness.worker_error") + i18n.t("server.dispatch.err_tail", e=e))
+            update_job(job_id, status="failed", finished=now_iso(), result=str(e) if isinstance(e, ai.store.NotReady) and read_job(job_id).get("ai")
+                       else i18n.t("server.liveness.worker_error") + i18n.t("server.dispatch.err_tail", e=e))
         raise
 
 
@@ -1862,12 +1924,12 @@ def work_terminal(job_id, job, note, env, deadline, timed_out, live, switch=Fals
     tty_path, turns_path = STATE / f"{job_id}.tty", STATE / f"{job_id}.turns"
     session = job["resume"] or job["session"]
     settings = settings_of(job, turn_hook=True)
-    cmd = [claude_bin("dispatch", job["resume"]), job["prompt"], "--dangerously-skip-permissions", "--model", MODEL, "--effort", effort_for(job["prompt"]), "--append-system-prompt",
+    cmd = [claude_bin("dispatch", own_ai(job)), job["prompt"], "--dangerously-skip-permissions", "--model", MODEL, "--effort", effort_for(job["prompt"]), "--append-system-prompt",
            note, "--settings", json.dumps(settings)]
     cmd += ["--resume", job["resume"]] if job["resume"] else ["--session-id", job["session"]]
     cmd = confined(job, cmd)
     cmd += toolset.flags(job["cwd"], job.get("mcp"))   # last: --mcp-config takes several values
-    summaries = ai.native_summaries("dispatch", job["resume"])
+    summaries = ai.native_summaries("dispatch", own_ai(job))
     tr = terminal.Transcript(terminal.transcript_path(job["cwd"], session), session)
     ended = terminal.turns(turns_path)
     cols, rows = terminal.start_size(STATE / terminal.LAST_SIZE)
@@ -2287,6 +2349,11 @@ def named_now(job_id, said):
     update_job(job_id, named=now_iso())
 
 
+def ai_args(q):
+    q.add_argument("--ai", help="the AI he named for this job alone (default = the usual one); needs --ai-said")
+    q.add_argument("--ai-said", dest="ai_said", default="", help=f"{owner.ref()}'s own words that name that AI for this very task, verbatim (checked against his messages)")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -2311,6 +2378,7 @@ def main():
     q.add_argument("--no-outward", dest="no_outward", default="", help="why the task sends nothing outward")
     q.add_argument("--skip-tests", dest="skip_tests", default="", help=f"{owner.ref()}'s own words that skip the tests of this very task, verbatim")
     q.add_argument("--tests-as-usual", dest="tests_as_usual", action="store_true", help="his words in --said skip the tests of another matter, not of this one")
+    ai_args(q)
     q.add_argument("--also", help="why this is a different piece of work although the same words were just handed to another job (twice.py)")
     q.add_argument("--at", help=f"dispatch at this time on {owner.ref()}'s local clock (localtz), \"YYYY-MM-DD HH:MM\": kept on disk, started by the service (scheduled.py). Refused unless grounded: --when-said, or --outside with --outside-date and --basis")
     q.add_argument("--when-said", dest="when_said", default="", help=f"with --at: {owner.ref()}'s own words from the chat that set this time, verbatim (checked against the chat log)")
@@ -2329,6 +2397,7 @@ def main():
     q.add_argument("--no-outward", dest="no_outward", default="", help="why the task sends nothing outward")
     q.add_argument("--skip-tests", dest="skip_tests", default="", help=f"{owner.ref()}'s own words that skip the tests of this very task, verbatim")
     q.add_argument("--tests-as-usual", dest="tests_as_usual", action="store_true", help="his words in --said skip the tests of another matter, not of this one")
+    ai_args(q)
     q.add_argument("--also", help="what this adds to the supplement on the same words that was just handed in (twice.py)")
     q = sub.add_parser("status"); q.add_argument("job", nargs="?"); q.add_argument("--all", action="store_true")
     q = sub.add_parser("tail"); q.add_argument("job")
@@ -2418,11 +2487,11 @@ def main():
         elif a.cmd == "drills":
             print("\n".join(drills.line(r) for r in drills.receipts(STATE, a.last)) or "no drill receipt")
         elif a.cmd == "run" and a.at:
-            text = handed_brief(a)
+            text, on_ai = handed_brief(a), picked_ai(a)
             try:
                 r = scheduled.add(STATE, a.at, registry.require_active(project(a.project))["name"], text, title=jobname.initial(a.prompt)["name"] or a.prompt.strip().splitlines()[0][:80], resume=a.resume,
                                   cont=a.cont, origin=parse_origin(a.origin), new=a.new, mcp=a.mcp,
-                                  urgent=asked_now(a.urgent), pressing=a.urgent,
+                                  urgent=asked_now(a.urgent), pressing=a.urgent, extra={"ai": on_ai} if on_ai else None,
                                   ground={"said": a.when_said, "who": a.outside, "date": a.outside_date, "basis": a.basis})
             except ValueError as e:
                 raise DispatchError(str(e))
@@ -2444,12 +2513,12 @@ def main():
             else:
                 print(scheduled.list_text(STATE, a.all))
         elif a.cmd == "run":
-            text = handed_brief(a)
+            text, on_ai = handed_brief(a), picked_ai(a)
             j = submit(a.project, text, a.resume, a.cont, parse_origin(a.origin), new=a.new, mcp=a.mcp, urgent=asked_now(a.urgent),
-                       also=a.also, asked=asked_now())
+                       also=a.also, asked=asked_now(), on_ai=on_ai)
             if a.urgent:      # an explicit --urgent: the user said it is urgent, never frozen for room (governor.pin)
                 j = governor.prioritize(sys.modules[__name__], j["id"], pressing=True)
-            print(f"dispatched {j['id']} → {j['project']} ({j['cwd']}), session {j['session']}; "
+            print(f"dispatched {j['id']} → {j['project']} ({j['cwd']}), session {j['session']}{', on ' + j['ai'] if j.get('ai') else ''}; "
                   f"the result is reported back to chat when it finishes")
             print(JOB_LINE + json.dumps({"id": j["id"], "project": j["project"], "seq": j["seq"]}, ensure_ascii=False))
             for line in (busy_note(), wechatduty.heard(text, j["project"])):
@@ -2457,7 +2526,7 @@ def main():
                     print(line)
         elif a.cmd in ("follow", "restart"):
             text = handed_brief(a, follow=True) if a.cmd == "follow" else a.text
-            r = (follow(a.job, text, parse_origin(a.origin), a.mcp, asked_now(a.urgent), a.also, his=asked_now())
+            r = (follow(a.job, text, parse_origin(a.origin), a.mcp, asked_now(a.urgent), a.also, his=asked_now(), on_ai=picked_ai(a))
                  if a.cmd == "follow" else restart(a.job, text, parse_origin(a.origin)))
             j, n = r["job"], r["item"]["n"]
             if r["continued"]:

@@ -469,7 +469,7 @@ def _made(d, rec):
 
 def _fire(d, rec, t, submit) -> str:
     call = lambda **k: submit(rec["project"], rec["prompt"], rec.get("resume"), rec.get("cont"), rec.get("origin"),      # noqa: E731
-                              new=rec.get("new"), mcp=rec.get("mcp") or (), urgent=rec.get("urgent"), **k)
+                              new=rec.get("new"), mcp=rec.get("mcp") or (), urgent=rec.get("urgent"), **({"on_ai": rec["ai"]} if rec.get("ai") else {}), **k)
     try:
         j = call()
     except Exception as e:          # dispatch.Duplicate: the very same text runs already; other work stands as registered

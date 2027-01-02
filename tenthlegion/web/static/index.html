@@ -65,6 +65,7 @@
 <link rel="stylesheet" href="/static/css/features.css">
 <link rel="stylesheet" href="/static/css/modules.css">
 <link rel="stylesheet" href="/static/css/report.css">
+<link rel="stylesheet" href="/static/css/named.css">
 <link rel="stylesheet" href="/static/css/design.css">
 <script src="/static/js/errors.js"></script>
 <script src="/static/js/i18n.js"></script>
@@ -158,9 +159,10 @@
     <button type="button" class="side-toggle" id="side-open" aria-label="{{ui.index.sideOpen}}" title="{{ui.index.sideOpenKey}}" aria-controls="side-nav"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-side"/></svg></button>
     <div class="brand"><span class="seal"><img src="/static/icons/seal.svg" alt="" style="display:block;width:100%;height:100%;border-radius:inherit"></span><span>AI LEGION</span></div>
     <div id="page-seg" class="page-seg" role="tablist" hidden></div>
-    <div class="top-right"><button type="button" id="rail-open" class="rail-open" aria-label="{{ui.index.railOpen}}" title="{{ui.index.railOpen}}"></button><button type="button" id="btn-incognito" class="inc-btn" aria-label="{{ui.index.incognitoLabel}}" title="{{ui.index.incognito}}" hidden></button><button type="button" id="btn-voicelog" class="vl-btn" aria-label="{{ui.index.voicelogLabel}}" title="{{ui.index.voicelog}}" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wave"/></svg></button><span id="live" class="live" title="{{ui.index.live}}"></span><span id="top-date"></span></div>
+    <div class="top-right"><button type="button" id="rail-open" class="rail-open" aria-label="{{ui.index.railOpen}}" title="{{ui.index.railOpen}}"></button><button type="button" id="btn-named" class="inc-btn" hidden></button><button type="button" id="btn-incognito" class="inc-btn" aria-label="{{ui.index.incognitoLabel}}" title="{{ui.index.incognito}}" hidden></button><button type="button" id="btn-voicelog" class="vl-btn" aria-label="{{ui.index.voicelogLabel}}" title="{{ui.index.voicelog}}" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wave"/></svg></button><span id="live" class="live" title="{{ui.index.live}}"></span><span id="top-date"></span></div>
   </header>
   <div id="mac-off" class="mac-off" role="status" aria-live="polite" hidden><b class="mo-head"></b><span class="mo-body"></span><small class="mo-sub"></small></div>
+  <div id="ai-line" class="ai-line" role="status" aria-live="polite" hidden></div>
 
   <main>
     <section id="page-today" class="page">
@@ -266,6 +268,7 @@
 <script src="/static/js/voicelog.js"></script>
 <script src="/static/js/reach.js"></script>
 <script src="/static/js/convs.js"></script>
+<script src="/static/js/named.js"></script>
 <script src="/static/js/outbox.js"></script>
 <script src="/static/js/chatcache.js"></script>
 <script src="/static/js/report.js"></script>

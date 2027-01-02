@@ -16,11 +16,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 if str(HERE.parent) not in sys.path:
     sys.path.insert(0, str(HERE.parent))
+import ai                                                  # noqa: E402
 from ai import catalog, effort, request, store, runtime                     # noqa: E402
 from ai.appserver import Lost                              # noqa: E402
 from ai.events import Emitter                              # noqa: E402
 
-INJECTED = "TENTHLEGION_AI_ENV"          # names this module set for a Claude Code run: a nested run drops them first
+INJECTED = ai.INJECTED              # names this module set for a Claude Code run: a nested run drops them first
 END = object()
 
 
@@ -90,6 +91,7 @@ def check(route):
         raise store.NotReady(i18n.t("ai.error.no_fields", name=name))
     if spec["kind"] == "key" and not route.key and not spec.get("local") and not spec.get("free_key"):
         raise store.NotReady(i18n.t("ai.error.no_key", name=name))
+    ai.ready(route.provider)
 
 
 def blind(route, args: list):
@@ -268,16 +270,23 @@ def main(argv: list) -> int:
     try:
         req = None
         if args[:1] == [runtime.WIRE]:
-            if len(args) != 2:
+            if len(args) < 2:
                 raise request.Unsupported("Invalid AI Legion request")
-            req = runtime.Call(**json.loads(args[1]))
+            req, more = runtime.Call(**json.loads(args[1])), args[2:]       # MORE: options for Claude Code itself
             resume = req.resume
-        route = store.route(role, resume if role == "dispatch" else None)
+        opened = req.session if req else args[args.index("--session-id") + 1] if "--session-id" in args[:-1] else ""
+        own = req.ai if req else ""
+        if own and not catalog.PROVIDERS.get(own, {}).get("named"):
+            raise store.NotReady(f"unknown AI for a single run: {own}")
+        own = own or store.pinned(resume or opened)
+        route = store.resolve(own) if own and role != "judge" else store.route(role, resume if role == "dispatch" else None)
         check(route)
+        if req and more and route.runtime != "claude-code":
+            raise request.Unsupported("Invalid AI Legion request")
         if req and route.runtime == "claude-code":
             if req.connectors is not None:
                 req.mcp = runtime.scope(req, role, os.getcwd(), req.prompt)
-            args = req.claude()
+            args = req.claude() + more
         if not req or route.runtime == "claude-code":
             blind(route, args)
         elif "images" not in route.caps and req.tools == ["Read"] and request.images_in(req.prompt):

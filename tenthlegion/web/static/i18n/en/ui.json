@@ -959,5 +959,13 @@
   "ui.app.scope.chat": "Chat",
   "ui.app.scope.all": "Everything",
   "ui.trace.outErrorWhy": "Error: {n}",
-  "ui.trace.argWhere": "{what} in {where}"
+  "ui.trace.argWhere": "{what} in {where}",
+  "ui.named.on": "{name} is on",
+  "ui.named.note": "This chat and the files it reads go to a third party, {site}",
+  "ui.named.back": "Use default",
+  "ui.named.turnOn": "Use {name} in this chat",
+  "ui.named.turnOff": "Turn {name} off, back to the default model",
+  "ui.named.saidOn": "{name} answers from your next message on, with the chat so far.",
+  "ui.named.saidOff": "{name} is off. The default model answers from your next message on, with the chat so far.",
+  "ui.named.pictures": " It gets pictures only as descriptions."
 }

@@ -9,10 +9,12 @@ choice is written only after test got a real answer from that very setup. Keys g
  setup.py connect ID [--model M] [--small M] [--url U] [--runtime claude-code|builtin] (the key is read from stdin)
  setup.py test ID one real message, read back
  setup.py remove ID forget its key, address, models and test; refused while it is in use
+ setup.py ask ID "PROMPT" --said "HIS WORDS" [--read] one answer from an AI he named for this, printed
  setup.py choose ID [--role chat|dispatch|judge...] all three roles when none is named
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -28,7 +30,7 @@ from pathlib import Path
 
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from ai import ROLES, acp, catalog, codex, faults, shim, store         # noqa: E402
+from ai import ROLES, Call, acp, catalog, codex, faults, shim, store         # noqa: E402
 from core import i18n                                     # noqa: E402
 
 TESTED = store.STATE / "tested.json"
@@ -143,7 +145,7 @@ def _need(pid: str, spec: dict) -> str:
 def state(lang=None) -> dict:
     """Everything a front end shows; read-only, no key in it."""
     with ThreadPoolExecutor(16) as pool:
-        options = list(pool.map(lambda p: _option(p, lang), catalog.PROVIDERS))
+        options = list(pool.map(lambda p: _option(p, lang), (p for p, s in catalog.PROVIDERS.items() if not s.get("named"))))
     best = next((o for o in options if o["installed"] and o["signed_in"]), options[0])      # catalog order: fullest first
     best["recommended"] = True
     roles = {r: {"provider": x.provider, "model": x.model} for r in ROLES for x in [store.route(r)]}
@@ -173,7 +175,7 @@ def ready(options=None) -> bool:
 def _checked(provider, key=None, base_url=None, model=None, small_model=None, runtime=None):
     """(what is wrong with the fields, the provider's settings with them). An empty string clears a field."""
     spec = catalog.PROVIDERS.get(provider)
-    if not spec:
+    if not spec or spec.get("named"):
         return i18n.t("ai.closed", name=_name(catalog.CLOSED[provider][2])) if provider in catalog.CLOSED else i18n.t("server.web.unknown_choice", value=provider), None
     if spec.get("settings") is not None and (runtime or base_url):
         return i18n.t("ai.error.plan_fixed"), None
@@ -300,7 +302,7 @@ def test(provider, key=None, **given) -> dict:
 def choose(provider, roles=ROLES) -> dict:
     """Use PROVIDER for ROLES. Refused until test passed with the present key, address, model and program."""
     bad = [r for r in roles if r not in ROLES]
-    if provider not in catalog.PROVIDERS or bad:
+    if provider not in catalog.PROVIDERS or catalog.PROVIDERS[provider].get("named") or bad:
         return {"ok": False, "error": i18n.t("server.web.unknown_choice", value=bad[0] if bad else provider), "lose": []}
     if (store._read(TESTED, {}).get(provider) or {}).get("print") != _fingerprint(provider):
         return {"ok": False, "error": i18n.t("ai.error.untested"), "lose": []}
@@ -313,6 +315,29 @@ def choose(provider, roles=ROLES) -> dict:
         ai.setdefault("roles", {})[r] = {"provider": provider}
     store.save_settings(ai)
     return {"ok": True, "error": "", **capability_view(store.resolve(provider), signed=True, tested=True)}
+
+
+def ask(provider, prompt, said="", read=False, model="") -> dict:
+    """One answer from a `named` AI, on his own words only: nothing kept, no connectors, no commands; READ: it may read files here."""
+    spec = catalog.PROVIDERS.get(provider) or {}
+    if not spec.get("named"):
+        return {"ok": False, "error": i18n.t("server.web.unknown_choice", value=provider)}
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dispatch"))
+    import inbox
+    brief = ""
+    if inbox.hook_job_id():
+        import dispatch
+        with contextlib.suppress(dispatch.DispatchError):
+            brief = dispatch.requests_of(dispatch.read_job(inbox.hook_job_id()))
+    why = spec["refusal"](said, brief)
+    if why:
+        return {"ok": False, "error": why}
+    call = Call(prompt=prompt, model=model or "opus", effort="medium", tools=["Read", "Glob", "Grep"] if read else [], connectors=[], persist=False, ai=provider)
+    p = subprocess.run(call.command(str(Path(__file__).resolve().parent / "entry" / "dispatch")), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=900)
+    rows = [json.loads(x) for x in p.stdout.splitlines() if x.startswith("{")]
+    last = rows[-1] if rows else {"is_error": True, "result": (p.stderr or p.stdout)[-400:]}
+    text = store.redact(last.get("result") or "")
+    return {"ok": not last.get("is_error"), "error": "" if not last.get("is_error") else faults.explain(store.resolve(provider), text, role="dispatch"), "text": text}
 
 
 def main(argv) -> int:
@@ -331,7 +356,16 @@ def main(argv) -> int:
     u = sub.add_parser("choose")
     u.add_argument("id")
     u.add_argument("--role", action="append", choices=ROLES)
+    q = sub.add_parser("ask")
+    for f in ("id", "prompt"):
+        q.add_argument(f)
+    q.add_argument("--said", default="", help="his own words that name this AI, verbatim")
+    q.add_argument("--read", action="store_true", help="it may read files in this folder")
     a = p.parse_args(argv)
+    if a.do == "ask":
+        out = ask(a.id, sys.stdin.read() if a.prompt == "-" else a.prompt, a.said, a.read)
+        print(out["text"] if out["ok"] else out["error"], file=sys.stdout if out["ok"] else sys.stderr)
+        return 0 if out["ok"] else 1
     if a.do == "connect":
         spec, secret = catalog.PROVIDERS.get(a.id) or {}, None
         if not a.no_key and (spec.get("kind") == "key" or spec.get("accepts_key")):

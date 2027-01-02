@@ -1693,6 +1693,7 @@ function wireChat() {
   Voice.wire();
   Call.wire();
   Incognito.wire();
+  Named.wire();
   VoiceLog.wire();
 }
 

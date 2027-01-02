@@ -349,5 +349,6 @@
   "server.starve.web": "{name} {what}（阈值 {limit}s，连续 {bad} 次）",
   "server.starve.web_fail": "超时/失败",
   "server.time.min_sec": "{m} 分 {s} 秒",
-  "server.time.sec": "{s} 秒"
+  "server.time.sec": "{s} 秒",
+  "server.chat.ai_off_since": "这条消息是开着 {name} 时发的，网络恢复后开关已经关了，所以由默认模型回答。"
 }

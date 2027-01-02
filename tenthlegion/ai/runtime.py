@@ -29,6 +29,7 @@ class Call:
     mcp: dict = field(default_factory=dict, repr=False)
     switch: bool = False
     usage_source: str = ""
+    ai: str = ""                # a `named` AI for this one run, instead of the role's
 
     @classmethod
     def legacy(cls, req):

@@ -14,6 +14,7 @@ See README.md for the capability table and how to add a provider.
 from __future__ import annotations
 
 import hashlib
+import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -23,13 +24,38 @@ from .events import public_event
 
 ENTRY = Path(__file__).resolve().parent / "entry"
 ROLES = store.ROLES
+INJECTED = "TENTHLEGION_AI_ENV"          # names ai/shim.py set for a Claude Code run on another AI
 
 
 def bin(role: str, default: str, session: str | None = None) -> str:      # noqa: A001
     """The program that runs ROLE. SESSION: a session being resumed stays with the AI that started it."""
-    if store.is_default() and not (session and store.session(session)):
+    if store.is_default() and not (session and store.session(session)) and not os.environ.get(INJECTED):
         return default
-    return str(ENTRY / role)
+    return str(ENTRY / role)            # also for what an agent on another AI starts: the entry takes that AI's address and key off
+
+
+def disown(env=None):
+    """ENV (this process's) without what an outer run on another AI put there: a job it hands on starts clean."""
+    env = os.environ if env is None else env
+    for k in (env.pop(INJECTED, "") or "").split(","):
+        env.pop(k, None)
+    return env
+
+
+def ready(provider: str):
+    """Whatever PROVIDER needs running on this Mac before its program starts (a `named` row's own proxy); raises NotReady."""
+    up = (store.catalog.PROVIDERS.get(provider) or {}).get("ready")
+    try:
+        if up:
+            up()
+    except (RuntimeError, OSError) as e:
+        raise store.NotReady(str(e))
+
+
+def check(provider: str):
+    """Raises NotReady with what PROVIDER is missing to run now, in words for the user."""
+    from ai import shim
+    shim.check(store.resolve(provider))
 
 
 def route(role: str, session: str | None = None):
@@ -52,28 +78,35 @@ def runtime_of(role: str, session: str | None = None) -> str:
         return ""
 
 
-def native_summaries(role, session=None):
-    """Only the first-party Claude route supplies the historical public summary stream."""
+def native_summaries(role, session=None, on=""):
+    """Whether its thoughts are shown as they come: first-party Claude, and a `named` row that says so (`thoughts`)."""
     try:
-        return store.route(role, session).provider == "claude"
+        provider = _route(role, session, on).provider
     except store.NotReady:
         return False
+    row = store.catalog.PROVIDERS.get(provider) or {}
+    return provider == "claude" or bool(row.get("named") and row.get("thoughts"))
 
 
-def signature(role: str) -> str:
+def _route(role, session=None, on=""):
+    """ON: the named AI one conversation was switched to; it answers for itself, whatever ROLE has."""
+    return store.resolve(on) if on else store.route(role, session)
+
+
+def signature(role: str, on: str = "") -> str:
     """Changes when the AI behind ROLE changes: a long-lived process started under another one is replaced."""
     try:
-        r = store.route(role)
+        r = _route(role, on=on)
     except store.NotReady as e:
         return str(e)
     return f"{r.provider}|{r.runtime}|{r.model}|{r.base_url}|{hashlib.sha256(r.key.encode()).hexdigest()[:8] if r.key else ''}"
 
 
-def explain(role: str, text: str, final=False, session: str | None = None) -> str:
+def explain(role: str, text: str, final=False, session: str | None = None, on: str = "") -> str:
     """A failed run's TEXT as cause and next step when another AI gave it. A connection failure stays as it is, so the
  caller's own retry and backlog see it; FINAL: explained too, "" when this Mac is what is offline."""
     try:
-        r = store.route(role, session)
+        r = _route(role, session, on)
     except store.NotReady:
         return "" if final else text
     if r.provider == "claude":
@@ -84,10 +117,10 @@ def explain(role: str, text: str, final=False, session: str | None = None) -> st
     return text if backlog.net_down(text) and "404" not in text and "405" not in text else faults.explain(r, text, role=role)
 
 
-def step(role: str, text: str, session: str | None = None) -> str:
+def step(role: str, text: str, session: str | None = None, on: str = "") -> str:
     """A failure shown among the steps of a run, in the words its final answer will have; Claude's own stay as they are."""
     try:
-        r = store.route(role, session)
+        r = _route(role, session, on)
     except store.NotReady:
         return text
     return faults.explain(r, text, role=role)

@@ -65,7 +65,7 @@ from core import home as jvhome  # noqa: E402 (the data root)
 from core import hb_report  # noqa: E402 (also puts tenthlegion/initiative on sys.path)
 from core import veil       # noqa: E402 
 from core import secretgate  # noqa: E402 (passwords typed here are vaulted before chat.jsonl)
-from core import convs      # noqa: E402 (the conversation index: recent chats)
+from core import chatai, convs      # noqa: E402 (the conversation index: recent chats)
 from core import localtz    # noqa: E402 
 from core import endpoints  # noqa: E402 (device endpoints: which device a message came from, where his phone is)
 from core import owner      # noqa: E402 (the owner's name / address for user-visible strings, config `owner`)
@@ -887,13 +887,13 @@ class WebApp:
 
     def conv_view(self, c):
         live = self.rooms.get(c["id"])
-        return {**c, "title": convs.shown_title(c), "busy": bool(live and live.turn is not None)}
+        return {**c, "title": convs.shown_title(c), "busy": bool(live and live.turn is not None), "ai": chatai.of(c["id"])}
 
     async def conv_list(self, request):
         archived = request.query.get("archived") in ("1", "true")
         keep = request.query.get("keep") or None
         rows = await self.blocking(lambda: self.convs.listing(archived=archived, keep=keep))
-        return web.json_response({"items": [self.conv_view(c) for c in rows]})
+        return web.json_response({"items": [self.conv_view(c) for c in rows], "ais": chatai.offers()})
 
     async def conv_create(self, request):
         try:
@@ -909,15 +909,22 @@ class WebApp:
         try:
             if "title" in body:
                 item = await self.blocking(self.convs.rename, cid, str(body.get("title") or ""))
+            elif "ai" in body:          # his switch in this conversation (core/chatai.py); what is missing comes back as the error
+                item = await self.blocking(self.convs.get, cid)
+                if not item:
+                    raise KeyError(cid)
+                await self.blocking(chatai.switch, cid, str(body.get("ai") or ""))
+                item = self.conv_view(item)
             elif body.get("archived") is True:
                 item = await self.blocking(self.convs.archive, cid)
+                chatai.switch(cid, "")
             elif body.get("archived") is False:
                 item = await self.blocking(self.convs.restore, cid)
             else:
                 raise ValueError(i18n.t("server.web.bad_request"))
         except KeyError:
             return web.json_response({"error": i18n.t("server.web.no_conv")}, status=404)
-        except ValueError as e:
+        except (ValueError, chatai.NotReady) as e:
             return web.json_response({"error": str(e)}, status=400)
         self.publish({"type": "convs"})
         return web.json_response({"item": item})

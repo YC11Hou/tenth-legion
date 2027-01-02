@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 from .claude import ClaudeStream, clean_reply, finished_turn_text, transcript_path, unsent_text
 from .config import HEARTBEAT_FILE, MEDIA_DIR, RESTART_FILE, log, read_json, write_json
 from .heartbeat import HEARTBEAT_LOCK, HEARTBEAT_TRIGGER
-from . import backlog
+from . import backlog, chatai, convs
 from . import i18n, owner
 from . import lanesync
 from . import memsync
@@ -378,9 +378,10 @@ def unusable(err) -> bool:
     return "No conversation found" in err or accountswitch.FLAG in err
 
 
-def same_ai(s) -> bool:
-    """Whether stream S still runs on the AI chosen for the chat (ClaudeStream.current)."""
-    return getattr(s, "current", lambda: True)()
+def same_ai(s, on="") -> bool:
+    """Whether stream S still runs on the AI chosen for the chat (ClaudeStream.current); ON: the one this conversation was
+ switched to (core/chatai.py), "" = the default."""
+    return getattr(s, "on", "") == on and getattr(s, "current", lambda: True)()
 
 
 def hand_over(ch, chat_id, reply, workspace):
@@ -412,14 +413,14 @@ class Brain:
     def busy(self):
         return bool(self.stream and self.stream.busy())
 
-    def warm(self, session_key):
+    def warm(self, session_key, on=""):
         w = self.w
         with w.lock:
             key = f"{session_key}#{self.lane}"
             sid, existed = w.sessions.get(key)
             s = self.stream
             sid, existed = w.own_session(key, sid, existed, s)
-            if s and s.alive() and (s.sid == sid and same_ai(s) or s.busy()):
+            if s and s.alive() and (s.sid == sid and same_ai(s, on) or s.busy()):
                 return s
             if s:
                 s.stop()
@@ -428,7 +429,7 @@ class Brain:
                                          channel=" / ".join(c.name.capitalize() for c in w.chs.values()))
             self.key = key
             self.stream = ClaudeStream(w.runner, w.cfg["workspace"], sys_prompt, sid, existed and w.resumable(key, sid),
-                                       self.on_result, on_event=self.on_event)
+                                       self.on_result, on_event=self.on_event, **({"on": on} if on else {}))
             self.stream.mainlines = lines
             log.info("brain lane %s: session %s %s", self.lane, sid[:8], "resumed" if existed else "started")
             return self.stream
@@ -437,7 +438,7 @@ class Brain:
         """Hand one message to this lane now; a message while it is mid-turn joins that turn (read at its next step)."""
         w = self.w
         with w.lock:
-            s = self.warm(session_key)
+            s = self.warm(session_key, *filter(None, [w.ai_for(ch.name)]))
             self.to = (ch, chat_id)
             if not s.busy() and not getattr(self, "net_retries", 0):     # a turn awaiting its retry keeps its messages
                 self.msgs = []
@@ -562,7 +563,7 @@ class Brain:
         if backlog.net_down(res.get("text")):
             if retry_transient(self, res["text"], self.resubmit, lambda: bool(self.msgs) and self.stream is s):
                 return
-            theirs = ai.explain("chat", res["text"], final=True)
+            theirs = ai.explain("chat", res["text"], final=True, on=getattr(s, "on", ""))
             if not theirs:
                 msgs, self.msgs = self.msgs, []
                 return park(w, ch, chat_id, msgs, res["text"], lambda ev: ch.progress(chat_id, self.own_ids(ev)), res)
@@ -713,22 +714,28 @@ class ChatWorker(threading.Thread):
                 if b.lane != exclude and b.busy()]
         return out
 
+    def ai_for(self, channel) -> str:
+        """The named AI he switched this conversation to, for a message from CHANNEL; "" = the default (core/chatai.py)."""
+        return chatai.of(getattr(self, "conv", None) or convs.HOME, channel)
+
     def lane_for(self, ch):
         """The lane a message goes to when it cannot go to the main session: spoken -> the voice lane; typed -> the
  spare whose turn began under JOIN_S ago (same batch), else an idle spare, a new one up to SPARES, else the least
  recently started one (its next step reads it)."""
         if ch.name == "voice":
             return self.voice
-        fresh = [b for b in self.spares if b.busy() and b.stream.turn_started and time.time() - b.stream.turn_started < JOIN_S]
+        on = self.ai_for(ch.name)
+        mine = [b for b in self.spares if b.busy() and same_ai(b.stream, on)]      # a running turn is joined on its own AI only
+        fresh = [b for b in mine if b.busy() and b.stream.turn_started and time.time() - b.stream.turn_started < JOIN_S]
         if fresh:                   # messages in a burst are one batch: they join the lane that took the first one
             return fresh[0]
         idle = [b for b in self.spares if not b.busy()]
         if idle:
             return idle[0]
-        if len(self.spares) < SPARES:
+        if len(self.spares) < SPARES or not mine:
             self.spares.append(Brain(self, f"spare{len(self.spares) + 1}"))
             return self.spares[-1]
-        return min(self.spares, key=lambda b: b.stream.turn_started if b.stream and b.stream.turn_started else 0)
+        return min(mine, key=lambda b: b.stream.turn_started if b.stream and b.stream.turn_started else 0)
 
     def tick(self):
         for b in self.brains():
@@ -820,6 +827,8 @@ class ChatWorker(threading.Thread):
             log.info("backlog: replaying a message kept at %s (%s)", e.get("at"), (e.get("said") or "")[:60])
             new_turn(self, e.get("said", ""), False)
             self.turn_msgs, self.idle_ticks = [e], 0
+            if e.get("ai") and e["ai"] != self.ai_for(ch.name):     # never another AI in silence
+                ch.send(e["chat_id"], i18n.t("server.chat.ai_off_since", name=ai.catalog.PROVIDERS[e["ai"]]["name"]))
             self.submit(e["chat_id"], backlog.replay_prompt(e, localtz.name()),
                         e.get("session_key") or e["chat_id"], ch=ch)
 
@@ -947,7 +956,8 @@ class ChatWorker(threading.Thread):
             prompt += "\n\n" + timelimit.note(quick)
         elif correction:            # asked to write the case down now
             prompt += "\n\n" + lessons.NOTE
-        meta = {"mid": msg.get("message_id"), "at": msg.get("date")}
+        on = self.ai_for(ch.name)
+        meta = {"mid": msg.get("message_id"), "at": msg.get("date"), **({"ai": on} if on else {})}
         if ch.name != "voice" and backlog.waiting(self.owner()):     # older ones wait for the network: keep his order
             backlog.add([{"prompt": prompt, "said": said, "channel": ch.name, "chat_id": chat_id,
                           "session_key": msg.get("session_key", chat_id), **meta}], owner=self.owner())
@@ -955,7 +965,7 @@ class ChatWorker(threading.Thread):
             log.info("backlog: message kept behind %d waiting one(s)", len(backlog.chat_items(self.owner())) - 1)
             return
         with self.lock:
-            if ch.name == "voice" or self.deep():   # AI Legion never queues a message: another lane takes it now
+            if ch.name == "voice" or self.deep() or self.busy() and not same_ai(self.stream, on):   # AI Legion never queues a message: another lane takes it now
                 b = self.lane_for(ch)
                 return b.send(ch, chat_id, prompt, text, msg.get("session_key", chat_id), meta)
             new_turn(self, said, self.busy(), msg.get("date"))
@@ -1032,7 +1042,7 @@ class ChatWorker(threading.Thread):
             s = self.stream
             sid, existed = self.own_session(session_key, sid, existed, s)
             # A running turn keeps its process even across the daily session boundary; idle ones follow it.
-            if s and s.alive() and (s.sid == sid and same_ai(s) or s.busy()):
+            if s and s.alive() and (s.sid == sid and same_ai(s, self.ai_for(self.ch.name)) or s.busy()):
                 self.chat_id = chat_id      # replies go to the channel the latest message came from
             else:
                 self.drop_stream()
@@ -1063,8 +1073,9 @@ class ChatWorker(threading.Thread):
         lines = self.prompts.mainlines()
         sys_prompt = self.prompts.build(main_session=True, heartbeat=False, lines=lines,
                                         channel=" / ".join(c.name.capitalize() for c in self.chs.values()))
+        on = self.ai_for(self.ch.name)
         self.stream = ClaudeStream(self.runner, self.cfg["workspace"], sys_prompt, sid, resume, self.on_result,
-                                   on_event=self.on_event)
+                                   on_event=self.on_event, **({"on": on} if on else {}))
         if (getattr(self.stream, "ai", "") or "").split("|")[1:2] == ["codex"]:
             if resume:
                 self.stream.recovery = "\n".join(self.router.recent_text().splitlines()[:-1])
@@ -1113,7 +1124,7 @@ class ChatWorker(threading.Thread):
                 if retry_transient(self, res["text"], lambda t: self.submit(self.chat_id, t, self.session_key),
                                    lambda: bool(getattr(self, "turn_msgs", []))):
                     return
-                theirs = ai.explain("chat", res["text"], final=True)
+                theirs = ai.explain("chat", res["text"], final=True, on=getattr(s, "on", ""))
                 if not theirs:
                     msgs, self.turn_msgs = getattr(self, "turn_msgs", []), []
                     return park(self, self.ch, self.chat_id, msgs, res["text"], self.progress, res)

@@ -538,7 +538,7 @@ CLAUDE_FAN = re.compile(r"with Opus subagents\s+\(Agent tool, model opus, up to 
 def verdict_system(job) -> str:
     """The judge's rules in the terms of the AI that runs JOB: Codex told to use Claude Code's Agent tool with Opus
  started `claude -p` by itself to obey."""
-    if ai.runtime_of("dispatch", job.get("resume")) != "codex":
+    if ai.runtime_of("dispatch", job.get("resume") or job.get("ai") and job.get("session")) != "codex":
         return VERDICT_SYSTEM
     return CLAUDE_FAN.sub("with its own parallel helpers (spawn_agent, up to 3)", VERDICT_SYSTEM) + i18n.t("prompts.supervise.codex_agent")
 

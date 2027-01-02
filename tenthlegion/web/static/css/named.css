@@ -1,0 +1,21 @@
+/* SPDX-License-Identifier: MIT */
+/* A second AI switched on in one conversation (js/named.js): its key wears the incognito key's clothes, its line sits under the header. */
+.inc-btn[aria-pressed="true"] { color: var(--bg); background: var(--text); }
+.ai-line { position: sticky; z-index: 4; display: flex; align-items: center; gap: var(--sp-3); box-sizing: border-box; min-height: var(--sp-10); margin: 0 0 var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-4);
+  border-radius: var(--r-m); background: var(--text); color: var(--bg); font-size: var(--fs-s); line-height: var(--lh-s); animation: fade var(--t-move) var(--ease); }
+.ai-line[hidden] { display: none; }
+.ai-line b { flex: none; font-size: var(--fs-m); line-height: var(--lh-m); font-weight: 600; }
+.ai-line span { flex: 1; min-width: 0; text-wrap: pretty; }
+.ai-line .ai-off { flex: none; min-height: var(--sp-8); padding: 0 var(--sp-3); border: 0; border-radius: calc(var(--r-m) - var(--sp-1)); background: color-mix(in srgb, var(--bg) 16%, transparent); color: var(--bg); font: inherit; font-weight: 500; cursor: pointer; }
+.ai-line .ai-off:active { transform: scale(var(--press)); }
+:root:not([data-form="phone"]) .ai-line { top: var(--sp-13); width: min(var(--colw, 768px), calc(100% - 2 * var(--gutter))); margin: 0 auto var(--sp-2); }
+:root[data-form="phone"] #ai-line { top: calc(var(--sp-14) + env(safe-area-inset-top, 0px)); margin-top: var(--sp-2); }
+.app:not([data-page="chat"]) #ai-line { display: none; }   /* it is about the open conversation */
+.inc > .ai-line { position: static; flex: none; width: min(768px, calc(100% - var(--sp-8))); margin: var(--sp-2) auto 0; }
+.md-item[data-act="named"][hidden] { display: none; }
+.md-item .dk-switch { pointer-events: none; }
+/* an empty conversation keeps its greeting where it was: the line's height is taken off above it */
+:root[data-named]:not([data-form="phone"]):not([data-native="ios"]) .app[data-page="chat"] .chat-hello { --hello-lift: calc(184px + var(--sp-10) + var(--sp-2)); }
+:root[data-named][data-form="phone"] .chat-hello { min-height: calc(100svh - 54px - var(--m-dock) - var(--sp-15) - var(--sp-10) - 2 * var(--sp-2)); }
+:root[data-named][data-form="phone"][data-kb] .chat-hello { min-height: 36svh; }
+:root[data-named]:has(.app[data-page="chat"]) .toast { margin-top: calc(var(--sp-10) + var(--sp-4)); }   /* under the line, never over it */

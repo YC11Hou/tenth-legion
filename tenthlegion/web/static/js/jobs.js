@@ -59,6 +59,7 @@ const Jobs = (() => {
   }
   function foldRail(open) { railMan = open; syncRail(); }
 
+  const aiTag = (r) => (r.ai ? `<span class="jd-fu jd-ai">${esc(r.ai)}</span>` : "");   // he put this one job on another AI
   const label = (r) => r.actor || (r.seq ? t("ui.jobs.agentNo", { project: r.project, n: r.seq }) : t("ui.jobs.agent", { project: r.project }));   // same words as the chat's job chips
   // The server's clock minus this device's, read once as a row comes in: read again at a later redraw, every age fell back to what it was then.
   const skew = (r) => Live.skew(`row:${r.kind || ""}:${r.id || r.job || ""}`, r.now);
@@ -132,7 +133,7 @@ const Jobs = (() => {
   }
   function row(r) {
     return `<li class="jd-row ${r.status} dot-${r.ask ? "warn" : r.status === "failed" ? "bad" : waits(r) || r.status !== "running" ? "idle" : "run"}${r.ask ? " asking" : ""}" data-open-job="${esc(r.id)}" role="button" tabindex="0" title="${esc(r.task)}">
-      ${rowName(label(r), t("ui.jobs.chipTitle", { label: label(r), id: r.id }))}<span class="jd-task">${r.ask ? `<span class="jd-ask">${t("ui.jobs.awaitApproval")}</span>` : ""}${stTag(r)}${(r.followups || []).length ? `<span class="jd-fu">${t("ui.jobs.followupsN", { n: r.followups.length })}</span>` : ""}${esc(brief(r.task))}</span>
+      ${rowName(label(r), t("ui.jobs.chipTitle", { label: label(r), id: r.id }))}<span class="jd-task">${r.ask ? `<span class="jd-ask">${t("ui.jobs.awaitApproval")}</span>` : ""}${stTag(r)}${(r.followups || []).length ? `<span class="jd-fu">${t("ui.jobs.followupsN", { n: r.followups.length })}</span>` : ""}${aiTag(r)}${esc(brief(r.task))}</span>
       ${stateOf(r)}${waits(r) || inRail ? "" : `<span class="jd-el" title="${t("ui.jobs.usedTime")}">${used(r)}</span>`}${nowLine(r, inRail && !waits(r) ? `<span class="jd-el" title="${t("ui.jobs.usedTime")}">${used(r)}</span>` : "")}</li>`;
   }
 
@@ -337,7 +338,7 @@ const Jobs = (() => {
   function sheetHtml(j) {
     const nf = (j.followups || []).length, stats = [used(j), eta(j), j.cost ? `$${(+j.cost).toFixed(2)}` : ""].filter(Boolean).join(" · ");
     return `<div class="jsheet tty" data-sheet-job="${esc(j.id)}" data-t0="${t0(j)}">
-      <div class="job-hd">${Trace.chip(label(j), "")}<span class="jst ${j.status}">${STATUS[j.status] || j.status}</span><span class="dur">${stats}</span>
+      <div class="job-hd">${Trace.chip(label(j), "")}<span class="jst ${j.status}">${STATUS[j.status] || j.status}</span>${aiTag(j)}<span class="dur">${stats}</span>
         <button type="button" class="jt-more" aria-expanded="${infoOpen}">${t("ui.jobs.details")}${nf ? t("ui.jobs.followupsSuffix", { n: nf }) : ""}</button>${j.brief ? `<button type="button" class="jt-more jt-chainbtn" aria-expanded="${chainOpen}">${t("ui.jobs.chain")}${(j.brief.chain || []).length ? ` · ${j.brief.chain.length}` : ""}</button>` : ""}${(j.steps || []).length ? `<button type="button" class="jt-more jt-stepsbtn" aria-expanded="${stepsOpen}">${t("ui.jobs.steps")}</button>` : ""}</div>
       <div class="jt-task">${esc((j.title || j.task).split("\n")[0])}</div>
       <div class="jt-info"${infoOpen ? "" : " hidden"}><div class="js-pre">${esc(j.task)}</div>${followups(j)}

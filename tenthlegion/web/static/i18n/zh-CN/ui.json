@@ -959,5 +959,13 @@
   "ui.app.scope.chat": "对话",
   "ui.app.scope.all": "全部",
   "ui.trace.outErrorWhy": "出错：{n}",
-  "ui.trace.argWhere": "{what}，在 {where}"
+  "ui.trace.argWhere": "{what}，在 {where}",
+  "ui.named.on": "{name} 已开",
+  "ui.named.note": "对话和读到的文件会发给第三方 {site}",
+  "ui.named.back": "切回默认",
+  "ui.named.turnOn": "这个对话改用 {name}",
+  "ui.named.turnOff": "关掉 {name}，切回默认模型",
+  "ui.named.saidOn": "从下一条消息起用 {name}，前面的对话都接着。",
+  "ui.named.saidOff": "{name} 已关，从下一条消息起用默认模型，前面的对话都接着。",
+  "ui.named.pictures": "图片只能以文字描述给它。"
 }

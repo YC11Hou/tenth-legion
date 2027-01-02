@@ -43,7 +43,7 @@ const Phone = (() => {
     const canCall = typeof Call !== "undefined" && Call.supported();
     // The sidebar's groups, order and names (js/pages.js): actions | pages, then Recents; the running agents follow (a rail on the computer).
     drawer.innerHTML = `<div class="md-scroll" id="md-list">
-        <div class="md-group" data-sec="do">${act("new", ICON.compose, t("ui.phone.newChat"))}${act("incognito", ICON.mask, t("ui.incognito.title"))}${act("search", ICON.search, t("ui.phone.searchChats"))}${canCall ? act("call", ICON.phone, t("ui.phone.voiceCall")) : ""}</div>
+        <div class="md-group" data-sec="do">${act("new", ICON.compose, t("ui.phone.newChat"))}${act("incognito", ICON.mask, t("ui.incognito.title"))}<button type="button" class="md-item" data-act="named" role="switch" hidden>${Icon("box")}<span></span><b class="dk-switch" aria-hidden="true"><i></i></b></button>${act("search", ICON.search, t("ui.phone.searchChats"))}${canCall ? act("call", ICON.phone, t("ui.phone.voiceCall")) : ""}</div>
         <hr class="md-rule" aria-hidden="true">
         <div class="md-group" data-sec="pages">${Pages.ENTRIES.map((e) => `<button type="button" class="md-item" data-entry="${e.id}">${Icon(e.id)}<span>${e.name}</span>${e.id === "chat" ? '<em class="md-dot" hidden></em>' : ""}</button>`).join("")}</div>
         <div class="md-recent" id="md-recent"></div>
@@ -145,7 +145,7 @@ const Phone = (() => {
       const tail = state !== "doing" ? (r.ahead ? t("ui.phone.ahead", { n: r.ahead }) : t("ui.phone.next")) : Clock.spent(now - t0);
       // Another project's name goes last, so on a narrow phone it is what gets cut, never the number, state or place (C109, real App).
       const cut = who.indexOf(" \u00b7 "), no = cut > 0 ? who.slice(cut + 3) : who, pj = cut > 0 ? `<span class="md-pj">${esc(who.slice(0, cut))}</span>` : "";
-      return `<button type="button" class="md-job" data-job-open="${esc(r.id)}" data-state="${state}"><i class="md-live${frozen(r) ? " held" : ""}" aria-hidden="true"></i><span class="md-jt"><b>${esc(r.task || who)}</b><small class="md-meta"><span class="md-who">${esc(no)}</span><span class="md-st">${word}</span><span class="md-el">${tail}</span>${pj}</small></span></button>`;
+      return `<button type="button" class="md-job" data-job-open="${esc(r.id)}" data-state="${state}"><i class="md-live${frozen(r) ? " held" : ""}" aria-hidden="true"></i><span class="md-jt"><b>${esc(r.task || who)}</b><small class="md-meta"><span class="md-who">${esc(r.ai ? `${no}\u00a0\u00b7\u00a0${r.ai}` : no)}</span><span class="md-st">${word}</span><span class="md-el">${tail}</span>${pj}</small></span></button>`;
     }).join("") : note(lost ? "agentsLost" : none);
     if (html !== agentsHtml) $("#md-agents").innerHTML = agentsHtml = html;   // unchanged: the row under his finger stays
     fitPj();
@@ -188,6 +188,7 @@ const Phone = (() => {
     if (b.dataset.entry) { close(); const to = document.querySelector(`nav.tabs button[data-entry="${b.dataset.entry}"]`).dataset.page; if (S.page !== to) go(to); return; }   // the entry's last open page (tabbar.js)
     if (b.dataset.jobOpen) { close(); Jobs.openJob(b.dataset.jobOpen); return; }
     const a = b.dataset.act;
+    if (a === "named") { Named.toggle(); return; }     // it closes the drawer itself, once the switch has moved
     close();
     if (a === "new") Convs.newChat();
     else if (a === "incognito") Incognito.open();

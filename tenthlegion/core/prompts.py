@@ -191,7 +191,15 @@ class PromptBuilder:
                f"Every message reaches you whole, typed or spoken (its `input` field), with no router before you ({owner.ref()} "
                "): you understand the intent yourself and dispatch the project parts yourself as below, "
                "the same way for typed and spoken messages; AI Legion duties you handle yourself.\n") +
-            i18n.t("prompts.prompts.dispatch_duties", lang_word=lang_word(), root=root) + dispatch.URGENT_RULE + i18n.t("prompts.prompts.dispatch_urgent") + table + "\n\n")
+            i18n.t("prompts.prompts.dispatch_duties", lang_word=lang_word(), root=root) + dispatch.URGENT_RULE + i18n.t("prompts.prompts.dispatch_urgent") + table + "\n\n" + PromptBuilder._named_ai())
+
+    @staticmethod
+    def _named_ai():
+        """When an AI the user keeps for single tasks is there: the rule that only his words pick it."""
+        with contextlib.suppress(Exception):
+            from ai import catalog
+            return "".join(catalog.PROVIDERS[p]["note"] for p in catalog.named())
+        return ""
 
     @staticmethod
     def _overseer_block():

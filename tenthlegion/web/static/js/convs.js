@@ -22,7 +22,7 @@ const Convs = (() => {
   const WEEK = [t("ui.convs.sun"), t("ui.convs.mon"), t("ui.convs.tue"), t("ui.convs.wed"), t("ui.convs.thu"), t("ui.convs.fri"), t("ui.convs.sat")];
 
   let cur = store.get(KEY) || HOME, navigation = 0;
-  let items = [];
+  let items = [], ais = [];
   let loaded = false;
   let hooks = {};
   const mounts = [];
@@ -111,6 +111,7 @@ const Convs = (() => {
       // that the newly selected chat disappeared. Keep local unsent chats reachable in Recent.
       if (cur !== requested) { if (done) done(items.slice()); return; }
       const rows = Array.isArray(j.items) ? j.items : [];
+      ais = Array.isArray(j.ais) ? j.ais : [];
       const listed = new Set(rows.map((it) => it.id));
       const local = items.filter((it) => it.id !== cur && !it.n && !it.archived_at && !listed.has(it.id) && hooks.hasDraft?.(it.id));
       items = order(rows.concat(local));
@@ -616,6 +617,12 @@ const Convs = (() => {
     get id() { return cur; },
     get title() { return titleOf(items.find((x) => x.id === cur) || { id: cur }); },
     get items() { return live(); },
+    get ais() { return ais; },     // the named AIs one conversation may be switched to (js/named.js)
+    async setAi(id, ai) {
+      const { item } = await call(`${API}/${enc(id)}`, "PATCH", { ai });
+      items = order([...items.filter((x) => x.id !== id), item]);
+      repaintAll();
+    },
     current() { return items.find((x) => x.id === cur) || null; },
     init, refresh, mount, mountNew, open, newChat, mark, openAll, openSearch,
     closeAll() { closeMenu(); if (panel) panel.close(); },

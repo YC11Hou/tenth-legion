@@ -109,6 +109,8 @@ def is_default() -> bool:
 
 def key(provider: str) -> str:
     saved = _read(KEYS, {}).get(provider)
+    if catalog.PROVIDERS.get(provider, {}).get("key_read"):
+        return catalog.PROVIDERS[provider]["key_read"]()
     env = catalog.PROVIDERS.get(provider, {}).get("key_env")
     return saved or (os.environ.get(env, "") if env else "")
 
@@ -122,11 +124,15 @@ def set_key(provider: str, value: str):
     write_private(KEYS, keys)
 
 
+def _named_keys() -> list:
+    return [k for k in (key(p) for p in catalog.named()) if len(k) > 7]
+
+
 def redact(text: str) -> str:
     """TEXT without any saved key or key-shaped string."""
     text = str(text or "")
     env = [os.environ.get(p.get("key_env") or "", "") for p in catalog.PROVIDERS.values()]
-    for k in [*_read(KEYS, {}).values(), *env]:
+    for k in [*_read(KEYS, {}).values(), *env, *_named_keys()]:
         if k and len(k) > 7:
             text = text.replace(k, "***")
     return re.sub(r"\b(?:(?:sk|xai|gsk|AIza|tp|nvapi|hf|csk|fw|cpk|nt_live|ghp|gho|github_pat|ABSK|rc|vck)[-_A-Za-z0-9]{16,}|[0-9a-f]{32}\.\w{8,})", "***", text)
@@ -137,9 +143,9 @@ def hide(raw):
     try:
         stamp = KEYS.stat().st_mtime_ns
     except OSError:
-        return raw
+        stamp = 0
     if _hidden.get("stamp") != stamp:
-        _hidden.update(stamp=stamp, keys=[k for k in _read(KEYS, {}).values() if len(k) > 7])
+        _hidden.update(stamp=stamp, keys=[k for k in _read(KEYS, {}).values() if len(k) > 7] + _named_keys())
     for k in _hidden["keys"]:
         raw = raw.replace(k.encode(), b"*" * len(k.encode())) if isinstance(raw, bytes) else raw.replace(k, "*" * len(k))
     return raw
@@ -190,8 +196,28 @@ def save_session(sid: str, data: dict):
         write_private(SESSIONS / f"{sid}.json", data)
 
 
+def pin(sid: str, provider: str):
+    """Session SID runs on PROVIDER, a `named` row, whatever the roles say; "" gives it back to its role. Nothing else changes."""
+    if provider and not (catalog.PROVIDERS.get(provider) or {}).get("named"):
+        raise NotReady(f"{provider} is not an AI for single tasks")
+    if provider:
+        save_session(sid, {"provider": provider, "runtime": catalog.PROVIDERS[provider]["runtime"], "pinned": True})
+    elif session(sid).get("pinned"):
+        (SESSIONS / f"{sid}.json").unlink(missing_ok=True)
+
+
+def pinned(sid: str | None) -> str:
+    """The `named` AI session SID was given to, "" for every other session."""
+    rec = session(sid) if sid else {}
+    return rec["provider"] if rec.get("pinned") and (catalog.PROVIDERS.get(rec.get("provider")) or {}).get("named") else ""
+
+
 def route(role: str, sid: str | None = None) -> Route:
+    if role != "judge" and pinned(sid):
+        return resolve(pinned(sid))
     chosen = (settings().get("roles") or {}).get(role) or {}
+    if (catalog.PROVIDERS.get(chosen.get("provider")) or {}).get("named"):
+        chosen = {}                     # never a role's AI, also when the file says so
     owner = session(sid) if sid else {}
     if owner.get("provider") in catalog.PROVIDERS and owner["provider"] == (chosen.get("provider") or "claude"):
         return resolve(owner["provider"], chosen.get("model", ""))

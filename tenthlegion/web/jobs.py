@@ -36,6 +36,11 @@ import jobname                           # noqa: E402 (short title: the short na
 from core.stream import StreamMapper, without_pictures     # noqa: E402
 from core import i18n, localtz  # noqa: E402 record clock (config record_timezone)
 
+
+def ai_name(pid) -> str:
+    """The name shown on a job he put on an AI of its own (dispatch.py --ai)."""
+    return (dispatch.ai.store.catalog.PROVIDERS.get(pid) or {}).get("name") or str(pid)
+
 log = logging.getLogger("tenthlegion.web.jobs")
 TZ = localtz.STORE
 READ_MAX = 4 * 1024 * 1024              # bytes of log read per job per tick; the rest waits for the next tick
@@ -146,7 +151,7 @@ class JobTraces:
                 "status": rec.get("status") or "queued", "started": started, "now": time.time(),
                 "paused": end is None and bool(rec.get("paused") or not rec.get("started")),      # the page stops its clock at secs; started stays put, so no push per tick
                 "secs": round(end - started if end else eta.used_secs(rec)), "n": t["n"] if t else 0, "cost": rec.get("cost_usd"),
-                "turns": rec.get("turns")}
+                "turns": rec.get("turns"), **({"ai": ai_name(rec["ai"])} if rec.get("ai") else {})}
 
     # ------------------------------------------------------------ tracking
 

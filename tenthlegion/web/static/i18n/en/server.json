@@ -349,5 +349,6 @@
   "server.starve.web": "{name} {what} (threshold {limit}s, {bad} in a row)",
   "server.starve.web_fail": "timeout/failure",
   "server.time.min_sec": "{m} min {s} s",
-  "server.time.sec": "{s} s"
+  "server.time.sec": "{s} s",
+  "server.chat.ai_off_since": "You sent this while {name} was on. It has been switched off since, so the default model answers."
 }

@@ -222,6 +222,19 @@ CLOSED = {
 }
 
 
+# A row with `named` is the user's own addition for single conversations and tasks: no role runs on it, no list offers it.
+try:
+    from . import private
+    PROVIDERS.update(private.ROWS)
+except ImportError:
+    pass
+
+
+def named(text: str = "") -> list:
+    """The ids of the rows picked by name only; with TEXT, those it asks for."""
+    return [k for k, p in PROVIDERS.items() if p.get("named") and (not text or p["asks"](text))]
+
+
 def agent_name(agent: str) -> str:
     return next(p["name"] for p in PROVIDERS.values() if p.get("agent") == agent)
 

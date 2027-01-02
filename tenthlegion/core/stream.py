@@ -178,8 +178,8 @@ class StreamMapper:
  are completed (label, argument) by the full message; their results close them with a one-line outcome.
  """
 
-    def __init__(self, subagent_model="opus", role=None):
-        self.model, self.seq, self.role = subagent_model, 0, role
+    def __init__(self, subagent_model="opus", role=None, on=""):
+        self.model, self.seq, self.role, self.on = subagent_model, 0, role, on
         self.open = {}          # (parent, block index) -> step id, for the message being streamed
         self.unclosed = []      # [(parent, kind, step id)] streamed blocks waiting for their complete message
         self.tools = {}         # tool_use id -> tool name, for summarizing results
@@ -216,7 +216,7 @@ class StreamMapper:
                         continue
                     if t == "text" and self.role and data["message"].get("model") == "<synthetic>":     # Claude Code's own line for a failed call
                         import ai                       # only a failure needs it
-                        full = ai.step(self.role, full, data.get("session_id") or data.get("sessionId"))
+                        full = ai.step(self.role, full, data.get("session_id") or data.get("sessionId"), on=self.on)
                     if t == "text" and parent:
                         self.said[parent] = full
                     sid = next((x for x in self.unclosed if x[0] == parent and x[1] == t), None)

@@ -579,6 +579,15 @@ class Router:
                 f"it. If one of them in fact asks a project to do something, dispatch that part yourself "
                 f"(dispatch.py follow <job> / run).]")
 
+    @staticmethod
+    def names_ai(text) -> str:
+        """The AI kept for single tasks that TEXT names ("" when none): the router's own dispatches always use the default one."""
+        try:
+            from ai import catalog
+            return ", ".join(catalog.named(text))
+        except ImportError:
+            return ""
+
     TALK_HINT = (i18n.t("prompts.router.talk_hint"))
     CRITIC_HINT = (i18n.t("prompts.router.critic_hint"))
 
@@ -800,6 +809,12 @@ class Router:
         if msg.get("timed"):        # he waits seconds for this one (core/timelimit.py); the classifier alone takes 5 to 60
             log.info("router: an answer with a time limit, kept for AI Legion")
             return {"duty": text, "work": [], "by": "limit"}
+        picked = self.names_ai(text)
+        if picked:          # which part he wants on it, and with which words, is read by the chat session, never guessed here
+            log.info("router: he names %s, kept for AI Legion", picked)
+            return {"duty": text, "work": [], "by": "ai", "hint": f"[Runtime router: nothing was dispatched, because {owner.ref()} names {picked} in this "
+                    "message. Read whether he wants a task on it: dispatch what he asks yourself, with --ai / --ai-said only on that task; "
+                    "everything else on the default AI, without the flag.]", "asks": questions(text)[0]}
         try:
             table, names = _registry()
             live_jobs = [j for j in self.live() if j["project"] in names]

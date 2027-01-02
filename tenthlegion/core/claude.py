@@ -239,17 +239,18 @@ class ClaudeStream:
     cut = None                  # what the turn goes on with once its running step has been ended, see interrupt
 
     def __init__(self, runner, cwd, system_prompt, session_id, resume, on_result, on_event=None, persist=True,
-                 settings=None):
+                 settings=None, on=""):
         self.runner, self.cwd, self.sid, self.on_result = runner, cwd, session_id, on_result
         self.on_event = on_event
         self.resume = resume
-        self.ai = ai.signature("chat")
-        self.native_summaries = self.ai.startswith("claude|")
+        self.on = on                # a named AI the user switched this conversation to (core/chatai.py), "" = the default
+        self.ai = ai.signature("chat", on)
+        self.native_summaries = ai.native_summaries("chat", on=on)
         self.persist = persist      # False (web/incognito.py): no transcript on disk, no prompt text in the log
         self.subagent_model = runner.cfg.get("chat_subagent_model", "opus")
-        self.mapper = StreamMapper(self.subagent_model, role="chat")
+        self.mapper = StreamMapper(self.subagent_model, role="chat", on=on)
         self.effort = effort.DEFAULT
-        program = ai.bin("chat", runner.cfg["claude_bin"])
+        program = str(ai.ENTRY / "chat") if on else ai.bin("chat", runner.cfg["claude_bin"])
         switch = False
         if session_id and resume:
             import accountswitch
@@ -258,7 +259,7 @@ class ClaudeStream:
         cmd = ai.Call(model=runner.cfg["model"], system=system_prompt or "", tools=None,
                       session="" if resume else session_id, resume=session_id if resume else "", switch=switch,
                       streaming=True, lines=True, partial=True, persist=persist,
-                      effort=effort.DEFAULT,
+                      effort=effort.DEFAULT, ai=on,
                       settings=json.loads(settings or chat_settings(cwd))).command(program)
         self.native = program != str(ai.ENTRY / "chat")     # Claude Code itself; another AI raises a turn in ai/shim.py
         from . import ctxbudget
@@ -296,7 +297,7 @@ class ClaudeStream:
 
     def current(self):
         """Still the AI chosen for the chat (ai/): after a switch an idle stream is replaced at the next message."""
-        return getattr(self, "ai", None) in (None, ai.signature("chat"))
+        return getattr(self, "ai", None) in (None, ai.signature("chat", getattr(self, "on", "")))
 
     def _set_effort(self, level):
         """Caller holds the lock. Claude Code's own control request changes the effort of later API calls in this
@@ -485,7 +486,7 @@ class ClaudeStream:
             if is_err:
                 text = i18n.t("server.claude.error_head") + "; ".join(data.get("errors") or [data.get("subtype", "unknown")])
             elif data.get("is_error"):
-                text, said = ai.explain("chat", text), text
+                text, said = ai.explain("chat", text, on=getattr(self, "on", "")), text
                 is_err = fault = text != said
                 if fault:
                     log.warning("another AI failed: %s", ai.store.redact(said)[:600])
