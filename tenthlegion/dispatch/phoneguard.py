@@ -116,7 +116,7 @@ def note(command: str, who: str = None):
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a") as f:
             f.write(json.dumps({"ts": time.time(), "job": who or os.environ.get("DISPATCH_JOB", "") or "chat",
-                                "command": command[:300]}, ensure_ascii=False) + "\n")
+                                "command": command[:300] if not os.environ.get("TENTHLEGION_UNKEPT") else "(incognito)"}, ensure_ascii=False) + "\n")
     except OSError:
         pass
 

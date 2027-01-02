@@ -250,6 +250,16 @@ def browser_verdict(command):
         return None
 
 
+def xhs_verdict(command, cwd=None):
+    """No command takes the social app to a browser."""
+    try:
+        sys.path.insert(0, str(HERE))
+        import xhsguard
+        return xhsguard.verdict(command, cwd)
+    except Exception:                           # noqa: BLE001 (fail open)
+        return None
+
+
 def look_verdict(command):
     """A visual job renders and goes live only after its pictures were looked at."""
     if not re.search(r"push|deploy|submit|render|\.(?:mp4|mov|webm|gif|pptx|pdf)\b", command, re.I):
@@ -284,9 +294,15 @@ def session_verdict(command, cwd=None):
 
 def verdict(command, cwd=None):
     """None to allow, or the reason a Bash command is denied."""
+    import unkept
+    if unkept.on() and unkept.leaves(command):
+        return unkept.leaves(command)
     other = phone_verdict(command) or settings_verdict(command) or browser_verdict(command) or look_verdict(command) or acct_verdict(command) or session_verdict(command, cwd)
     if other:
         return other
+    site = xhs_verdict(command, cwd)
+    if site:
+        return site
     if not KILLERS.search(command):
         return None
     try:
@@ -339,7 +355,7 @@ def log_denial(command, reason):
         log.parent.mkdir(parents=True, exist_ok=True)
         with log.open("a") as f:
             f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S"), "cwd": os.getcwd(), "job": os.environ.get(
-                "DISPATCH_JOB", ""), "command": command[:500], "reason": reason[:400]}, ensure_ascii=False) + "\n")
+                "DISPATCH_JOB", ""), "command": command[:500] if not os.environ.get("TENTHLEGION_UNKEPT") else "(incognito)", "reason": reason[:400] if not os.environ.get("TENTHLEGION_UNKEPT") else ""}, ensure_ascii=False) + "\n")
     except OSError:
         pass
 

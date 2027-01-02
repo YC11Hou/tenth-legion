@@ -104,5 +104,9 @@
   "prompts.timelimit.row_open": "the reply itself marks something as not verified{what}",
   "prompts.timelimit.row_done": "it says something is finished, without a proof that passed: {what}",
   "prompts.timelimit.row_source": "status sentence with no source read this turn: {what}",
-  "prompts.timelimit.row_lane": "another AI Legion lane told him about the same matter meanwhile: {what}"
+  "prompts.timelimit.row_lane": "another AI Legion lane told him about the same matter meanwhile: {what}",
+  "prompts.toolclock.late": "[Runtime, not <NAME>: the tool call {what} gave no answer in {secs} s and was ended; its tool is probably broken. Do not run it the same way again in this turn. Now answer <NAME>'s message(s) of this turn: finish by another permitted way when there is one, else say in one line which step did not work and give what you have. A refusal by a gate is no reason to look for a way round it.]",
+  "prompts.toolclock.asked": "[Runtime: <NAME> says you are stuck, so what was running was ended at once: {what}. Answer his message first, now and short. Do not run that call again unless he still wants it; what he asked before stands only as far as his latest words allow.]",
+  "prompts.toolclock.acts": "[That call may have changed something before it ended: read back whether it took effect before doing it again, never repeat a send.]",
+  "prompts.toolclock.elsewhere": "[His words: {said} Another lane answers them. Finish this turn's own question without that call.]"
 }

@@ -145,7 +145,7 @@ const Phone = (() => {
       const tail = state !== "doing" ? (r.ahead ? t("ui.phone.ahead", { n: r.ahead }) : t("ui.phone.next")) : Clock.spent(now - t0);
       // Another project's name goes last, so on a narrow phone it is what gets cut, never the number, state or place (C109, real App).
       const cut = who.indexOf(" \u00b7 "), no = cut > 0 ? who.slice(cut + 3) : who, pj = cut > 0 ? `<span class="md-pj">${esc(who.slice(0, cut))}</span>` : "";
-      return `<button type="button" class="md-job" data-job-open="${esc(r.id)}" data-state="${state}"><i class="md-live${frozen(r) ? " held" : ""}" aria-hidden="true"></i><span class="md-jt"><b>${esc(r.task || who)}</b><small class="md-meta"><span class="md-who">${esc(r.ai ? `${no}\u00a0\u00b7\u00a0${r.ai}` : no)}</span><span class="md-st">${word}</span><span class="md-el">${tail}</span>${pj}</small></span></button>`;
+      return `<button type="button" class="md-job" data-job-open="${esc(r.id)}" data-state="${state}"><i class="md-live${frozen(r) ? " held" : ""}" aria-hidden="true"></i><span class="md-jt"><b>${esc(r.task || who)}</b><small class="md-meta">${r.ai ? `<i class="md-ai">${esc(r.ai)}</i>` : ""}<span class="md-who">${esc(no)}</span><span class="md-st">${word}</span><span class="md-el">${tail}</span>${pj}</small></span></button>`;
     }).join("") : note(lost ? "agentsLost" : none);
     if (html !== agentsHtml) $("#md-agents").innerHTML = agentsHtml = html;   // unchanged: the row under his finger stays
     fitPj();

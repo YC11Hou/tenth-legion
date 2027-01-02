@@ -141,7 +141,7 @@ def record(slug, keys):
 def event(slug, route, verdict):
     """One refusal, for the service to tell in chat (AutoPush.tick) and for `status`."""
     HOME.mkdir(parents=True, exist_ok=True)
-    top = [{k: h[k] for k in ("at", "path", "why")} for h in (verdict["hits"] + verdict["gaps"])[:4]]
+    top = [{k: h[k] for k in ("at", "path", "why")} for h in (verdict["hits"] + verdict["gaps"])[:4]] if not os.environ.get("TENTHLEGION_UNKEPT") else []
     row = {"at": time.time(), "slug": slug, "route": route, "hits": len(verdict["hits"]), "gaps": len(verdict["gaps"]), "top": top,
            "job": os.environ.get("DISPATCH_JOB", "")}
     with open(HOME / "events.jsonl", "a", encoding="utf-8") as f:

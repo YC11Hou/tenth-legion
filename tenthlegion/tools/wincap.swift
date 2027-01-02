@@ -26,7 +26,7 @@ func norm(_ s: String) -> String { s.lowercased().filter { !$0.isWhitespace } }
 func typed(_ pid: pid_t) -> Never {
     guard AXIsProcessTrusted() else { emit(["error": "no accessibility permission", "ax_trusted": false], code: 5) }
     let root = AXUIElementCreateApplication(pid)
-    var chars = 0, boxes = 0, page = false
+    var chars = 0, boxes = 0, page = false, sent = false
     // the main window too, when kAXWindows is empty: it leaves out one that stands on another Space
     var tops = attr(root, kAXWindowsAttribute) as? [AXUIElement] ?? []
     if let main = attr(root, kAXMainWindowAttribute), !tops.contains(where: { CFEqual($0, main) }) { tops.append(main as! AXUIElement) }
@@ -35,12 +35,13 @@ func typed(_ pid: pid_t) -> Never {
             if role == "AXWebArea" { page = true }
             if role == "AXTextArea" || role == "AXTextField" {
                 boxes += 1
+                if (attr(e, "AXDOMClassList") as? [String])?.contains("all-sent") == true { sent = true }
                 chars += ((attr(e, kAXValueAttribute) as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).count
             }
             return false
         }
     }
-    emit(["page": page, "chars": chars, "boxes": boxes, "ax_trusted": AXIsProcessTrusted()])
+    emit(["page": page, "chars": chars, "boxes": boxes, "all_sent": sent, "ax_trusted": AXIsProcessTrusted()])
 }
 
 let args = CommandLine.arguments

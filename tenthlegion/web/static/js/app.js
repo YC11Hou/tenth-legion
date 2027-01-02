@@ -1408,10 +1408,11 @@ function sendKey() {
 function renderTray() {
   const tray = $("#att-tray");
   tray.hidden = !S.atts.length;
-  tray.innerHTML = S.atts.map((a) => `<div class="att ${a.state}" data-k="${a.key}">${a.url ? `<img src="${a.url}" alt="">` : `<span class="fic">${Icon("file")}</span><span class="fn">${esc(a.name)}</span>`}
-    ${a.state === "up" ? `<span class="pct">${a.pct || 0}%</span>` : ""}<button type="button" class="rm" aria-label="${esc(t("ui.app.removeAtt", { name: a.name }))}">×</button></div>`).join("");
+  tray.innerHTML = trayHtml(S.atts);
   fitSay();
 }
+const trayHtml = (atts) => atts.map((a) => `<div class="att ${a.state}" data-k="${a.key}">${a.url ? `<img src="${a.url}" alt="">` : `<span class="fic">${Icon("file")}</span><span class="fn">${esc(a.name)}</span>`}
+    ${a.state === "up" ? `<span class="pct">${a.pct || 0}%</span>` : ""}<button type="button" class="rm" aria-label="${esc(t("ui.app.removeAtt", { name: a.name }))}">×</button></div>`).join("");
 
 // The phone's way in carries about 9 KB/s (tenthlegion/README.md 4.2.7): big images go down to a size that fits it, with the Mac's own page left alone.
 async function shrink(f, a) {
@@ -1920,12 +1921,18 @@ function firstUi(v) {
   S.uiAsk = Fresh.old(v).then((old) => { S.ui = v; if (old) swapPage(); }, () => {}).finally(() => { S.uiAsk = null; });   // not answered: asked again on the next ping
 }
 
+// Words or files not sent yet, in any conversation or an open incognito room: page memory only, gone with the page.
+const pageUnsent = () => !!($("#say").value.trim() || S.atts.length || composing || [...drafts.values()].some((d) => d.value || d.atts.length) || Voice.active() || Incognito.active());
+
+// TenthLegion.app is restarted by an update only while its box carries this class (web/release/autoupdate.py `unsent`, read by tools/wincap.swift).
+if (window.tenthlegionShell === "mac") setInterval(() => $("#say").classList.toggle("all-sent", !pageUnsent()), 2000);
+
 // Nothing on screen would be lost or interrupted by a fresh page (also asked by TenthLegion.app, macapp/StoreTrim.swift).
 function pageIdle() {
   const page = $("#page-" + S.page), still = Date.now() - (S.inputAt || 0) > UI_IDLE || (S.inputAt || 0) < (S.backAt || 0);   // or untouched since he came back
   const atEnd = S.stick && nearBottom();
   const placed = S.page === "chat" ? atEnd || !$("#chat .st.full") : document.body.scrollTop < 8 && !(page && page.querySelector("details[open]"));
-  if (!still || !placed || !$("#sheet").hidden || !$("#lightbox").hidden || Rich.viewing() || Rich.playing() || $("#say").value.trim() || S.atts.length || [...drafts.values()].some((d) => d.value || d.atts.length) || Voice.active() || Incognito.active() || VoiceLog.active()) return false;
+  if (!still || !placed || !$("#sheet").hidden || !$("#lightbox").hidden || Rich.viewing() || Rich.playing() || pageUnsent() || VoiceLog.active()) return false;
   return true;
 }
 

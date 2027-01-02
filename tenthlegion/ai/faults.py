@@ -143,7 +143,9 @@ def explain(route, text: str, here=False, role="chat") -> str:
     if route.provider == "custom":
         name = i18n.t("ai.fault.custom")
     at = route.base_url or (catalog.PROVIDERS["openai"]["openai_url"] if route.runtime == "codex" else "")
-    if program and what == "key":
+    if spec.get("named"):       # one conversation's or one task's: turned off there, not in the settings
+        said = i18n.t("ai.fault.named" if role == "chat" else "ai.fault.named_job", name=name)
+    elif program and what == "key":
         said = i18n.t("ai.error.codex_login" if route.runtime == "codex" else "ai.error.acp_login", name=name, login=spec.get("login", ""))
     else:
         said = i18n.t(f"ai.fault.{what}", name=name, model=route.model or "-", at=at or name, again=again(words), where=i18n.t("ai.fault.here" if here else "ai.fault.settings", name=name),

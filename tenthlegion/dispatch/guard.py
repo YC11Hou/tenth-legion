@@ -35,7 +35,9 @@ WORKSPACE = HERE.parent.parent
 EDIT_TOOLS = {"Edit": "file_path", "Write": "file_path", "MultiEdit": "file_path", "NotebookEdit": "notebook_path"}
 READ_ONLY = {"cat", "head", "tail", "less", "ls", "grep", "egrep", "rg", "find", "wc", "stat", "file", "mdfind", "mdls",
              "du", "tree", "realpath", "readlink", "basename", "dirname", "pwd", "cd", "echo", "printf", "sort", "uniq",
-             "cut", "nl", "diff", "cmp", "jq", "awk", "sed", "date", "true", "test", "["}
+             "cut", "nl", "diff", "cmp", "jq", "awk", "sed", "date", "true", "test", "[",
+             "tr", "column", "strings", "shasum", "md5", "pdfinfo", "zipinfo"}
+READERS = ("tenthlegion/tools/readfile.py", "skills/daily-check/media.py")       # a document, picture or recording as text: read only
 GIT_READ = {"log", "status", "diff", "show", "rev-parse", "ls-files", "blame", "shortlog", "describe"}
 SAFE_REDIRECT = re.compile(r"\d?>&\d|\d?>>?\s*/dev/null")
 TENTHLEGION_DATA = ("context", "reference", "modules", "tenthlegion/state", "tenthlegion/dispatch/projects.local.json")   # all AI Legion writes
@@ -206,6 +208,33 @@ def viewer_open(args):
     return bool(targets) and not any(OPEN_RUNNABLE.search(t) for t in targets)
 
 
+def prints_only(cmd, args):
+    """A document program in the one form that shows the text and writes nothing (2027-01-02: a PDF, Word file, sheet or
+ zip inside a project folder could not be read at all, in the chat or in an incognito room)."""
+    plain, flags = [a for a in args if not a.startswith("-") or a == "-"], [a for a in args if a.startswith("-") and a != "-"]
+    if cmd == "pdftotext":
+        return len(plain) >= 2 and args[-1] == "-"
+    if cmd == "textutil":
+        return "-stdout" in flags and not {"-output", "-outputdir"} & set(flags)
+    if cmd == "unzip":
+        return bool(args) and re.fullmatch(r"-(?:p|l|v|Z1?)", args[0]) is not None and "-d" not in args
+    if cmd == "sips":
+        return bool(flags) and set(flags) <= {"-g", "--getProperty"}
+    return False
+
+
+def reader(words):
+    """A python call of this workspace's own document readers, by the real file."""
+    if len(words) < 2 or not re.fullmatch(r"(?:.*/)?python3?(?:\.\d+)?", words[0]):
+        return False
+    return os.path.realpath(os.path.join(WORKSPACE, os.path.expanduser(words[1]))) in {os.path.realpath(WORKSPACE / r) for r in READERS}
+
+
+def tenthlegion_dispatch(command):
+    """The line is dispatch.py calls alone: the words of a task may show a redirect or a path without writing it."""
+    return own_tools(command) and "dispatch/dispatch.py" in command
+
+
 def read_only(command):
     try:   # quote-aware: a grep pattern like "a\|b" or "</span> Q1.2" is one word, not commands or a redirect
         parts = segments(SAFE_REDIRECT.sub("", command))
@@ -230,6 +259,8 @@ def read_only(command):
         elif cmd == "open":
             if not viewer_open(args):
                 return False
+        elif prints_only(cmd, args) or reader(words) and not any(w[:1] == ["cd"] for w in parts):
+            continue
         elif cmd not in READ_ONLY:
             return False
         elif cmd == "sed" and any(a.startswith("-i") or a == "--in-place" for a in args):
@@ -255,6 +286,13 @@ def verdict(event, dirs):
         if broad:
             procguard.log_denial(command, broad)
             return broad
+        import unkept
+        if unkept.on():             # an incognito room's shell: it reads, and writes only beside the files he attached
+            own = os.path.realpath(os.environ.get(unkept.DIR) or "/nowhere")
+            out = [t for t in write_targets(command) if not (os.path.realpath(os.path.join(event.get("cwd") or ".", os.path.expanduser(t))) + os.sep).startswith(own + os.sep)]
+            if out and not tenthlegion_dispatch(command):
+                return ("Blocked: an incognito chat writes no file itself. When he asked for this file or change, hand it to the project's agent: python3 "
+                        "tenthlegion/dispatch/dispatch.py run <project> \"<the request in full>\" --background \"…\" --problem \"…\" --goal \"…\"; no record of it is kept.")
         name = mentioned(command, dirs)
         if name and ("dispatch/dispatch.py" in command or read_only(command) or own_tools(command)
                      or fixed_call(command, dirs)):
@@ -270,7 +308,8 @@ def verdict(event, dirs):
             f"that project's agent is busy. Dispatch it now: python3 tenthlegion/dispatch/dispatch.py run {name} "
             f"\"<the request in full>\" --background \"…\" --problem \"…\" --goal \"…\" --origin <reply_to>. A job already running in {name} is no reason to wait: "
             f"jobs in one project run in parallel and each is told what the others are doing. Reading project files "
-            f"(cat, ls, grep, git log/status/diff) and showing one to him (open -a <app> <file>) stay allowed.")
+            f"(cat, ls, grep, git log/status/diff; a PDF, Word file, sheet, slides, zip or picture with "
+            f"python3 tenthlegion/tools/readfile.py <file>) and showing one to him (open -a <app> <file>) stay allowed.")
 
 
 def main():

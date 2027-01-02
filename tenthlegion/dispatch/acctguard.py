@@ -84,6 +84,7 @@ def _allow_file() -> Path:
 
 
 def _log(kind, **kw) -> None:
+    kw = {} if os.environ.get("TENTHLEGION_UNKEPT") else kw        # an incognito chat: that something was stopped, not what
     try:
         STATE.mkdir(parents=True, exist_ok=True)
         with (STATE / "log.jsonl").open("a") as f:

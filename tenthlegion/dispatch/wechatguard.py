@@ -333,7 +333,7 @@ def verdict(kind, payload, env, fg):
         v["ok"] = not v["why"]
     if kind in SEND:
         keep({"at": clock(time.time()), "lane": env.get("DISPATCH_JOB") or env.get("TENTHLEGION_WECHAT_DUTY") or str(payload.get("session_id") or ""),
-              "to": inp.get("to"), "wxid": inp.get("to_wxid"), "what": label(inp), **v})
+              **({} if env.get("TENTHLEGION_UNKEPT") else {"to": inp.get("to"), "wxid": inp.get("to_wxid"), "what": label(inp)}), **v})
     return v
 
 

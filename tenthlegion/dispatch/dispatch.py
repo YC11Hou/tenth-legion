@@ -162,7 +162,9 @@ import donecheck  # noqa: E402 (completion check: a done claim needs a verified 
 import credguard  # noqa: E402 (account login: no dispatch asks an agent to try credentials; cyber safeguard)
 import accountswitch  # noqa: E402 (resume after account switch: an old account's session continues only across an explicitly mentioned switch)
 import twice  # noqa: E402 (one matter, one job: a second lane's dispatch or supplement of the same words is refused)
+import whichai  # noqa: E402 (a conversation switched to another AI gives its tasks to it, never one the default AI declined)
 import wechatduty  # noqa: E402 (who sends the WeChat message: never the agent; this is stated when the work is handed out, and AI Legion sends it after the work)
+import unkept  # noqa: E402 (an incognito chat's own tasks: nothing of them is recorded, README 4.3 item 16)
 import testskip  # noqa: E402 
 import standing  # noqa: E402 (standing dispatch: a project kept running all day as a dispatched agent, shown on the panel)
 import registry  # noqa: E402 (the routing table)
@@ -1010,19 +1012,33 @@ def keep_ready(job_id, job):
 def picked_ai(a, job=None):
     """`--ai` of run / follow, allowed only on his own words (--ai-said): None when not given. An agent, the keeper, a
  timed round or a judgement has no words of his to show and so never gets anything but the default."""
-    want = (getattr(a, "ai", None) or "").strip().lower()
-    if not want or want == "default":
+    want, me = (getattr(a, "ai", None) or "").strip().lower(), inbox.hook_job_id()
+    chat = "" if me or os.environ.get(CHAT_ENV) != "1" else os.environ.get(whichai.ENV, "")
+    if want == "default" or not (want or chat):
         return want or None
+    if chat and want in ("", chat) and not a.ai_said:       # the conversation runs on it, and so does what it gives out
+        return whichai.pick(chat)
     row = ai.store.catalog.PROVIDERS.get(want) or {}
     if not row.get("named"):
         raise DispatchError(f"--ai takes {', '.join([*ai.store.catalog.named(), 'default'])}; another AI for everything is ./tenthlegionctl ai choose")
-    me = inbox.hook_job_id()
     if not me and os.environ.get(CHAT_ENV) != "1":
         raise DispatchError(f"--ai {want} is his own choice, made in the chat; nothing else picks it")
     why = row["refusal"](a.ai_said, requests_of(read_job(me)) if me else "")
     if why:
         raise DispatchError(why)
-    return want
+    return whichai.pick(want, True, (testskip.heard(a.ai_said) or {}).get("at", ""))
+
+
+def settled_ai(on, text, before, origin) -> tuple:
+    """whichai.settle over the records: (the AI for the new task, the job that declined it or "")."""
+    if not isinstance(on, whichai.Pick):
+        return on, ""
+    t, jobs = now_iso(), []
+    for row in job_index():
+        if row["status"] in ("done", "failed") and twice.ago(row["finished"], t) <= whichai.DAY:
+            with contextlib.suppress(DispatchError, ValueError):
+                jobs.append(read_job(row["id"]))
+    return whichai.settle(on, text, before, jobs, t, (origin or {}).get("chat_id") or "")
 
 
 def claude_bin(role="judge", session=None) -> str:
@@ -1189,6 +1205,9 @@ def submit(project_name, prompt, resume=None, cont=False, origin=None, new=None,
                    "notified": False, "pid": None, "claude_pid": None, "key": inbox.new_key(), "followups": [],
                    "decision": decision, "confine": confine, "mcp_extra": [m for m in mcp if m] or None}
             keeps = (before or {}).get("ai") or ai.store.pinned(resume)
+            on_ai, kept = settled_ai(on_ai, prompt, before or next((read_job(j["id"]) for j in job_index() if on_ai and resume and j["session"] == resume), None), origin)
+            if kept:
+                job["ai_kept"] = kept    # the job that declined this task: whichai.receipt says why it stayed
             picked = keeps if on_ai is None else "" if on_ai == "default" else on_ai
             if picked:
                 job["ai"] = picked       # this job's own, never a setting (own_ai)
@@ -1220,6 +1239,7 @@ def submit(project_name, prompt, resume=None, cont=False, origin=None, new=None,
     # always wins the CPU over agents and their tests (starvation)
     qos = ["/usr/sbin/taskpolicy", "-c", "utility"] if os.path.exists("/usr/sbin/taskpolicy") else []
     proc = subprocess.Popen(qos + [sys.executable, str(Path(__file__).resolve()), "_work", job["id"]], cwd=p["path"],
+                            env={k: v for k, v in os.environ.items() if k != whichai.ENV},
                             stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
     return update_job(job["id"], pid=proc.pid)
 
@@ -1332,7 +1352,7 @@ def follow(job_id, text, origin=None, mcp=(), urgent=False, also=None, his=None,
     job = read_job(job_id)
     registry.check_job(job)
     reconcile(job)
-    if on_ai and job["status"] in LIVE and on_ai != (job.get("ai") or "default"):
+    if on_ai and getattr(on_ai, "own", True) and job["status"] in LIVE and on_ai != (job.get("ai") or "default"):
         raise DispatchError(f"{job_id} is at work on {job.get('ai') or 'the default AI'} and keeps it; abort it first, then follow with --ai {on_ai}, "
                             f"or start a new one with run --ai {on_ai}")
     urgent, also, words, had = bool(urgent) and not line_of(job), (also or "").strip(), text, None
@@ -2449,6 +2469,11 @@ def main():
                 sys.exit(1 if problems else 0)
             for p in projects():
                 print(f"{p['name']:24} {p['path']}" + ("  [archived]" if registry.archived(p) else "") + f"\n{'':24} {p['purpose']}" + (f"\n{'':24} routes: {', '.join(p['routes'])}" if p.get("routes") else ""))
+        elif unkept.on():           # typed in an incognito chat: no command below may write a record of it
+            if a.cmd not in ("run", "abort") or a.cmd == "run" and (a.at or a.drill or a.resume or a.cont):
+                raise DispatchError(f"{a.cmd}: an incognito chat can only `run` a new task now and `abort` its own; the rest belongs in the normal chat")
+            got = unkept.request(a, handed_brief(a) if a.cmd == "run" else "", (a.ai or "").strip().lower() if a.cmd == "run" else "")
+            print(got.get("text") or "ok")
         elif a.cmd == "reopen":
             print("reopened", registry.reopen(a.name, a.purpose, a.said)["name"])
         elif a.cmd == "sync":
@@ -2488,14 +2513,16 @@ def main():
             print("\n".join(drills.line(r) for r in drills.receipts(STATE, a.last)) or "no drill receipt")
         elif a.cmd == "run" and a.at:
             text, on_ai = handed_brief(a), picked_ai(a)
+            timed, kept = settled_ai(on_ai, text, None, parse_origin(a.origin))
             try:
                 r = scheduled.add(STATE, a.at, registry.require_active(project(a.project))["name"], text, title=jobname.initial(a.prompt)["name"] or a.prompt.strip().splitlines()[0][:80], resume=a.resume,
                                   cont=a.cont, origin=parse_origin(a.origin), new=a.new, mcp=a.mcp,
-                                  urgent=asked_now(a.urgent), pressing=a.urgent, extra={"ai": on_ai} if on_ai else None,
+                                  urgent=asked_now(a.urgent), pressing=a.urgent, extra={"ai": timed} if timed else None,
                                   ground={"said": a.when_said, "who": a.outside, "date": a.outside_date, "basis": a.basis})
             except ValueError as e:
                 raise DispatchError(str(e))
-            print(f"scheduled {r['id']} → {r['project']} at {scheduled.shown(r['at'])} (kept in {STATE / scheduled.FILE}; "
+            told = whichai.receipt({"ai": "" if timed == "default" else timed, "ai_kept": kept}, on_ai)
+            print(f"scheduled {r['id']} → {r['project']} at {scheduled.shown(r['at'])}; {told} (kept in {STATE / scheduled.FILE}; "
                   f"the AI Legion service dispatches it then, or at once after a restart if that time has passed); "
                   f"dispatch.py scheduled list / cancel {r['id']}")
         elif a.cmd == "scheduled":
@@ -2518,7 +2545,7 @@ def main():
                        also=a.also, asked=asked_now(), on_ai=on_ai)
             if a.urgent:      # an explicit --urgent: the user said it is urgent, never frozen for room (governor.pin)
                 j = governor.prioritize(sys.modules[__name__], j["id"], pressing=True)
-            print(f"dispatched {j['id']} → {j['project']} ({j['cwd']}), session {j['session']}{', on ' + j['ai'] if j.get('ai') else ''}; "
+            print(f"dispatched {j['id']} → {j['project']} ({j['cwd']}), session {j['session']}; {whichai.receipt(j, on_ai)}; "
                   f"the result is reported back to chat when it finishes")
             print(JOB_LINE + json.dumps({"id": j["id"], "project": j["project"], "seq": j["seq"]}, ensure_ascii=False))
             for line in (busy_note(), wechatduty.heard(text, j["project"])):
@@ -2526,18 +2553,19 @@ def main():
                     print(line)
         elif a.cmd in ("follow", "restart"):
             text = handed_brief(a, follow=True) if a.cmd == "follow" else a.text
-            r = (follow(a.job, text, parse_origin(a.origin), a.mcp, asked_now(a.urgent), a.also, his=asked_now(), on_ai=picked_ai(a))
+            on_ai = picked_ai(a) if a.cmd == "follow" else None
+            r = (follow(a.job, text, parse_origin(a.origin), a.mcp, asked_now(a.urgent), a.also, his=asked_now(), on_ai=on_ai)
                  if a.cmd == "follow" else restart(a.job, text, parse_origin(a.origin)))
             j, n = r["job"], r["item"]["n"]
             if r["continued"]:
                 c = r["continued"]
                 print(f"{j['id']} {'restarted' if a.cmd == 'restart' else 'had ended'}; follow-up #{n} continues its "
-                      f"session as {c['id']}" + (f" (held, making way: {c['paused']['why']})" if c.get("paused") else ""))
+                      f"session as {c['id']}" + (f" (held, making way: {c['paused']['why']})" if c.get("paused") else "") + f"; {whichai.receipt(c, on_ai)}")
                 print(JOB_LINE + json.dumps({"id": c["id"], "project": c["project"], "seq": c["seq"]}, ensure_ascii=False))
             else:
                 print(i18n.t("server.dispatch.dup_kept", id=j["id"], n=n) if r.get("duplicate") else
                       f"follow-up #{n} queued for {j['id']} ({j['project']} #{j.get('seq')}); its agent gets it after its "
-                      f"current tool call, or as its next turn")
+                      f"current tool call, or as its next turn; {whichai.receipt(j, on_ai, live=True)}")
                 if a.mcp:
                     print(f"note: --mcp {' '.join(a.mcp)} not applied: a live job keeps the MCP set it started with")
                 print(FOLLOW_LINE + json.dumps({"id": j["id"], "project": j["project"], "seq": j.get("seq"), "n": n},
@@ -2612,7 +2640,7 @@ def main():
         elif a.cmd == "_work":
             lower_priority()
             work(a.job)
-    except DispatchError as e:
+    except (DispatchError, unkept.Refused) as e:
         sys.exit(str(e))
 
 

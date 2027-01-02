@@ -23,9 +23,12 @@ import firstpage
 
 SMALL_MAX = 150_000          # bytes of a small copy, at most
 SMALL_STEPS = ((1800, 60), (1600, 50), (1300, 50), (1100, 45), (900, 45), (700, 40), (520, 35), (360, 30))    # longest side px, JPEG quality
+TILE_MAX = 45_000            # the copy a row of pictures shows: ten of them were 1.2 MB and 97 s on his phone
+TILE_STEPS = ((1280, 50), (1280, 35), (1000, 35), (800, 30), (600, 25))         # the same as AVIF, a quarter of the JPEG's bytes at the phone's own sharpness
 SMALL_TYPES = {".png", ".jpg", ".jpeg", ".webp", ".heic", ".bmp", ".tif", ".tiff"}
 VIDEO_TYPES = {".mp4", ".mov", ".webm", ".m4v"}
 PIECE_MAX = 256 * 1024
+TYPES = {".avif": "image/avif"}         # mimetypes of Python 3.9 does not know it
 _lock = threading.Lock()
 COVERS = ThreadPoolExecutor(1, thread_name_prefix="cover")      # one at a time, never on the threads messages are stored on
 
@@ -44,20 +47,34 @@ def small(path: Path) -> Path:
         return out if _shrink(path, out) else path
 
 
+def tile(path: Path) -> Path:
+    """PATH's smallest copy, for a row of pictures and as the first thing seen of any (<= TILE_MAX); PATH itself when it is
+ that small already; its small when this Mac writes no AVIF or PATH is a video."""
+    if path.suffix.lower() not in SMALL_TYPES:
+        return small(path)
+    if path.stat().st_size <= TILE_MAX:
+        return path
+    out = path.parent / ".small" / (path.name + ".avif")
+    return out if _made(out, path) or _shrink(path, out, TILE_STEPS, TILE_MAX, "avif") else small(path)
+
+
+COPIES = {"p": small, "t": tile}        # ?s=
+
+
 def _made(out, path):
     return out.exists() and out.stat().st_mtime_ns >= path.stat().st_mtime_ns
 
 
-def _shrink(src, out) -> bool:
-    """OUT:= the still image SRC as a JPEG of at most SMALL_MAX."""
+def _shrink(src, out, steps=SMALL_STEPS, most=SMALL_MAX, kind="jpeg") -> bool:
+    """OUT:= the still image SRC as a KIND of at most MOST bytes."""
     out.parent.mkdir(exist_ok=True)
-    tmp = out.with_suffix(".tmp.jpg")
-    for side, quality in SMALL_STEPS:
-        r = subprocess.run(["/usr/bin/sips", "-s", "format", "jpeg", "-s", "formatOptions", str(quality), "-Z", str(side),
+    tmp = out.with_suffix(f".{threading.get_ident()}.tmp{out.suffix}")
+    for side, quality in steps:
+        r = subprocess.run(["/usr/bin/sips", "-s", "format", kind, "-s", "formatOptions", str(quality), "-Z", str(side),
                             str(src), "--out", str(tmp)], capture_output=True, timeout=30)
         if r.returncode or not tmp.exists():
             return False
-        if tmp.stat().st_size <= SMALL_MAX:
+        if tmp.stat().st_size <= most:
             break
     tmp.replace(out)
     return True
@@ -86,9 +103,11 @@ def cover(path: Path) -> Path:
 
 
 def warm(path: Path):
-    """Make the cover of a video, the first page of a PDF that is being posted before a page asks for it."""
+    """Make the cover of a video, the tile of a picture, the first page of a PDF that is being posted before a page asks for it."""
     if path.suffix.lower() in VIDEO_TYPES:
         COVERS.submit(cover, path)
+    elif path.suffix.lower() in SMALL_TYPES:
+        COVERS.submit(tile, path)
     firstpage.warm(path)
 
 
@@ -150,13 +169,13 @@ def _drop_old_streams(media: Path):
 
 
 def piece(path: Path, query) -> tuple:
-    """(bytes, total size, content type) of the part ?at=N&n=BYTES of PATH, of its small copy with ?s=p."""
-    src = small(path) if query.get("s") == "p" else path
+    """(bytes, total size, content type, whether this is PATH itself) of the part ?at=N&n=BYTES of PATH, with ?s= of a copy."""
+    src = COPIES.get(query.get("s"), lambda p: p)(path)
     at, n = max(0, int(query.get("at") or 0)), min(PIECE_MAX, max(1, int(query.get("n") or PIECE_MAX)))
     with open(src, "rb") as f:
         total = f.seek(0, 2)
         f.seek(min(at, total))
-        return f.read(n), total, mimetypes.guess_type(src.name)[0] or "application/octet-stream"
+        return f.read(n), total, TYPES.get(src.suffix.lower()) or mimetypes.guess_type(src.name)[0] or "application/octet-stream", src == path
 
 
 def slim(row: dict) -> dict:

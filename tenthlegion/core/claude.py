@@ -236,10 +236,10 @@ class ClaudeStream:
  Every intermediate event (thinking summary, text, tool call, tool result) goes to on_event.
  """
     context, compacting, queued = 0, False, False     # defaults; __init__ sets them per stream, see compact
-    cut = None                  # what the turn goes on with once its running step has been ended, see interrupt
+    cut, cut_at = None, 0.0     # what the turn goes on with once its running step has been ended, see interrupt
 
     def __init__(self, runner, cwd, system_prompt, session_id, resume, on_result, on_event=None, persist=True,
-                 settings=None, on=""):
+                 settings=None, on="", extra=None):
         self.runner, self.cwd, self.sid, self.on_result = runner, cwd, session_id, on_result
         self.on_event = on_event
         self.resume = resume
@@ -262,11 +262,14 @@ class ClaudeStream:
                       effort=effort.DEFAULT, ai=on,
                       settings=json.loads(settings or chat_settings(cwd))).command(program)
         self.native = program != str(ai.ENTRY / "chat")     # Claude Code itself; another AI raises a turn in ai/shim.py
+        self.cuts = self.native or self.ai.split("|")[1:2] == ["claude-code"]     # a named AI run by Claude Code obeys too
         from . import ctxbudget
         import submodel
         env = {**claude_env(), **carried, **ctxbudget.env(chat=True), **submodel.mod_env(),
                "CLAUDE_CODE_SUBAGENT_MODEL": self.subagent_model,
-               "DISPATCH_FROM_CHAT": "1"}   # dispatch.py asked_now: what it dispatches here is the user's own
+               "DISPATCH_FROM_CHAT": "1",   # dispatch.py asked_now: what it dispatches here is the user's own
+               **({"TENTHLEGION_CHAT_AI": on} if on else {}),      # dispatch/whichai.py: what this conversation gives out runs on it too
+               **(extra or {})}             # an incognito room's own marks (dispatch/unkept.py)
         log.info("claude stream start cwd=%s resume=%s session=%s", cwd, resume, session_id)
         self.proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -286,6 +289,7 @@ class ClaudeStream:
         self.retry_at = 0.0             # last api_retry notice: the CLI is retrying the API, not running a tool
         self.open_tools = set()         # tool_use ids still waiting for their result (core.backlog stalled_turn)
         self.open_calls = {}            # the same calls: id -> (name, input), see core/timelimit.py acts
+        self.since, self.heard = {}, {}     # id -> (began, level) and level -> last sign of life, see core/toolclock.py
         threading.Thread(target=self._read_stdout, name="claude-out", daemon=True).start()
         threading.Thread(target=self._read_stderr, name="claude-err", daemon=True).start()
 
@@ -340,11 +344,11 @@ class ClaudeStream:
 
     def interrupt(self, then):
         """End the running step (a tool that hangs reads no message) and go on with THEN in the same turn. Claude Code's own
- control request; False when there is nothing to end, or another AI runs the chat (ai/shim.py takes no such request)."""
+ control request; False when there is nothing to end, or another program than Claude Code runs the chat."""
         with self.lock:
-            if not getattr(self, "native", False) or self.turn_started is None or self.compacting or self.cut or not self.alive():
+            if not getattr(self, "cuts", getattr(self, "native", False)) or self.turn_started is None or self.compacting or self.cut or not self.alive():
                 return False
-            self.cut = then
+            self.cut, self.cut_at = then, time.monotonic()
             self.proc.stdin.write(json.dumps({"type": "control_request", "request_id": f"cut-{time.time_ns()}",
                                               "request": {"subtype": "interrupt"}}) + "\n")
             self.proc.stdin.flush()
@@ -411,6 +415,7 @@ class ClaudeStream:
             return
         self.last_out = now
         content = (data.get("message") or {}).get("content")
+        self.clock(data, kind, content)
         if kind == "result":
             self.open_tools, self.open_calls = set(), {}
         elif isinstance(content, list) and kind in ("assistant", "user"):
@@ -421,6 +426,22 @@ class ClaudeStream:
                 elif isinstance(b, dict) and b.get("type") == "tool_result":
                     self.open_tools.discard(b.get("tool_use_id"))
                     self.open_calls.pop(b.get("tool_use_id"), None)
+
+    def clock(self, data, kind, content):
+        """When each open call began, and when its level of the turn (top, or one subagent) was last heard: core/toolclock.py."""
+        now, level = time.monotonic(), data.get("parent_tool_use_id")
+        since, heard = getattr(self, "since", {}), getattr(self, "heard", {})
+        if kind == "result":
+            since, heard = {}, {}
+        elif kind in ("assistant", "user", "stream_event"):
+            heard = {**heard, level: now}
+            blocks = [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
+            over = {b.get("tool_use_id") for b in blocks if b.get("type") == "tool_result"}
+            if (data.get("event") or {}).get("type") == "message_start":     # the model goes on: every call before it is over
+                over |= {cid for cid, (_, at_level) in since.items() if at_level == level}
+            since = {cid: v for cid, v in since.items() if cid not in over}
+            since.update({b.get("id"): (now, level) for b in blocks if b.get("type") == "tool_use"})
+        self.since, self.heard = since, heard       # replaced whole: another thread reads them
 
     def _read_stdout(self):
         for line in self.proc.stdout:

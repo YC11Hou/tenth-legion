@@ -967,5 +967,12 @@
   "ui.named.turnOff": "Turn {name} off, back to the default model",
   "ui.named.saidOn": "{name} answers from your next message on, with the chat so far.",
   "ui.named.saidOff": "{name} is off. The default model answers from your next message on, with the chat so far.",
-  "ui.named.pictures": " It gets pictures only as descriptions."
+  "ui.named.pictures": " It gets pictures only as descriptions.",
+  "ui.incognito.can": "It can read files and pictures, search the web and look things up in your connectors. When you ask, it can send an agent to change files.",
+  "ui.incognito.fileFailed": "An attachment didn't upload. Remove it or choose it again",
+  "ui.incognito.job": "{project} agent: {step}",
+  "ui.incognito.left": "One thing can't be cleared here: what you say and the files it reads pass through the model provider, which keeps them by its own rules.",
+  "ui.incognito.saidOff": "{name} is off. The default model answers from your next message. It has everything said so far, but rereads files it needs.",
+  "ui.incognito.saidOn": "{name} answers from your next message. It has everything said so far, but rereads files it needs.",
+  "ui.incognito.work": "Agents sent from here keep no record either; the files they make stay. One still working when you close finishes, and its answer isn't shown."
 }

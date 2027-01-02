@@ -220,5 +220,7 @@
   "patterns.timelimit.makes": "\\b(?:record|video|clip|audio|timer|remind|speech|pitch|countdown)\\w*",
   "patterns.timelimit.not": "\\b(?:wait|sleep|pause|every|don't|do not|no need|he|she|they|said|told|record)\\b",
   "patterns.timelimit.quoted": "\"[^\"\\n]*\"|“[^”]*”|```[\\s\\S]*?```|(?m:^>.*$)",
-  "patterns.timelimit.unverified": "not verified|unverified"
+  "patterns.timelimit.unverified": "not verified|unverified",
+  "patterns.toolclock.stuck": "\\b(?:stop|quit|don't|do not|no more)\\s+(?:hanging|stalling|getting stuck|being stuck|waiting (?:on|for) (?:it|that|this))\\b|\\b(?:are you|you are|you're|you seem)\\s+(?:\\w+\\s+)?(?:stuck|hung|hanging|frozen)\\b|^(?:stuck|hung|frozen)\\b[\\s?!.]*$|\\bget unstuck\\b|\\bskip (?:it|that|this) (?:step|call)\\b",
+  "patterns.toolclock.other": "\\b(?:computer|laptop|phone|mac|browser|page|app|video|network|wifi|agent|job|he|she|they)\\b[^,.!?]{0,12}\\b(?:stuck|hung|hanging|frozen)\\b"
 }

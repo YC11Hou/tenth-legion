@@ -171,6 +171,8 @@
 /* A row's small line "No. N · state · elapsed": another project's name gives way first, state and time stay whole. */
 .md-jt small.md-meta { display: flex; min-width: 0; }
 .md-meta .md-who, .md-meta .md-st, .md-meta .md-el { flex: none; }
+.md-meta { align-items: center; }
+.md-ai { flex: none; margin-right: var(--sp-2); padding: 0 var(--sp-2); border-radius: var(--r-s); background: var(--track); color: var(--text-2); font-style: normal; }   /* the chip the desktop row has */
 .md-meta .md-pj { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .md-meta > span + span::before { content: "\00a0\00b7\00a0"; }
 .md-el { font-variant-numeric: tabular-nums; }

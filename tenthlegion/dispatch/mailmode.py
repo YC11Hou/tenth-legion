@@ -780,6 +780,7 @@ def _told(item) -> dict:
 
 def record(payload, items, verdict, why):
     """One line per verdict in mailgate.jsonl; a log that cannot be written never turns a refusal into a send."""
+    items = [] if os.environ.get("TENTHLEGION_UNKEPT") else items          # an incognito chat: the verdict, not the mail
     row = {"at": datetime.now(localtz.STORE).strftime("%Y-%m-%dT%H:%M:%S"), "verdict": verdict, "why": str(why)[:300],
            "job": os.environ.get("DISPATCH_JOB") or "", "session": str(payload.get("session_id") or "")[:8],
            "mails": [{"rcpt": str(i.get("rcpt"))[:120], "digest": i.get("digest"), "label": i.get("label"),

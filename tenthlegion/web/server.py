@@ -1539,7 +1539,19 @@ class WebApp:
 
     async def incognito_say(self, request):
         body = await request.json()
-        return web.json_response(await self.blocking(self.incognito.say, request.match_info["id"], body.get("text")))
+        return web.json_response(await self.blocking(self.incognito.say, request.match_info["id"], body.get("text"), body.get("files") or ()))
+
+    async def incognito_file(self, request):
+        """{"id", "name"} of a finished chat upload: it becomes this room's own file (web/incognito.py keep)."""
+        return web.json_response(await self.blocking(self.incognito.keep, request.match_info["id"], await request.json()))
+
+    async def incognito_ai(self, request):
+        """{"ai": id | ""}: this room's next message goes to that AI (core/chatai.py), "" = the default."""
+        body = await request.json()
+        try:
+            return web.json_response(await self.blocking(self.incognito.switch, request.match_info["id"], str(body.get("ai") or "")))
+        except chatai.NotReady as e:
+            return web.json_response({"error": str(e)}, status=409)
 
     async def incognito_poll(self, request):
         """Answers as soon as the room changed past ?v=, else after INCOGNITO_POLL_S with the same view."""
@@ -1963,15 +1975,15 @@ class WebApp:
                 return web.json_response({"error": i18n.t("server.web.not_found")}, status=404)
             headers["Cache-Control"] = "private, max-age=31536000, immutable" if HASHED.fullmatch(p.name) else "private, no-cache"
             return web.FileResponse(pic, headers={**headers, "Content-Type": "image/avif"})
-        if "at" in request.query or request.query.get("s") == "p":      # js/pics.js: an image's small copy / one piece of a file
+        if "at" in request.query or request.query.get("s") in lean.COPIES:      # js/pics.js: an image's small copy / one piece of a file
             try:
-                pool = lean.COVERS if request.query.get("s") == "p" and p.suffix.lower() in lean.VIDEO_TYPES else None
-                data, total, kind = await asyncio.get_running_loop().run_in_executor(pool, lean.piece, p, request.query)
+                pool = lean.COVERS if request.query.get("s") in lean.COPIES and p.suffix.lower() in lean.VIDEO_TYPES else None
+                data, total, kind, own = await asyncio.get_running_loop().run_in_executor(pool, lean.piece, p, request.query)
             except (OSError, ValueError, subprocess.SubprocessError) as e:
                 return web.json_response({"error": str(e)}, status=400 if isinstance(e, ValueError) else 500)
             if p.suffix.lower() in (".html", ".htm", ".svg"):
                 headers["Content-Security-Policy"] = SANDBOX_CSP
-            return web.Response(body=data, content_type=kind, headers={**headers, "X-Total": str(total)})
+            return web.Response(body=data, content_type=kind, headers={**headers, "X-Total": str(total), **({"X-Original": "1"} if own else {})})
         # below the file itself goes out: kept for good when its name is its content's hash, else asked about each time (304)
         if HASHED.fullmatch(p.name):
             headers["Cache-Control"] = "private, max-age=31536000, immutable"
@@ -2304,6 +2316,8 @@ class WebApp:
         r.add_post("/api/incognito", self.incognito_open)
         r.add_post("/api/incognito/end", self.incognito_end)
         r.add_post("/api/incognito/{id}", self.incognito_say)
+        r.add_post("/api/incognito/{id}/ai", self.incognito_ai)
+        r.add_post("/api/incognito/{id}/file", self.incognito_file)
         r.add_get("/api/incognito/{id}", self.incognito_poll)
         r.add_get("/api/jobs/{id}", self.job_detail)
         r.add_get("/api/jobs/{id}/tty", self.job_tty)

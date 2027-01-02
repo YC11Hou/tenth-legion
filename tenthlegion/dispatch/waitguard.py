@@ -528,7 +528,7 @@ def log_denial(command, reason):
         log.parent.mkdir(parents=True, exist_ok=True)
         with log.open("a") as f:
             f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S"), "cwd": os.getcwd(), "job": os.environ.get(
-                "DISPATCH_JOB", ""), "command": command[:500], "reason": reason[:200]}, ensure_ascii=False) + "\n")
+                "DISPATCH_JOB", ""), "command": command[:500] if not os.environ.get("TENTHLEGION_UNKEPT") else "(incognito)", "reason": reason[:200]}, ensure_ascii=False) + "\n")
     except OSError:
         pass
 

@@ -64,6 +64,7 @@
   "server.dispatch.aborted_why": "已中止（{abort_reason}）",
   "server.dispatch.again": "{RESUME_HOURS} 小时内说「继续」就接着这个会话做；",
   "server.dispatch.answered": "回答了它的问题「{question}」",
+  "server.dispatch.ai_default": "默认 AI（{name}）",
   "server.dispatch.bg_task": "后台任务 {id} {name}",
   "server.dispatch.busy_job": "{id}（#{seq} {status}）",
   "server.dispatch.comma": "，",

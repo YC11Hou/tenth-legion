@@ -967,5 +967,12 @@
   "ui.named.turnOff": "关掉 {name}，切回默认模型",
   "ui.named.saidOn": "从下一条消息起用 {name}，前面的对话都接着。",
   "ui.named.saidOff": "{name} 已关，从下一条消息起用默认模型，前面的对话都接着。",
-  "ui.named.pictures": "图片只能以文字描述给它。"
+  "ui.named.pictures": "图片只能以文字描述给它。",
+  "ui.incognito.can": "能读文件、看图、上网、查连接器。你明说时，也能派 agent 去改文件。",
+  "ui.incognito.fileFailed": "有附件没传上，去掉或重新选一次",
+  "ui.incognito.job": "{project} 的 agent：{step}",
+  "ui.incognito.left": "清不掉的只有一处：你的话和读到的内容会经过模型服务商，按它的规定留存。",
+  "ui.incognito.saidOff": "{name} 已关，从下一条消息起用默认模型。前面说过的话都接着，读过的文件要重新读。",
+  "ui.incognito.saidOn": "从下一条消息起用 {name}。前面说过的话都接着，读过的文件要重新读。",
+  "ui.incognito.work": "派出去的单也不留记录，改好的文件会留下。关窗时还在做的会做完，结果不再显示。"
 }

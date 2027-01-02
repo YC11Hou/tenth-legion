@@ -88,13 +88,15 @@ const Lightbox = (() => {
       b.type = "button";
       b.setAttribute("aria-label", it.caption ? window.t("ui.lightbox.imageNCaption", { n: i + 1, caption: it.caption }) : window.t("ui.lightbox.imageN", { n: i + 1 }));
       const im = document.createElement("img");
-      im.src = it.src; im.alt = ""; im.loading = "lazy"; im.draggable = false;
+      if (it.src) im.src = it.src; else { im.src = Pics.BLANK; im.dataset.pic = it.full; }      // on its way to the chat: one download for both
+      im.alt = ""; im.loading = "lazy"; im.draggable = false;
       b.appendChild(im);
       b.onclick = (e) => { e.stopPropagation(); go(i - at); };
       t.appendChild(b);
     });
   }
   function show(i) {
+    if (set[at] && set[at].full && at !== i) Pics.leave(set[at].full);
     at = i;
     const el = img();
     box().classList.remove("zoomable", "zoomed");
@@ -102,10 +104,12 @@ const Lightbox = (() => {
     el.removeAttribute("style");
     el.onload = measure;
     el.alt = set[at].caption || "";
-    el.src = set[at].src;
+    const it = set[at];
+    it.src = (it.full && Pics.at(it.full)) || it.src;
+    if (it.src) el.src = it.src; else { v.nw = v.nh = 0; el.removeAttribute("src"); }
     chrome();
-    sharper(set[at], el);
-    if (el.complete && el.naturalWidth) measure();
+    sharper(it, el);
+    if (it.src && el.complete && el.naturalWidth) measure();
     if (viaShare() && !set[at].full) blobOf(set[at].src);
   }
   // move by STEP images with a short slide; from a swipe the image is already partly off screen
@@ -255,11 +259,21 @@ const Lightbox = (() => {
     const cap = String(it.caption || "").replace(/[\\/:*?"<>|\n\r]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
     return cap ? `${cap}.${ext}` : path;
   }
-  // A phone's chat holds a small copy (pics.js): it shows at once, the original takes its place when it has arrived.
-  function sharper(it, el) {
+  // A phone's chat holds a small copy (pics.js): it shows at once, or as soon as it is here, and the original takes its place
+  // when it has arrived; only for a picture he stays on, so leafing through ten does not fetch ten originals.
+  const STAY = 300;
+  async function sharper(it, el) {
     if (!it.full) return;
+    const gone = () => set[at] !== it || box().hidden;
+    if (!it.src) {
+      try { it.src = await Pics.load(it.full, 0); } catch { /* the original may still come */ }
+      if (gone()) return;
+      if (it.src) el.src = it.src;
+    }
+    await new Promise((ok) => setTimeout(ok, STAY));
+    if (gone()) return;
     Pics.full(it.full).then((src) => {
-      if (set[at] !== it || box().hidden) return;
+      if (gone() || el.src === src) return;
       el.onload = () => {
         if (!v.nw || !zoomed()) return measure();
         const k = el.naturalWidth / v.nw;
@@ -295,7 +309,7 @@ const Lightbox = (() => {
       return;
     }
     try {
-      const data = await blobOf(it.full ? await Pics.full(it.full) : it.src);
+      const data = await blobOf(it.full ? await Pics.full(it.full, true) : it.src);
       const file = new File([data], nameOf(it), { type: data.type || "image/jpeg" });
       await navigator.share({ files: [file] });
     } catch (err) {
@@ -308,7 +322,7 @@ const Lightbox = (() => {
   // ---- open / close ----
   // open(src) shows one image; open([{src, caption}], i) a set starting at image I
   function open(items, i = 0) {
-    set = (Array.isArray(items) ? items : [{ src: items }]).filter((x) => x && x.src);
+    set = (Array.isArray(items) ? items : [{ src: items }]).filter((x) => x && (x.src || x.full));
     if (!set.length) return;
     clearTimeout(slideTimer);
     img().classList.remove("lb-slide");
@@ -319,24 +333,26 @@ const Lightbox = (() => {
     box().focus({ preventScroll: true });
   }
   // every image of the message IMG sits in (attachments, single images, galleries, card posters and stills), IMG's own first shown
-  const srcOf = (x) => (x.dataset.pic ? `${x.dataset.pic}?s=p` : x.currentSrc || x.src);   // still a placeholder: its small copy
+  const srcOf = (x) => (x.dataset.pic ? Pics.at(x.dataset.pic) || "" : x.currentSrc || x.src);   // "": still a placeholder, its tile is on the way
+  const keyOf = (x) => x.dataset.full || srcOf(x);
   function openFrom(el, scope) {
     const root = scope || el.closest(".msg, [data-mid]") || el.parentElement;
     const seen = new Set(), items = [];
     root.querySelectorAll(".atts img, .rich-img img, .rich-zoom").forEach((x) => {
-      const src = srcOf(x);
-      if (!src || seen.has(src)) return;
-      seen.add(src);
-      items.push({ src, full: x.dataset.full || "", caption: (x.closest("figure")?.querySelector("figcaption")?.textContent || x.alt || "").trim() });
+      const key = keyOf(x);
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      items.push({ key, src: srcOf(x), full: x.dataset.full || "", caption: (x.closest("figure")?.querySelector("figcaption")?.textContent || x.alt || "").trim() });
     });
-    const mine = srcOf(el);
-    if (!seen.has(mine)) items.unshift({ src: mine, full: el.dataset.full || "", caption: el.alt || "" });
-    open(items, Math.max(0, items.findIndex((x) => x.src === mine)));
+    const mine = keyOf(el);
+    if (!seen.has(mine)) items.unshift({ key: mine, src: srcOf(el), full: el.dataset.full || "", caption: el.alt || "" });
+    open(items, Math.max(0, items.findIndex((x) => x.key === mine)));
   }
   function close() {
     clearTimeout(tapTimer); clearTimeout(slideTimer); lastTap = null; pts.clear(); pinch = drag = down = null;
     if (box().contains(document.activeElement)) document.activeElement.blur();
     box().hidden = true;
+    if (set[at] && set[at].full) Pics.leave(set[at].full);
     box().style.removeProperty("--lb-fade");
     box().style.removeProperty("--lb-mid");
   }

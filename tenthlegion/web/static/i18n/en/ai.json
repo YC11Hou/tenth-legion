@@ -147,6 +147,8 @@
   "ai.fault.here": "here",
   "ai.fault.settings": "in Settings → Connection → Which AI runs AI Legion",
   "ai.fault.words": "Original error: ",
+  "ai.fault.named": "{name} didn't answer this time: it can't be reached, or its service is down. Send this again in a few minutes; if you need it now, turn {name} off in this chat and the default model answers your next message.",
+  "ai.fault.named_job": "{name} didn't finish this time: it can't be reached, or its service is down. Go on with it in a few minutes; if you need it now, ask for the default model on this task.",
   "ai.fault.kept": "The conversation so far is still here, and no other AI was used instead. Once it is sorted out, send your last message again.",
   "ai.error.kept_old": "What you just entered was not saved; the earlier settings are still in use.",
   "ai.error.no_program": "The {name} program was not found on this Mac. Install it, then come back and test again.",

@@ -949,41 +949,42 @@ class Router:
         return dispatch.brief("\n".join(lines), part.get("background"), part.get("problem"), part.get("goal"),
                               follow=bool(part.get("follow")), images=images)
 
-    def send(self, part, msg, whole, origin, attachments=(), new_why=None, others=()):
+    def send(self, part, msg, whole, origin, attachments=(), new_why=None, others=(), on=""):
         """Dispatch one project part: follow the live job it continues, else a new job. Returns the hop record."""
+        on = {"on_ai": dispatch.whichai.pick(on)} if on else {}
         images = [path for kind, path in attachments if kind == "Image"]
         extra = [i18n.t("prompts.router.attachment_line", path=path) for kind, path in attachments if kind != "Image"]
         extra += dispatch.testskip.routed(part["task"], whole, msg, bool(others))
         text = self.prompt(part, msg, whole, extra, images, others)
         if part.get("follow"):
             try:
-                r = dispatch.follow(part["follow"], text, origin, urgent=True)   # his own words: green light
+                r = dispatch.follow(part["follow"], text, origin, urgent=True, **on)   # his own words: green light
             except dispatch.Duplicate as e:
                 return self.kept(part, e)
             j = r["continued"] or r["job"]
             if part.get("lift") and self.tenthlegion_paused(j):     # only his go-ahead lifts a discussion pause
                 j = dispatch.governor.resume(dispatch, j, i18n.t("server.router.resume_reason"))
             return {"project": j["project"], "job": j["id"], "seq": j.get("seq"), "mode": "follow",
-                    "n": r["item"]["n"], "why": part.get("why", "")}
+                    "n": r["item"]["n"], "why": part.get("why", ""), "ai": dispatch.whichai.shown(j)}
         why = new_why or part.get("why") or i18n.t("server.router.why_unrelated")
         created = self.create(part) if part.get("create") else False
         try:
-            j = self.start(part["project"], text, origin, why)
+            j = self.start(part["project"], text, origin, why, **on)
         except dispatch.Duplicate as e:
             if dispatch.read_job(e.job)["status"] != "done":
                 return self.kept(part, e)
-            j = self.start(part["project"], text, origin, why, also="he said it again after that job was done")
-        return {"project": j["project"], "job": j["id"], "seq": j.get("seq"), "mode": "new", "why": part.get("why", ""),
+            j = self.start(part["project"], text, origin, why, also="he said it again after that job was done", **on)
+        return {"project": j["project"], "job": j["id"], "seq": j.get("seq"), "mode": "new", "why": part.get("why", ""), "ai": dispatch.whichai.shown(j),
                 **({"created": True} if created else {})}
 
     @staticmethod
-    def start(project, text, origin, why, also=None):
+    def start(project, text, origin, why, also=None, **on):
         try:
-            return dispatch.submit(project, text, origin=origin, new=why if dispatch.live_in(project) else None, urgent=True, also=also, asked=True)
+            return dispatch.submit(project, text, origin=origin, new=why if dispatch.live_in(project) else None, urgent=True, also=also, asked=True, **on)
         except dispatch.DispatchError as e:
             if "already has live jobs" not in str(e):
                 raise
-            return dispatch.submit(project, text, origin=origin, new=why, urgent=True, also=also, asked=True)
+            return dispatch.submit(project, text, origin=origin, new=why, urgent=True, also=also, asked=True, **on)
 
     @staticmethod
     def kept(part, dup):
@@ -1021,15 +1022,15 @@ class Router:
             rows.append(i18n.t("prompts.router.other_tenthlegion"))
         return rows
 
-    def route(self, msg, text, decision, attachments=()):
-        """Dispatch every project part of DECISION; returns the stored route record (or None when nothing went out)."""
+    def route(self, msg, text, decision, attachments=(), on=""):
+        """Dispatch every project part of DECISION (ON: the named AI his conversation is switched to); returns the stored route record (or None when nothing went out)."""
         if not decision["work"]:
             return None
         origin = {"channel": msg["channel"], "chat_id": msg["chat_id"]}
         hops = []
         for part in decision["work"]:
             try:
-                hops.append(self.send(part, msg, text, origin, attachments, others=self.others(part, decision, text)))
+                hops.append(self.send(part, msg, text, origin, attachments, others=self.others(part, decision, text), on=on))
             except Exception as e:
                 log.exception("router dispatch to %s failed", part["project"])
                 hops.append({"project": part["project"], "job": None, "mode": "error", "why": str(e)[:300]})
@@ -1065,7 +1066,7 @@ class Router:
             raise dispatch.DispatchError(f"no route {rid}")
         return hit[-1]
 
-    def reroute(self, rid, target):
+    def reroute(self, rid, target, on=""):
         """Undo route RID's hops and send its words to TARGET instead. Returns (record, hops); for TARGET "tenthlegion"
  hops is empty and the caller hands the message to the chat session."""
         rec = self.get(rid)
@@ -1091,7 +1092,7 @@ class Router:
             origin = {"channel": msg["channel"], "chat_id": msg["chat_id"]}
             part = {"project": tgt, "follow": "", "task": rec["text"], **notes,
                     "why": i18n.t("server.router.why_rerouted_here")}
-            hops.append(self.send(part, msg, rec["text"], origin, new_why=i18n.t("server.router.why_rerouted_new")))
+            hops.append(self.send(part, msg, rec["text"], origin, new_why=i18n.t("server.router.why_rerouted_new"), on=on))
         rec["rerouted"].append({"ts": now_iso(), "from": [h.get("project") for h in rec["hops"]], "to": tgt})
         rec["hops"] = hops
         rec["parts"] = [{"project": tgt, "follow": "", "task": rec["text"], **notes, "why": i18n.t("server.router.why_rerouted")}] if hops else []
@@ -1124,7 +1125,7 @@ def notice(rec):
             rows.append(i18n.t("server.router.notice_kept", project=h["project"], seq=h.get("seq") or "?"))
             continue
         how = i18n.t("server.router.how_follow") if h["mode"] == "follow" else i18n.t("server.router.how_new_project") if h.get("created") else i18n.t("server.router.how_new")
-        rows.append(i18n.t("server.router.notice_hop", how=how, project=h['project'], v5=h.get('seq') or '?') + (i18n.t("server.router.notice_why", why=h['why']) if h.get("why") else ""))
+        rows.append(i18n.t("server.router.notice_hop", how=how, project=h['project'], v5=h.get('seq') or '?') + (i18n.t("server.router.notice_ai", ai=h["ai"]) if h.get("ai") else "") + (i18n.t("server.router.notice_why", why=h['why']) if h.get("why") else ""))
     if rec.get("rerouted"):
         last = rec["rerouted"][-1]
         rows.insert(0, i18n.t("server.router.notice_rerouted", v1=i18n.t('server.router.from_sep').join(p for p in last['from'] if p) or '—', v3=i18n.t('server.router.tenthlegion_duty') if last['to'] == TENTHLEGION_TARGET else last['to']))

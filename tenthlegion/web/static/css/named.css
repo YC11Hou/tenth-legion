@@ -18,4 +18,4 @@
 :root[data-named]:not([data-form="phone"]):not([data-native="ios"]) .app[data-page="chat"] .chat-hello { --hello-lift: calc(184px + var(--sp-10) + var(--sp-2)); }
 :root[data-named][data-form="phone"] .chat-hello { min-height: calc(100svh - 54px - var(--m-dock) - var(--sp-15) - var(--sp-10) - 2 * var(--sp-2)); }
 :root[data-named][data-form="phone"][data-kb] .chat-hello { min-height: 36svh; }
-:root[data-named]:has(.app[data-page="chat"]) .toast { margin-top: calc(var(--sp-10) + var(--sp-4)); }   /* under the line, never over it */
+:root[data-named]:has(.app[data-page="chat"]) .toast, :root[data-inc-named] .toast { margin-top: calc(var(--sp-10) + var(--sp-4)); }   /* under the line, never over it */

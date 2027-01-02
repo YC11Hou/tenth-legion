@@ -10,7 +10,8 @@ others are notified (Mac App in front, iPhone app in the background → the iPho
  paired: its push is APNs only;
  3. the phone app itself (link/appnotice.py), while its free-signed build is kept alive in the background: the message
  goes over the relay, the app shows a local notification and confirms it; `link.notify.local: false` turns it off;
- 4. his phone when none of them confirmed it: the bridge, iMessage from this Mac to his own number
+ 4. his phone when none of them confirmed it and its app has really been away for a while (link/absence.py: the message
+ waits for the app first, and the reason of every iMessage is logged): the bridge, iMessage from this Mac to his own number
  (link.notify.imessage_to in config.local.json), which Apple fans out to his iPhone as a normal banner. TEMPORARY
  fallback only: it does not give the app its own notification, which
  needs the APNs key of the Apple developer account (ledger M0004); once APNs reaches the phone the bridge stays unused.
@@ -42,6 +43,8 @@ log = logging.getLogger("link")
 
 QUIET_S = 8          # a batch goes out once no new message came for this long...
 MAX_WAIT_S = 30      #... or this long after its first message
+BACK_S = 2           # from the app's socket being up to its hello
+ASK_AGAIN_S = 60     # an app that is connected but did not answer is asked again this often before the bridge takes over
 RETRY_S, RETRY_MAX_S, GIVE_UP_S = 30, 600, 12 * 3600      # a batch no channel took (the network was away) goes out later
 EXAM_LOOK_S = 5      # how often what waits for the end of a test is looked at
 EXAM_ROWS, EXAM_CHARS = 30, 900   # its one notification: lines at most, and characters over all of them
@@ -91,19 +94,21 @@ def compose(items: list) -> tuple:
     """Only the current reply belongs in a preview. Conversation ids route taps, never supply display text."""
     if any(i.get("held") for i in items):
         return i18n.t("server.notify.title"), kept(items)
+    if len(items) > 1 and any(i.get("parked") for i in items):
+        return i18n.t("server.notify.title"), kept(items, "server.push.away")
     first = items[0]
     more = i18n.t("server.push.more", n=len(items) - 1) if len(items) > 1 else ""
     return i18n.t("server.notify.title"), preview(first.get("text")) + more
 
 
-def kept(items: list) -> str:
+def kept(items: list, head: str = "") -> str:
     """Every message that waited for the end of a test or an interview, one line each with its time. One a script sent
  (full) stands in no chat: it is never left out and shows its whole text."""
     wide = max(28, min(PREVIEW, EXAM_CHARS // len(items)))
     full = [n for n, i in enumerate(items) if i.get("full")]
     rest = [n for n, i in enumerate(items) if not i.get("full")][:max(0, EXAM_ROWS - len(full))]
     rows = [items[n] for n in sorted(full + rest)]
-    out = [i18n.t("server.push.exam_mixed" if full else "server.push.exam", n=len(items))]
+    out = [i18n.t(head or ("server.push.exam_mixed" if full else "server.push.exam"), n=len(items))]
     for n, i in enumerate(rows, 1):
         at = datetime.fromtimestamp(i["at"], localtz.zone()).strftime("%H:%M ") if i.get("at") else ""
         out.append(f"{n}. {at}{' / '.join(str(i['text']).split(chr(10))) if i.get('full') else preview(i.get('text'), wide)}")
@@ -189,12 +194,16 @@ class Notifier:
         self.enabled = self.cfg.get("enabled", True)
         self.quiet, self.max_wait = float(self.cfg.get("quiet_s", QUIET_S)), float(self.cfg.get("max_wait_s", MAX_WAIT_S))
         self.log_path = Path(state_dir) / "notify.jsonl"
+        self.park_path = Path(state_dir) / "notify_parked.json"     # what waits for the phone's app, over a restart
         self.batch, self.first_at, self.last_at = [], 0.0, 0.0
         self.tries, self.hold = 0, 0.0   # sends of this batch that failed, and when the next may start
         self.seen = []
         self.clock = clock
         self.wake = None             # asyncio.Event made in run: Python 3.9 binds it to the loop at creation
         self.sent = []               # last results, for status
+        self.absence = getattr(base, "absence", None)
+        if self.absence:
+            self.absence.on_back = self.app_back
         self.look_at = 0.0           # when what waits for the end of a test is looked at next
 
     def channel(self) -> str:
@@ -273,6 +282,7 @@ class Notifier:
             return
         if iid:
             self.seen = (self.seen + [iid])[-200:]
+        item = {**item, "got": item.get("got") or time.time()}
         now = self.clock()          # which device is in front is decided per device when the batch goes out
         if not self.batch:
             self.first_at = now
@@ -292,6 +302,65 @@ class Notifier:
             return cap
         at = max(self.hold, min(self.last_at + self.quiet, self.first_at + self.max_wait))
         return min(cap, max(0.02, at - self.clock()))
+
+    def app_back(self):
+        """The phone's app is there again: what waited for it goes out once its hello has said whether he looks at it."""
+        if any(i.get("parked") for i in self.batch):
+            self.hold = self.clock() + BACK_S
+            if self.wake:
+                self.wake.set()
+
+    def busy(self) -> bool:
+        """A message is on its way: no restart now. What waits for the phone's app is on disk and survives one."""
+        return any(not i.get("parked") for i in self.batch)
+
+    def keep_parked(self):
+        rows = [i for i in self.batch if i.get("parked") and not i.get("held")]     # held: on disk already (examtime)
+        try:
+            if rows or self.park_path.exists():
+                self.park_path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = self.park_path.with_suffix(".tmp")
+                tmp.write_text(json.dumps({"texted": self.absence.texted, "items": rows}, ensure_ascii=False), encoding="utf-8")
+                tmp.replace(self.park_path)
+        except OSError as e:
+            log.warning("notify: waiting messages not kept on disk: %s", e)
+
+    def restore(self):
+        """After a restart: what waited for the phone's app, and when the last iMessage went out."""
+        try:
+            kept_ = json.loads(self.park_path.read_text(encoding="utf-8"))
+            items, self.absence.texted = [dict(i) for i in kept_["items"]], float(kept_["texted"])
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return
+        if items:
+            self.batch, self.first_at = items + self.batch, self.clock()
+            self.seen += [i["id"] for i in items if i.get("id")]
+
+    async def gone(self, items: list, phones: set, asked: dict) -> dict:
+        """Why the phone's app did not take ITEMS, and `wait`: seconds the bridge still leaves them to it (absence.py)."""
+        devices = self.base.store.read()["devices"] if self.absence and self.local_on() else {}
+        mine = [d for d in devices.values() if d.get("dev") in phones and d.get("local")]
+        if not mine:
+            return {"why": "no_app", "wait": 0}
+        dev = max(mine, key=lambda d: d.get("last_seen") or 0)["dev"]
+        said = (asked.get(dev) or {}).get("why")
+        if dev in asked and said not in ("no answer", "relay down", "late"):
+            return {"why": "refused", "said": said, "wait": 0}
+        if dev in asked:
+            self.absence.unanswered(dev)
+        wait = self.absence.wait(dev, min(i.get("got") or time.time() for i in items))
+        return {**await asyncio.to_thread(self.absence.why, dev), "wait": min(wait, ASK_AGAIN_S) if dev in asked else wait}
+
+    async def park(self, items: list, reason: dict, wait: float) -> dict:
+        """ITEMS stay until the app is back (app_back) or the bridge may take them; logged once per message."""
+        new = [i for i in items if not i.get("parked")]
+        self.batch, self.hold = [{**i, "parked": True} for i in items] + self.batch, self.clock() + wait
+        rec = {"at": int(time.time()), "way": "waiting", "ok": True, "ids": [i.get("id") for i in new],
+               "conv": items[0].get("conv") or "home", "n": len(items), "body": "", "reason": reason}
+        if new:
+            self.write(rec)
+        await asyncio.to_thread(self.keep_parked)
+        return rec
 
     async def flush(self) -> dict:
         """One notification per device not looking at AI Legion: APNs to each such device with a token, Web Push to each such
@@ -342,8 +411,13 @@ class Notifier:
             if any(r["ok"] for r in res):
                 ways.append("app")
             phone_done = phone_done or any(r["dev"] in phones and (r["ok"] or r["dev"] in seen) for r in res)
+        reason = None
         if not phone_done:          # TEMPORARY fallback until APNs reaches the phone (module docstring, step 4)
             aimed = True
+            reason = await self.gone(items, phones, {x["dev"]: x for o in out if o["way"] == "app" for x in o["res"]})
+            wait = reason.pop("wait")
+            if wait > 0 and not ways:
+                return await self.park(items, reason, wait)
             if self.bridge.ready():
                 out.append({"way": "none", "missing": self.bridge.ready()})
             else:
@@ -351,6 +425,8 @@ class Notifier:
                 out.append({"way": "imessage", "ok": ok, "detail": detail})
                 if ok:
                     ways.append("imessage")
+                    if self.absence:
+                        self.absence.texted = time.time()
                 elif detail == "{}":    # went out but could not be read back: a second one would double it
                     ways.append("imessage?")
         if not aimed:               # every device he could get it on is the one he is looking at
@@ -358,24 +434,29 @@ class Notifier:
         detail = json.dumps({"front": {"devs": sorted(fr["devs"]), "phone": fr["phone"]}, "to": out}, ensure_ascii=False)
         if not ways:
             way = "none" if all(o["way"] == "none" for o in out) else (out[-1]["way"] if out else "none")
-            return self.record(items, way, False, detail, body)
+            return self.record(items, way, False, detail, body, reason=reason)
         way = "imessage" if "imessage" in ways or "imessage?" in ways else ways[0]
         return self.record(items, way, "imessage?" not in ways or len(ways) > 1, detail, body,
-                           pid if "webpush" in ways else "", settle="imessage?" in ways)
+                           pid if "webpush" in ways else "", settle="imessage?" in ways, reason=reason)
 
-    def record(self, items, way, ok, detail, body="", pid="", settle=False) -> dict:
+    def record(self, items, way, ok, detail, body="", pid="", settle=False, reason=None) -> dict:
         rec = {"at": int(time.time()), "way": way, "ok": ok, "ids": [i.get("id") for i in items], **({"push_id": pid} if pid else {}),
-               "conv": items[0].get("conv") or "home", "n": len(items), "body": body, "detail": detail[:600]}
+               "conv": items[0].get("conv") or "home", "n": len(items), "body": body, "detail": detail[:600],
+               **({"reason": reason} if reason else {})}
         self.sent = (self.sent + [rec])[-10:]
         self.again(items, ok or settle or way == "none" or detail == "{}")     # "{}": went out but could not be read back, a second one would double it
-        log.info("notify %s ok=%s n=%d %s", way, ok, len(items), detail[:200])
+        self.write(rec)
+        return rec
+
+    def write(self, rec: dict):
+        log.info("notify %s ok=%s n=%d %s%s", rec["way"], rec["ok"], rec["n"], json.dumps(rec["reason"]) + " " if rec.get("reason") else "",
+                 rec.get("detail", "")[:200])
         try:
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
             with self.log_path.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
         except OSError:
             pass
-        return rec
 
     def again(self, items, settled):
         """Put a batch that reached no device back in front, with a growing pause, until it is twelve hours old."""
@@ -390,6 +471,7 @@ class Notifier:
 
     async def run(self):
         self.wake = asyncio.Event()
+        self.restore()
         while True:
             try:
                 await asyncio.wait_for(self.wake.wait(), timeout=self.until_due())
@@ -422,7 +504,10 @@ class Notifier:
         if not due:
             return
         ids = [i["id"] for i in self.batch if i.get("held")]
+        parked = any(i.get("parked") for i in self.batch)
         await self.flush()
+        if parked:
+            await asyncio.to_thread(self.keep_parked)
         left = {i.get("id") for i in self.batch}
         if ids and not left & set(ids):         # settled; one no channel took stays on disk and is tried again
             await asyncio.to_thread(examtime.clear, ids)

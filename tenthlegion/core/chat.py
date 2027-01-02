@@ -23,7 +23,7 @@ from . import localtz
 from . import endpoints
 from . import lessons
 from . import sourcecheck
-from . import timelimit
+from . import timelimit, toolclock
 from . import examtime, secretgate
 from ai import effort
 import ai  # noqa: E402 (its errors in words that say what to do, ai/faults.py)
@@ -316,6 +316,56 @@ def net_cut(s):
                                 getattr(s, "retry_at", 0) > last)
 
 
+def drop_lane(b, w, lane, why, entry=None):
+    """B's process waits for a call and takes no interrupt: it goes, its turn's messages (ENTRY, just come, last) are replayed."""
+    field, s = "turn_msgs" if b is w else "msgs", b.stream
+    with w.lock:
+        msgs, to = getattr(b, field) + ([entry] if entry else []), (w.ch, w.chat_id) if b is w else b.to
+        setattr(b, field, [])
+        b.net_retries, tools = 0, list(getattr(s, "turn_tools", []))
+        log.warning("lane %s: %s; process ended, %d message(s) replayed", lane, why, len(msgs))
+        (w.drop_stream if b is w else b.stop)()
+    if to:
+        park(w, *to, msgs, why, lambda ev: None, {"tools": tools}, net=False)
+
+
+def let_go(b, w, lane, note, entry=None):
+    """End the call B's turn waits for; the turn goes on with NOTE, which carries his message when ENTRY records one. False
+ when there is nothing to end, or it is being ended already."""
+    s = b.stream
+    with w.lock:
+        if not (s and s is b.stream and s.busy()) or s.compacting or s.cut:
+            return False
+        if s.interrupt(note):
+            if entry:
+                getattr(b, "turn_msgs" if b is w else "msgs").append(entry)
+                backlog.intake(dict(entry, owner=w.owner()), lane)
+                new_turn(b, entry["said"], True, entry.get("at"))
+                if b is w:
+                    w.pending.append(entry["prompt"])
+                    w.ch, w.chat_id = w.chs.get(entry["channel"], w.ch), entry["chat_id"]
+                else:
+                    b.to = (w.chs.get(entry["channel"], w.ch), entry["chat_id"])
+            return True
+    drop_lane(b, w, lane, "a tool call hung and this AI takes no interrupt", entry)
+    return True
+
+
+def check_hung(b, w, lane):
+    """Every tick of a busy lane: a call past its time is ended (core.toolclock); True when something was done."""
+    s = b.stream
+    if getattr(s, "cut", None):
+        if time.monotonic() - s.cut_at < toolclock.OBEY_S:
+            return False
+        drop_lane(b, w, lane, f"the interrupt was not obeyed in {toolclock.OBEY_S} s")
+        return True
+    call = toolclock.late(s)
+    if not call:
+        return False
+    log.warning("lane %s: %s hung %.0f s, ended", lane, call[0], call[2])
+    return let_go(b, w, lane, toolclock.late_note(call))
+
+
 RETRY_NOTE = ("[Runtime: the connection to the API dropped mid-response ({error}); retry {n} of {m} in the same turn. "
               "Continue the turn where it stopped: check what was already done (never repeat a send or an edit) and "
               "answer his message(s).]")
@@ -423,6 +473,7 @@ class Brain:
             if s and s.alive() and (s.sid == sid and same_ai(s, on) or s.busy()):
                 return s
             if s:
+                self.stream = None      # first: its exit is no crash of the one started next (a lane orphaned)
                 s.stop()
             lines = w.prompts.mainlines()
             sys_prompt = w.prompts.build(main_session=True, heartbeat=False, lines=lines,
@@ -445,7 +496,8 @@ class Brain:
             entry = {"prompt": prompt, "said": said, "channel": ch.name, "chat_id": chat_id,
                      "session_key": session_key, **(meta or {})}
             self.msgs.append(entry)
-            backlog.intake(dict(entry, owner=w.owner()), self.lane)
+            if not entry.get("replaying"):
+                backlog.intake(dict(entry, owner=w.owner()), self.lane)
             new_turn(self, said, s.busy(), entry.get("at"))
             busy_on = " ".join((w.pending[-1] if w.busy() and w.pending else "").split())[-600:]
             note = LANE_NOTE.format(lane=self.lane) + f"\n\nRecent conversation (all lanes):\n{w.router.recent_text()}"
@@ -509,6 +561,8 @@ class Brain:
             if self.to:
                 park(self.w, self.to[0], self.to[1], msgs, NET_CUT.format(s=silent), lambda ev: None, {"tools": tools})
             return
+        if check_hung(self, self.w, self.lane):
+            return
         text = finished_turn_text(transcript_path(s.cwd, s.sid), idle_s=90) if time.time() - s.turn_started > 120 else None
         if text:
             s.turn_started = None
@@ -553,6 +607,8 @@ class Brain:
         self.active, mine = time.time(), self.msgs
         if res is None:
             with w.lock:
+                if s is not self.stream:        # replaced while this waited for the lock
+                    return
                 self.stream = None
                 if (s.resume or s.got_result) and unusable(s.stderr_tail):
                     w.sessions.reset(self.key)
@@ -718,6 +774,11 @@ class ChatWorker(threading.Thread):
         """The named AI he switched this conversation to, for a message from CHANNEL; "" = the default (core/chatai.py)."""
         return chatai.of(getattr(self, "conv", None) or convs.HOME, channel)
 
+    def follows(self, msg) -> dict:
+        """What the router is told so that the work of a switched conversation runs on its AI (dispatch/whichai.py)."""
+        pid = self.ai_for(msg["channel"])
+        return {"on": pid} if pid else {}
+
     def lane_for(self, ch):
         """The lane a message goes to when it cannot go to the main session: spoken -> the voice lane; typed -> the
  spare whose turn began under JOIN_S ago (same batch), else an idle spare, a new one up to SPARES, else the least
@@ -777,6 +838,8 @@ class ChatWorker(threading.Thread):
                 self.turn_msgs, self.net_retries = [], 0
                 log.warning("chat: network down, turn silent %.0f s, cut and kept for replay", cut[2])
                 self.drop_stream()
+            elif check_hung(self, self, "main"):
+                return
             # The CLI sometimes finishes a turn (Stop hook ran) yet never emits its result line:
             # take the reply from the transcript and recycle the process instead of hanging until the timeout.
             text = finished_turn_text(transcript_path(s.cwd, s.sid), idle_s=90) \
@@ -802,16 +865,25 @@ class ChatWorker(threading.Thread):
 
     def drain_backlog(self):
         """Messages kept while the API was unreachable (core.backlog): reachability is the backlog's shared state
- (poll: probe on the CLI path, real claude ping); once up, replay the oldest one into the idle main session,
- one per turn, each answered on its own."""
+ (poll: probe on the CLI path, real claude ping); once up, replay the oldest one into the idle main session, or a
+ free spare lane while the main one is well into a turn (2027-01-02: nine waited 11 min behind a hung call), one at
+ a time, each answered on its own."""
         if not backlog.waiting(self.owner()):
             self.draining = False
             return
         if not backlog.poll():
             return
-        if self.busy() or self.restarting or self.q.qsize() or self.turn_msgs and self.idle_ticks < 2:
+        if self.restarting or self.q.qsize():
+            return
+        aside = self.busy()
+        if aside and (self.stream.compacting or not self.deep() or any(m.get("replaying") for b in self.brains() for m in b.msgs)):
+            return
+        if not aside and self.turn_msgs and self.idle_ticks < 2:
             return          # turn_msgs left: the last turn has ended but is not settled yet
         with self.lock:
+            lane = self.idle_spare() if aside else None
+            if aside and not lane:
+                return
             e = backlog.take(self.owner())
             if not e:
                 return
@@ -825,12 +897,41 @@ class ChatWorker(threading.Thread):
                 except Exception:
                     log.exception("backlog notice send failed")
             log.info("backlog: replaying a message kept at %s (%s)", e.get("at"), (e.get("said") or "")[:60])
-            new_turn(self, e.get("said", ""), False)
-            self.turn_msgs, self.idle_ticks = [e], 0
             if e.get("ai") and e["ai"] != self.ai_for(ch.name):     # never another AI in silence
                 ch.send(e["chat_id"], i18n.t("server.chat.ai_off_since", name=ai.catalog.PROVIDERS[e["ai"]]["name"]))
-            self.submit(e["chat_id"], backlog.replay_prompt(e, localtz.name()),
-                        e.get("session_key") or e["chat_id"], ch=ch)
+            prompt, key = backlog.replay_prompt(e, localtz.name()), e.get("session_key") or e["chat_id"]
+            if lane:
+                return lane.send(ch, e["chat_id"], prompt, e.get("said", ""), key, e)
+            new_turn(self, e.get("said", ""), False)
+            self.turn_msgs, self.idle_ticks = [e], 0
+            self.submit(e["chat_id"], prompt, key, ch=ch)
+
+    def idle_spare(self):
+        """A spare lane with no turn and none about to be retried, a new one up to SPARES, else None."""
+        free = next((b for b in self.spares if not b.busy() and not b.msgs), None)
+        if not free and len(self.spares) < SPARES:
+            self.spares.append(Brain(self, f"spare{len(self.spares) + 1}"))
+            free = self.spares[-1]
+        return free
+
+    def held_up(self):
+        """[(lane, its name, calls it waits for)] of every lane mid-turn in a tool call."""
+        lanes = [(self, "main"), *((b, b.lane) for b in self.brains())]
+        out = [(b, name, [(c[1], c[2]) for c in toolclock.running(b.stream)]) for b, name in lanes
+               if b.busy() and not b.stream.compacting]
+        return [x for x in out if x[2]]
+
+    def unstick(self, ch, entry, on):
+        """He says it hangs: every running call ends now. One lane goes on with his message in hand, the others finish their own
+ question; messages kept in the queue stay and are replayed. True when a lane took the message."""
+        took = False
+        for b, lane, calls in self.held_up():
+            mine = not took and (ch.name == "voice") == (lane == "voice") and same_ai(b.stream, on)
+            note = toolclock.asked_note(calls) + "\n\n" + entry["prompt"] if mine else toolclock.heard_note(calls, entry["said"])
+            done = let_go(b, self, lane, note, entry if mine else None)
+            log.info("lane %s: %s ended on his word: %s", lane, ", ".join(c[0] for c in calls), done)
+            took = took or mine and done
+        return took
 
     def deep(self):
         """The main session is well into a turn (a dispatch, long tool calls): a new typed message would wait for its
@@ -946,7 +1047,8 @@ class ChatWorker(threading.Thread):
         self.selfdo_held = False
         quick = timelimit.of(said, msg.get("date"))
         correction = lessons.is_correction(text)     # his own words, before routing adds notes to them
-        if text and not msg.get("forced_duty") and msg["channel"] != "voice":    # voice: no classifier, ever
+        stuck = toolclock.unstick(said) and bool(self.held_up())
+        if text and not stuck and not msg.get("forced_duty") and msg["channel"] != "voice":    # voice: no classifier, ever
             text = self.route({**msg, "timed": bool(quick)}, text, attachments)
             if not text:
                 return
@@ -958,6 +1060,9 @@ class ChatWorker(threading.Thread):
             prompt += "\n\n" + lessons.NOTE
         on = self.ai_for(ch.name)
         meta = {"mid": msg.get("message_id"), "at": msg.get("date"), **({"ai": on} if on else {})}
+        if stuck and self.unstick(ch, {"prompt": prompt, "said": said, "channel": ch.name, "chat_id": chat_id,
+                                       "session_key": msg.get("session_key", chat_id), **meta}, on):
+            return
         if ch.name != "voice" and backlog.waiting(self.owner()):     # older ones wait for the network: keep his order
             backlog.add([{"prompt": prompt, "said": said, "channel": ch.name, "chat_id": chat_id,
                           "session_key": msg.get("session_key", chat_id), **meta}], owner=self.owner())
@@ -991,7 +1096,7 @@ class ChatWorker(threading.Thread):
         ch = self.chs.get(msg["channel"], self.ch)
         ch.typing(msg["chat_id"])
         decision = self.router.decide(msg, text)
-        rec = self.router.route(msg, text, decision, attachments)
+        rec = self.router.route(msg, text, decision, attachments, **self.follows(msg))
         if not rec:
             return decision["hint"] + "\n\n" + text if decision.get("hint") else text
         self.announce(msg["chat_id"], rec, ch)
@@ -1022,7 +1127,7 @@ class ChatWorker(threading.Thread):
             ch.send(chat_id, i18n.t("server.chat.reroute_usage"))
             return
         try:
-            rec, hops = self.router.reroute(args[0], args[1])
+            rec, hops = self.router.reroute(args[0], args[1], **self.follows(msg))
         except Exception as e:
             ch.send(chat_id, i18n.t("server.chat.reroute_failed", e=e))
             return

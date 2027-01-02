@@ -6,9 +6,11 @@ Runs as its own launchd agent (ai.tenthlegion.link, `tenthlegionctl link start`)
 never takes the AI Legion service down and the service needs no change. Control: unix socket state/link/link.sock.
 """
 import asyncio
+import contextlib
 import json
 import logging
 import os
+import re
 import sys
 import time
 import zlib
@@ -22,6 +24,7 @@ if str(TENTHLEGION) not in sys.path:
 from core import home as jvhome, i18n  # noqa: E402 (data root, interface language)
 from link import crypto  # noqa: E402
 from link.apns import Apns  # noqa: E402
+from link.absence import Absence  # noqa: E402
 from link.appnotice import AppNotice  # noqa: E402
 from link.notify import Notifier  # noqa: E402
 from link.store import PENDING_TTL, Store  # noqa: E402
@@ -41,6 +44,7 @@ SSE_LINE_CAP = 4 * 1024 * 1024 # one event of the page's stream; the agent panel
 WINDOW, WINDOW_MIN, WINDOW_MAX = 96 * 1024, 24 * 1024, 1024 * 1024    # response bytes on their way to a device that reports `got` (PROTOCOL.md 5.2)
 WINDOW_BG = 384 * 1024                         # the most a file fetched ahead (`bg`) may have on its way
 WINDOW_BESIDE = 24 * 1024                      # the same for the sharp first page that comes beside a file he waits for
+WINDOW_PICS = 32 * 1024                         # where the pictures of a page begin, whatever the device's last file reached
 QUEUE_S = 0.25                                 # how long a chat message may wait behind a file, beyond the path's own round trip
 FILL_S = 0.1                                   # pieces later and later for this long: a queue, the link is full
 CLEAR_S = 0.2                                 # a piece this close to the shortest trip met no queue: the window may open further
@@ -119,9 +123,9 @@ class Window:
  2026-12-30 every late piece took one piece off and a trip 0.25 s over the shortest one ever seen gave none back: a few
  delays of a mobile link left one 24 KB piece per round trip, 1.56 MB in 35 and 53 s where the same path did 1.08 MB in 2.9 s."""
 
-    def __init__(self, path: dict = None, cap: int = None, clock=time.monotonic, raw: bool = True):
+    def __init__(self, path: dict = None, cap: int = None, clock=time.monotonic, raw: bool = True, low: int = None):
         # Without raw pieces (5.3) the same body is a third longer on the wire: it starts lower and grows more carefully.
-        self.raw, low = raw, WINDOW if raw else WINDOW * 2 // 3
+        self.raw, low = raw, low or (WINDOW if raw else WINDOW * 2 // 3)
         self.clock, self.path, self.cap = clock, {} if path is None else path, cap or WINDOW_MAX
         self.sent, self.got, self.times, self.more = 0, 0, deque(), asyncio.Event()
         self.waited = 0.0           # seconds the body was ready and the window full
@@ -221,6 +225,13 @@ class Window:
             self.lost = True
             self.more.set()
 
+    def forget(self, n: int):
+        """N bytes on their way will never be reported: room again, and nothing is measured on what is under way now."""
+        if n > 0:
+            self.got, self.got_at, self.mark = min(self.sent, self.got + n), self.clock(), 0
+            self.times.clear()
+            self.more.set()
+
     def fits(self, n: int) -> bool:
         return self.sent == self.got or self.sent + n - self.got <= self.size
 
@@ -249,6 +260,61 @@ class Window:
  the first `got`), and how long the body waited for the link."""
         return (f"trip={int((self.trip or 0) * 1000)}ms last={int(self.last * 1000)}ms window={self.low // 1024}-{self.high // 1024}KB "
                 f"rate={int(self.rate / 1000)}KB/s waited={int(self.waited * 1000)}ms")
+
+
+class Line:
+    """The pictures one device's page asks for at the same time (js/pics.js). Each had a window of its own, so ten together put
+ 1.2 MB on the way at once and everything after them waited 18 s. Now they share one Window and
+ go out whole, one after another in the order they were asked for: the first is there first, and a chat message waits
+ behind one window."""
+
+    def __init__(self):
+        self.turn, self.window, self.open = asyncio.Lock(), None, 0
+
+    def join(self, new) -> "Share":
+        w = self.window
+        gone = w and w.sent > w.got and w.clock() - (w.got_at or (w.times[0][1] if w.times else 0)) > GOT_LOST_S       # the phone went away with them
+        if not w or w.lost or gone or (not self.open and w.sent == w.got):
+            self.window = new()
+        self.open += 1
+        return Share(self)
+
+
+class Share:
+    """One picture's part of its Line, used as a Window is."""
+
+    def __init__(self, line: Line):
+        self.line, self.all, self.turn = line, line.window, line.turn
+        self.sent, self.got, self.over = 0, 0, False
+
+    def piece(self) -> int:
+        return self.all.piece()
+
+    async def room(self, n: int):
+        await self.all.room(n)
+        self.sent += n
+
+    def arrived(self, n: int):
+        if self.got < n <= self.sent:
+            fresh, self.got = n - self.got, n
+            self.all.arrived(self.all.got + fresh)
+
+    def dropped(self):
+        self.all.dropped()
+
+    def close(self, how: str) -> bool:
+        """The response is over: `ok`, `cancel` (the page wants it no more: the phone reports none of it) or an error. True
+ when nothing of it is still to be reported."""
+        self.over, self.line.open = True, self.line.open - 1
+        if how == "cancel":
+            self.all.forget(self.sent - self.got)
+            self.got = self.sent
+        elif how != "ok" and self.line.window is self.all:
+            self.line.window = None
+        return how != "ok" or self.got >= self.sent
+
+    def told(self) -> str:
+        return self.all.told()
 
 
 class FileLog:
@@ -280,6 +346,7 @@ class FileLog:
 
 # What the phone adds to `opened` (PROTOCOL.md 5.3): its network, when, bytes it had, requests, and ms from the tap to each point.
 OPENED = ("page", "pic", "net", "at", "had", "requests", "asked", "head", "first", "last", "ready")
+PICTURE = re.compile(r"/api/media/[^?]+\?(s=[pt]\b|at=)")          # what js/pics.js asks for: a small copy, or an original piece by piece
 DROP_REQ = {"origin", "host", "cookie", "content-length", "connection", "accept-encoding", "referer", "x-link-accept"}
 DROP_RES = {"set-cookie", "content-encoding", "content-length", "transfer-encoding", "connection", "keep-alive"}
 DEFLATE_MIN, DEFLATE_MAX = 1024, 8 << 20
@@ -394,12 +461,14 @@ class Base:
         self.down = set()            # ingresses whose last status probe failed (e.g. a parked ingress)
         self.inflight = {}           # (dev, id) -> forwarding task
         self.windows = {}            # (dev, id) -> Window of a response whose device reports what arrived
+        self.lines = {}              # dev -> Line of the pictures its page asks for
         self.paths = {}              # dev -> what its last file measured of the link (Window.path)
         self.out = {}                # dev -> body bytes sent to it so far (FileLog: what else shared the link)
         self.uploads = {}            # (dev, id) -> request waiting for its streamed body
         self.cut = set()             # (dev, id) whose response lost pieces while the relay was down: ended on reconnect
         self.http = None
         self.pushed = []             # (time, dev, kind, ok, detail) for status and tests
+        self.absence = Absence()     # since when the phone's app is not there, and why
         self.appnotice = AppNotice(self, self.store.root)       # the app's own notifications without APNs
         self.notifier = Notifier(cfg.get("notify") or {}, self, self.store.root)   # APNs or the iMessage bridge
 
@@ -491,7 +560,7 @@ class Base:
         watch = CodeWatch()
         while True:
             await asyncio.sleep(RELOAD_EVERY_S)
-            busy = bool(self.inflight or self.uploads or self.notifier.batch)
+            busy = bool(self.inflight or self.uploads or self.notifier.busy())
             paths = await asyncio.get_running_loop().run_in_executor(None, watch.due, busy)
             if paths:
                 log.warning("own code changed, restarting to load it: %s", [os.path.relpath(p, TENTHLEGION) for p in paths])
@@ -542,6 +611,8 @@ class Base:
             if ready.get("t") != "ready":
                 raise crypto.LinkError(f"auth refused: {ready}")
             self.ws, self.state, self.online = ws, "connected", set(ready.get("devices") or [])
+            for d in self.store.read()["devices"].values():
+                self.absence.presence(d["dev"], d["dev"] in self.online, d.get("last_seen"))
             log.info("relay connected as %s, %d device(s) online, %s queued", hid, len(self.online), ready.get("mail"))
             await self.send_relay({"t": "revoked", "list": self.store.revocation_doc()})
             await self.send_push_tokens()
@@ -618,6 +689,7 @@ class Base:
         elif t == "presence":
             log.info("device %s %s", f.get("dev"), "online" if f.get("online") else "offline")
             (self.online.add if f.get("online") else self.online.discard)(f.get("dev"))
+            self.absence.presence(f.get("dev") or "", bool(f.get("online")))
             # kept on disk for phoneguard / autoupdate: never kill or reinstall the app while he is in it
             self.store.touch(f.get("dev") or "", online=bool(f.get("online")), **({} if f.get("online") else {"fg": False}))
             if f.get("online"):
@@ -693,6 +765,8 @@ class Base:
         w = self.windows.get((dev, p.get("id")))
         if w:
             w.arrived(int(p.get("n") or 0))
+            if getattr(w, "over", False) and w.got >= w.sent:
+                self.windows.pop((dev, p.get("id")), None)
 
     def start_request(self, dev: str, d: dict, p: dict):
         if p.get("stream"):
@@ -708,8 +782,11 @@ class Base:
 
     def window_of(self, dev: str, path: str, p: dict) -> Window:
         """A picture of a first page is over before it met a queue: what its window grew to says nothing of the link, so the
- file after it starts as if there had been none, and a chat message beside the two waits no longer (1/1: 3.0 s, not 1.3)."""
+ file after it starts as if there had been none, and a chat message beside the two waits no longer (1/1: 3.0 s, not 1.3).
+ The chat's pictures take nothing from that record either: begun at 143 KB remembered from a better link, a message waited 2.9 s."""
         known, query = self.paths.setdefault(dev, {}), path.partition("?")[2].split("&")
+        if not p.get("raw") and PICTURE.match(path):
+            return self.lines.setdefault(dev, Line()).join(lambda: Window(raw=False, low=WINDOW_PICS))
         beside = WINDOW_BESIDE if "first=1" in query else None
         return Window(dict(known) if any(q.startswith("first=") for q in query) else known, WINDOW_BG if p.get("bg") else beside, raw=bool(p.get("raw")))
 
@@ -724,6 +801,7 @@ class Base:
         cookies = {"jv_session": d.get("session") or ""}
         # one line per file a phone opens and per write it sends (a chat post whose answer never reached the phone)
         window = self.windows[(dev, rid)] = self.window_of(dev, path, p) if p.get("ack") else None
+        share, how = (window if isinstance(window, Share) else None), "error"
         seen = FileLog(dev, path, self.out, ("ahead" if p.get("bg") else "tapped") if p.get("raw") else "") if path.startswith("/api/media/") or str(p.get("method") or "GET").upper() != "GET" else None
         try:
             async with self.http.request(str(p.get("method") or "GET").upper(), self.local + path, data=body,
@@ -742,17 +820,20 @@ class Base:
                     return self.cut.add((dev, rid))
                 pieces = (packed[i:i + CHUNK] for i in range(0, len(packed), CHUNK)) if packed is not None else None
                 whole = r.headers.get("Content-Length") is not None
-                async for piece in (aiter_list(pieces) if pieces is not None else body_pieces(r.content, window, whole)):
-                    if window:
-                        await window.room(len(piece))
-                    if not await self.send_piece(dev, rid, piece, bool(p.get("raw"))):
-                        seen and seen.done("device gone")
-                        return self.cut.add((dev, rid))     # a gap in an event stream loses replies: end it, the page resyncs
-                    self.out[dev] = self.out.get(dev, 0) + len(piece)
-                    seen and seen.sent(len(piece))
+                async with (share.turn if share else contextlib.AsyncExitStack()):
+                    async for piece in (aiter_list(pieces) if pieces is not None else body_pieces(r.content, window, whole)):
+                        if window:
+                            await window.room(len(piece))
+                        if not await self.send_piece(dev, rid, piece, bool(p.get("raw"))):
+                            seen and seen.done("device gone")
+                            return self.cut.add((dev, rid))     # a gap in an event stream loses replies: end it, the page resyncs
+                        self.out[dev] = self.out.get(dev, 0) + len(piece)
+                        seen and seen.sent(len(piece))
             await self.to_device(dev, {"op": "end", "id": rid})
-            seen and seen.done("ok" + (f" {window.told()}" if window and seen.bytes > WINDOW_BG else ""))
+            how = "ok"
+            seen and seen.done("ok" + (f" {window.told()}" if window and (share or seen.bytes > WINDOW_BG) else ""))
         except asyncio.CancelledError:
+            how = "cancel"
             seen and seen.done("cancelled (device stopped it or went away)" + (f" {window.told()}" if window else ""))
             raise
         except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as e:
@@ -760,7 +841,8 @@ class Base:
             if not await self.to_device(dev, {"op": "end", "id": rid, "error": f"local: {type(e).__name__}"}):
                 self.cut.add((dev, rid))
         finally:
-            self.windows.pop((dev, rid), None)
+            if not share or share.close(how):
+                self.windows.pop((dev, rid), None)
 
     async def end_cut(self):
         """After a relay drop: end every response that lost pieces, so the page reopens its event stream and reloads the chat."""
@@ -771,6 +853,9 @@ class Base:
     def cancel_device(self, dev):
         for key in [k for k in self.inflight if k[0] == dev]:
             self.inflight.pop(key).cancel()
+        self.lines.pop(dev, None)
+        for key in [k for k, w in self.windows.items() if k[0] == dev and getattr(w, "over", False)]:
+            self.windows.pop(key)
 
     # ------------------------------------------------------------ pairing (PROTOCOL.md 4)
 

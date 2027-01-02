@@ -677,6 +677,26 @@ def phys_footprint(pid) -> int:
     return int(buf[9])                                # after the 16-byte uuid and 7 counters: ri_phys_footprint
 
 
+@functools.lru_cache(None)
+def _tick_sec() -> float:
+    """Seconds in one tick of the kernel's rusage clock (mach time: 125/3 ns on Apple silicon)."""
+    base = (ctypes.c_uint32 * 2)()
+    return base[0] / base[1] / 1e9 if _libc().mach_timebase_info(base) == 0 and base[1] else 1e-9
+
+
+def group_use(pgid) -> tuple:
+    """(CPU seconds so far, bytes now) of process group PGID, its ended children's CPU time included; (0, 0) when it is gone."""
+    pids, buf, cpu, mem = (ctypes.c_int * 512)(), (ctypes.c_uint64 * 18)(), 0, 0
+    try:
+        n = _libproc().proc_listpgrppids(int(pgid), pids, ctypes.sizeof(pids))
+        for pid in pids[:max(0, n)]:
+            if pid and _libproc().proc_pid_rusage(pid, 1, ctypes.byref(buf)) == 0:      # RUSAGE_INFO_V1: [12], [13] = its reaped children
+                cpu, mem = cpu + buf[2] + buf[3] + buf[12] + buf[13], mem + buf[9]
+    except (OSError, AttributeError, ValueError, TypeError):
+        return 0.0, 0
+    return cpu * _tick_sec(), int(mem)
+
+
 def mem_of(pid, table) -> int:
     """PID's memory: the larger of ps rss and its physical footprint, read once per table."""
     if not getattr(table, "live", False):            # a table built by hand (tests): its pids are not this Mac's
@@ -889,6 +909,21 @@ def over(snap) -> str:
     return ""
 
 
+def halt(snap) -> str:
+    """Why not even a light unit may start: his screen or a process of his would feel it ('' = a light one may)."""
+    if snap.get("level", 1) >= 4:
+        return "memory pressure critical"
+    if paging_of(snap) >= PAGING_TIGHT:
+        return f"paging {paging_of(snap):.0f} pages/s (line {PAGING_TIGHT:.0f})"
+    if constrained(snap):
+        return "foreground probe delayed"
+    if "avail" in snap and snap["avail"] < reserve(snap):
+        return "foreground memory reserve"
+    if snap.get("idle") is not None and snap["idle"] < IDLE_BATCH:
+        return f"CPU {snap['idle']:.0f}% idle (line {IDLE_BATCH:.0f}%)"
+    return ""
+
+
 @functools.lru_cache(None)
 def _libc():
     return ctypes.CDLL(None)
@@ -911,6 +946,10 @@ def cpu_ticks():
 
 
 UNIT_CORES = 2        # a page unit is a server, a browser and its helpers: about two cores at its start
+# What batch units may hold together while the Mac is over a line that is not his screen's: of its cores, of its RAM. the
+# Mac asked for 19 of 16 GB all day, his apps and macOS 14 of them, so 400 units of 0.3 core and 120 MB each went one at a time,
+# 20 a round, and nothing went live. the Mac stuck on 3.5 GB of them: a fifth of that, no more than one heavy unit alone.
+SIDE_CORES, SIDE_MEM = 0.3, 0.055
 RAMP_SEC = 4.0        # until a started unit shows in the CPU and queue readings, its cores count as taken
 
 
@@ -984,6 +1023,35 @@ class Pace:
             why = "" if n else f"the whole Mac asks for {s['asked'] / GB:.1f} of {s['total'] / GB:.0f} GB"
         self.at, self.got = now, (0 if why else n, why)
         return self.got
+
+
+    def grant(self, cores=0.0, mem=0) -> tuple:
+        """(cores, bytes, why not more, may one go at all) for further units beside those at work, which take CORES and MEM: each is
+ weighed by what it takes, where room counts heads. Over a line of the whole Mac's (memory asked for, load, the
+ compressor) light ones go on up to the side share; over one his screen feels (halt) none starts."""
+        now = time.time()
+        if now - self.at >= self.EVERY or not self.snap:
+            self.at, self.snap = now, self.read()
+        s, self.took = self.snap, [x for x in getattr(self, "took", []) if now - x[0] < RAMP_SEC]
+        why = halt(s)
+        if why:
+            return 0.0, 0, why, False
+        n, due = max(1, s["ncpu"]), [(1 - (now - t) / RAMP_SEC, c, m) for t, c, m in self.took]
+        free = (s["idle"] - IDLE_BATCH) / 100 * n if s.get("idle") is not None else UNIT_CORES
+        free = min(free, LOAD_HIGH * n - max(s["load1"], s.get("queue") or 0)) - sum(k * c for k, c, _ in due)
+        room, tight = float("inf"), over(s)
+        if s.get("total"):
+            left = [s["avail"] - reserve(s)] + ([DEMAND_FULL * s["total"] - s["asked"]] if s.get("asked") else [])
+            room = min(left) - sum(k * m for k, _, m in due)
+            tight = tight or (f"the whole Mac asks for {s['asked'] / GB:.1f} of {s['total'] / GB:.0f} GB" if len(left) > 1 and left[1] < JOB_CLAMP[0] else "")
+        side = SIDE_CORES * n - cores, SIDE_MEM * (s.get("total") or 16 * GB) - mem
+        if tight:
+            return max(0.0, side[0]), max(0, int(side[1])), tight, True
+        return max(0.0, free, side[0]), max(0, side[1], room), "" if free >= 1 else "insufficient free cores", True
+
+    def gave(self, cores, mem):
+        """A unit taking about CORES and MEM has started on a grant."""
+        self.took = [*getattr(self, "took", []), (time.time(), cores, mem)]
 
 
 def capacity(snap, active, need) -> int:

@@ -280,10 +280,10 @@ const Clips = (() => {
     wait(v);
   });
 
-  // A phone's covers come as its pictures do, but in one piece (<= 150 KB, seven trips otherwise): asked again when the link breaks, kept on the device.
+  // A phone's covers come as its pictures do, in one piece (<= 150 KB): asked again when the link breaks, kept on the device.
   function cover(v) {
     const url = v.dataset.cover;
-    Pics.load(url, 1 << 18).then((src) => { v.poster = src; }, () => setTimeout(() => { if (v.isConnected) { seen.unobserve(v); seen.observe(v); } }, 15000));
+    Pics.sharp(url).then((src) => { v.poster = src; }, () => setTimeout(() => { if (v.isConnected) { seen.unobserve(v); seen.observe(v); } }, 15000));
   }
   const seen = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { seen.unobserve(e.target); cover(e.target); } }), { rootMargin: "400px 0px" });
   const find = (n) => n.nodeType === 1 && [...(n.matches("video[data-cover]") ? [n] : []), ...n.querySelectorAll("video[data-cover]")].forEach((v) => seen.observe(v));

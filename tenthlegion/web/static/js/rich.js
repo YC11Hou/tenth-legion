@@ -166,7 +166,7 @@ const Rich = (() => {
     if (it.kind === "card") return card(it);
     const url = esc(it.url), cap = esc(it.caption || "");
     if (it.kind === "image") {
-      return `<figure class="rich rich-img"><img ${Pics.attrs(it.url)} alt="${cap}">${cap ? `<figcaption>${cap}</figcaption>` : ""}</figure>`;
+      return `<figure class="rich rich-img"><img ${Pics.attrs(it.url, true)} alt="${cap}">${cap ? `<figcaption>${cap}</figcaption>` : ""}</figure>`;
     }
     if (it.kind === "page") {
       const h = heights.get(it.url);
@@ -182,7 +182,7 @@ const Rich = (() => {
   // A block's HTML without what the page has meanwhile put on the live element itself (a frame's reported height, a phone
   // picture that has arrived, a tile's shape): differing only there it is the same block and stays.
   const same = (h) => h.replace(/(<iframe\b[^>]*?) style="height:\d+px"/g, "$1")
-    .replace(/src="[^"]*" (data-full="[^"]*")(?: data-pic="[^"]*")?/g, "$1").replace(/(<img class="rich-zoom) wide"/g, '$1"');
+    .replace(/src="[^"]*" (data-full="[^"]*")(?: data-pic="[^"]*")?(?: data-alone(?:="")?)?/g, "$1").replace(/(<img class="rich-zoom) wide"/g, '$1"');
 
   // ---- where he is in each video / audio, for a player that had to be built anew (another conversation opened, the page
   // reloaded, WebKit starts a new element black at 00:00; the user). One still on the page is never touched.

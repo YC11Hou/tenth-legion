@@ -31,7 +31,7 @@ const GlassDock = (() => {
 
   // The private room has the same native row, standing for its own box: one row, two boxes, and no word of one ever lands in the other.
   const room = () => { const el = $1("#incognito"); return el && !el.hidden ? el : null; };
-  const IN_ROOM = new Set(["text", "focus", "send", "menu", "height"]);      // the rest belongs to the chat behind it
+  const IN_ROOM = new Set(["text", "focus", "send", "menu", "height", "paste", "pick", "file", "picked", "drop"]);      // the rest belongs to the chat behind it
 
   function own(el) {
     if (Object.hasOwn(el, "value")) return;
@@ -88,9 +88,9 @@ const GlassDock = (() => {
     return small.get(a.key);
   }
 
-  function files() {
-    const now = S.atts.map((a) => ({ key: a.key, name: a.name, state: a.state, pct: a.pct || 0, remove: t("ui.app.removeAtt", { name: a.name }),
-      picture: picture(a, $1(`#att-tray .att[data-k="${a.key}"] img`)) || "" }));
+  function files(atts, tray) {
+    const now = atts.map((a) => ({ key: a.key, name: a.name, state: a.state, pct: a.pct || 0, remove: t("ui.app.removeAtt", { name: a.name }),
+      picture: picture(a, $1(`${tray} .att[data-k="${a.key}"] img`)) || "" }));
     for (const k of small.keys()) if (!now.some((a) => a.key === k)) small.delete(k);
     return now;
   }
@@ -151,12 +151,12 @@ const GlassDock = (() => {
     const up = Phone.isPhone() && !$1("#app").hidden, priv = room();
     tell("top", up ? header() : { on: false });
     tell("low", up && (priv || !$1("#dock").hidden) && clear(innerWidth / 2, innerHeight - 64));
-    tell("ready", priv ? !!box.value.trim() : sendable());
-    tell("plus", !priv);
+    tell("ready", priv ? !!(box.value.trim() || Incognito.atts.length) : sendable());
+    tell("plus", true);
     tell("mic", !priv && !$1("#btn-voice").hidden);
     tell("listening", Voice.active());
     tell("placeholder", box.placeholder);
-    tell("files", priv ? [] : files());
+    tell("files", priv ? files(Incognito.atts, "#incognito .att-tray") : files(S.atts, "#att-tray"));
     tell("agents", priv ? { on: false } : agents());
     tell("jump", priv ? { on: false, text: "" } : jump());
     const name = (id) => $1(id)?.getAttribute("aria-label") || "";
@@ -187,14 +187,15 @@ const GlassDock = (() => {
   const asFile = (f) => new File([Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0))], f.name, { type: f.type });
 
   function paste(list) {
+    if (room()) return Incognito.add(list.map(asFile));
     const dt = new DataTransfer();
     for (const f of list) dt.items.add(asFile(f));
     document.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
   }
 
   // Files of the native pickers, one message each, go through the page's own file box: its limits, upload and draft are the only ones.
-  let picked = null;
-  function pick() { picked = new DataTransfer(); $1("#file-pick").onclick(); }
+  let picked = null, pickedIn = null;
+  function pick() { picked = new DataTransfer(); pickedIn = room(); if (!pickedIn) $1("#file-pick").onclick(); }
   function file(f) {
     if (f.big) toast(t("ui.app.tooBig", { name: f.name }), true);
     else picked?.items.add(asFile(f));
@@ -202,7 +203,8 @@ const GlassDock = (() => {
   function handPicked() {
     const files = picked?.files, pickBox = $1("#file-pick");
     picked = null;
-    if (!files?.length) return;
+    if (!files?.length || pickedIn !== room()) return;        // chosen for the other box: into neither
+    if (pickedIn) return Incognito.add([...files]);
     pickBox.files = files;
     pickBox.dispatchEvent(new Event("change", { bubbles: true }));
   }
@@ -211,7 +213,7 @@ const GlassDock = (() => {
     text: typed, focus, paste, pull: (v) => Phone.pull(v),
     send: () => (room()?.querySelector(".inc-dock") || $1("#dock")).requestSubmit(),
     pick, file, picked: handPicked,
-    drop: (key) => dropAtt(key),
+    drop: (key) => (room() ? Incognito.drop(key) : dropAtt(key)),
     mic: ({ at, up }) => pointer({ down: "pointerdown", move: "pointermove", up: "pointerup" }[at], up),
     hold: ({ at, up }) => Voice.native(at, up > HOLD_UP),
     agents: () => $1("#jobs-dock .jd-head")?.click(),

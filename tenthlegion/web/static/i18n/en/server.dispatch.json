@@ -64,6 +64,7 @@
   "server.dispatch.aborted_why": "aborted ({abort_reason})",
   "server.dispatch.again": "say \"continue\" within {RESUME_HOURS} hours to carry on in this session; ",
   "server.dispatch.answered": "answered its question \"{question}\"",
+  "server.dispatch.ai_default": "the default AI ({name})",
   "server.dispatch.bg_task": "background task {id} {name}",
   "server.dispatch.busy_job": "{id} (#{seq} {status})",
   "server.dispatch.comma": ", ",

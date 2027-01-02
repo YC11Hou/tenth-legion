@@ -64,6 +64,7 @@ class AppNotice:
         return out
 
     def notified(self, dev: str, p: dict):
+        self.base.absence.heard(dev)
         self.note(dev, {**p, "what": "notified"})
         fut = self.waiting.get((dev, str(p.get("id"))))
         if fut is None:
@@ -72,6 +73,8 @@ class AppNotice:
             fut.set_result(p)
 
     def alive(self, dev: str, p: dict):
+        if p.get("what") != "leave":        # sent 5 s late, maybe after the next `enter`
+            self.base.absence.heard(dev, str(p.get("what")))
         self.note(dev, p)
 
     def note(self, dev: str, p: dict):
@@ -91,7 +94,7 @@ def stays(rows: list) -> list:
     """One dict per stay in the background: start, seconds the app was last heard from, battery used, CPU, notices.
  `back`: he opened the app again, so the time is how long he was away, not how long the app lasted."""
     out, cur = [], {}
-    for r in rows:
+    for r in sorted(rows, key=lambda r: r.get("at") or r["t"]):     # `leave` is sent 5 s late, often after the next `enter`
         dev = r.get("dev")
         c = cur.get(dev)
         if r.get("what") == "enter" or c is None or c["pid"] != r.get("pid"):
@@ -100,7 +103,7 @@ def stays(rows: list) -> list:
                 continue
             c = cur[dev] = {"dev": dev, "start": r["t"] - (r.get("bg") or 0), "pid": r.get("pid"), "on": bool(r.get("on")),
                             "secs": 0, "bat0": r.get("bat"), "cpu0": r.get("cpu") or 0, "chg": False, "lost": 0,
-                            "shown": 0, "failed": 0, "last_shown": None, "back": False}
+                            "shown": 0, "failed": 0, "last_shown": None, "back": False, "closed": False}
             out.append(c)
         c["secs"], c["bat"], c["cpu"] = r.get("bg") or c["secs"], r.get("bat"), r.get("cpu") or 0
         c["chg"], c["lost"] = c["chg"] or bool(r.get("chg")), max(c["lost"], r.get("lost") or 0)
@@ -108,6 +111,7 @@ def stays(rows: list) -> list:
             c["shown" if r.get("shown") else "failed"] += 1
             if r.get("shown"):
                 c["last_shown"] = r.get("bg")
+        c["closed"] = c["closed"] or r.get("what") == "term"
         if r.get("what") == "leave":
             c["back"] = True
             cur.pop(dev, None)
@@ -127,7 +131,7 @@ def main() -> int:
     for s in stays(rows):
         at = datetime.fromtimestamp(s["start"], localtz.zone()).strftime("%m-%d %H:%M %Z")
         print(f"{at}  dev={s['dev']}  keepalive={'on' if s['on'] else 'off'}  alive {s['secs'] / 60:.1f} min"
-              f"{' (he came back)' if s['back'] else ''}  battery {s['bat0']}% -> {s.get('bat')}%"
+              f"{' (he came back)' if s['back'] else ' (closed)' if s['closed'] else ''}  battery {s['bat0']}% -> {s.get('bat')}%"
               f"{' (charged)' if s['chg'] else ''}  cpu {s.get('cpu', 0) - s['cpu0']:.1f} s  audio restarts {s['lost']}"
               f"  shown {s['shown']}, not shown {s['failed']}"
               f"{'' if s['last_shown'] is None else ', last shown %.1f min in' % (s['last_shown'] / 60)}")
