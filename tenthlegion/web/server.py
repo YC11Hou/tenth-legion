@@ -1535,7 +1535,7 @@ class WebApp:
     # ------------------------------------------------------------ incognito chat (incognito.py)
 
     async def incognito_open(self, request):
-        return web.json_response(self.incognito.open())
+        return web.json_response(await self.blocking(self.incognito.open))
 
     async def incognito_say(self, request):
         body = await request.json()

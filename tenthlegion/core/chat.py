@@ -337,6 +337,7 @@ def let_go(b, w, lane, note, entry=None):
         if not (s and s is b.stream and s.busy()) or s.compacting or s.cut:
             return False
         if s.interrupt(note):
+            b.cut_entry = entry
             if entry:
                 getattr(b, "turn_msgs" if b is w else "msgs").append(entry)
                 backlog.intake(dict(entry, owner=w.owner()), lane)
@@ -349,6 +350,15 @@ def let_go(b, w, lane, note, entry=None):
             return True
     drop_lane(b, w, lane, "a tool call hung and this AI takes no interrupt", entry)
     return True
+
+
+def unheard(b, w, field, to, res):
+    """The turn ended by itself just as his word was to end its call: nobody read his message, so it is kept and replayed."""
+    entry, b.cut_entry = getattr(b, "cut_entry", None), None
+    msgs = getattr(b, field, [])
+    if res.get("unsent") and any(m is entry for m in msgs):
+        setattr(b, field, [m for m in msgs if m is not entry])
+        park(w, *to, [entry], "the turn ended as his word came", lambda ev: None, net=False)
 
 
 def check_hung(b, w, lane):
@@ -616,6 +626,8 @@ class Brain:
             msgs, self.msgs = self.msgs, []         # spare1: the message was lost here
             return park(w, ch, chat_id, msgs, "claude exited without a reply: " + s.stderr_tail[-200:],
                         lambda ev: ch.progress(chat_id, self.own_ids(ev)), net=backlog.net_down(s.stderr_tail))
+        unheard(self, w, "msgs", self.to, res)
+        mine = self.msgs
         if backlog.net_down(res.get("text")):
             if retry_transient(self, res["text"], self.resubmit, lambda: bool(self.msgs) and self.stream is s):
                 return
@@ -1224,6 +1236,7 @@ class ChatWorker(threading.Thread):
                         log.exception("exit notice send failed")
                 return
             self.pending, self.turn_by = [], None
+            unheard(self, self, "turn_msgs", (self.ch, self.chat_id), res)
             mine = getattr(self, "turn_msgs", [])
             if backlog.net_down(res.get("text")):
                 if retry_transient(self, res["text"], lambda t: self.submit(self.chat_id, t, self.session_key),

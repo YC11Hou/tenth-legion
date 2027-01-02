@@ -65,7 +65,7 @@ const Phone = (() => {
       rows.forEach((r) => { if (r.dataset.fit) { r.hidden = false; delete r.dataset.fit; } });
       if (!all || !list.clientHeight) return;
       const edge = list.getBoundingClientRect().bottom - 18 + list.scrollTop;
-      for (let shown = rows.filter((r) => !r.hidden); all.getBoundingClientRect().bottom > edge && shown.length > 3; shown = rows.filter((r) => !r.hidden)) {
+      for (let shown = rows.filter((r) => !r.hidden); all.getBoundingClientRect().bottom > edge && shown.length > 2; shown = rows.filter((r) => !r.hidden)) {
         const r = shown.pop(); r.hidden = true; r.dataset.fit = "1";
       }
     };

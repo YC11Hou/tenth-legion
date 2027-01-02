@@ -521,6 +521,7 @@ class ClaudeStream:
             texts, self.turn_texts = self.turn_texts, []
             tools, self.turn_tools = getattr(self, "turn_tools", []), []
             self.on_result(self, {"ok": not is_err, "fault": fault, "text": text, "texts": texts, "tools": tools, "started": started,
+                                  "unsent": then,     # the turn ended by itself as interrupt came: these words reached nobody
                                   "fell_back": getattr(self, "fell_back", None)})
         rc = self.proc.wait()
         self.turn_started = None
